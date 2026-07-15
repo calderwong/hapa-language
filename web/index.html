@@ -245,8 +245,16 @@
           <section class="library-master" aria-labelledby="library-title">
             <div class="library-toolbar">
               <div><p class="micro-label">Card Library</p><h3 id="library-title">Meaning records</h3></div>
-              <label class="search-field"><span class="sr-only">Search Card Library</span><span aria-hidden="true">⌕</span><input id="card-search" type="search" placeholder="Search title, language, or scope" autocomplete="off"><kbd>/</kbd></label>
-              <label class="select-field"><span>Truth state</span><select id="truth-filter"><option value="all">All states</option><option value="candidate">Candidate</option><option value="partial">Partial</option><option value="disputed">Disputed</option></select></label>
+              <label class="search-field"><span class="sr-only">Search Card Library</span><span aria-hidden="true">⌕</span><input id="card-search" type="search" placeholder="Search title, scope, graph, or source" autocomplete="off"><kbd>/</kbd></label>
+              <div class="library-filters" aria-label="Library filters">
+                <label class="select-field"><span>Card type</span><select id="type-filter"><option value="all">All types</option></select></label>
+                <label class="select-field"><span>Language</span><select id="language-filter"><option value="all">All languages</option></select></label>
+                <label class="select-field"><span>Meaning field</span><select id="field-filter" disabled><option value="all">Loading graph fields…</option></select></label>
+                <label class="select-field"><span>Truth / review</span><select id="truth-filter"><option value="all">All statuses</option><option value="candidate">Candidate</option><option value="partial">Partial</option><option value="review_needed">Review needed</option><option value="disputed">Disputed / competing</option><option value="reviewed">Expert or community reviewed</option></select></label>
+                <label class="select-field"><span>Evidence</span><select id="evidence-filter"><option value="all">All evidence states</option><option value="anchored">Source anchors present</option><option value="gaps">Evidence gaps named</option><option value="missing_media">Media unavailable</option><option value="no_anchor">No source anchor returned</option></select></label>
+                <button class="hapa-button quiet clear-filters" id="clear-filters" type="button">Clear filters</button>
+              </div>
+              <p class="library-index-status" id="library-index-status" role="status" aria-live="polite">Graph field index is loading from the protected local API.</p>
             </div>
             <div class="collection-state" id="library-state" role="status" aria-live="polite">
               <span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading library</strong><p>Requesting Cards from the authenticated local service.</p></div>
@@ -255,10 +263,18 @@
           </section>
 
           <aside class="evidence-inspector hapa-panel" id="evidence-inspector" aria-labelledby="inspector-title" aria-live="polite" tabindex="-1">
-            <div class="inspector-head"><div><p class="micro-label">Resident evidence inspector</p><h3 id="inspector-title">No Card selected</h3></div><span class="status-badge" id="inspector-state"><span aria-hidden="true">○</span> Empty</span></div>
-            <div id="inspector-content" class="inspector-content">
+            <div class="inspector-resident">
+              <div class="inspector-head"><div><p class="micro-label">Resident evidence inspector</p><h3 id="inspector-title">No Card selected</h3></div><span class="status-badge" id="inspector-state"><span aria-hidden="true">○</span> Empty</span></div>
+              <div class="inspector-facts" id="inspector-facts" aria-label="Selected Card truth summary"><span>Truth: no selection</span><span>Evidence: —</span><span>Dissent: —</span></div>
+              <div class="inspector-tabs" role="tablist" aria-label="Card detail views">
+                <button id="inspector-tab-overview" type="button" role="tab" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-content">Overview</button>
+                <button id="inspector-tab-relations" type="button" role="tab" data-inspector-tab="relations" aria-selected="false" aria-controls="inspector-content" tabindex="-1">Relations</button>
+                <button id="inspector-tab-evidence" type="button" role="tab" data-inspector-tab="evidence" aria-selected="false" aria-controls="inspector-content" tabindex="-1">Evidence &amp; dissent</button>
+              </div>
+            </div>
+            <div id="inspector-content" class="inspector-content" role="tabpanel" aria-labelledby="inspector-tab-overview">
               <div class="empty-sigil" aria-hidden="true">⌬</div>
-              <p>Select a Card to reveal its scope, validation facets, evidence gaps, provenance, and sync custody here.</p>
+              <p>Select a Card to reveal its scope, graph relations, source anchors, claim facets, uncertainty, and dissent here without leaving the library.</p>
             </div>
           </aside>
         </div>
@@ -296,7 +312,7 @@
 
       <section class="view" id="sources" data-view="sources" aria-labelledby="sources-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Sources</p><h2 id="sources-title">Inspectable evidence registry</h2><p class="lede">Source, license, modification status, scope, and evidence gaps travel with every claim.</p></div></div>
-        <div class="split-grid"><section class="hapa-panel" aria-labelledby="registry-title"><div class="panel-heading"><div><p class="micro-label">Registry</p><h3 id="registry-title">Card source anchors</h3></div><span class="count-chip" id="source-count">— loaded</span></div><div class="collection-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Awaiting session</strong><p>Source records will be summarized from authorized Card responses.</p></div></div></section><aside class="hapa-panel"><p class="micro-label">Evidence rule</p><h3>Absence is not equivalence</h3><p>A missing compact lexical equivalent never proves that a meaning cannot be expressed through construction, gesture, prosody, discourse, or context.</p><a class="text-link" href="/docs/SOURCE_REVIEW.md">Read source review <span aria-hidden="true">→</span></a></aside></div>
+        <div class="split-grid"><section class="hapa-panel source-registry-panel" aria-labelledby="registry-title"><div class="panel-heading"><div><p class="micro-label">Registry</p><h3 id="registry-title">Card source anchors</h3></div><span class="count-chip" id="source-count">— loaded</span></div><div class="collection-state" id="source-registry-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Awaiting session</strong><p>Source records will be summarized from the protected source registry.</p></div></div><div class="source-registry-list" id="source-registry-list" role="list" aria-label="Source registry"></div></section><aside class="hapa-panel"><p class="micro-label">Evidence rule</p><h3>Absence is not equivalence</h3><p>A missing compact lexical equivalent never proves that a meaning cannot be expressed through construction, gesture, prosody, discourse, or context.</p><a class="text-link" href="/docs/SOURCE_REVIEW.md">Read source review <span aria-hidden="true">→</span></a></aside></div>
       </section>
 
       <section class="view" id="sync" data-view="sync" aria-labelledby="sync-title" hidden>

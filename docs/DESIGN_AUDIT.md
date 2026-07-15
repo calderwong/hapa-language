@@ -1,7 +1,7 @@
 # Hapa Design Audit — responsive web shell (2026-07-15)
 
 Auditor: Codex UI lane · Standard: Hapa Neoblade / NeonBlade Operator v1.3  
-Scope: `web/index.html`, `web/styles.css`, `web/app.js`, including first-run onboarding  
+Scope: `web/index.html`, `web/styles.css`, `web/app.js`, including first-run onboarding and the Library graph console
 Method: static markup, stylesheet, JavaScript, and automated contract audit. The requested pointer `/Users/calderwong/Desktop/hapa/docs/neoblade/NEOBLADE_CANONICAL.md` was absent, so this pass used the repository-declared canonical sources in `/Users/calderwong/Desktop/hapa-design-system`: `HAPA_DESIGN_SYSTEM.md`, `DESIGN_AUDIT_CHECKLIST.md`, `hapa-neon.css`, `hapa-neon.tokens.json`, `TRANSITIONS.md`, and `hapa-transitions.css`.
 
 ## Scorecard
@@ -41,10 +41,19 @@ The pre-build baseline had no `web/` surface and therefore scored 0/10 (D). This
 - The one-time fragment bootstrap is removed before exchange. The resulting session is cookie-bound; CSRF authority is memory-only. No token, cookie, local storage, session storage, or IndexedDB persistence is used (`web/app.js:66`).
 - Actions remain disabled unless the authenticated route inventory advertises the exact POST path. Onboarding persists only through `/v1/profile/onboarding`; purpose-specific revocations use `/v1/profile/consent`. Unauthorized mode is deterministic and does not fabricate Cards, profiles, progress, or capability.
 
+## Library graph addendum
+
+- Card type, language, returned graph-object field, truth/review, and evidence filters are visible together. Graph indexing has an explicit protected/loading/partial status instead of silently hiding unindexed Cards.
+- The inspector keeps truth facets, source-anchor count, and dissent status above its Overview, Relations, and Evidence & dissent tabs. The selected detail is resident on desktop and brought into view after mobile selection.
+- Overlap, broader, narrower, construal, contrast, and disagreement are always written as a six-part reading key. Each is marked asserted or not asserted from the response; missing disagreement explicitly does not imply consensus.
+- Source authority, license, permitted use, risk, claim confidence, uncertainty, validation facets, and dissent links remain inspectable. No relation or source is presented as a single canonical authority.
+- Full behavior, response mapping, and current data limitations are recorded in `docs/LIBRARY_GRAPH_UI.md`.
+
 ## Validation
 
 - `tests/test_ui_static.py` checks required product-space labels, semantic landmarks, skip/focus/live-region wiring, local-only assets, CSP compatibility, same-origin routes, text-only rendering, absence of browser token storage, responsive/reduced-motion/forced-color gates, and draft-copy exclusions.
 - `tests/test_onboarding_static.py` checks the five-step UI, non-pivot plural language model, honest unavailable options, exact persistence routes, bypass logic, keyboard states, and responsive fallbacks. `tests/test_onboarding_api.py` exercises private event custody, idempotency, browser session + CSRF, existing-profile bypass data, default-deny grants, and independent revocations.
+- `tests/test_library_graph_ui.py` checks browse dimensions, protected graph/source endpoint parity, relation vocabulary and non-authority language, resident detail, keyboard and small-screen behavior, evidence/dissent visibility, text-only rendering, and unique IDs.
 - A live screenshot was not available in this environment. Static layout and behavior checks plus live HTTP integration pass; packaged release validation should still exercise a narrow viewport, forced colors, and deep library selection in a real browser.
 
 ## Open findings
