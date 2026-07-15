@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/export-bundle.schema.json",
+  "title": "Hapa Language JSON-LD interchange bundle",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["@context", "@id", "@type", "schema_version", "generated_at", "@graph", "provenance", "extensions", "content_digest"],
+  "properties": {
+    "@context": {"const": "https://hapa.local/schemas/hapa-language/context.jsonld"},
+    "@id": {"type": "string"}, "@type": {"const": "hapa:LanguageInterchangeBundle"}, "schema_version": {"const": "hapa.language.jsonld-bundle.v1"}, "generated_at": {"type": "string"},
+    "@graph": {"type": "array", "items": {"type": "object", "required": ["@id", "@type", "hapa:native"]}},
+    "provenance": {"type": "object"}, "extensions": {"type": "object"}, "content_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/learner.schema.json",
+  "title": "Private Hapa Language learner event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "learner_id", "card_id", "lesson_version", "stage", "observed_at", "mastery", "form_errors", "concept_errors", "private_evidence", "consent", "retention", "export_class", "extensions"],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1}, "learner_id": {"type": "string", "minLength": 1}, "card_id": {"type": "string", "minLength": 1}, "lesson_version": {"type": "string", "minLength": 1},
+    "stage": {"enum": ["initial_interpretation", "attempt", "error_or_hesitation", "intervention", "revised_interpretation", "novel_application", "delayed_recall", "spontaneous_use"]},
+    "observed_at": {"type": "string"}, "mastery": {"type": "object"}, "form_errors": {"type": "array"}, "concept_errors": {"type": "array"}, "private_evidence": {"type": "object"},
+    "consent": {"type": "object", "required": ["contribution", "aggregate_research"]}, "retention": {"type": "object", "required": ["policy", "delete_after", "withdrawal_state"]}, "export_class": {"enum": ["never", "private_backup"]}, "extensions": {"type": "object"}
+  }
+}

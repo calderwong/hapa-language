@@ -1,0 +1,20 @@
+{
+  "@context": {
+    "hapa": "https://hapa.local/vocab/",
+    "id": "@id",
+    "type": "@type",
+    "Card": "hapa:card_manifest",
+    "Claim": "hapa:claim",
+    "MeaningGraph": "hapa:meaning_graph",
+    "Source": "hapa:source",
+    "native": "hapa:native",
+    "language": "hapa:language",
+    "community": "hapa:community",
+    "scope": "hapa:scope",
+    "evidence": {"@id": "hapa:evidence", "@type": "@id"},
+    "source": {"@id": "hapa:source", "@type": "@id"},
+    "residual": {"@id": "hapa:residual", "@type": "@id"},
+    "validationFacet": "hapa:validationFacet",
+    "provenance": "hapa:provenance"
+  }
+}
