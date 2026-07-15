@@ -1,5 +1,14 @@
 # Hapa Language loopback API
 
+## Public documentation assets
+
+`GET /docs`, `GET /docs/manifest.json`, and allowlisted nested paths under
+`/docs/` and `/schemas/` are public, no-store runtime assets. The manifest is a
+closed registry with SHA-256 digests; unlisted paths, traversal attempts,
+symlinks, and changed bytes fail closed. These assets are not `/v1` application
+records and do not accept mutations. The browser Docs workspace renders their
+UTF-8 Markdown as text without executing embedded HTML or scripts.
+
 Status: Prototype 0.1 bounded contract  
 Default origin: `http://127.0.0.1:8893`
 

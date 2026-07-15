@@ -73,8 +73,9 @@ class StaticUiTests(unittest.TestCase):
         self.assertEqual(self.audit.links, ["styles.css"])
         self.assertNotIn("unsafe-inline", self.audit.csp)
         self.assertNotIn("unsafe-eval", self.audit.csp)
-        for directive in ("default-src 'self'", "script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"):
+        for directive in ("default-src 'self'", "script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'"):
             self.assertIn(directive, self.audit.csp)
+        self.assertNotIn("frame-ancestors", self.audit.csp)
         self.assertNotRegex(self.html, r'(?:src|href)=["\']https?://')
 
     def test_client_uses_same_origin_session_without_browser_token_storage(self):

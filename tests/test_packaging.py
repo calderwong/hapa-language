@@ -170,19 +170,20 @@ class CleanWheelTests(unittest.TestCase):
                     sys.executable,
                     "-c",
                     (
-                        "import http.client,threading; "
+                        "import hashlib,json,threading,urllib.request; "
                         "from hapa_language.api import create_server; "
                         "from hapa_language.constants import asset_root; "
                         "assert asset_root('data').name == 'data'; "
                         "s=create_server(port=0,state_root=r'%s'); "
                         "t=threading.Thread(target=s.serve_forever,daemon=True);t.start(); "
-                        "c=http.client.HTTPConnection('127.0.0.1',s.bind_port,timeout=3); "
-                        "c.request('GET','/docs/PRODUCT_REQUIREMENTS.md',headers={'Host':'127.0.0.1:%%d'%%s.bind_port}); "
-                        "r=c.getresponse(); body=r.read(); assert r.status==200 and b'canonical product requirements' in body; "
-                        "c.close(); c=http.client.HTTPConnection('127.0.0.1',s.bind_port,timeout=3); "
-                        "c.request('HEAD','/docs/PRODUCT_REQUIREMENTS.md',headers={'Host':'127.0.0.1:%%d'%%s.bind_port}); "
-                        "r=c.getresponse(); assert r.status==200 and r.read()==b''; "
-                        "c.close(); s.shutdown(); s.server_close()"
+                        "base='http://127.0.0.1:%%d'%%s.bind_port; "
+                        "manifest=json.loads(urllib.request.urlopen(base+'/docs/manifest.json',timeout=5).read()); "
+                        "bodies=[urllib.request.urlopen(base+e['request_path'],timeout=5).read() for e in manifest['entries']]; "
+                        "assertion=lambda value: value or (_ for _ in ()).throw(AssertionError()); "
+                        "assertion(all(hashlib.sha256(body).hexdigest()==entry['sha256'] for body,entry in zip(bodies,manifest['entries']))); "
+                        "head=urllib.request.urlopen(urllib.request.Request(base+'/docs/README.md',method='HEAD'),timeout=5); "
+                        "assertion(head.status==200 and head.read()==b''); "
+                        "s.shutdown(); s.server_close()"
                     )
                     % state_root,
                 ],

@@ -1,39 +1,61 @@
 # Hapa Language documentation
 
-## Product and decisions
+This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).
 
-- [Source review](SOURCE_REVIEW.md)
+## Learners and evaluators
+
+- [User guide](USER_GUIDE.md)
 - [Canonical requirements](PRODUCT_REQUIREMENTS.md)
 - [Requirements traceability](REQUIREMENTS_TRACEABILITY.md)
-- [Open decisions](OPEN_DECISIONS.md)
-- [Architecture](ARCHITECTURE.md)
-- [Threat and assumption register](THREAT_AND_ASSUMPTION_REGISTER.md)
-- [Learner privacy and publication boundary](PRIVACY.md)
+- [Card Library and Meaning Atlas](LIBRARY_GRAPH_UI.md)
+- [Scene-first lesson player](LESSON_PLAYER_UI.md)
+- [Concept portfolio](CONCEPT_PORTFOLIO.md)
+- [Onboarding and consent](ONBOARDING.md)
+- [Privacy](PRIVACY.md)
+
+## Contributors and curators
+
+- [Contributor and curator workflow](CONTRIBUTING.md)
+- [Curator guide](CURATOR_GUIDE.md)
+- [Source review](SOURCE_REVIEW.md)
 - [Ten-Card content and rights audit](CONTENT_AUDIT.md)
-- [Architecture decision records](adr/)
+- [Contribution Studio](CONTRIBUTION_STUDIO_UI.md)
+- [Governance](GOVERNANCE.md)
+- [Conflicts and lineage](CONFLICTS_AND_LINEAGE.md)
+- [Security](SECURITY.md)
 
-## Implementation and operations
+## Developers and integrators
 
+- [Architecture](ARCHITECTURE.md)
+- [Data and Hapa Card model](DATA_AND_CARD_MODEL.md)
 - [Loopback API](API.md)
 - [JSON CLI](CLI.md)
-- [Onboarding and consent](ONBOARDING.md)
-- [Card Library and Meaning Atlas UI](LIBRARY_GRAPH_UI.md)
-- [Scene-first lesson player UI](LESSON_PLAYER_UI.md)
-- [Scene-first lesson engine](LESSON_ENGINE.md)
-- [Private practice evidence and learning credit](PRACTICE_EVIDENCE.md)
-- [Contribution Studio UI](CONTRIBUTION_STUDIO_UI.md)
+- [Testing](TESTING.md)
+- [Golden fixtures](GOLDEN_FIXTURES.md)
+- [Threat and assumption register](THREAT_AND_ASSUMPTION_REGISTER.md)
+- [Open decisions](OPEN_DECISIONS.md)
+- ADRs: [0001](adr/0001-runtime-storage-feature-spine.md), [0002](adr/0002-identity-signing-origin-custody.md), [0003](adr/0003-hypercore-selective-replication.md), [0004](adr/0004-media-voice-multimodal-privacy.md), [0005](adr/0005-claims-review-governance.md), [0006](adr/0006-packaging-port-recovery.md), [0007](adr/0007-hypercore-runtime-coordinator.md)
+
+## Learning system
+
+- [Lesson engine](LESSON_ENGINE.md)
+- [Private practice evidence](PRACTICE_EVIDENCE.md)
+- [Learning intelligence](LEARNING_INTELLIGENCE.md)
+- [Recommendations](RECOMMENDATIONS.md)
+- [Transfer trajectories](TRANSFER_TRAJECTORIES.md)
+- [Gesture timeline](GESTURE_TIMELINE.md)
 - [Voice Pronunciation Lab](VOICE_PRONUNCIATION.md)
-- [Conceptual transfer and learning trajectories](TRANSFER_TRAJECTORIES.md)
-- [Hypercore adapter integration](HYPERCORE_ADAPTER.md)
-- [Peer sync protocol and selective bundles](PEER_SYNC.md)
-- [Offline peer-snapshot recovery center](OFFLINE_RECOVERY.md)
-- [Artifact conflicts, lineage, and resident workbench](CONFLICTS_AND_LINEAGE.md)
-- [Golden cross-surface fixtures](GOLDEN_FIXTURES.md)
+
+## Operators and release reviewers
+
+- [Operations guide](OPERATIONS.md)
+- [Packaging and lifecycle](PACKAGING_AND_LIFECYCLE.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
-- [Packaging, launcher, lifecycle, and rollback](PACKAGING_AND_LIFECYCLE.md)
-- [Prototype 0.1 performance contract](PERFORMANCE.md)
+- [Offline peer-snapshot recovery](OFFLINE_RECOVERY.md)
+- [Peer sync](PEER_SYNC.md)
+- [Hypercore adapter](HYPERCORE_ADAPTER.md)
+- [Performance contract](PERFORMANCE.md)
 - [Neoblade design audit](DESIGN_AUDIT.md)
+- [First Card acceptance](FIRST_CARD_ACCEPTANCE.md)
 
-Feature-parity, security, governance, peer-sync, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.
-
-Coordination truth lives on Overwatch board `hapa-app-hapa-language`.
+Dated reports under `audits/` are evidence from their stated environment, not perpetual capability claims. The in-app reader exposes their provenance and status from the closed manifest. Coordination truth lives on Overwatch board `hapa-app-hapa-language`.

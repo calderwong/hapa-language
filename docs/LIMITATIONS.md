@@ -1,0 +1,18 @@
+# Current limitations and truth boundaries
+
+Status: current Prototype 0.1 boundary  
+Reviewed: 2026-07-15
+
+- All ten bundled Cards remain candidate/inference and are not accepted for teaching. Source citations and signatures do not establish community consensus or learning effectiveness.
+- No internet discovery or remote snapshot ingestion is implemented. Peer recovery consumes operator-provided local bytes, and the snapshot list is currently unpaginated.
+- Hypercore is optional. The sidecar source and lockfile ship in the wheel, but platform-specific `node_modules` do not. Browser peer-transfer controls and catalog publication orchestration are not implemented.
+- Managed launcher/lifecycle behavior is release-tested on macOS. Linux and other platforms retain the Python CLI/API contracts but are not claimed as equivalent desktop packaging.
+- Live restore verifies backups; it does not replace an active state directory. Offline replacement follows the separate, operator-controlled recovery procedure.
+- Voice recording depends on a compatible browser and per-attempt microphone permission. Browser speech recognition, local processing, and accessibility behavior are not universally available or release-verified.
+- Accessibility audits cover the documented flows and test environments; they are not a blanket WCAG conformance claim.
+- Performance budgets are prototype measurements, not production capacity guarantees. Historical test and route counts remain dated evidence.
+- Local-first does not mean automatically synchronized. A public acknowledgement exists only after an exact verified receipt is stored; a replica merge is not consensus.
+- The Docs reader presents allowlisted UTF-8 Markdown as text. It intentionally does not execute HTML, scripts, or arbitrary Markdown extensions.
+
+See [threat register](THREAT_AND_ASSUMPTION_REGISTER.md), [open decisions](OPEN_DECISIONS.md), [privacy](PRIVACY.md), and [packaging](PACKAGING_AND_LIFECYCLE.md) for the governing detail.
+

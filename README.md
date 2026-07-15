@@ -8,7 +8,7 @@ Status: Prototype 0.1 implementation in progress. All ten bundled Cards are cand
 
 - Hapa Neoblade web UI at `http://127.0.0.1:8893`
 - authenticated loopback API under `/v1`
-- deterministic JSON CLI: `python3 -m hapa_language`
+- deterministic JSON CLI: `python3 -m hapa_language` from source or `hapa-language` when installed
 
 All three surfaces call the same application core and use the same IDs, transitions, truth states, errors, and receipts.
 
@@ -26,7 +26,11 @@ only then to acknowledged by a verified Hypercore receipt. See
 
 ## Quick start
 
+Requires Python 3.9 or newer. From a source checkout, isolate state and use one
+consistent module invocation:
+
 ```sh
+export HAPA_LANGUAGE_STATE_ROOT=/tmp/hapa-language-demo
 python3 -m hapa_language doctor
 python3 -m hapa_language init
 python3 -m hapa_language launch --open
@@ -35,8 +39,9 @@ python3 -m hapa_language launch --open
 On macOS, `bin/Hapa Language.command` provides the same managed launch by
 double-click. It opens a clean loopback URL and prints one-time browser
 authority for the UI claim form; it never puts authority in that URL. Inspect
-or stop the exact authenticated process with `hapa-language server status` and
-`hapa-language server stop`. See
+or stop the exact authenticated process with `python3 -m hapa_language server status` and
+`python3 -m hapa_language server stop`. An installed wheel exposes the equivalent
+`hapa-language` command. See
 [Packaging and lifecycle](docs/PACKAGING_AND_LIFECYCLE.md).
 
 In a second terminal:
@@ -47,6 +52,20 @@ python3 -m unittest discover -s tests
 ```
 
 Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANGUAGE_STATE_ROOT`. It never belongs in this repository.
+
+The launcher prints a one-time bootstrap value for manual paste into the claim
+form. It never places that authority in a URL or exchanges it automatically.
+
+## Capability boundary
+
+| Capability | Prototype 0.1 truth |
+| --- | --- |
+| Ten bundled Cards, lessons, practice, governance | Implemented with candidate/inference content; not accepted for teaching |
+| Local private ledger, API, CLI, web UI | Implemented |
+| Managed desktop lifecycle | Verified on macOS; other platforms bounded to Python surfaces |
+| Hypercore | Optional; sidecar source ships, Node dependencies do not |
+| Browser voice | Per-attempt capability only; speech processing is environment-dependent |
+| Internet discovery, remote snapshot ingestion, browser peer transfer | Unavailable |
 
 ## Read first
 
@@ -59,6 +78,7 @@ Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANG
 - [Deterministic recommendations](docs/RECOMMENDATIONS.md)
 - [Artifact conflicts and lineage](docs/CONFLICTS_AND_LINEAGE.md)
 - [Documentation index](docs/README.md)
+- [Current limitations](docs/LIMITATIONS.md)
 
 ## Hapa custody
 

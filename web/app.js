@@ -1421,6 +1421,62 @@
   global.HapaSession = Object.freeze({ claim, hasBootstrapKey, scrubLocation, scrubPlan });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  const SCHEMA = "hapa.language.documentation-manifest.v1";
+  const KINDS = new Set(["document", "evidence"]);
+  const STATUSES = new Set(["current", "historical_evidence"]);
+  const SAFE_PATH = /^\/docs\/[A-Za-z0-9._/-]+\.md$/;
+  const DIGEST = /^[0-9a-f]{64}$/;
+
+  function text(value, limit) {
+    return typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : "";
+  }
+
+  function safePath(value) {
+    return SAFE_PATH.test(value) && !value.split("/").some((part, index) => index > 1 && (!part || part === "." || part === ".."));
+  }
+
+  function normalize(payload) {
+    if (!payload || payload.schema_version !== SCHEMA || !Array.isArray(payload.entries)) return [];
+    const seen = new Set();
+    return payload.entries.flatMap((entry) => {
+      if (!entry || !KINDS.has(entry.kind) || !STATUSES.has(entry.status)) return [];
+      const requestPath = text(entry.request_path, 240);
+      const digest = text(entry.sha256, 64);
+      const id = text(entry.id, 180);
+      if (!id || seen.has(id) || !safePath(requestPath) || !DIGEST.test(digest)) return [];
+      const record = {
+        id,
+        title: text(entry.title, 180),
+        kind: entry.kind,
+        category: text(entry.category, 40),
+        status: entry.status,
+        sourcePath: text(entry.source_path, 240),
+        requestPath,
+        digest,
+        reviewedOn: text(entry.reviewed_on, 10),
+        evidenceClass: text(entry.evidence_class, 80),
+        summary: text(entry.summary, 280)
+      };
+      if (!record.title || !record.category || !record.sourcePath || !record.reviewedOn || !record.evidenceClass || !record.summary) return [];
+      seen.add(id);
+      return [record];
+    }).sort((left, right) => left.title.localeCompare(right.title));
+  }
+
+  function filter(entries, query, category) {
+    const needle = String(query || "").trim().toLocaleLowerCase();
+    return entries.filter((entry) => {
+      if (category && category !== "all" && entry.category !== category) return false;
+      return !needle || [entry.title, entry.category, entry.status, entry.sourcePath, entry.summary, entry.evidenceClass].join(" ").toLocaleLowerCase().includes(needle);
+    });
+  }
+
+  global.HapaDocs = Object.freeze({ normalize, filter });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -1635,7 +1691,13 @@
     missionRecommendation: null,
     missionPinned: false,
     unsafeBootstrapLocation: false,
-    sessionClaimBusy: false
+    sessionClaimBusy: false,
+    docsEntries: [],
+    docsVisible: [],
+    docsSelectedPath: null,
+    docsLoaded: false,
+    docsFailed: false,
+    docsRequestSerial: 0
   };
   if (
     typeof window !== "undefined"
@@ -1659,6 +1721,210 @@
     if (className) node.className = className;
     if (value !== undefined) node.textContent = String(value);
     return node;
+  }
+
+  function docsBadge(id, symbol, copy, stateName) {
+    const node = byId(id);
+    node.replaceChildren();
+    const icon = element("span", "", symbol);
+    icon.setAttribute("aria-hidden", "true");
+    node.append(icon, document.createTextNode(" " + copy));
+    node.dataset.state = stateName || "idle";
+  }
+
+  function docsCollectionState(kind, heading, copy, retry) {
+    const root = byId("docs-state");
+    root.replaceChildren();
+    const symbols = { loading: "◌", empty: "○", error: "!" };
+    const symbol = element("span", "state-symbol", symbols[kind] || "◌");
+    symbol.setAttribute("aria-hidden", "true");
+    const body = element("div");
+    body.append(element("strong", "", heading), element("p", "", copy));
+    root.append(symbol, body);
+    if (retry) {
+      const button = element("button", "hapa-button secondary", "Retry manifest");
+      button.type = "button";
+      button.addEventListener("click", loadDocumentation);
+      root.append(button);
+    }
+    root.hidden = false;
+  }
+
+  function docsReaderState(kind, heading, copy) {
+    const root = byId("docs-reader-state");
+    root.replaceChildren();
+    const symbol = element("span", "state-symbol", kind === "error" ? "!" : kind === "loading" ? "◌" : "○");
+    symbol.setAttribute("aria-hidden", "true");
+    const body = element("div");
+    body.append(element("strong", "", heading), element("p", "", copy));
+    root.append(symbol, body);
+    root.hidden = false;
+  }
+
+  function docsCardType(category) {
+    if (["security", "audit"].includes(category)) return "danger";
+    if (["operations", "curator"].includes(category)) return "quest";
+    if (["developer", "api_cli"].includes(category)) return "node";
+    if (category === "learning") return "skill";
+    if (category === "product") return "protocol";
+    return "resource";
+  }
+
+  function renderDocumentationList() {
+    const query = byId("docs-search").value;
+    const category = byId("docs-category").value;
+    state.docsVisible = window.HapaDocs.filter(state.docsEntries, query, category);
+    const root = byId("docs-list");
+    root.replaceChildren();
+    const selectedVisible = state.docsVisible.some((entry) => entry.requestPath === state.docsSelectedPath);
+    state.docsVisible.forEach((entry, index) => {
+      const selected = entry.requestPath === state.docsSelectedPath;
+      const button = element("button", "docs-record hapa-card");
+      button.type = "button";
+      button.dataset.docPath = entry.requestPath;
+      button.dataset.cardType = docsCardType(entry.category);
+      button.dataset.granularity = "mini";
+      button.dataset.state = selected ? "selected" : "idle";
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", String(selected));
+      button.setAttribute("aria-controls", "docs-reader");
+      button.tabIndex = selected || (!selectedVisible && index === 0) ? 0 : -1;
+      button.append(element("span", "micro-label", humanize(entry.category) + " · " + humanize(entry.status)), element("strong", "", entry.title), element("span", "", entry.summary));
+      root.append(button);
+    });
+    setText("docs-count", state.docsVisible.length + " of " + state.docsEntries.length + " records");
+    if (state.docsVisible.length) byId("docs-state").hidden = true;
+    else docsCollectionState("empty", "No matching documents", "Change the search or category. The installed manifest remains loaded.", false);
+  }
+
+  function syncDocumentationSelection() {
+    all("[data-doc-path]", byId("docs-list")).forEach((button) => {
+      const selected = button.dataset.docPath === state.docsSelectedPath;
+      button.dataset.state = selected ? "selected" : "idle";
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+  }
+
+  async function docsDigest(textValue) {
+    const bytes = new TextEncoder().encode(textValue);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function selectDocumentation(path, reveal) {
+    const entry = state.docsEntries.find((item) => item.requestPath === path);
+    if (!entry) return;
+    state.docsSelectedPath = entry.requestPath;
+    syncDocumentationSelection();
+    const serial = ++state.docsRequestSerial;
+    byId("docs-reader").setAttribute("aria-busy", "true");
+    byId("docs-content").textContent = "";
+    setText("docs-reader-category", humanize(entry.category) + " · " + humanize(entry.evidenceClass));
+    setText("docs-reader-title", entry.title);
+    setText("docs-reader-summary", entry.summary);
+    setText("docs-source", entry.sourcePath);
+    setText("docs-review", entry.reviewedOn + " · " + humanize(entry.status));
+    setText("docs-evidence", humanize(entry.evidenceClass));
+    setText("docs-digest", entry.digest);
+    byId("docs-raw-link").href = entry.requestPath;
+    docsBadge("docs-reader-status", "◌", "Loading", "loading");
+    docsReaderState("loading", "Loading installed source", "Verifying its bytes against the closed manifest digest.");
+    try {
+      const response = await fetch(entry.requestPath, { credentials: "same-origin", cache: "no-store", headers: { Accept: "text/markdown" } });
+      if (!response.ok) throw new Error("documentation_request_failed");
+      const content = await response.text();
+      const digest = await docsDigest(content);
+      if (digest !== entry.digest) throw new Error("documentation_digest_mismatch");
+      if (serial !== state.docsRequestSerial) return;
+      byId("docs-content").textContent = content;
+      byId("docs-reader-state").hidden = true;
+      docsBadge("docs-reader-status", "◆", humanize(entry.status), "success");
+    } catch (error) {
+      if (serial !== state.docsRequestSerial) return;
+      docsBadge("docs-reader-status", "!", "Unavailable", "error");
+      docsReaderState("error", "Document unavailable", error.message === "documentation_digest_mismatch" ? "Installed bytes did not match the reviewed digest. Nothing was rendered." : "The allowlisted local source could not be loaded. No absence or current truth is inferred.");
+    } finally {
+      if (serial === state.docsRequestSerial) byId("docs-reader").setAttribute("aria-busy", "false");
+    }
+    if (reveal && window.matchMedia("(max-width: 1120px)").matches) {
+      const reader = byId("docs-reader");
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      reader.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      reader.focus({ preventScroll: true });
+    }
+  }
+
+  async function loadDocumentation() {
+    state.docsLoaded = false;
+    state.docsFailed = false;
+    byId("docs-list").setAttribute("aria-busy", "true");
+    docsBadge("docs-summary", "◌", "Loading manifest", "loading");
+    docsCollectionState("loading", "Loading documentation", "Reading the digest-verified local manifest.", false);
+    try {
+      const response = await fetch("/docs/manifest.json", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("manifest_unavailable");
+      const entries = window.HapaDocs.normalize(await response.json());
+      if (!entries.length) throw new Error("manifest_invalid");
+      state.docsEntries = entries;
+      state.docsLoaded = true;
+      const categories = [...new Set(entries.map((entry) => entry.category))].sort();
+      const select = byId("docs-category");
+      select.replaceChildren();
+      const allOption = element("option", "", "All categories");
+      allOption.value = "all";
+      select.append(allOption);
+      categories.forEach((category) => {
+        const option = element("option", "", humanize(category));
+        option.value = category;
+        select.append(option);
+      });
+      renderDocumentationList();
+      docsBadge("docs-summary", "◆", entries.length + " verified records", "success");
+      const initial = entries.find((entry) => entry.requestPath === "/docs/USER_GUIDE.md") || entries.find((entry) => entry.requestPath === "/docs/README.md") || entries[0];
+      await selectDocumentation(initial.requestPath, false);
+    } catch (_error) {
+      state.docsEntries = [];
+      state.docsVisible = [];
+      state.docsFailed = true;
+      byId("docs-list").replaceChildren();
+      setText("docs-count", "0 records");
+      docsBadge("docs-summary", "!", "Manifest unavailable", "error");
+      docsCollectionState("error", "Documentation unavailable", "The closed local manifest could not be verified. No arbitrary files were discovered.", true);
+    } finally {
+      byId("docs-list").setAttribute("aria-busy", "false");
+    }
+  }
+
+  function bindDocumentation() {
+    byId("docs-search").addEventListener("input", renderDocumentationList);
+    byId("docs-category").addEventListener("change", renderDocumentationList);
+    byId("docs-refresh").addEventListener("click", loadDocumentation);
+    byId("docs-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-doc-path]");
+      if (button) selectDocumentation(button.dataset.docPath, true);
+    });
+    byId("docs-list").addEventListener("keydown", (event) => {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'].includes(event.key)) return;
+      const buttons = all("[data-doc-path]", event.currentTarget);
+      const current = event.target.closest("[data-doc-path]");
+      if (!current || !buttons.length) return;
+      if (event.key === "Enter") current.click();
+      else {
+        let index = buttons.indexOf(current);
+        if (event.key === "Home") index = 0;
+        else if (event.key === "End") index = buttons.length - 1;
+        else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[index].focus();
+        selectDocumentation(buttons[index].dataset.docPath, false);
+      }
+      event.preventDefault();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "/" || byId("docs").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+      event.preventDefault();
+      byId("docs-search").focus();
+    });
   }
 
   function runtime(kind, message) {
@@ -8551,8 +8817,10 @@
   bindNavigation();
   bindOnboarding();
   bindActions();
+  bindDocumentation();
   bindNetwork();
   const initial = location.hash.slice(1);
   activateView(VIEWS.has(initial) ? initial : "today", false);
+  loadDocumentation();
   load();
 }());

@@ -1,7 +1,8 @@
 # Hypercore adapter integration contract
 
 Status: application-core coordinator and protected API/JSON CLI wiring
-implemented; browser UI and packaged-wheel sidecar delivery remain unavailable
+implemented; sidecar source and lockfile ship in the wheel, while browser peer
+transfer controls and platform-specific Node dependencies remain unavailable
 
 The low-level feed and replication protocol is documented in
 [PEER_SYNC.md](PEER_SYNC.md).  This document defines how the application core
@@ -121,11 +122,11 @@ Local readiness and the canonical smoke result remain successful when peer sync
 is truthfully optional/unavailable; an available sidecar should be exercised
 only in isolated temporary state with no ambient network.
 
-The current setuptools configuration packages `hapa_language*` but not the
-sibling `sidecar/` tree. Source-checkout release tests prove the real adapter,
-while an installed wheel may correctly report it unavailable. API/CLI
-availability is also separate from browser UI support; no browser sync controls
-are claimed.
+The wheel packages the sidecar source, identity helper, package manifest, and
+pinned lockfile. It deliberately excludes platform-specific `node_modules`; an
+operator-controlled `npm ci` is still required before the installed runtime can
+become available. API/CLI availability is separate from browser UI support; no
+browser peer-transfer controls are claimed.
 
 See [ADR 0007](adr/0007-hypercore-runtime-coordinator.md) for the decision and
 receipt transaction.

@@ -9,6 +9,7 @@ import os
 import re
 import socket
 import stat
+import sys
 import threading
 import time
 import uuid
@@ -27,6 +28,7 @@ from .auth import (
 )
 from .constants import DEFAULT_HOST, DEFAULT_PORT
 from .constants import asset_root
+from .documentation import DocumentationError, documentation_asset
 from .service import HapaLanguageService, RecoveryServiceError, ServiceError
 from .storage import StorageError
 
@@ -172,6 +174,14 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
             "instance_id": self._lifecycle_instance_id,
         }
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Keep ordinary browser disconnects out of operator logs."""
+
+        error = sys.exc_info()[1]
+        if isinstance(error, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
 
 class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -260,28 +270,17 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         return True
 
     def _write_doc(self, path: str) -> bool:
-        if path == "/docs":
-            selected = "README.md"
-        elif path.startswith("/docs/"):
-            selected = path[len("/docs/") :]
-        else:
+        if path != "/docs" and not path.startswith(("/docs/", "/schemas/")):
             return False
-        if (
-            not selected
-            or selected != Path(selected).name
-            or not selected.endswith(".md")
-        ):
-            return False
-        file_path = asset_root("docs") / selected
         try:
-            if file_path.is_symlink() or not file_path.is_file():
-                return False
-            encoded = file_path.read_bytes()
-        except OSError:
+            encoded, media_type = documentation_asset(path)
+        except KeyError:
+            return False
+        except (DocumentationError, OSError):
             self._write_error("documentation_unavailable", "documentation is unavailable", 503)
             return True
         self.send_response_only(200)
-        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header("Content-Type", media_type)
         self.send_header("Content-Length", str(len(encoded) if self.command != "HEAD" else 0))
         for name, item in SECURITY_HEADERS.items():
             self.send_header(name, item)
@@ -449,6 +448,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_error(exc.code, exc.message, exc.status)
         except RequestError as exc:
             self._write_error(exc.code, exc.message, exc.status, close=exc.close)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
         except Exception:
             self._write_error("internal_error", "request could not be completed", 500, close=True)
 
