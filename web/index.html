@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#02040a">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <title>Hapa Language · Meaning Cards</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" id="skip-link" href="#onboarding-main">Skip to onboarding</a>
+
+  <div class="network-banner" id="network-banner" role="status" hidden>
+    <span aria-hidden="true">◇</span>
+    <strong>Offline.</strong> Local views remain available; sync and remote media are paused.
+  </div>
+
+  <header class="topbar" aria-label="Application header">
+    <div class="brand-lockup">
+      <span class="brand-sigil" aria-hidden="true">語</span>
+      <div>
+        <p class="micro-label">Hapa Language</p>
+        <h1>Meaning Cards</h1>
+      </div>
+    </div>
+    <div class="operator-strip" aria-label="Runtime readouts">
+      <p class="privacy-readout"><span aria-hidden="true">◆</span> Learner data: private local</p>
+      <div class="runtime-status" id="runtime-status" data-state="loading" role="status" aria-live="polite">
+        <span class="state-light" aria-hidden="true"></span>
+        <span id="runtime-status-text">Checking local session</span>
+      </div>
+      <button class="icon-button" id="refresh-button" type="button" aria-label="Refresh application status">
+        <span aria-hidden="true">↻</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="onboarding-shell" id="onboarding" aria-label="First-run setup">
+    <main class="onboarding-main" id="onboarding-main" tabindex="-1">
+      <header class="onboarding-header">
+        <div>
+          <p class="eyebrow">First run / Local profile</p>
+          <h2>Shape your learning path</h2>
+          <p>Start from every language you already use. None is treated as the default source or universal pivot.</p>
+        </div>
+        <span class="status-badge success"><span aria-hidden="true">◆</span> Private local</span>
+      </header>
+
+      <div class="onboarding-state collection-state" id="onboarding-state" role="status" aria-live="polite">
+        <span class="state-symbol" aria-hidden="true">◌</span>
+        <div><strong>Loading profile</strong><p>Checking the protected local profile before showing setup.</p></div>
+      </div>
+
+      <form class="onboarding-console hapa-panel" id="onboarding-form" novalidate hidden>
+        <nav class="onboarding-progress" aria-label="Onboarding progress">
+          <ol>
+            <li data-step-marker="0" aria-current="step"><span>1</span><strong>Languages</strong></li>
+            <li data-step-marker="1"><span>2</span><strong>Goals</strong></li>
+            <li data-step-marker="2"><span>3</span><strong>Privacy</strong></li>
+            <li data-step-marker="3"><span>4</span><strong>Options</strong></li>
+            <li data-step-marker="4"><span>5</span><strong>Review</strong></li>
+          </ol>
+        </nav>
+        <p class="onboarding-truth" id="onboarding-truth"><span aria-hidden="true">○</span> Empty profile · nothing saved yet</p>
+
+        <div class="onboarding-stage">
+          <fieldset class="onboarding-step" data-onboarding-step="0">
+            <legend tabindex="-1">Which languages are already part of your life?</legend>
+            <p class="step-copy">Choose as many as apply. Order does not establish a primary language, fluency ranking, or translation direction.</p>
+            <div class="choice-grid language-choices">
+              <label class="choice-card"><input type="checkbox" name="known_language" value="English"><span><strong>English</strong><small>Any variety or register</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="日本語"><span><strong lang="ja">日本語</strong><small>Japanese</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="Italiano"><span><strong lang="it">Italiano</strong><small>Italian</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="Español"><span><strong lang="es">Español</strong><small>Spanish</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="中文"><span><strong lang="zh">中文</strong><small>Chinese languages</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="한국어"><span><strong lang="ko">한국어</strong><small>Korean</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="American Sign Language"><span><strong>American Sign Language</strong><small>Signed languages are languages</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="known_language" value="Other signed language"><span><strong>Another signed language</strong><small>Name it below if useful</small></span></label>
+            </div>
+            <div class="custom-language-row">
+              <label for="custom-language"><span>Add another language, variety, or community name</span><input id="custom-language" type="text" maxlength="80" autocomplete="off"></label>
+              <button class="hapa-button secondary" id="add-language" type="button">Add language</button>
+            </div>
+            <div class="custom-language-list" id="custom-language-list" aria-live="polite"><p>No custom languages added.</p></div>
+            <p class="field-error" id="languages-error" role="alert" tabindex="-1" hidden>Select or add at least one language.</p>
+          </fieldset>
+
+          <fieldset class="onboarding-step" data-onboarding-step="1" hidden>
+            <legend tabindex="-1">What would make this worth returning to?</legend>
+            <p class="step-copy">Choose one or more goals. These guide mission priority; they do not claim anything about your ability.</p>
+            <div class="choice-grid goal-choices">
+              <label class="choice-card"><input type="checkbox" name="goal" value="notice_meaning_differences"><span><strong>Notice meaning differences</strong><small>See overlap, residuals, and competing construals</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="goal" value="conversation"><span><strong>Conversation</strong><small>Respond with relationship and context in view</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="goal" value="reading_writing"><span><strong>Reading &amp; writing</strong><small>Build script, form, and construction awareness</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="goal" value="heritage_reconnection"><span><strong>Heritage reconnection</strong><small>Keep community and regional scope visible</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="goal" value="travel_daily_life"><span><strong>Travel &amp; daily life</strong><small>Prioritize practical, socially meaningful distinctions</small></span></label>
+              <label class="choice-card"><input type="checkbox" name="goal" value="teaching_research"><span><strong>Teaching or research</strong><small>Inspect evidence, gaps, and review provenance</small></span></label>
+            </div>
+            <p class="field-error" id="goals-error" role="alert" tabindex="-1" hidden>Select at least one goal.</p>
+          </fieldset>
+
+          <fieldset class="onboarding-step" data-onboarding-step="2" hidden>
+            <legend tabindex="-1">Private learning is the fixed default</legend>
+            <p class="step-copy">These are product boundaries, not a bundle of pre-checked marketing permissions.</p>
+            <div class="privacy-contract-grid">
+              <article><span aria-hidden="true">◆</span><div><strong>Local learner history</strong><p>Attempts, confidence, hesitation, notes, and mastery evidence stay in the private local ledger.</p></div></article>
+              <article><span aria-hidden="true">×</span><div><strong>No raw-attempt export</strong><p>Raw transcripts, audio, and video never enter public feeds or default exports.</p></div></article>
+              <article><span aria-hidden="true">◇</span><div><strong>Separate contribution consent</strong><p>Learning never silently becomes a public proposal, research sample, or community claim.</p></div></article>
+            </div>
+            <label class="acknowledgement"><input type="checkbox" id="privacy-acknowledged" name="privacy_acknowledged" required><span>I understand these private defaults and that any later public contribution requires its own scoped review.</span></label>
+            <p class="field-error" id="privacy-error" role="alert" tabindex="-1" hidden>Acknowledge the private-data boundary to continue.</p>
+          </fieldset>
+
+          <fieldset class="onboarding-step" data-onboarding-step="3" hidden>
+            <legend tabindex="-1">Optional channels stay off until they are real</legend>
+            <p class="step-copy">A preference is not device permission or sync consent. Both capabilities are unavailable in this build.</p>
+            <div class="option-stack">
+              <section class="option-panel" aria-labelledby="voice-option-title">
+                <div class="option-heading"><div><p class="micro-label">Voice</p><h3 id="voice-option-title">Microphone practice</h3></div><span class="status-badge warning"><span aria-hidden="true">×</span> Unavailable</span></div>
+                <label><input type="radio" name="voice_preference" value="not_now" checked><span><strong>Keep voice off</strong><small>Text and keyboard remain the complete learning path.</small></span></label>
+                <label><input type="radio" name="voice_preference" value="ask_if_available"><span><strong>Ask me if voice becomes available</strong><small>This records a reminder preference, not capture consent.</small></span></label>
+                <label class="choice-disabled"><input type="radio" name="voice_grant" disabled><span><strong>Enable microphone now</strong><small>Unavailable; browser capture cannot be granted here.</small></span></label>
+              </section>
+              <section class="option-panel" aria-labelledby="sync-option-title">
+                <div class="option-heading"><div><p class="micro-label">Sync</p><h3 id="sync-option-title">Peer bundles</h3></div><span class="status-badge warning"><span aria-hidden="true">×</span> Unavailable</span></div>
+                <label><input type="radio" name="sync_preference" value="local_only" checked><span><strong>Keep this profile local only</strong><small>No private learner feed is exported by default.</small></span></label>
+                <label><input type="radio" name="sync_preference" value="ask_if_available"><span><strong>Ask me if selective sync becomes available</strong><small>This records a reminder preference, not publication consent.</small></span></label>
+                <label class="choice-disabled"><input type="radio" name="sync_grant" disabled><span><strong>Sync now</strong><small>Unavailable; no Hypercore acknowledgement path is active.</small></span></label>
+              </section>
+            </div>
+          </fieldset>
+
+          <fieldset class="onboarding-step review-step" data-onboarding-step="4" hidden>
+            <legend tabindex="-1">Review your local profile</legend>
+            <p class="step-copy">Nothing is saved until Finish. Voice and sync consent remain denied.</p>
+            <dl class="review-list">
+              <div><dt>Languages in your life</dt><dd id="review-languages">—</dd></div>
+              <div><dt>Goals</dt><dd id="review-goals">—</dd></div>
+              <div><dt>Privacy</dt><dd>Private local · raw attempts never exported</dd></div>
+              <div><dt>Voice preference</dt><dd id="review-voice">—</dd></div>
+              <div><dt>Sync preference</dt><dd id="review-sync">—</dd></div>
+              <div><dt>Consent grants</dt><dd>Voice: not granted · Peer sync: not granted</dd></div>
+            </dl>
+            <div class="onboarding-save-state" id="onboarding-save-state" role="status" aria-live="polite"></div>
+          </fieldset>
+        </div>
+
+        <footer class="onboarding-actions">
+          <button class="hapa-button secondary" id="onboarding-back" type="button" disabled>Back</button>
+          <p id="step-readout" aria-live="polite">Step 1 of 5</p>
+          <button class="hapa-button primary" id="onboarding-next" type="button">Next</button>
+          <button class="hapa-button primary" id="onboarding-finish" type="submit" hidden>Finish setup</button>
+        </footer>
+      </form>
+    </main>
+  </section>
+
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <nav class="primary-nav" aria-label="Primary">
+        <p class="nav-group-label">Focus</p>
+        <a class="nav-link is-current" href="#today" data-view-link="today" aria-current="page"><span aria-hidden="true">◈</span><span>Today</span></a>
+
+        <p class="nav-group-label">Learn</p>
+        <a class="nav-link" href="#atlas" data-view-link="atlas"><span aria-hidden="true">⌘</span><span>Meaning Atlas</span></a>
+        <a class="nav-link" href="#practice" data-view-link="practice"><span aria-hidden="true">△</span><span>Practice</span></a>
+
+        <p class="nav-group-label">Grow</p>
+        <a class="nav-link" href="#character" data-view-link="character"><span aria-hidden="true">◎</span><span>Character Sheet</span></a>
+        <a class="nav-link" href="#contribute" data-view-link="contribute"><span aria-hidden="true">✦</span><span>Contribution Studio</span></a>
+
+        <p class="nav-group-label">System</p>
+        <a class="nav-link" href="#sources" data-view-link="sources"><span aria-hidden="true">≡</span><span>Sources</span></a>
+        <a class="nav-link" href="#sync" data-view-link="sync"><span aria-hidden="true">⇄</span><span>Sync &amp; Recovery</span></a>
+        <a class="nav-link" href="#privacy" data-view-link="privacy"><span aria-hidden="true">◇</span><span>Privacy</span></a>
+        <a class="nav-link" href="#docs" data-view-link="docs"><span aria-hidden="true">▤</span><span>Docs</span></a>
+        <a class="nav-link" href="#settings" data-view-link="settings"><span aria-hidden="true">⚙</span><span>Settings</span></a>
+      </nav>
+      <p class="sidebar-foot"><kbd>/</kbd> Search cards<br><kbd>Esc</kbd> Return to selection</p>
+    </aside>
+
+    <main id="main-content" class="workspace" tabindex="-1">
+      <section class="view is-active" id="today" data-view="today" aria-labelledby="today-title">
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow">Today / Current Mission</p>
+            <h2 id="today-title">Find the next meaningful move</h2>
+            <p class="lede">One grounded distinction, its evidence boundary, and the shortest honest path into practice.</p>
+          </div>
+          <span class="status-badge" data-status="private"><span aria-hidden="true">◆</span> Private session</span>
+        </div>
+
+        <div class="today-grid">
+          <article class="hapa-card mission-card" id="mission-card" data-card-type="quest" data-granularity="hero" data-state="channeling" data-priority="1" aria-labelledby="mission-title">
+            <div class="card-topline">
+              <span class="micro-label">Current mission</span>
+              <span class="status-badge" id="mission-truth"><span aria-hidden="true">◌</span> Loading</span>
+            </div>
+            <div class="mission-copy">
+              <p class="mission-code" id="mission-code">SESSION CHECK</p>
+              <h3 id="mission-title">Preparing the local learning loop</h3>
+              <p id="mission-outcome">Mission content appears only after this browser has a valid same-origin session.</p>
+            </div>
+            <div class="readout-grid" aria-label="Mission readouts">
+              <div class="hapa-readout"><span>Duration</span><strong id="mission-duration">—</strong></div>
+              <div class="hapa-readout"><span>Languages</span><strong id="mission-languages">—</strong></div>
+              <div class="hapa-readout"><span>Evidence</span><strong id="mission-evidence">Checking</strong></div>
+            </div>
+            <div class="mission-actions">
+              <button class="hapa-button primary" type="button" data-endpoint="/v1/lessons/start" disabled>Begin mission</button>
+              <a class="hapa-button secondary" href="#atlas" data-view-link="atlas">Inspect the library</a>
+            </div>
+            <footer class="card-provenance" id="mission-provenance">No teaching claim is loaded yet.</footer>
+          </article>
+
+          <aside class="mission-rail" aria-label="Mission support">
+            <section class="hapa-panel" data-variant="notch" aria-labelledby="hand-title">
+              <div class="panel-heading"><div><p class="micro-label">Working set</p><h3 id="hand-title">Hand &amp; Deck Builder</h3></div><span class="count-chip" id="deck-count">0 / 3</span></div>
+              <div class="deck-slots" id="deck-slots">
+                <p class="deck-slot">Awaiting authorized Cards</p>
+                <p class="deck-slot">Empty slot</p>
+                <p class="deck-slot">Empty slot</p>
+              </div>
+            </section>
+            <section class="hapa-panel map-preview" aria-labelledby="map-title">
+              <div class="panel-heading"><div><p class="micro-label">Plural paths</p><h3 id="map-title">Language &amp; Quest Map</h3></div></div>
+              <div class="map-orbit" aria-hidden="true"><span>意味</span><i></i><b></b><em></em></div>
+              <p>Routes connect scoped meanings without forcing a single pivot language.</p>
+              <a class="text-link" href="#atlas" data-view-link="atlas">Open meaning atlas <span aria-hidden="true">→</span></a>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="atlas" data-view="atlas" aria-labelledby="atlas-title" hidden>
+        <div class="view-heading compact">
+          <div><p class="eyebrow">Library / Meaning Atlas</p><h2 id="atlas-title">Browse hypotheses, inspect evidence</h2><p class="lede">Every candidate keeps scope, uncertainty, sources, and missing evidence in view.</p></div>
+          <div class="collection-counts" aria-label="Library counts"><span><strong id="filtered-count">0</strong> shown</span><span><strong id="total-count">0</strong> total</span><span><strong id="selected-count">0</strong> selected</span></div>
+        </div>
+
+        <div class="library-console">
+          <section class="library-master" aria-labelledby="library-title">
+            <div class="library-toolbar">
+              <div><p class="micro-label">Card Library</p><h3 id="library-title">Meaning records</h3></div>
+              <label class="search-field"><span class="sr-only">Search Card Library</span><span aria-hidden="true">⌕</span><input id="card-search" type="search" placeholder="Search title, language, or scope" autocomplete="off"><kbd>/</kbd></label>
+              <label class="select-field"><span>Truth state</span><select id="truth-filter"><option value="all">All states</option><option value="candidate">Candidate</option><option value="partial">Partial</option><option value="disputed">Disputed</option></select></label>
+            </div>
+            <div class="collection-state" id="library-state" role="status" aria-live="polite">
+              <span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading library</strong><p>Requesting Cards from the authenticated local service.</p></div>
+            </div>
+            <div class="card-grid" id="card-grid" role="list" aria-label="Meaning Cards" aria-busy="true"></div>
+          </section>
+
+          <aside class="evidence-inspector hapa-panel" id="evidence-inspector" aria-labelledby="inspector-title" aria-live="polite" tabindex="-1">
+            <div class="inspector-head"><div><p class="micro-label">Resident evidence inspector</p><h3 id="inspector-title">No Card selected</h3></div><span class="status-badge" id="inspector-state"><span aria-hidden="true">○</span> Empty</span></div>
+            <div id="inspector-content" class="inspector-content">
+              <div class="empty-sigil" aria-hidden="true">⌬</div>
+              <p>Select a Card to reveal its scope, validation facets, evidence gaps, provenance, and sync custody here.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="practice" data-view="practice" aria-labelledby="practice-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Practice Room</p><h2 id="practice-title">Recognition before production</h2><p class="lede">Concept, form, pronunciation, and confidence remain separate evidence dimensions.</p></div><span class="status-badge"><span aria-hidden="true">◇</span> No capture active</span></div>
+        <div class="split-grid">
+          <article class="hapa-panel practice-stage" aria-labelledby="practice-stage-title">
+            <p class="micro-label">Novel context</p><h3 id="practice-stage-title">Choose a Card before practice</h3><p id="practice-instruction">The Practice Room will not invent an exercise while the Card Library is unavailable.</p>
+            <div class="collection-state"><span class="state-symbol" aria-hidden="true">○</span><div><strong>Empty practice queue</strong><p>Select an evidence-backed Card from the atlas.</p></div></div>
+            <button class="hapa-button primary" type="button" data-endpoint="/v1/practice" disabled>Start private attempt</button>
+          </article>
+          <aside class="hapa-panel" aria-labelledby="voice-title"><p class="micro-label">Optional channel</p><h3 id="voice-title">Conversation &amp; Voice controls</h3><p>Text and keyboard remain the complete path. Microphone use requires an explicit start and never persists by default.</p><div class="button-row"><button class="hapa-button secondary" type="button" data-endpoint="/v1/media/capture/start" disabled>Start microphone</button><button class="hapa-button quiet" type="button" disabled>Stop capture</button></div><p class="operator-note"><span aria-hidden="true">◇</span> Permission and local-processing status have not been verified.</p></aside>
+        </div>
+      </section>
+
+      <section class="view" id="character" data-view="character" aria-labelledby="character-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Evidence, not decorative levels</h2><p class="lede">Recognition, production, nuance, confidence, and retention are tracked independently.</p></div><span class="status-badge"><span aria-hidden="true">◆</span> Private local</span></div>
+        <div class="character-layout">
+          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong>—</strong></div><div class="hapa-readout"><span>Production</span><strong>—</strong></div><div class="hapa-readout"><span>Retention</span><strong>—</strong></div><div class="hapa-readout"><span>Teach-back</span><strong>—</strong></div></div><p class="operator-note">Readouts stay blank until linked learner events are available.</p></article>
+          <section class="hapa-panel" aria-labelledby="review-title"><div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Review queue</h3></div><span class="count-chip">0 due</span></div><div class="collection-state"><span class="state-symbol" aria-hidden="true">○</span><div><strong>Empty review queue</strong><p>No authenticated review schedule has been returned.</p></div></div><button class="hapa-button secondary" type="button" data-endpoint="/v1/reviews/retry" disabled>Retry queue</button></section>
+        </div>
+      </section>
+
+      <section class="view" id="contribute" data-view="contribute" aria-labelledby="contribute-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Contribution Studio</p><h2 id="contribute-title">Propose with scope and evidence</h2><p class="lede">A proposal cannot promote itself into teaching knowledge. Independent review remains a separate authority.</p></div><span class="status-badge warning"><span aria-hidden="true">△</span> Proposal only</span></div>
+        <div class="split-grid contribution-layout">
+          <form class="hapa-panel contribution-form" id="contribution-form" data-endpoint="/v1/contributions/propose" aria-labelledby="proposal-title">
+            <fieldset disabled id="contribution-fields"><legend id="proposal-title">Draft a scoped proposal</legend><label><span>Contribution kind</span><select name="kind"><option value="example">Scoped example</option><option value="correction">Correction</option><option value="disagreement">Disagreement</option><option value="evidence">Evidence link</option></select></label><label><span>Language, region, or community scope</span><input name="scope" type="text" autocomplete="off"></label><label><span>Proposal</span><textarea name="body" rows="6"></textarea></label><label><span>Evidence or source note</span><textarea name="evidence" rows="3"></textarea></label><label class="checkbox-label"><input name="private_ack" type="checkbox" required><span>I understand this remains a private draft until a separate publish review shows audience, license, identity mode, and withdrawal limits.</span></label><button class="hapa-button primary" type="submit">Save private draft</button></fieldset>
+          </form>
+          <aside class="hapa-panel" aria-labelledby="review-studio-title"><p class="micro-label">Governance gate</p><h3 id="review-studio-title">Evidence Review Studio</h3><ol class="gate-list"><li><strong>Origin</strong><span>Contributor authors a scoped proposal.</span></li><li><strong>Verification</strong><span>Independent evidence and authority are recorded.</span></li><li><strong>Settlement</strong><span>A curator decision appends; history is not rewritten.</span></li></ol><div class="collection-state"><span class="state-symbol" aria-hidden="true">◇</span><div><strong>Unauthorized</strong><p>Review actions require a session and declared review scope.</p></div></div></aside>
+        </div>
+      </section>
+
+      <section class="view" id="sources" data-view="sources" aria-labelledby="sources-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Sources</p><h2 id="sources-title">Inspectable evidence registry</h2><p class="lede">Source, license, modification status, scope, and evidence gaps travel with every claim.</p></div></div>
+        <div class="split-grid"><section class="hapa-panel" aria-labelledby="registry-title"><div class="panel-heading"><div><p class="micro-label">Registry</p><h3 id="registry-title">Card source anchors</h3></div><span class="count-chip" id="source-count">— loaded</span></div><div class="collection-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Awaiting session</strong><p>Source records will be summarized from authorized Card responses.</p></div></div></section><aside class="hapa-panel"><p class="micro-label">Evidence rule</p><h3>Absence is not equivalence</h3><p>A missing compact lexical equivalent never proves that a meaning cannot be expressed through construction, gesture, prosody, discourse, or context.</p><a class="text-link" href="/docs/SOURCE_REVIEW.md">Read source review <span aria-hidden="true">→</span></a></aside></div>
+      </section>
+
+      <section class="view" id="sync" data-view="sync" aria-labelledby="sync-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Sources / Sync / Recovery</p><h2 id="sync-title">Custody before convergence</h2><p class="lede">Local intent is not publication. Only a verifiable feed acknowledgement may report synced.</p></div><span class="status-badge" id="sync-summary"><span aria-hidden="true">◌</span> Checking</span></div>
+        <div class="split-grid"><section class="hapa-panel" aria-labelledby="replica-title"><p class="micro-label">Replica state</p><h3 id="replica-title">Local and shared history</h3><dl class="status-list"><div><dt>Private learner ledger</dt><dd id="private-ledger-state"><span aria-hidden="true">◌</span> Loading</dd></div><div><dt>Public outbox</dt><dd id="outbox-state"><span aria-hidden="true">◌</span> Loading</dd></div><div><dt>Hypercore acknowledgement</dt><dd id="hypercore-state"><span aria-hidden="true">◌</span> Loading</dd></div></dl><div class="button-row"><button class="hapa-button primary" type="button" data-endpoint="/v1/sync" disabled>Sync selected bundles</button><button class="hapa-button secondary" type="button" data-endpoint="/v1/recovery/verify" disabled>Verify recovery</button></div></section><aside class="hapa-panel" aria-labelledby="state-key-title"><p class="micro-label">Truth-safe status</p><h3 id="state-key-title">Operational state key</h3><ul class="state-key"><li><span aria-hidden="true">◌</span><strong>Loading</strong> — work is in progress</li><li><span aria-hidden="true">○</span><strong>Empty</strong> — no records returned</li><li><span aria-hidden="true">◇</span><strong>Offline</strong> — network path paused</li><li><span aria-hidden="true">◐</span><strong>Partial</strong> — usable data has known gaps</li><li><span aria-hidden="true">!</span><strong>Conflict</strong> — competing revisions need review</li><li><span aria-hidden="true">×</span><strong>Unauthorized</strong> — session authority is absent</li><li><span aria-hidden="true">↻</span><strong>Retry</strong> — recovery action is available</li></ul></aside></div>
+      </section>
+
+      <section class="view" id="privacy" data-view="privacy" aria-labelledby="privacy-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Privacy</p><h2 id="privacy-title">Your struggle is not public content</h2><p class="lede">Attempts, recordings, hesitation, mastery, and notes remain local and private by default.</p></div><span class="status-badge success"><span aria-hidden="true">◆</span> Deny by default</span></div>
+        <div class="policy-grid"><article class="hapa-panel"><p class="micro-label">Private by default</p><h3>Learner evidence</h3><p>Raw attempts, transcripts, media, confidence, and review schedules do not enter public feeds or exports.</p></article><article class="hapa-panel"><p class="micro-label">Explicit boundary</p><h3>Contributions</h3><p>A public contribution is a new minimized object with audience, license, attribution, consent, and withdrawal limits shown first.</p></article><article class="hapa-panel"><p class="micro-label">Honest withdrawal</p><h3>Append-only custody</h3><p>Published knowledge can be retracted or tombstoned; previously replicated bytes may remain with prior peers.</p></article></div>
+        <section class="hapa-panel consent-console" aria-labelledby="consent-console-title"><div class="panel-heading"><div><p class="micro-label">Independent controls</p><h3 id="consent-console-title">Optional consent</h3></div><span class="status-badge success"><span aria-hidden="true">◆</span> Default deny</span></div><div class="consent-row"><div><strong>Voice capture</strong><p id="voice-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-voice" type="button" data-consent-purpose="voice_capture" disabled>Revoke voice consent</button></div><div class="consent-row"><div><strong>Peer sync</strong><p id="sync-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-sync" type="button" data-consent-purpose="peer_sync" disabled>Revoke sync consent</button></div><p class="operator-note">Each revocation creates its own private append-only event. One choice never changes the other.</p></section>
+        <a class="hapa-button secondary" href="/docs/PRIVACY.md">Open full privacy contract</a>
+      </section>
+
+      <section class="view" id="docs" data-view="docs" aria-labelledby="docs-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Docs</p><h2 id="docs-title">Protocol and product references</h2><p class="lede">Human-readable contracts mirror the same truth boundaries exposed by the service.</p></div></div>
+        <div class="docs-grid"><a class="doc-card hapa-card" data-card-type="protocol" data-granularity="mini" href="/docs/PRODUCT_REQUIREMENTS.md"><span class="micro-label">Product</span><strong>Canonical requirements</strong><span>Meaning Cards, learning loop, spaces, and release gates.</span></a><a class="doc-card hapa-card" data-card-type="node" data-granularity="mini" href="/docs/ARCHITECTURE.md"><span class="micro-label">System</span><strong>Architecture</strong><span>Core, event ledger, browser security, and sync custody.</span></a><a class="doc-card hapa-card" data-card-type="resource" data-granularity="mini" href="/docs/PRIVACY.md"><span class="micro-label">Policy</span><strong>Privacy</strong><span>Private learning, consent, export, and withdrawal limits.</span></a><a class="doc-card hapa-card" data-card-type="danger" data-granularity="mini" href="/docs/THREAT_AND_ASSUMPTION_REGISTER.md"><span class="micro-label">Release gate</span><strong>Threat register</strong><span>Controls, assumptions, and stop-ship conditions.</span></a></div>
+      </section>
+
+      <section class="view" id="settings" data-view="settings" aria-labelledby="settings-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Settings</p><h2 id="settings-title">Interface and local runtime</h2><p class="lede">The shell follows system contrast and motion preferences without persisting credentials or private state in browser storage.</p></div></div>
+        <div class="split-grid"><section class="hapa-panel"><p class="micro-label">Accessibility</p><h3>System preferences honored</h3><ul class="plain-list"><li>Reduced motion freezes decorative loops and scan sweeps.</li><li>Forced colors preserve focus, boundaries, and written status.</li><li>Keyboard focus remains visible across every control.</li></ul></section><section class="hapa-panel"><p class="micro-label">Session custody</p><h3>No browser token storage</h3><p>The one-time fragment bootstrap is exchanged for an HttpOnly same-origin session. CSRF authority remains only in memory for the current page.</p><button class="hapa-button secondary" id="reconnect-button" type="button">Reconnect session</button></section></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="assertive" aria-atomic="true"></div>
+</body>
+</html>

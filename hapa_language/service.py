@@ -44,6 +44,8 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/sources", "protected", False, "available"),
     ("GET", "/v1/graph/{card}", "protected", False, "available"),
     ("GET", "/v1/profile", "protected", False, "available"),
+    ("POST", "/v1/profile/onboarding", "protected", True, "available"),
+    ("POST", "/v1/profile/consent", "protected", True, "available"),
     ("GET", "/v1/progress", "protected", False, "available"),
     ("POST", "/v1/lessons/start", "protected", True, "available"),
     ("POST", "/v1/lessons/step", "protected", True, "available"),
@@ -553,17 +555,179 @@ class HapaLanguageService:
             "state": copy.deepcopy(dict(state)),
         }
 
+    @staticmethod
+    def _profile_id(learner_id: str) -> str:
+        return "profile:" + learner_id
+
+    @staticmethod
+    def _default_consents(learner_id: str) -> Dict[str, Dict[str, Any]]:
+        return {
+            purpose: {
+                "learner_id": learner_id,
+                "purpose": purpose,
+                "allowed": False,
+                "status": "not_granted",
+                "capability": "unavailable",
+                "decided_at": None,
+                "revoked_at": None,
+            }
+            for purpose in ("voice_capture", "peer_sync")
+        }
+
     def profile(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")
-        return {
-            "ok": True,
-            "profile": {
+        row = self.storage.projection("private", self._profile_id(learner))
+        if row is None:
+            profile: Dict[str, Any] = {
                 "learner_id": learner,
+                "onboarding_complete": False,
+                "known_languages": [],
+                "goals": [],
+                "privacy_defaults": {
+                    "learner_data": "private_local",
+                    "raw_attempt_export": "never",
+                    "public_contributions": "separate_explicit_consent",
+                },
+                "preferences": {
+                    "voice": "not_now",
+                    "sync": "local_only",
+                },
                 "custody": "local_private",
                 "export_class": "never",
-                "status": "local",
-            },
+                "status": "empty",
+            }
+        else:
+            profile = copy.deepcopy(dict(row.get("state", {})))
+        consents = self._default_consents(learner)
+        for consent in self._latest_states("profile_consent"):
+            purpose = consent.get("purpose")
+            if consent.get("learner_id") == learner and purpose in consents:
+                consents[str(purpose)] = copy.deepcopy(consent)
+        profile["consents"] = consents
+        return {"ok": True, "profile": profile}
+
+    @staticmethod
+    def _profile_values(value: Any, field: str, *, maximum: int) -> List[str]:
+        if not isinstance(value, list) or not value or len(value) > maximum:
+            raise ServiceError(
+                "invalid_request",
+                "%s must be a non-empty list with at most %d values" % (field, maximum),
+                400,
+            )
+        result: List[str] = []
+        seen = set()
+        for item in value:
+            if not isinstance(item, str) or not item.strip() or len(item.strip()) > 80:
+                raise ServiceError("invalid_request", "%s contains an invalid value" % field, 400)
+            normalized = item.strip()
+            key = normalized.casefold()
+            if key in seen:
+                raise ServiceError("invalid_request", "%s must not repeat values" % field, 400)
+            seen.add(key)
+            result.append(normalized)
+        return result
+
+    def profile_onboard(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed_fields = {
+            "learner_id", "known_languages", "goals", "privacy_acknowledged",
+            "voice_preference", "sync_preference",
         }
+        if set(command) - allowed_fields:
+            raise ServiceError("invalid_request", "onboarding request contains unknown fields", 400)
+        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        replay = self._replay("profile.onboarded", idempotency_key, command)
+        if replay is not None:
+            replay["profile"] = replay.pop("state")
+            replay["profile"]["consents"] = self.profile(learner)["profile"]["consents"]
+            return replay
+        if self.storage.projection("private", self._profile_id(learner)) is not None:
+            raise ServiceError("profile_exists", "onboarding is already complete", 409)
+        languages = self._profile_values(command.get("known_languages"), "known_languages", maximum=12)
+        goals = self._profile_values(command.get("goals"), "goals", maximum=8)
+        supported_goals = {
+            "notice_meaning_differences", "conversation", "reading_writing",
+            "heritage_reconnection", "travel_daily_life", "teaching_research",
+        }
+        if any(goal not in supported_goals for goal in goals):
+            raise ServiceError("invalid_request", "goals contains an unsupported value", 400)
+        if command.get("privacy_acknowledged") is not True:
+            raise ServiceError("privacy_acknowledgement_required", "private defaults must be acknowledged", 400)
+        voice = command.get("voice_preference", "not_now")
+        sync = command.get("sync_preference", "local_only")
+        if voice not in {"not_now", "ask_if_available"}:
+            raise ServiceError("invalid_request", "voice_preference is unsupported", 400)
+        if sync not in {"local_only", "ask_if_available"}:
+            raise ServiceError("invalid_request", "sync_preference is unsupported", 400)
+        now = utc_now()
+        profile = {
+            "learner_id": learner,
+            "onboarding_complete": True,
+            "known_languages": languages,
+            "goals": goals,
+            "privacy_defaults": {
+                "learner_data": "private_local",
+                "raw_attempt_export": "never",
+                "public_contributions": "separate_explicit_consent",
+            },
+            "privacy_acknowledgement": {
+                "acknowledged": True,
+                "policy_version": "hapa.language.private-defaults.v1",
+                "recorded_at": now,
+            },
+            "preferences": {"voice": voice, "sync": sync},
+            "custody": "local_private",
+            "export_class": "never",
+            "status": "ready",
+            "created_at": now,
+            "updated_at": now,
+        }
+        result = self._mutate(
+            "profile.onboarded", idempotency_key, self._profile_id(learner),
+            "learner_profile", profile, actor_id=learner, idempotency_payload=command,
+        )
+        result["profile"] = result.pop("state")
+        result["profile"]["consents"] = self._default_consents(learner)
+        return result
+
+    def profile_consent(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        if set(command) - {"learner_id", "purpose", "allowed"}:
+            raise ServiceError("invalid_request", "consent request contains unknown fields", 400)
+        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        if self.storage.projection("private", self._profile_id(learner)) is None:
+            raise ServiceError("profile_required", "complete onboarding before changing consent", 409)
+        purpose = self._text(command.get("purpose"), "purpose")
+        if purpose not in {"voice_capture", "peer_sync"}:
+            raise ServiceError("invalid_request", "consent purpose is unsupported", 400)
+        allowed = command.get("allowed")
+        if not isinstance(allowed, bool):
+            raise ServiceError("invalid_request", "allowed must be boolean", 400)
+        if allowed:
+            raise ServiceError(
+                "capability_unavailable",
+                "%s consent cannot be granted while the capability is unavailable" % purpose,
+                409,
+            )
+        now = utc_now()
+        consent = {
+            "learner_id": learner,
+            "purpose": purpose,
+            "allowed": False,
+            "status": "revoked",
+            "capability": "unavailable",
+            "decided_at": now,
+            "revoked_at": now,
+        }
+        result = self._mutate(
+            "profile.consent_revoked", idempotency_key,
+            "consent:%s:%s" % (learner, purpose), "profile_consent", consent,
+            actor_id=learner, idempotency_payload=command,
+        )
+        result["consent"] = result.pop("state")
+        return result
 
     def progress(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")

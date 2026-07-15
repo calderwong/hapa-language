@@ -420,6 +420,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 self._write_json(200, service.verify_jsonld_import(command))
                 return
             mutation_paths = {
+                "/v1/profile/onboarding",
+                "/v1/profile/consent",
                 "/v1/lessons/start", "/v1/lesson/start",
                 "/v1/lessons/step", "/v1/lesson/step",
                 "/v1/lessons/complete", "/v1/lesson/complete",
@@ -432,7 +434,11 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 self._write_error("method_not_allowed", "method is not allowed", 405)
                 return
             key = self._idempotency_key()
-            if path in {"/v1/lessons/start", "/v1/lesson/start"}:
+            if path == "/v1/profile/onboarding":
+                result = service.profile_onboard(command, key)
+            elif path == "/v1/profile/consent":
+                result = service.profile_consent(command, key)
+            elif path in {"/v1/lessons/start", "/v1/lesson/start"}:
                 result = service.lesson_start(command, key)
             elif path in {"/v1/lessons/step", "/v1/lesson/step"}:
                 result = service.lesson_step(command, key)
