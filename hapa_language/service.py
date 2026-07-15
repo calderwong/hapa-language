@@ -19,7 +19,7 @@ import tempfile
 import threading
 import unicodedata
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
@@ -52,6 +52,14 @@ from .domain import (
     validate_transfer_hypothesis,
 )
 from .domain.trajectories import TRANSFER_HYPOTHESIS_SCHEMA, TRANSFER_TRUTH_STATUS
+from .domain.governance import (
+    append_review_action,
+    build_curated_view,
+    make_review_target,
+    open_review_case,
+    project_review_case,
+    validate_review_case,
+)
 from .domain.learning import (
     CORE_MASTERY_DIMENSIONS,
     CREDIT_ELIGIBLE_ATTESTATION_SOURCES,
@@ -67,6 +75,7 @@ from .events import (
     utc_now,
 )
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
+from .mutation_lock import CrossProcessMutationLock, MutationLockError
 from .storage import Storage, StorageError, scan_public_payload
 from .sync_runtime import AUTO_ADAPTER, PeerSyncRuntime, SyncRuntimeError
 
@@ -92,6 +101,38 @@ LEARNING_WITHDRAWAL_OBJECT_TYPE = "aggregate_research_withdrawal"
 LESSON_REVISION_OBJECT_TYPE = "lesson_revision"
 LEARNING_AGGREGATE_FEED = "hapa.language.aggregate-research.local"
 LEARNING_MINIMUM_COHORT = 5
+GOVERNANCE_SCOPE_LIST_FIELDS = (
+    "languages",
+    "regions",
+    "communities",
+    "age_groups",
+    "registers",
+    "interaction_contexts",
+    "media",
+)
+GOVERNANCE_REVIEW_DOMAINS = frozenset(
+    {"linguistic_cultural", "pedagogical_effectiveness", "rights_provenance"}
+)
+GOVERNANCE_ATTESTATION_DOMAIN = "linguistic_cultural"
+GOVERNANCE_TEACHING_ACCEPTANCE_DOMAIN = "linguistic_cultural"
+GOVERNANCE_EVENT_STATE_SCHEMA = "hapa.language.review-case-event-state.v1"
+GOVERNANCE_CONFLICT_CODES = frozenset(
+    {
+        "idempotency_conflict",
+        "stale_review_case",
+        "terminal_review_case",
+        "origin_action_forbidden",
+        "retraction_actor",
+        "resolver_conflict",
+        "unknown_resolution",
+        "resolution_scope",
+        "contribution_promotion_forbidden",
+        "uncommitted_claim",
+        "settler_history_conflict",
+        "unresolved_review_decision",
+        "review_domain_action_mismatch",
+    }
+)
 LEARNER_EVENT_FIELDS = (
     "schema_version",
     "event_id",
@@ -146,6 +187,10 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/contributions", "protected", False, "available"),
     ("POST", "/v1/contributions/propose", "protected", True, "available"),
     ("POST", "/v1/contributions/review", "protected", True, "available"),
+    ("GET", "/v1/governance/review-cases", "protected", False, "available"),
+    ("POST", "/v1/governance/review-cases/open", "protected", True, "available"),
+    ("POST", "/v1/governance/review-cases/actions", "protected", True, "available"),
+    ("POST", "/v1/governance/curated-views/project", "protected", False, "available"),
     ("GET", "/v1/events/verify", "protected", False, "available"),
     ("GET", "/v1/interchange/export", "protected", False, "available"),
     ("POST", "/v1/interchange/import/verify", "protected", False, "available"),
@@ -280,6 +325,7 @@ class HapaLanguageService:
         self._summaries: List[Dict[str, Any]] = []
         self._aliases: Dict[str, str] = {}
         self._mutation_lock = threading.RLock()
+        self._process_mutation_lock_path = self.state_root / ".mutation.lock"
         self._load_content()
 
     @staticmethod
@@ -527,6 +573,18 @@ class HapaLanguageService:
                     "coded_receipt_route": "/v1/practice",
                 },
                 "contributions": {"auth": "protected", "status": "available_proposal_only"},
+                "governance": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_local_private",
+                    "authority": "declared_not_verified",
+                    "custody": "local_private_never_export",
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "available",
+                    },
+                },
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
                 "publication": {
                     "auth": "protected",
@@ -672,6 +730,25 @@ class HapaLanguageService:
                 )
         return [states[key] for key in sorted(states)]
 
+    @contextmanager
+    def _mutation_operation_lock(self) -> Iterator[None]:
+        """Serialize one read/version-check/append mutation across processes."""
+
+        timeout_seconds = max(0.001, self.storage.busy_timeout_ms / 1000.0)
+        with self._mutation_lock:
+            try:
+                with CrossProcessMutationLock(
+                    self._process_mutation_lock_path,
+                    timeout_seconds=timeout_seconds,
+                ):
+                    yield
+            except MutationLockError as exc:
+                raise ServiceError(
+                    "mutation_lock_unavailable",
+                    "local mutation lock is unavailable",
+                    503,
+                ) from exc
+
     def _mutate(
         self,
         operation: str,
@@ -683,6 +760,7 @@ class HapaLanguageService:
         actor_id: str = "local-user",
         idempotency_payload: Optional[Mapping[str, Any]] = None,
         expected_object_version: Optional[int] = None,
+        _operation_lock_held: bool = False,
     ) -> Dict[str, Any]:
         key = self._validated_idempotency_key(idempotency_key)
         event_id = "urn:hapa:language:event:" + str(
@@ -696,7 +774,12 @@ class HapaLanguageService:
             json.dumps(stable_state, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
         )
         feed_id = "hapa.language.private.local"
-        with self._mutation_lock:
+        operation_lock = (
+            nullcontext()
+            if _operation_lock_held
+            else self._mutation_operation_lock()
+        )
+        with operation_lock:
             events = self.storage.events("private")
             existing = next((item for item in events if item.get("event_id") == event_id), None)
             if existing is not None:
@@ -2062,7 +2145,7 @@ class HapaLanguageService:
             dict(request), ensure_ascii=False, allow_nan=False,
             separators=(",", ":"), sort_keys=True,
         ))
-        with self._mutation_lock:
+        with self._mutation_operation_lock():
             events = self.storage.events("public")
             existing = next((item for item in events if item.get("event_id") == event_id), None)
             if existing is not None:
@@ -3590,6 +3673,932 @@ class HapaLanguageService:
             },
         }
 
+    @staticmethod
+    def _raise_governance_contract(
+        exc: ContractError, *, stored: bool = False
+    ) -> None:
+        if stored:
+            raise ServiceError(
+                "governance_history_invalid",
+                "stored evidence-review history is invalid",
+                500,
+            ) from exc
+        status = 409 if exc.code in GOVERNANCE_CONFLICT_CODES else 400
+        raise ServiceError(exc.code, exc.message, status) from exc
+
+    @staticmethod
+    def _governance_compact_summary(
+        projection: Mapping[str, Any], last_action_id: str
+    ) -> Dict[str, Any]:
+        return {
+            "status": projection["status"],
+            "terminal": projection["terminal"],
+            "teaching_accepted": projection["teaching_accepted"],
+            "serving_excluded": projection["serving_excluded"],
+            "unresolved_decision_count": len(projection["unresolved_decisions"]),
+            "last_action_id": last_action_id,
+        }
+
+    @staticmethod
+    def _governance_header_state(review_case: Mapping[str, Any]) -> Dict[str, Any]:
+        return {
+            "schema_version": GOVERNANCE_EVENT_STATE_SCHEMA,
+            "record_kind": "review_case_header",
+            "review_case": copy.deepcopy(dict(review_case)),
+        }
+
+    @classmethod
+    def _governance_action_state(
+        cls,
+        action: Mapping[str, Any],
+        projection: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        action_id = str(action["action_id"])
+        return {
+            "schema_version": GOVERNANCE_EVENT_STATE_SCHEMA,
+            "record_kind": "review_action_append",
+            "review_case_id": action["review_case_id"],
+            "last_action": copy.deepcopy(dict(action)),
+            "summary": cls._governance_compact_summary(projection, action_id),
+        }
+
+    def _governance_event_groups(self) -> Dict[str, List[Mapping[str, Any]]]:
+        groups: Dict[str, List[Mapping[str, Any]]] = {}
+        for event in self.storage.events("private"):
+            projection = event.get("payload", {}).get("projection", {})
+            if projection.get("object_type") != "review_case":
+                continue
+            review_case_id = projection.get("object_id")
+            if not isinstance(review_case_id, str) or not review_case_id:
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review event has no case identity",
+                    500,
+                )
+            groups.setdefault(review_case_id, []).append(event)
+        for review_case_id, events in groups.items():
+            versions = []
+            seen_versions = set()
+            for event in events:
+                version = event.get("aggregate_version")
+                if (
+                    isinstance(version, bool)
+                    or not isinstance(version, int)
+                    or version < 1
+                    or version in seen_versions
+                ):
+                    raise ServiceError(
+                        "governance_history_invalid",
+                        "stored evidence-review event versions are invalid",
+                        500,
+                    )
+                versions.append(version)
+                seen_versions.add(version)
+            events.sort(key=lambda event: int(event["aggregate_version"]))
+            if sorted(versions) != list(range(1, len(events) + 1)):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review event versions are not contiguous",
+                    500,
+                )
+        return groups
+
+    def _governance_rebuild_events(
+        self,
+        review_case_id: str,
+        events: List[Mapping[str, Any]],
+        *,
+        through_version: Optional[int] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        if not events:
+            raise ServiceError("review_case_not_found", "review case was not found", 404)
+        maximum = len(events) if through_version is None else through_version
+        if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
+            raise ServiceError(
+                "governance_history_invalid",
+                "evidence-review replay version is invalid",
+                500,
+            )
+        if maximum > len(events):
+            raise ServiceError(
+                "governance_history_invalid",
+                "evidence-review replay version is absent",
+                500,
+            )
+        selected = events[:maximum]
+        review_case: Optional[Dict[str, Any]] = None
+        final_summary: Optional[Mapping[str, Any]] = None
+        for expected_version, event in enumerate(selected, start=1):
+            projection = event.get("payload", {}).get("projection", {})
+            state = projection.get("state")
+            if (
+                event.get("aggregate_id") != review_case_id
+                or event.get("aggregate_version") != expected_version
+                or projection.get("object_id") != review_case_id
+                or projection.get("version") != expected_version
+                or not isinstance(state, Mapping)
+                or state.get("version") != expected_version
+                or state.get("schema_version") != GOVERNANCE_EVENT_STATE_SCHEMA
+            ):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review event sequence is invalid",
+                    500,
+                )
+            if expected_version == 1:
+                if (
+                    event.get("event_type") != "governance.review_case_opened"
+                    or set(state)
+                    != {"schema_version", "record_kind", "review_case", "version"}
+                    or state.get("record_kind") != "review_case_header"
+                    or not isinstance(state.get("review_case"), Mapping)
+                ):
+                    raise ServiceError(
+                        "governance_history_invalid",
+                        "stored evidence-review header is invalid",
+                        500,
+                    )
+                review_case = copy.deepcopy(dict(state["review_case"]))
+                if review_case.get("review_case_id") != review_case_id or review_case.get("actions") != []:
+                    raise ServiceError(
+                        "governance_history_invalid",
+                        "stored evidence-review header is not an empty exact case",
+                        500,
+                    )
+                continue
+            if (
+                event.get("event_type") != "governance.review_action_appended"
+                or set(state)
+                != {
+                    "schema_version",
+                    "record_kind",
+                    "review_case_id",
+                    "last_action",
+                    "summary",
+                    "version",
+                }
+                or state.get("record_kind") != "review_action_append"
+                or state.get("review_case_id") != review_case_id
+                or not isinstance(state.get("last_action"), Mapping)
+                or not isinstance(state.get("summary"), Mapping)
+            ):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review action event is invalid",
+                    500,
+                )
+            assert review_case is not None
+            action = copy.deepcopy(dict(state["last_action"]))
+            if state["summary"].get("last_action_id") != action.get("action_id"):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review action summary is invalid",
+                    500,
+                )
+            self._validate_governance_action_lane(action, stored=True)
+            review_case["actions"].append(action)
+            final_summary = state["summary"]
+        assert review_case is not None
+        try:
+            normalized = validate_review_case(review_case)
+            projection = project_review_case(normalized)
+        except ContractError as exc:
+            self._raise_governance_contract(exc, stored=True)
+            raise AssertionError("unreachable")
+        if final_summary is not None:
+            expected_summary = self._governance_compact_summary(
+                projection, normalized["actions"][-1]["action_id"]
+            )
+            if dict(final_summary) != expected_summary:
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review projection summary is invalid",
+                    500,
+                )
+        return normalized, maximum
+
+    def _governance_case_at_version(
+        self, review_case_id: str, version: Optional[int] = None
+    ) -> Tuple[Dict[str, Any], int]:
+        events = self._governance_event_groups().get(review_case_id)
+        if events is None:
+            raise ServiceError("review_case_not_found", "review case was not found", 404)
+        return self._governance_rebuild_events(
+            review_case_id, events, through_version=version
+        )
+
+    def _governance_case_payload(
+        self,
+        review_case: Mapping[str, Any],
+        version: int,
+        *,
+        receipt: Optional[Mapping[str, Any]] = None,
+        action_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        try:
+            review_case = validate_review_case(review_case)
+        except ContractError as exc:
+            self._raise_governance_contract(exc, stored=True)
+            raise AssertionError("unreachable")
+        try:
+            projection = project_review_case(review_case)
+        except ContractError as exc:
+            self._raise_governance_contract(exc, stored=True)
+            raise AssertionError("unreachable")
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "review_case": review_case,
+            "projection": projection,
+            "resume": {
+                "expected_version": version,
+                "previous_action_id": (
+                    review_case["actions"][-1]["action_id"]
+                    if review_case["actions"]
+                    else None
+                ),
+                "terminal": projection["terminal"],
+            },
+        }
+        if receipt is not None:
+            payload["receipt"] = copy.deepcopy(dict(receipt))
+        if action_key is not None:
+            action = next(
+                (
+                    row
+                    for row in review_case["actions"]
+                    if row["idempotency_key"] == action_key
+                ),
+                None,
+            )
+            if action is None:
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review history is missing its appended action",
+                    500,
+                )
+            payload["action"] = copy.deepcopy(action)
+        return payload
+
+    def _governance_claim(
+        self, target_id: str, target_version: str
+    ) -> Tuple[str, Dict[str, Any]]:
+        for code, claim_set in self._claims.items():
+            for claim in claim_set["claims"]:
+                identity = claim["identity"]
+                if identity["global_id"] != target_id:
+                    continue
+                if identity["version"] != target_version:
+                    raise ServiceError(
+                        "target_version_mismatch",
+                        "claim target version does not match committed content",
+                        409,
+                    )
+                return code, copy.deepcopy(claim)
+        raise ServiceError("claim_not_found", "claim target was not found", 404)
+
+    @staticmethod
+    def _governance_contribution_scope(value: Any) -> Dict[str, Any]:
+        if value is None:
+            raw: Mapping[str, Any] = {}
+        elif isinstance(value, Mapping):
+            raw = value
+        else:
+            raise ServiceError(
+                "invalid_contribution_scope",
+                "stored contribution scope is invalid",
+                409,
+            )
+        allowed = set(GOVERNANCE_SCOPE_LIST_FIELDS) | {"time"}
+        if set(raw) - allowed:
+            raise ServiceError(
+                "invalid_contribution_scope",
+                "stored contribution scope has unsupported fields",
+                409,
+            )
+        scope: Dict[str, Any] = {
+            field: copy.deepcopy(raw.get(field, []))
+            for field in GOVERNANCE_SCOPE_LIST_FIELDS
+        }
+        scope["time"] = copy.deepcopy(raw.get("time", {}))
+        return scope
+
+    def _governance_evidence_registry(self) -> Dict[str, Dict[str, Any]]:
+        registry: Dict[str, Dict[str, Any]] = {}
+        for source_id, source in self._sources.items():
+            identity = source.get("identity", {})
+            native_id = str(identity.get("native_id", ""))
+            source_refs = {
+                source_id,
+                "source:" + native_id,
+                "source:" + str(source.get("slug_id", native_id)),
+            }
+            for reference in source_refs:
+                registry[reference] = {
+                    "kind": "source",
+                    "source_id": source_id,
+                    "review_domains": frozenset({"linguistic_cultural"}),
+                }
+            if source.get("license") and source.get("permitted_use"):
+                for reference in {
+                    "license:" + native_id,
+                    "rights:" + native_id,
+                    "hapa://hapa.language/license/" + native_id,
+                    "hapa://hapa.language/rights/" + native_id,
+                }:
+                    registry[reference] = {
+                        "kind": "rights",
+                        "source_id": source_id,
+                        "review_domains": frozenset(
+                            {"linguistic_cultural", "rights_provenance"}
+                        ),
+                    }
+        for claim_set in self._claims.values():
+            for claim in claim_set["claims"]:
+                claim_id = str(claim["identity"]["global_id"])
+                registry["evidence:" + claim_id] = {
+                    "kind": "claim",
+                    "source_id": None,
+                    "review_domains": frozenset({"linguistic_cultural"}),
+                }
+        latest_public: Dict[str, Mapping[str, Any]] = {}
+        ambiguous_public = set()
+        for event in self.storage.events("public"):
+            projection = event.get("payload", {}).get("projection", {})
+            if projection.get("object_type") not in {
+                LEARNING_AGGREGATE_OBJECT_TYPE,
+                LESSON_REVISION_OBJECT_TYPE,
+            }:
+                continue
+            object_id = projection.get("object_id")
+            version = projection.get("version")
+            if (
+                not isinstance(object_id, str)
+                or not object_id
+                or isinstance(version, bool)
+                or not isinstance(version, int)
+                or version < 1
+                or event.get("aggregate_id") != object_id
+                or event.get("aggregate_type") != projection.get("object_type")
+                or event.get("aggregate_version") != version
+            ):
+                continue
+            prior = latest_public.get(object_id)
+            if prior is None:
+                latest_public[object_id] = event
+                continue
+            prior_version = prior.get("payload", {}).get("projection", {}).get(
+                "version"
+            )
+            if version == prior_version:
+                ambiguous_public.add(object_id)
+            elif isinstance(prior_version, int) and version > prior_version:
+                latest_public[object_id] = event
+        for object_id, event in latest_public.items():
+            if object_id in ambiguous_public:
+                continue
+            projection = event["payload"]["projection"]
+            object_type = projection["object_type"]
+            state = projection.get("state")
+            row = self.storage.projection("public", object_id)
+            if (
+                not isinstance(state, Mapping)
+                or row is None
+                or row.get("object_type") != object_type
+                or row.get("object_version") != projection["version"]
+                or row.get("source_event_id") != event.get("event_id")
+                or row.get("state") != state
+            ):
+                continue
+            eligible = False
+            if object_type == LEARNING_AGGREGATE_OBJECT_TYPE:
+                eligible = self._aggregate_is_current(state)
+            elif object_type == LESSON_REVISION_OBJECT_TYPE:
+                aggregate_id = state.get("aggregate_id")
+                aggregate = (
+                    self.storage.projection("public", aggregate_id)
+                    if isinstance(aggregate_id, str)
+                    else None
+                )
+                eligible = bool(
+                    state.get("status") == "reviewed_accepted"
+                    and state.get("accepted_for_later_learners") is True
+                    and aggregate is not None
+                    and aggregate.get("object_type")
+                    == LEARNING_AGGREGATE_OBJECT_TYPE
+                    and state.get("aggregate_version")
+                    == aggregate.get("object_version")
+                    and self._aggregate_is_current(aggregate.get("state", {}))
+                )
+            if not eligible:
+                continue
+            for value in (event.get("event_id"), event.get("aggregate_id")):
+                if isinstance(value, str) and value:
+                    registry["evidence:" + value] = {
+                        "kind": "pedagogical",
+                        "source_id": None,
+                        "review_domains": frozenset(
+                            {"pedagogical_effectiveness"}
+                        ),
+                    }
+        return registry
+
+    def _governance_evidence_inventory(self) -> List[Dict[str, Any]]:
+        rows = []
+        for source_id, source in sorted(self._sources.items()):
+            native_id = str(source["identity"]["native_id"])
+            rights_recorded = bool(
+                source.get("license") and source.get("permitted_use")
+            )
+            rows.append(
+                {
+                    "source_id": source_id,
+                    "license_marker": "license:" + native_id,
+                    "rights_recorded": rights_recorded,
+                    "review_domains": (
+                        ["linguistic_cultural", "rights_provenance"]
+                        if rights_recorded
+                        else ["linguistic_cultural"]
+                    ),
+                }
+            )
+        return rows
+
+    @staticmethod
+    def _governance_review_domain(actor: Any) -> str:
+        authority = actor.get("declared_authority") if isinstance(actor, Mapping) else None
+        review_domain = (
+            authority.get("review_domain") if isinstance(authority, Mapping) else None
+        )
+        if review_domain not in GOVERNANCE_REVIEW_DOMAINS:
+            raise ServiceError(
+                "invalid_review_domain",
+                "review_domain must use a supported governance evidence lane",
+                400,
+            )
+        return str(review_domain)
+
+    def _validate_governance_action_lane(
+        self, action: Mapping[str, Any], *, stored: bool = False
+    ) -> str:
+        try:
+            review_domain = self._governance_review_domain(action.get("actor"))
+        except ServiceError as exc:
+            if stored:
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review action has an invalid adapter evidence lane",
+                    500,
+                ) from exc
+            raise
+        action_name = action.get("action")
+        if (
+            action_name == "attest"
+            and review_domain != GOVERNANCE_ATTESTATION_DOMAIN
+        ) or (
+            action_name == "accept_for_teaching"
+            and review_domain != GOVERNANCE_TEACHING_ACCEPTANCE_DOMAIN
+        ):
+            if stored:
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review action violates its adapter evidence lane",
+                    500,
+                )
+            raise ServiceError(
+                "review_domain_action_mismatch",
+                (
+                    "Claim validation facets require the linguistic_cultural evidence lane"
+                    if action_name == "attest"
+                    else "teaching acceptance requires linguistic-cultural review and same-source rights evidence"
+                ),
+                409,
+            )
+        return review_domain
+
+    def _validate_governance_evidence(self, action: Mapping[str, Any]) -> None:
+        review_domain = self._validate_governance_action_lane(action)
+        action_name = action.get("action")
+        registry = self._governance_evidence_registry()
+        references = list(action.get("evidence_ids", []))
+        missing = sorted(reference for reference in references if reference not in registry)
+        if missing:
+            raise ServiceError(
+                "evidence_not_registered",
+                "review action references evidence absent from the local registry",
+                409,
+            )
+        mismatched = sorted(
+            reference
+            for reference in references
+            if review_domain not in registry[reference]["review_domains"]
+        )
+        if mismatched:
+            raise ServiceError(
+                "evidence_review_domain_mismatch",
+                "review evidence is not eligible for the declared review_domain",
+                409,
+            )
+        known_claim_ids = {
+            claim["identity"]["global_id"]
+            for claim_set in self._claims.values()
+            for claim in claim_set["claims"]
+        }
+        competing = set(action.get("dissent", {}).get("competing_claim_ids", []))
+        if competing - known_claim_ids:
+            raise ServiceError(
+                "related_claim_not_registered",
+                "challenge references a Claim absent from committed content",
+                409,
+            )
+        if action_name != "accept_for_teaching":
+            return
+        evidence_sources = {
+            registry[reference]["source_id"]
+            for reference in references
+            if registry[reference]["kind"] == "source"
+        }
+        rights_sources = {
+            registry[reference]["source_id"]
+            for reference in references
+            if registry[reference]["kind"] == "rights"
+        }
+        if not evidence_sources.intersection(rights_sources):
+            raise ServiceError(
+                "teaching_rights_mismatch",
+                "teaching acceptance needs a rights marker for its referenced source",
+                409,
+            )
+
+    def governance_review_cases(self) -> Dict[str, Any]:
+        rows = []
+        for review_case_id, events in self._governance_event_groups().items():
+            review_case, version = self._governance_rebuild_events(
+                review_case_id, events
+            )
+            rows.append(self._governance_case_payload(review_case, version))
+        rows.sort(key=lambda item: item["review_case"]["review_case_id"])
+        return {
+            "ok": True,
+            "count": len(rows),
+            "review_cases": rows,
+            "evidence_registry": {
+                "authority": "local_registered_references_not_truth_verification",
+                "sources": self._governance_evidence_inventory(),
+            },
+        }
+
+    def governance_dry_run(
+        self,
+        action: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        methods = {
+            "open": "governance_review_case_open",
+            "action": "governance_review_action_append",
+        }
+        if action not in methods:
+            raise ServiceError(
+                "invalid_governance_request",
+                "governance dry-run action is unsupported",
+                400,
+            )
+        key = (
+            self._validated_idempotency_key(idempotency_key)
+            if idempotency_key is not None
+            else "governance.dry-run." + uuid.uuid4().hex
+        )
+
+        def history_fingerprint(service: "HapaLanguageService") -> Dict[str, List[str]]:
+            return {
+                partition: [str(event.get("digest")) for event in service.storage.events(partition)]
+                for partition in ("private", "public")
+            }
+
+        with self._mutation_operation_lock():
+            original_before = history_fingerprint(self)
+            with tempfile.TemporaryDirectory(
+                prefix="hapa-language-governance-plan-"
+            ) as temporary:
+                clone_storage = Storage(temporary)
+                for partition in ("private", "public"):
+                    source = self.storage.connect(partition)
+                    target = clone_storage.connect(partition)
+                    try:
+                        source.backup(target)
+                        target.commit()
+                    finally:
+                        target.close()
+                        source.close()
+                clone = HapaLanguageService(
+                    data_root=self.data_root,
+                    storage=clone_storage,
+                    sync_runtime=None,
+                )
+                clone_before = history_fingerprint(clone)
+                result = getattr(clone, methods[action])(command, key)
+                clone_after = history_fingerprint(clone)
+            original_after = history_fingerprint(self)
+        if original_after != original_before:
+            raise ServiceError(
+                "dry_run_isolation_failed",
+                "dry-run could not prove that live history was unchanged",
+                500,
+            )
+        review_case = result["review_case"]
+        projection = result["projection"]
+        target = review_case["target"]
+        return {
+            "ok": True,
+            "dry_run": True,
+            "status": "validated_not_applied",
+            "operation": "governance.%s" % action,
+            "truth_state": "live_history_unchanged",
+            "plan": {
+                "target_type": "review_case",
+                "target_kind": target["kind"],
+                "privacy_class": review_case["privacy_class"],
+                "export_class": review_case["export_class"],
+                "would_append_events": {
+                    partition: len(clone_after[partition])
+                    - len(clone_before[partition])
+                    for partition in clone_before
+                },
+                "idempotent_replay": result.get("receipt", {}).get("idempotent")
+                is True,
+                "next_version": result["resume"]["expected_version"],
+                "review_status": projection["status"],
+                "terminal": projection["terminal"],
+                "teaching_accepted": projection["teaching_accepted"],
+            },
+        }
+
+    def governance_review_case_open(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        fields = {"target_kind", "target_id", "target_version", "opened_by"}
+        if not isinstance(command, Mapping) or set(command) != fields:
+            raise ServiceError(
+                "invalid_governance_request",
+                "review-case open request must contain the exact target and opener fields",
+                400,
+            )
+        replay = self._replay(
+            "governance.review_case_opened", idempotency_key, command
+        )
+        if replay is not None:
+            state = replay["state"]
+            case_header = state.get("review_case", {})
+            review_case_id = case_header.get("review_case_id")
+            version = state.get("version")
+            if not isinstance(review_case_id, str) or not isinstance(version, int):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review replay is invalid",
+                    500,
+                )
+            review_case, version = self._governance_case_at_version(
+                review_case_id, version
+            )
+            return self._governance_case_payload(
+                review_case, version, receipt=replay["receipt"]
+            )
+        target_kind = self._text(command.get("target_kind"), "target_kind")
+        target_id = self._text(command.get("target_id"), "target_id")
+        target_version = self._text(command.get("target_version"), "target_version")
+        opened_by = self._text(command.get("opened_by"), "opened_by")
+        try:
+            if target_kind == "claim":
+                code, claim = self._governance_claim(target_id, target_version)
+                target = make_review_target(
+                    kind="claim",
+                    target_id=target_id,
+                    target_version=target_version,
+                    card_id=code,
+                    origin_actor_id=claim["author"]["actor_id"],
+                    target_snapshot=claim,
+                    commit_status="committed_candidate",
+                    base_status="candidate",
+                    base_scope=claim["scope"],
+                    base_validation_facets=claim["validation_facets"],
+                    competing_claim_ids=claim["competes_with"],
+                )
+            elif target_kind == "contribution":
+                row = self.storage.projection("private", target_id)
+                if row is None or row.get("object_type") != "contribution":
+                    raise ServiceError(
+                        "contribution_not_found", "contribution target was not found", 404
+                    )
+                if str(row["object_version"]) != target_version:
+                    raise ServiceError(
+                        "target_version_mismatch",
+                        "contribution target version does not match stored content",
+                        409,
+                    )
+                contribution = copy.deepcopy(dict(row["state"]))
+                code = self._code(contribution.get("candidate_code"))
+                target = make_review_target(
+                    kind="contribution",
+                    target_id=target_id,
+                    target_version=target_version,
+                    card_id=code,
+                    origin_actor_id=self._text(
+                        contribution.get("author_id"), "author_id"
+                    ),
+                    target_snapshot=contribution,
+                    commit_status="committed_proposal",
+                    base_status=self._text(contribution.get("status"), "status"),
+                    base_scope=self._governance_contribution_scope(
+                        contribution.get("scope")
+                    ),
+                    base_validation_facets=[],
+                    competing_claim_ids=[],
+                )
+            else:
+                raise ServiceError(
+                    "invalid_target_kind", "target_kind must be claim or contribution", 400
+                )
+            review_case = open_review_case(
+                target, opened_by=opened_by, opened_at=utc_now()
+            )
+        except ContractError as exc:
+            self._raise_governance_contract(exc)
+            raise AssertionError("unreachable")
+        try:
+            result = self._mutate(
+                "governance.review_case_opened",
+                idempotency_key,
+                review_case["review_case_id"],
+                "review_case",
+                self._governance_header_state(review_case),
+                actor_id=opened_by,
+                idempotency_payload=command,
+                expected_object_version=0,
+            )
+        except ServiceError as exc:
+            if exc.code == "stale_version":
+                raise ServiceError(
+                    "review_case_exists",
+                    "the exact target version already has a review case",
+                    409,
+                ) from exc
+            raise
+        version = int(result["state"]["version"])
+        stored_case, version = self._governance_case_at_version(
+            review_case["review_case_id"], version
+        )
+        return self._governance_case_payload(
+            stored_case, version, receipt=result["receipt"]
+        )
+
+    def governance_review_action_append(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        fields = {"review_case_id", "expected_version", "action"}
+        if not isinstance(command, Mapping) or set(command) != fields:
+            raise ServiceError(
+                "invalid_governance_request",
+                "review action request must contain case, version, and action",
+                400,
+            )
+        replay = self._replay(
+            "governance.review_action_appended", idempotency_key, command
+        )
+        if replay is not None:
+            state = replay["state"]
+            review_case_id = state.get("review_case_id")
+            version = state.get("version")
+            if not isinstance(review_case_id, str) or not isinstance(version, int):
+                raise ServiceError(
+                    "governance_history_invalid",
+                    "stored evidence-review replay is invalid",
+                    500,
+                )
+            review_case, version = self._governance_case_at_version(
+                review_case_id, version
+            )
+            return self._governance_case_payload(
+                review_case,
+                version,
+                receipt=replay["receipt"],
+                action_key=idempotency_key,
+            )
+        review_case_id = self._text(command.get("review_case_id"), "review_case_id")
+        expected = command.get("expected_version")
+        if isinstance(expected, bool) or not isinstance(expected, int) or expected < 1:
+            raise ServiceError(
+                "invalid_request", "expected_version must be a positive integer", 400
+            )
+        row = self.storage.projection("private", review_case_id)
+        if row is None or row.get("object_type") != "review_case":
+            raise ServiceError(
+                "review_case_not_found", "review case was not found", 404
+            )
+        self._expected_version(command, row)
+        review_case, _version = self._governance_case_at_version(
+            review_case_id, int(row["object_version"])
+        )
+        action_command = command.get("action")
+        try:
+            appended = append_review_action(
+                review_case,
+                action_command,
+                idempotency_key=idempotency_key,
+                occurred_at=utc_now(),
+            )
+        except ContractError as exc:
+            self._raise_governance_contract(exc)
+            raise AssertionError("unreachable")
+        try:
+            projected = project_review_case(appended["review_case"])
+        except ContractError as exc:
+            self._raise_governance_contract(exc)
+            raise AssertionError("unreachable")
+        with self._mutation_operation_lock():
+            locked_replay = self._replay(
+                "governance.review_action_appended", idempotency_key, command
+            )
+            if locked_replay is not None:
+                locked_state = locked_replay["state"]
+                locked_case_id = locked_state.get("review_case_id")
+                locked_version = locked_state.get("version")
+                if not isinstance(locked_case_id, str) or not isinstance(
+                    locked_version, int
+                ):
+                    raise ServiceError(
+                        "governance_history_invalid",
+                        "stored evidence-review replay is invalid",
+                        500,
+                    )
+                locked_case, locked_version = self._governance_case_at_version(
+                    locked_case_id, locked_version
+                )
+                return self._governance_case_payload(
+                    locked_case,
+                    locked_version,
+                    receipt=locked_replay["receipt"],
+                    action_key=idempotency_key,
+                )
+            self._validate_governance_evidence(appended["action"])
+            result = self._mutate(
+                "governance.review_action_appended",
+                idempotency_key,
+                review_case_id,
+                "review_case",
+                self._governance_action_state(appended["action"], projected),
+                actor_id=appended["action"]["actor"]["actor_id"],
+                idempotency_payload=command,
+                expected_object_version=int(row["object_version"]),
+                _operation_lock_held=True,
+            )
+        version = int(result["state"]["version"])
+        stored_case, version = self._governance_case_at_version(
+            review_case_id, version
+        )
+        return self._governance_case_payload(
+            stored_case,
+            version,
+            receipt=result["receipt"],
+            action_key=idempotency_key,
+        )
+
+    def governance_curated_view(
+        self, command: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        fields = {"card_id", "scope", "curator"}
+        if not isinstance(command, Mapping) or set(command) != fields:
+            raise ServiceError(
+                "invalid_governance_request",
+                "curated-view request must contain card, scope, and curator",
+                400,
+            )
+        code = self._code(command.get("card_id"))
+        self._governance_review_domain(command.get("curator"))
+        cases = []
+        for review_case_id, events in self._governance_event_groups().items():
+            review_case, _version = self._governance_rebuild_events(
+                review_case_id, events
+            )
+            if (
+                review_case["target"]["kind"] == "claim"
+                and review_case["target"]["card_id"] == code
+            ):
+                cases.append(review_case)
+        try:
+            view = build_curated_view(
+                card_id=code,
+                claims=self._claims[code]["claims"],
+                review_cases=cases,
+                scope=command.get("scope"),
+                curator=command.get("curator"),
+                labels=self._cards[code]["labels"],
+                generated_at=utc_now(),
+            )
+        except ContractError as exc:
+            self._raise_governance_contract(exc)
+            raise AssertionError("unreachable")
+        return {"ok": True, "curated_view": view}
+
     def reviews(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")
         queue = sorted([
@@ -3671,7 +4680,16 @@ class HapaLanguageService:
             "reviewed_at": utc_now(),
             "authority": "proposal_review_only",
         }
-        result = self._mutate("contribution.reviewed", idempotency_key, contribution_id, "contribution", state, actor_id=reviewer, idempotency_payload=command)
+        result = self._mutate(
+            "contribution.reviewed",
+            idempotency_key,
+            contribution_id,
+            "contribution",
+            state,
+            actor_id=reviewer,
+            idempotency_payload=command,
+            expected_object_version=int(row["object_version"]),
+        )
         result["contribution"] = result.pop("state")
         return result
 

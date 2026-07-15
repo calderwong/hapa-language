@@ -491,6 +491,154 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                         "ok": False,
                         "status": "projection_rebuild_mismatch",
                     }
+
+        governance_claims = service._claims["C01"]["claims"]
+        governance_scope = governance_claims[0]["scope"]
+
+        def governance_actor(
+            actor_id: str,
+            role: str,
+            decision_scope: Optional[Mapping[str, Any]] = None,
+        ) -> Dict[str, Any]:
+            return {
+                "actor_id": actor_id,
+                "declared_roles": [role],
+                "declared_authority": {
+                    "status": "declared_not_verified",
+                    "review_domain": "linguistic_cultural",
+                    "scope": decision_scope or governance_scope,
+                },
+                "conflict_disclosures": [],
+            }
+
+        governance_cases = []
+        for index, claim in enumerate(governance_claims):
+            opened = check(
+                "governance_case_open_%d" % (index + 1),
+                lambda index=index, claim=claim: service.governance_review_case_open(
+                    {
+                        "target_kind": "claim",
+                        "target_id": claim["identity"]["global_id"],
+                        "target_version": claim["identity"]["version"],
+                        "opened_by": "actor:smoke:governance-steward",
+                    },
+                    "smoke.governance.open.%d.v1" % (index + 1),
+                ),
+            )
+            if opened.get("review_case"):
+                governance_cases.append(opened)
+        if len(governance_cases) == 2:
+            attestation_command = {
+                "review_case_id": governance_cases[0]["review_case"]["review_case_id"],
+                "expected_version": 1,
+                "action": {
+                    "action": "attest",
+                    "actor": governance_actor(
+                        "actor:smoke:domain-expert", "domain_expert"
+                    ),
+                    "scope": governance_scope,
+                    "facet": "expert_reviewed",
+                    "reason": "Scoped smoke evidence review.",
+                    "evidence_ids": [governance_claims[0]["evidence"][0]],
+                    "needed_evidence": [],
+                    "dissent": {"statement": None, "competing_claim_ids": []},
+                    "resolves_action_ids": [],
+                    "previous_action_id": None,
+                    "extensions": {},
+                },
+            }
+            check(
+                "governance_attest",
+                lambda: service.governance_review_action_append(
+                    attestation_command, "smoke.governance.attest.v1"
+                ),
+            )
+            replayed = check(
+                "governance_attest_replay",
+                lambda: service.governance_review_action_append(
+                    attestation_command, "smoke.governance.attest.v1"
+                ),
+            )
+            if replayed.get("receipt", {}).get("idempotent") is not True:
+                checks["governance_attest_replay"] = {
+                    "ok": False,
+                    "status": "receipt_replay_mismatch",
+                }
+            challenge = check(
+                "governance_challenge",
+                lambda: service.governance_review_action_append(
+                    {
+                        "review_case_id": governance_cases[1]["review_case"]["review_case_id"],
+                        "expected_version": 1,
+                        "action": {
+                            "action": "challenge",
+                            "actor": governance_actor(
+                                "actor:smoke:community-reviewer",
+                                "community_reviewer",
+                                governance_claims[1]["scope"],
+                            ),
+                            "scope": governance_claims[1]["scope"],
+                            "facet": "disputed",
+                            "reason": "Competing scoped account remains visible.",
+                            "evidence_ids": [governance_claims[1]["evidence"][0]],
+                            "needed_evidence": [
+                                "Contemporary interaction corpus and situated reviewers"
+                            ],
+                            "dissent": {
+                                "statement": "The competing account remains unresolved.",
+                                "competing_claim_ids": [
+                                    governance_claims[0]["identity"]["global_id"]
+                                ],
+                            },
+                            "resolves_action_ids": [],
+                            "previous_action_id": None,
+                            "extensions": {},
+                        },
+                    },
+                    "smoke.governance.challenge.v1",
+                ),
+            )
+            curated = check(
+                "governance_curated_view",
+                lambda: service.governance_curated_view(
+                    {
+                        "card_id": "C01",
+                        "scope": governance_scope,
+                        "curator": governance_actor(
+                            "actor:smoke:curator", "teaching_curator"
+                        ),
+                    }
+                ),
+            )
+            view = curated.get("curated_view", {})
+            checks["governance_plural_truth"] = {
+                "ok": (
+                    challenge.get("projection", {}).get("status")
+                    == "disputed_candidate"
+                    and len(view.get("dissent_claim_ids", [])) == 2
+                    and not any(
+                        entry.get("teaching_accepted")
+                        for entry in view.get("claim_entries", [])
+                    )
+                    and view.get("view_authority")
+                    == "local_curated_projection_not_consensus"
+                ),
+                "status": "passed",
+            }
+            before_rebuild = service.governance_review_cases()
+            check(
+                "governance_projection_rebuild",
+                lambda: {
+                    "ok": service.storage.rebuild_projections("private").event_count
+                    > 0,
+                    "status": "rebuilt",
+                },
+            )
+            after_rebuild = service.governance_review_cases()
+            checks["governance_rebuild_parity"] = {
+                "ok": before_rebuild == after_rebuild,
+                "status": "passed" if before_rebuild == after_rebuild else "failed",
+            }
         exported = check("jsonld_export", lambda: service.export_jsonld(["C01"]))
         bundle = exported.get("bundle")
         if bundle:

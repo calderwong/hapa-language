@@ -1,8 +1,7 @@
 """Small cross-process lock for serializing local state mutations.
 
-The helper is intentionally not wired into ``HapaLanguageService._mutate`` yet.
-It is an isolated, tested primitive for the integration pass that will put the
-read/version-check/append/projection transaction behind one process-wide lock.
+The service uses this helper to keep the complete replay/read/version-check/feed
+head/append region atomic across local processes.
 """
 
 from __future__ import annotations

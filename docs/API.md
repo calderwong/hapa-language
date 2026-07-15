@@ -75,6 +75,10 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/contributions` | bearer or session | no | available, proposal-only |
 | POST | `/v1/contributions/propose` | bearer or session + CSRF | yes | available |
 | POST | `/v1/contributions/review` | bearer or session + CSRF | yes | available |
+| GET | `/v1/governance/review-cases` | bearer or session | no | available; local-private append-only cases |
+| POST | `/v1/governance/review-cases/open` | bearer or session + CSRF | yes, except `dry_run` | available; one deterministic case per exact target version |
+| POST | `/v1/governance/review-cases/actions` | bearer or session + CSRF | yes, except `dry_run` | available; one of seven scoped actions |
+| POST | `/v1/governance/curated-views/project` | bearer or session + CSRF | no | available; local projection, not consensus |
 | GET | `/v1/events/verify` | bearer or session | no | available |
 | GET | `/v1/interchange/export` | bearer or session | no | available |
 | POST | `/v1/interchange/import/verify` | bearer or session + CSRF | no (`dry_run: true`) | available |
@@ -126,6 +130,36 @@ Practice evidence, learner progress, and review schedules remain private and
 `export_class: never`. A contribution is a minimized proposal. Independent
 review may produce `reviewed_candidate`; it never sets
 `accepted_for_teaching`. Authors cannot accept their own proposals.
+
+Governance cases are also `local_private` with `export_class: never`. Open a
+case with exact `target_kind`, stable `target_id`, committed `target_version`,
+and `opened_by`. Append actions with the returned `review_case_id`,
+`resume.expected_version`, and a complete action command. The action contains
+its own `previous_action_id`, full eight-field decision scope, declared actor
+roles/authority, evidence references, dissent, and explicit resolution IDs.
+The service persists one immutable header followed by one action per event; it
+rebuilds the ordered case from history, so replaying an old idempotency key
+returns that action's original prefix rather than today's head.
+
+Evidence is checked against the declared lane. `linguistic_cultural` accepts
+committed source/Claim references and eligible rights records;
+`pedagogical_effectiveness` accepts only minimized public aggregate/review
+evidence; `rights_provenance` accepts registered license/permitted-use markers.
+For these application routes, those bounded adapter codes occupy
+`actor.declared_authority.review_domain`; the UI labels the field “Evidence
+lane.” The underlying reusable governance contract still permits descriptive
+review domains outside this adapter.
+Claim validation attestations and teaching acceptance require the
+`linguistic_cultural` lane; a pedagogical lane cannot manufacture a community,
+expert, or corpus validation facet. Only the latest current eligible public
+aggregate/review event and its current aggregate identity are registered;
+historical, invalidated, withdrawn, stale, or rejected versions are not.
+Private learner or practice events are never eligible review evidence. A
+curated view keeps competing Claims and dissent visible and labels its authority
+`local_curated_projection_not_consensus`; it does not rewrite committed Claims
+or infer teaching acceptance. Governance open/action requests may add
+`"dry_run": true`; API and CLI return the same redacted plan without requiring
+an idempotency key or changing live history. See [GOVERNANCE.md](GOVERNANCE.md).
 
 `POST /v1/practice` records the strict private
 `hapa.language.practice-evidence.v2` contract or appends an exact one-time

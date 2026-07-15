@@ -234,6 +234,38 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("--note")
     review.add_argument("--expected-version", type=int)
 
+    governance = commands.add_parser(
+        "governance", help="review exact Claim or contribution versions"
+    )
+    governance_actions = governance.add_subparsers(
+        dest="governance_action", required=True
+    )
+    governance_actions.add_parser("cases", help="list local-private review cases")
+    governance_open = governance_actions.add_parser(
+        "open", help="open the deterministic case for one exact target version"
+    )
+    _mutation_arguments(governance_open)
+    governance_open.add_argument("--target-kind", choices=("claim", "contribution"))
+    governance_open.add_argument("--target-id")
+    governance_open.add_argument("--target-version")
+    governance_open.add_argument("--opened-by")
+    governance_act = governance_actions.add_parser(
+        "act", help="append one of the seven scoped review actions"
+    )
+    _mutation_arguments(governance_act)
+    governance_act.add_argument("--review-case-id")
+    governance_act.add_argument("--expected-version", type=int)
+    governance_act.add_argument(
+        "--review-action", help="complete review-action command as a JSON object"
+    )
+    governance_view = governance_actions.add_parser(
+        "view", help="project a local curated Claim view without storing it"
+    )
+    _payload_arguments(governance_view)
+    governance_view.add_argument("--card-id")
+    governance_view.add_argument("--scope", help="full eight-field scope JSON")
+    governance_view.add_argument("--curator", help="declared curator actor JSON")
+
     events = commands.add_parser("events", help="verify event history")
     event_actions = events.add_subparsers(dest="events_action", required=True)
     event_actions.add_parser("verify")
@@ -395,6 +427,8 @@ _MUTATION_METHODS = {
     "practice.record": "practice",
     "contribution.propose": "contribution_propose",
     "contribution.review": "contribution_review",
+    "governance.open": "governance_review_case_open",
+    "governance.action": "governance_review_action_append",
 }
 
 _MUTATION_RESULTS = {
@@ -406,6 +440,8 @@ _MUTATION_RESULTS = {
     "practice.record": ("practice", "practice"),
     "contribution.propose": ("contribution", "contribution"),
     "contribution.review": ("contribution", "contribution"),
+    "governance.open": ("review_case", "review_case"),
+    "governance.action": ("review_case", "review_case"),
 }
 
 _PLAN_FIELDS = {
@@ -420,6 +456,8 @@ _PLAN_FIELDS = {
     ),
     "contribution.propose": ("candidate_code", "status", "accepted_for_teaching"),
     "contribution.review": ("candidate_code", "status", "accepted_for_teaching"),
+    "governance.open": ("privacy_class", "export_class"),
+    "governance.action": ("privacy_class", "export_class"),
 }
 
 
@@ -832,6 +870,44 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             expected_version=args.expected_version,
         )
         return _mutation(service, args, "contribution.review", value)
+    if command == "governance":
+        if args.governance_action == "cases":
+            return service.governance_review_cases()
+        supplied = _payload(args, stdin)
+        if args.governance_action == "open":
+            value = _merge_payload(
+                supplied,
+                target_kind=args.target_kind,
+                target_id=args.target_id,
+                target_version=args.target_version,
+                opened_by=args.opened_by,
+            )
+            if args.dry_run:
+                key = _validate_idempotency_key(
+                    getattr(args, "idempotency_key", None), required=False
+                )
+                return service.governance_dry_run("open", value, key)
+            return _mutation(service, args, "governance.open", value)
+        if args.governance_action == "act":
+            value = _merge_payload(
+                supplied,
+                review_case_id=args.review_case_id,
+                expected_version=args.expected_version,
+                action=_json_field(args.review_action, "--review-action"),
+            )
+            if args.dry_run:
+                key = _validate_idempotency_key(
+                    getattr(args, "idempotency_key", None), required=False
+                )
+                return service.governance_dry_run("action", value, key)
+            return _mutation(service, args, "governance.action", value)
+        value = _merge_payload(
+            supplied,
+            card_id=args.card_id,
+            scope=_json_field(args.scope, "--scope"),
+            curator=_json_field(args.curator, "--curator"),
+        )
+        return service.governance_curated_view(value)
     if command == "events":
         return service.verify_events()
     if command == "export":

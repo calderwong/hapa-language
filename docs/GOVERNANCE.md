@@ -1,6 +1,6 @@
 # Evidence Review and Curated Views
 
-Status: isolated domain contract implemented; service, API, CLI, and web workbench integration pending
+Status: domain, service, authenticated API, JSON CLI, smoke, and browser workbench implemented
 Board card: `hlang-review-workbench`
 Canonical requirements: `GOV-001..006`, ADR 0005, and the Hapa Protocol Standards
 
@@ -194,7 +194,7 @@ plurality, not a completed Japanese community review.
 
 ## Cross-process mutation lock design
 
-`CrossProcessMutationLock` is an isolated integration primitive. It acquires an
+`CrossProcessMutationLock` acquires an
 exclusive advisory lock on a current-user-owned, regular, mode-`0600` file. It
 rejects symlink paths where the host exposes `O_NOFOLLOW`, has a bounded timeout,
 uses monotonic time, and always unlocks and closes its descriptor.
@@ -204,12 +204,60 @@ read/modify/write region increments exactly twice. A second test holds the lock 
 one process and proves that a contender receives a bounded
 `MutationLockTimeout`.
 
-The helper is deliberately **not wired into** the shared service yet. During the
-adapter integration pass, the lock must wrap the complete mutation critical
-section—idempotency replay lookup, current projection/version read, domain append,
-event append, and projection write—not only the final SQLite statement. Existing
-SQLite transaction and busy-timeout behavior remains necessary; the process lock
-closes the cross-process read/check/write race for the app's file-backed state.
+The shared service uses the helper around the complete private mutation and
+public aggregate append critical sections: idempotency replay lookup, current
+projection/version read, feed-head calculation, event append, and projection
+write. Existing SQLite transaction and busy-timeout behavior remains necessary;
+the process lock closes the cross-process read/check/write race for the app's
+file-backed state. A focused service test holds the lock in one spawned process
+and proves that a mutation in another returns the bounded, stable
+`mutation_lock_unavailable` result without appending an event.
+
+Governance storage is linear in action count. The open event stores one immutable
+empty-case header. Each later event stores exactly one `last_action` plus a
+fixed-size current summary; it never repeats the growing `actions` array. The
+service reconstructs exact ordered history from those events and validates the
+whole case in one linear pass. Replaying an older idempotency key after later
+actions reconstructs the original prefix and returns that action's original case
+snapshot, while the current head remains unchanged. The 80-action focused gate
+proves exactly 80 stored action copies, near-flat first/second-half byte size,
+deterministic rebuild, and exact prefix replay.
+
+Rebuild order comes from the case's contiguous `aggregate_version`, never its
+wall-clock timestamp. Duplicate, missing, non-positive, or colliding versions
+fail closed. A focused reversed-clock fixture stores action version 2 before
+header version 1 in timestamp order and still rebuilds the exact case.
+
+## Adapter evidence lanes
+
+The adapter proves local registration and lane eligibility in addition to the
+domain's identifier-shape checks:
+
+- `linguistic_cultural` accepts committed source references, committed Claim
+  references, and eligible source rights markers;
+- `pedagogical_effectiveness` accepts only minimized public aggregate or review
+  event references; and
+- `rights_provenance` accepts only registered markers backed by both a source
+  license record and permitted-use statement.
+
+These three codes are the application adapter's bounded interpretation of
+`actor.declared_authority.review_domain` and the browser labels that control
+“Evidence lane.” The reusable governance reducer retains the underlying Hapa
+contract's descriptive review-domain semantics; it does not hard-code this
+application catalog. The service enforces the catalog both before append and
+when rebuilding adapter-owned history.
+
+Private learner, lesson, contribution, and practice events are never registered
+as governance evidence. A private-event canary and cross-lane mismatch matrix
+fail closed before append. For teaching acceptance, the rights marker must refer
+to a qualifying source cited by the same action. Claim-validation attestations
+and teaching acceptance are explicitly bound to `linguistic_cultural`, so a
+pedagogical declaration cannot manufacture a community, expert, or corpus
+validation facet. Pedagogical registration considers only the latest current
+eligible public projection: prior event IDs disappear when replaced, and the
+event ID plus stable aggregate identity both disappear when the aggregate is
+invalidated, withdrawn, stale, recalculation-required, or rejected. The
+invalidation event itself is never positive evidence.
 
 ## Contract files and focused evidence
 
@@ -225,11 +273,29 @@ The schemas use JSON Schema Draft 2020-12, reject unknown top-level and nested
 contract fields, encode the exact seven-action vocabulary, constrain action/facet
 pairs, retain full scope, and make local custody and declared authority constants.
 
-## Adapter integration still required
+## Implemented adapters
 
-The board card is not complete on this isolated slice alone. The integration pass
-must still add authenticated loopback service/API/CLI routes, JSON and dry-run
-parity, expected-version handling, private projection persistence, the mutation
-lock around the shared critical section, contribution-to-case handoff, and the
-NeonBlade Evidence Review Studio. Those surfaces must consume this one domain
-contract rather than reimplement governance rules in each adapter.
+The authenticated loopback routes are `GET /v1/governance/review-cases`,
+`POST /v1/governance/review-cases/open`, `POST
+/v1/governance/review-cases/actions`, and `POST
+/v1/governance/curated-views/project`. Stored mutations require an idempotency
+key and exact expected version; same-origin browser writes also require the
+session CSRF token. The JSON CLI exposes the same operations as `governance
+cases|open|act|view`. API `dry_run: true` and CLI `--dry-run` share the same
+copied-ledger service transition and byte-equivalent canonical plan for open and
+act; neither requires an idempotency key or changes live event history. The
+snapshot copy is intentionally guarded by the same bounded cross-process
+mutation lock, returning `mutation_lock_unavailable` on timeout rather than a
+potentially torn plan.
+
+Contribution targets hand off by exact stored projection version. Missing scope
+dimensions become explicit empty dimensions in the review target rather than an
+invented population claim. The target remains a contribution and the reducer
+forbids direct teaching promotion.
+
+The NeonBlade Evidence Review Studio at `#review` consumes these routes. It keeps
+case selection, action head/version, declared authority, evidence lane, dissent,
+unresolved decisions, and local curated-view truth visible. It does not use
+browser storage, does not render untrusted data with `innerHTML`, and degrades to
+read-only explanatory states when session, route, content, or network capability
+is absent.

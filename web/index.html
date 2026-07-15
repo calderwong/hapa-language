@@ -171,6 +171,7 @@
         <p class="nav-group-label">Grow</p>
         <a class="nav-link" href="#character" data-view-link="character"><span aria-hidden="true">◎</span><span>Character Sheet</span></a>
         <a class="nav-link" href="#contribute" data-view-link="contribute"><span aria-hidden="true">✦</span><span>Contribution Studio</span></a>
+        <a class="nav-link" href="#review" data-view-link="review"><span aria-hidden="true">⚖</span><span>Evidence Review</span></a>
 
         <p class="nav-group-label">System</p>
         <a class="nav-link" href="#sources" data-view-link="sources"><span aria-hidden="true">≡</span><span>Sources</span></a>
@@ -560,9 +561,155 @@
               <p id="contribution-receipt-copy">Save or select a candidate to inspect its private status and receipt. A list record without a current-page receipt is labeled honestly.</p>
               <dl id="contribution-receipt-facts"></dl>
             </article>
-            <div class="authority-boundary"><span aria-hidden="true">△</span><p><strong>Evidence Review Studio is a separate authority</strong><br>Contribution Studio proposes and inspects only. Review, publication, withdrawal, and teaching acceptance are separate governed actions.</p></div>
+            <div class="authority-boundary"><span aria-hidden="true">△</span><p><strong>Evidence Review Studio is a separate authority</strong><br>Contribution Studio proposes and inspects only. Review, publication, withdrawal, and teaching acceptance are separate governed actions. <a href="#review" data-view-link="review">Open the governed workbench →</a></p></div>
           </section>
         </div>
+      </section>
+
+      <section class="view review-view" id="review" data-view="review" aria-labelledby="governance-review-title" hidden>
+        <div class="view-heading">
+          <div><p class="eyebrow">Evidence Review Studio / Governance workbench</p><h2 id="governance-review-title">Review exact versions without flattening dissent</h2><p class="lede">Open one local-private case per immutable Claim or contribution version. Every decision keeps actor, declared authority, scope, evidence, conflict disclosures, and unresolved dissent attached.</p></div>
+          <span class="status-badge warning" id="review-custody-badge"><span aria-hidden="true">◆</span> Local private · never exported</span>
+        </div>
+
+        <div class="review-availability" id="review-availability" data-state="loading" role="status" aria-live="polite">
+          <span aria-hidden="true">◌</span><span>Checking protected governance routes and page-scoped authority.</span>
+        </div>
+
+        <div class="review-console">
+          <section class="hapa-panel review-master" aria-labelledby="review-cases-title">
+            <div class="review-resident">
+              <div><p class="micro-label">01 / Exact version queue</p><h3 id="review-cases-title">Review cases</h3></div>
+              <div class="review-resident-actions"><span class="count-chip" id="review-case-count">0 cases</span><button class="hapa-button quiet" id="review-refresh" type="button">Refresh</button></div>
+            </div>
+            <div class="collection-state review-case-state" id="review-case-state" role="status" aria-live="polite"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review cases</strong><p>Requesting the authenticated local-private case ledger.</p></div></div>
+            <div class="review-case-list" id="review-case-list" role="listbox" aria-label="Evidence review cases" aria-busy="true"></div>
+
+            <form class="review-open-form" id="review-open-form" data-endpoint="/v1/governance/review-cases/open" aria-labelledby="review-open-title" novalidate>
+              <div class="review-subheading"><div><p class="micro-label">Open deterministic case</p><h4 id="review-open-title">Choose an exact target</h4></div><span class="status-badge"><span aria-hidden="true">○</span> One per version</span></div>
+              <label for="review-target-select"><span>Committed Claim or contribution</span><select id="review-target-select" required><option value="">Targets load from protected Card and proposal responses</option></select></label>
+              <p class="review-target-summary" id="review-target-summary">No exact target selected. The interface never guesses an ID or version.</p>
+              <label for="review-opened-by"><span>Case steward ID</span><input id="review-opened-by" type="text" autocomplete="off" spellcheck="false" placeholder="actor:review-steward" required></label>
+              <button class="hapa-button secondary" id="review-open-submit" type="submit" disabled>Open exact case</button>
+              <p class="review-form-state" id="review-open-state" data-state="idle" role="status" aria-live="polite">Protected read, mutation capability, CSRF, target, and steward are required.</p>
+            </form>
+          </section>
+
+          <article class="hapa-panel review-detail" id="review-detail" aria-labelledby="review-detail-title" tabindex="-1">
+            <div class="review-resident review-detail-resident">
+              <div><p class="micro-label">02 / Resident case dossier</p><h3 id="review-detail-title">No review case selected</h3><p id="review-detail-code">Select a case from the protected queue.</p></div>
+              <span class="status-badge" id="review-detail-status"><span aria-hidden="true">○</span> Empty</span>
+            </div>
+            <div class="review-empty" id="review-detail-empty"><span aria-hidden="true">⚖</span><p>Case target, scope, plural facets, dissent, unresolved decisions, and append-only history appear only after a protected case is selected.</p></div>
+            <div id="review-detail-content" hidden>
+              <dl class="review-fact-grid" id="review-detail-facts"></dl>
+              <section class="review-dossier-section" aria-labelledby="review-scope-title"><div class="panel-heading"><div><p class="micro-label">Current projection</p><h4 id="review-scope-title">Effective decision scope</h4></div></div><div class="review-scope-readout" id="review-scope-readout"></div></section>
+              <section class="review-dossier-section" aria-labelledby="review-facets-title"><div class="panel-heading"><div><p class="micro-label">Plural validation</p><h4 id="review-facets-title">Facets and authority</h4></div><span class="count-chip" id="review-facet-count">0 facets</span></div><div class="review-facet-list" id="review-facet-list" role="list"></div></section>
+              <section class="review-dossier-section" aria-labelledby="review-dissent-title"><div class="panel-heading"><div><p class="micro-label">Dissent ledger</p><h4 id="review-dissent-title">Challenges stay visible</h4></div><span class="count-chip" id="review-dissent-count">0 records</span></div><div class="review-dissent-list" id="review-dissent-list" role="list"></div></section>
+              <section class="review-dossier-section" aria-labelledby="review-decisions-title"><div class="panel-heading"><div><p class="micro-label">Decision index</p><h4 id="review-decisions-title">Unresolved and resolved blockers</h4></div></div><div class="review-decision-columns"><div><h5>Unresolved</h5><div id="review-unresolved-list" role="list"></div></div><div><h5>Resolved</h5><div id="review-resolved-list" role="list"></div></div></div></section>
+              <section class="review-dossier-section" aria-labelledby="review-teaching-title"><div class="panel-heading"><div><p class="micro-label">Teaching set</p><h4 id="review-teaching-title">Acceptance and suspension scopes</h4></div></div><div id="review-teaching-list" role="list"></div></section>
+              <section class="review-dossier-section review-history-section" aria-labelledby="review-history-title"><div class="panel-heading"><div><p class="micro-label">Append-only history</p><h4 id="review-history-title">Action sequence</h4></div><span class="count-chip" id="review-history-count">0 actions</span></div><ol class="review-history" id="review-history"></ol></section>
+            </div>
+          </article>
+
+          <form class="hapa-panel review-action-form" id="review-action-form" data-endpoint="/v1/governance/review-cases/actions" aria-labelledby="review-action-title" novalidate>
+            <div class="review-resident review-action-resident">
+              <div><p class="micro-label">03 / Append governed action</p><h3 id="review-action-title">Record a scoped decision</h3></div>
+              <span class="status-badge" id="review-head-status"><span aria-hidden="true">○</span> No head</span>
+            </div>
+            <div class="review-action-availability" id="review-action-availability" data-state="unavailable" role="status" aria-live="polite"><span aria-hidden="true">×</span><span>Select a non-terminal case with protected mutation authority.</span></div>
+            <div class="review-stale-gate" id="review-stale-gate" role="alert" aria-live="assertive" tabindex="-1" hidden>
+              <strong>! Review head changed</strong><p id="review-stale-copy">Refresh the exact case before deciding how to continue.</p>
+              <div class="button-row"><button class="hapa-button secondary" id="review-rebase" type="button">Rebase draft to current head</button><button class="hapa-button quiet" id="review-discard" type="button">Discard draft</button></div>
+            </div>
+            <fieldset id="review-action-fields" disabled>
+              <section class="review-form-section" aria-labelledby="review-decision-title">
+                <div class="proposal-section-heading"><span>01</span><div><h4 id="review-decision-title">Decision & exact head</h4><p>The expected version and prior action are copied from the selected server projection.</p></div></div>
+                <div class="proposal-grid two-up">
+                  <label for="review-action"><span>Lifecycle action</span><select id="review-action" required><option value="attest">Attest</option><option value="challenge">Challenge</option><option value="narrow">Narrow scope</option><option value="defer">Defer</option><option value="deprecate">Deprecate</option><option value="retract">Retract exact version</option><option value="accept_for_teaching">Accept for teaching</option></select></label>
+                  <label id="review-facet-field" for="review-facet"><span>Attestation facet</span><select id="review-facet"><option value="community_attested">Community attested</option><option value="expert_reviewed">Expert reviewed</option><option value="corpus_supported">Corpus supported</option></select></label>
+                </div>
+                <dl class="review-head-facts"><div><dt>Expected version</dt><dd id="review-expected-version">—</dd></div><div><dt>Previous action</dt><dd id="review-previous-action">None · empty case</dd></div></dl>
+                <label for="review-reason"><span>Decision reason</span><textarea id="review-reason" rows="3" required placeholder="Explain the bounded evidence decision and its limits."></textarea></label>
+              </section>
+
+              <section class="review-form-section" aria-labelledby="review-actor-title">
+                <div class="proposal-section-heading"><span>02</span><div><h4 id="review-actor-title">Actor & declared authority</h4><p>Declarations remain <code>declared_not_verified</code>. The service validates role, history, scope, and conflicts.</p></div></div>
+                <div class="proposal-grid two-up">
+                  <label for="review-actor-id"><span>Actor ID</span><input id="review-actor-id" type="text" autocomplete="off" spellcheck="false" placeholder="actor:community-reviewer" required></label>
+                  <label for="review-roles"><span>Declared roles</span><input id="review-roles" type="text" autocomplete="off" spellcheck="false" placeholder="community_reviewer" required><small>Comma-separated. Facets require community_reviewer, domain_expert, corpus_reviewer, or teaching_curator as applicable.</small></label>
+                  <label for="review-domain"><span>Evidence lane</span><select id="review-domain" required><option value="linguistic_cultural">Linguistic / cultural</option><option value="pedagogical_effectiveness">Pedagogical effectiveness</option><option value="rights_provenance">Rights / provenance</option></select></label>
+                  <label for="review-conflicts"><span>Conflict disclosures <em>optional</em></span><textarea id="review-conflicts" rows="2" placeholder="relationship, sponsorship, prior role"></textarea></label>
+                </div>
+                <div class="authority-declaration"><span aria-hidden="true">◇</span><p><strong>Authority status: declared, not verified.</strong> The full authority scope sent with this action is an exact copy of the decision scope below; no wider authority is inferred.</p></div>
+              </section>
+
+              <section class="review-form-section" aria-labelledby="review-action-scope-title">
+                <div class="proposal-section-heading"><span>03</span><div><h4 id="review-action-scope-title">Full decision scope</h4><p>Every facet remains separate. A narrowing decision must be a strict subset of the current effective scope.</p></div></div>
+                <div class="proposal-grid scope-grid review-scope-fields">
+                  <label for="review-scope-languages"><span>Languages</span><input id="review-scope-languages" type="text" autocomplete="off"></label>
+                  <label for="review-scope-communities"><span>Communities</span><input id="review-scope-communities" type="text" autocomplete="off"></label>
+                  <label for="review-scope-regions"><span>Regions</span><input id="review-scope-regions" type="text" autocomplete="off"></label>
+                  <label for="review-scope-age-groups"><span>Age groups</span><input id="review-scope-age-groups" type="text" autocomplete="off"></label>
+                  <label for="review-scope-registers"><span>Registers</span><input id="review-scope-registers" type="text" autocomplete="off"></label>
+                  <label for="review-scope-interaction-contexts"><span>Interaction contexts</span><input id="review-scope-interaction-contexts" type="text" autocomplete="off"></label>
+                  <label for="review-scope-media"><span>Media</span><input id="review-scope-media" type="text" autocomplete="off"></label>
+                  <label for="review-scope-time"><span>Time qualifiers JSON</span><textarea id="review-scope-time" rows="2" spellcheck="false" placeholder='{"as_of":"2026-07-15"}'></textarea></label>
+                </div>
+              </section>
+
+              <section class="review-form-section" aria-labelledby="review-evidence-title">
+                <div class="proposal-section-heading"><span>04</span><div><h4 id="review-evidence-title">Registered evidence & remaining gaps</h4><p>Registry presence supports audit and lane eligibility; it does not verify truth, community authority, or teaching effectiveness.</p></div></div>
+                <label for="review-evidence-ids"><span>Evidence IDs</span><textarea id="review-evidence-ids" rows="3" spellcheck="false" placeholder="hapa://hapa.language/source/…&#10;license:…"></textarea></label>
+                <div class="review-evidence-options" id="review-evidence-options" aria-label="Registered source and rights shortcuts"></div>
+                <label id="review-needed-field" for="review-needed-evidence" hidden><span>Evidence still needed</span><textarea id="review-needed-evidence" rows="2" placeholder="contemporary interaction corpus, situated reviewers"></textarea></label>
+              </section>
+
+              <section class="review-form-section" id="review-dissent-fields" aria-labelledby="review-action-dissent-title" hidden>
+                <div class="proposal-section-heading"><span>05</span><div><h4 id="review-action-dissent-title">Challenge & competing claims</h4><p>A challenge must state dissent, cite at least one committed related Claim, and name evidence that could resolve it.</p></div></div>
+                <label for="review-dissent-statement"><span>Dissent statement</span><textarea id="review-dissent-statement" rows="3"></textarea></label>
+                <label for="review-competing-claims"><span>Competing Claim IDs</span><textarea id="review-competing-claims" rows="2" spellcheck="false" placeholder="hapa://hapa.language/claim/…"></textarea></label>
+              </section>
+
+              <section class="review-form-section" id="review-resolution-fields" aria-labelledby="review-resolution-title" hidden>
+                <div class="proposal-section-heading"><span>06</span><div><h4 id="review-resolution-title">Explicit blocker resolution</h4><p>Only a strict narrowing action may resolve specifically cited, overlapping unresolved decisions.</p></div></div>
+                <div class="review-resolution-options" id="review-resolution-options"><p>No unresolved decisions are available to cite.</p></div>
+              </section>
+
+              <details class="proposal-extensions review-extensions"><summary>Advanced action extensions <span>Optional JSON object</span></summary><label for="review-extensions"><span>Extensions JSON</span><textarea id="review-extensions" rows="4" spellcheck="false" placeholder="{}"></textarea></label></details>
+              <label class="checkbox-label review-authority-ack"><input id="review-authority-ack" type="checkbox" required><span>I am declaring this actor, role, evidence lane, conflicts, and exact scope for audit. I understand the declaration is not verified authority and the service may reject role switching or settlement conflicts.</span></label>
+              <div class="review-submit-bar"><p class="review-form-state" id="review-action-state" data-state="idle" role="status" aria-live="polite">Select a case and complete a governed action.</p><button class="hapa-button primary" id="review-action-submit" type="submit" disabled>Append exact action</button></div>
+            </fieldset>
+          </form>
+        </div>
+
+        <section class="hapa-panel review-curation" aria-labelledby="review-curation-title">
+          <div class="review-curation-copy"><p class="micro-label">04 / Local plural projection</p><h3 id="review-curation-title">Project a Card view without declaring consensus</h3><p>A curated view overlays server-projected case status on immutable Claim versions. Included, dissenting, deprecated, retracted, and suspended records remain inspectable; this projection never rewrites a Claim.</p><div class="authority-boundary"><span aria-hidden="true">◇</span><p><strong>Local projection only</strong><br><code>local_curated_projection_not_consensus</code> · <code>local_private</code> · export <code>never</code></p></div></div>
+          <form class="review-curation-form" id="review-curation-form" data-endpoint="/v1/governance/curated-views/project" novalidate>
+            <div class="proposal-grid two-up">
+              <label for="review-curation-card"><span>Card</span><select id="review-curation-card" required><option value="">Select a Card</option></select></label>
+              <label for="review-curator-id"><span>Curator ID</span><input id="review-curator-id" type="text" autocomplete="off" spellcheck="false" placeholder="actor:local-curator" required></label>
+              <label for="review-curator-roles"><span>Declared roles</span><input id="review-curator-roles" type="text" autocomplete="off" value="teaching_curator" required></label>
+              <label for="review-curator-domain"><span>Evidence lane</span><select id="review-curator-domain"><option value="linguistic_cultural">Linguistic / cultural</option><option value="pedagogical_effectiveness">Pedagogical effectiveness</option><option value="rights_provenance">Rights / provenance</option></select></label>
+            </div>
+            <details class="review-curation-scope"><summary>Curated scope <span>Defaults to the selected case scope</span></summary><div class="proposal-grid scope-grid review-scope-fields">
+              <label for="curated-scope-languages"><span>Languages</span><input id="curated-scope-languages" type="text" autocomplete="off"></label>
+              <label for="curated-scope-communities"><span>Communities</span><input id="curated-scope-communities" type="text" autocomplete="off"></label>
+              <label for="curated-scope-regions"><span>Regions</span><input id="curated-scope-regions" type="text" autocomplete="off"></label>
+              <label for="curated-scope-age-groups"><span>Age groups</span><input id="curated-scope-age-groups" type="text" autocomplete="off"></label>
+              <label for="curated-scope-registers"><span>Registers</span><input id="curated-scope-registers" type="text" autocomplete="off"></label>
+              <label for="curated-scope-interaction-contexts"><span>Interaction contexts</span><input id="curated-scope-interaction-contexts" type="text" autocomplete="off"></label>
+              <label for="curated-scope-media"><span>Media</span><input id="curated-scope-media" type="text" autocomplete="off"></label>
+              <label for="curated-scope-time"><span>Time qualifiers JSON</span><textarea id="curated-scope-time" rows="2" spellcheck="false" placeholder="{}"></textarea></label>
+            </div></details>
+            <label class="checkbox-label"><input id="review-curator-ack" type="checkbox" required><span>I understand this local view is a declared, unverified curation lens—not consensus, publication, or independent validation.</span></label>
+            <button class="hapa-button secondary" id="review-curation-submit" type="submit" disabled>Project local Card view</button>
+            <p class="review-form-state" id="review-curation-state" data-state="idle" role="status" aria-live="polite">Choose a Card, curator, scope, and protected projection capability.</p>
+          </form>
+          <div class="review-curated-result" id="review-curated-result" aria-live="polite">
+            <div class="review-empty"><span aria-hidden="true">◇</span><p>No curated projection requested. No consensus or teaching status is inferred.</p></div>
+          </div>
+        </section>
       </section>
 
       <section class="view" id="sources" data-view="sources" aria-labelledby="sources-title" hidden>

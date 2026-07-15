@@ -399,6 +399,10 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.reviews())
         elif path == "/v1/contributions":
             self._write_json(200, self.app_server.service.contributions())
+        elif path == "/v1/governance/review-cases":
+            self._write_json(
+                200, self.app_server.service.governance_review_cases()
+            )
         elif path == "/v1/learning-intelligence":
             self._write_json(200, self.app_server.service.learning_intelligence())
         elif path == "/v1/events/verify":
@@ -539,6 +543,47 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/v1/learning-intelligence/lesson-selection":
                 self._write_json(200, service.learning_lesson_select(command))
+                return
+            if path == "/v1/governance/review-cases/open":
+                dry_run = command.pop("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    raise RequestError(
+                        "invalid_request", "dry_run must be a boolean", 400
+                    )
+                self._write_json(
+                    200,
+                    (
+                        service.governance_dry_run(
+                            "open", command, self._optional_idempotency_key()
+                        )
+                        if dry_run
+                        else service.governance_review_case_open(
+                            command, self._idempotency_key()
+                        )
+                    ),
+                )
+                return
+            if path == "/v1/governance/review-cases/actions":
+                dry_run = command.pop("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    raise RequestError(
+                        "invalid_request", "dry_run must be a boolean", 400
+                    )
+                self._write_json(
+                    200,
+                    (
+                        service.governance_dry_run(
+                            "action", command, self._optional_idempotency_key()
+                        )
+                        if dry_run
+                        else service.governance_review_action_append(
+                            command, self._idempotency_key()
+                        )
+                    ),
+                )
+                return
+            if path == "/v1/governance/curated-views/project":
+                self._write_json(200, service.governance_curated_view(command))
                 return
             mutation_paths = {
                 "/v1/profile/onboarding",

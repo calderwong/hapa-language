@@ -73,6 +73,7 @@ hapa-language profile --learner-id learner:local
 hapa-language progress --learner-id learner:local
 hapa-language reviews --learner-id learner:local
 hapa-language contributions
+hapa-language governance cases
 hapa-language events verify
 ```
 
@@ -164,11 +165,14 @@ and never awards clicks. Reverse an accepted receipt with
 learner.withdrawal --idempotency-key ...`. Full schemas and Character Sheet
 semantics are in [PRACTICE_EVIDENCE.md](PRACTICE_EVIDENCE.md).
 
-Add `--dry-run` to any profile, lesson, practice, or contribution mutation to
+Add `--dry-run` to any profile, lesson, practice, contribution, or governance
+open/action mutation to
 run the exact service transition against a transactionally copied, temporary
 pair of SQLite ledgers. The clone therefore returns the same stale-version,
 step-order, mastery, proposal, consent, and reviewer error codes as a real
-transition while the live private/public event counts remain unchanged. A
+transition while the live private/public event history remains unchanged. The
+governance HTTP adapters accept the same `dry_run: true` field and return the
+same canonical plan as the CLI. A
 dry-run does not require an idempotency key and is truth-labelled
 `validated_not_applied` / `live_history_unchanged`.
 
@@ -280,6 +284,105 @@ hapa-language contributions review \
 An accepted review produces a `reviewed_candidate`, never
 `accepted_for_teaching`. The service still enforces no self-acceptance, private
 data denial, explicit version conflicts, and proposal-only authority.
+
+## Evidence review and curated views
+
+Open exactly one deterministic local-private case for an immutable Claim or
+stored contribution version:
+
+```sh
+hapa-language governance open \
+  --target-kind claim \
+  --target-id 'hapa://hapa.language/claim/…' \
+  --target-version 1.0.0 \
+  --opened-by person:steward \
+  --idempotency-key governance-open-001
+
+hapa-language governance cases
+```
+
+Append an action using the returned `review_case_id`,
+`resume.expected_version`, and `resume.previous_action_id`. The nested action
+is the same strict object accepted by the API. Copy the case's complete
+`target.base_scope` into both scope positions, or supply a valid narrower scope;
+do not omit returned time qualifiers:
+
+```sh
+hapa-language governance act \
+  --input review-action-command.json \
+  --idempotency-key governance-action-001
+```
+
+`review-action-command.json` contains:
+
+```json
+{
+  "review_case_id": "review-case:…",
+  "expected_version": 1,
+  "action": {
+    "action": "attest",
+    "actor": {
+      "actor_id": "person:reviewer",
+      "declared_roles": ["community_reviewer"],
+      "declared_authority": {
+        "status": "declared_not_verified",
+        "review_domain": "linguistic_cultural",
+        "scope": {
+          "languages": ["ja"],
+          "regions": [],
+          "communities": ["review-required"],
+          "age_groups": [],
+          "registers": ["scoped-in-card"],
+          "interaction_contexts": ["candidate-lesson"],
+          "media": ["text"],
+          "time": {"as_of": "2026-07-14"}
+        }
+      },
+      "conflict_disclosures": []
+    },
+    "scope": {
+      "languages": ["ja"],
+      "regions": [],
+      "communities": ["review-required"],
+      "age_groups": [],
+      "registers": ["scoped-in-card"],
+      "interaction_contexts": ["candidate-lesson"],
+      "media": ["text"],
+      "time": {"as_of": "2026-07-14"}
+    },
+    "facet": "community_attested",
+    "reason": "Scoped community review.",
+    "evidence_ids": ["hapa://hapa.language/source/…"],
+    "needed_evidence": [],
+    "dissent": {"statement": null, "competing_claim_ids": []},
+    "resolves_action_ids": [],
+    "previous_action_id": null,
+    "extensions": {}
+  }
+}
+```
+
+The action vocabulary is `attest`, `challenge`, `narrow`, `defer`,
+`deprecate`, `retract`, and `accept_for_teaching`. Evidence must fit one of the
+three declared lanes: `linguistic_cultural`, `pedagogical_effectiveness`, or
+`rights_provenance`. On these application adapters, the selected lane is sent
+as `actor.declared_authority.review_domain`; it is an adapter catalog over the
+reusable governance contract's more general descriptive review-domain field.
+Claim-validation attestations and teaching acceptance are
+bound to `linguistic_cultural`; declaring a pedagogical lane cannot produce a
+community, expert, or corpus validation facet. Pedagogical references include
+only the latest current eligible public aggregate/review event and current
+aggregate identity, never a historical or invalidated version. Private
+learner/practice events are never eligible.
+Contributions cannot be promoted directly to teaching knowledge.
+
+Project a non-stored local view with `governance view --input
+curated-view-command.json`; its body contains `card_id`, a full eight-field
+`scope`, and a complete declared `curator` actor. The result preserves competing
+Claims, dissent, unresolved decisions, and exclusions and is explicitly
+`local_curated_projection_not_consensus`. `--dry-run` is available on `open`
+and `act`; it uses copied ledgers and does not require an idempotency key. Full
+semantics and stable guardrails are in [GOVERNANCE.md](GOVERNANCE.md).
 
 ## JSON-LD interchange
 

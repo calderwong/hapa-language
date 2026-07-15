@@ -410,6 +410,317 @@
   global.HapaMultimodal = Object.freeze({ TIERS, allSegments, captionAt, formatTime, production, synthetic });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  const SCOPE_FIELDS = Object.freeze([
+    "languages", "regions", "communities", "age_groups", "registers",
+    "interaction_contexts", "media"
+  ]);
+  const ACTIONS = Object.freeze([
+    { key: "attest", label: "Attest", facet: "select", evidence: true },
+    { key: "challenge", label: "Challenge", facet: "disputed", evidence: true, needed: true, dissent: true },
+    { key: "narrow", label: "Narrow scope", facet: null, evidence: true, resolves: true },
+    { key: "defer", label: "Defer", facet: null, needed: true },
+    { key: "deprecate", label: "Deprecate", facet: "deprecated", evidence: true },
+    { key: "retract", label: "Retract exact version", facet: null },
+    { key: "accept_for_teaching", label: "Accept for teaching", facet: "accepted_for_teaching", evidence: true }
+  ]);
+  const ACTION_KEYS = new Set(ACTIONS.map((item) => item.key));
+  const FACETS = new Set([
+    "candidate", "machine_inferred", "community_attested", "expert_reviewed",
+    "corpus_supported", "disputed", "deprecated", "accepted_for_teaching"
+  ]);
+  const IDENTIFIER = /^[A-Za-z0-9._:/-]{1,512}$/;
+
+  function text(value, fallback) {
+    const result = typeof value === "string" ? value.trim() : "";
+    return result || (fallback === undefined ? "" : fallback);
+  }
+
+  function identifier(value) {
+    const result = text(value);
+    return IDENTIFIER.test(result) ? result : "";
+  }
+
+  function strings(value, limit) {
+    const seen = new Set();
+    return (Array.isArray(value) ? value : []).slice(0, limit || 64).map((item) => text(item)).filter((item) => {
+      if (!item || seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+  }
+
+  function scope(value) {
+    const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const result = Object.fromEntries(SCOPE_FIELDS.map((field) => [field, strings(source[field])]));
+    const time = source.time && typeof source.time === "object" && !Array.isArray(source.time) ? source.time : {};
+    result.time = Object.fromEntries(Object.entries(time).slice(0, 16).filter(([key, item]) => {
+      return typeof key === "string" && key.length > 0 && key.length <= 64 && (item == null || ["string", "number", "boolean"].includes(typeof item));
+    }));
+    return result;
+  }
+
+  function actor(value) {
+    const source = value && typeof value === "object" ? value : {};
+    const authority = source.declared_authority && typeof source.declared_authority === "object" ? source.declared_authority : {};
+    return {
+      actorId: identifier(source.actor_id),
+      roles: strings(source.declared_roles),
+      reviewDomain: text(authority.review_domain, "unavailable"),
+      authorityStatus: authority.status === "declared_not_verified" ? authority.status : "unavailable",
+      authorityScope: scope(authority.scope),
+      conflicts: strings(source.conflict_disclosures)
+    };
+  }
+
+  function decision(value, resolved) {
+    const source = value && typeof value === "object" ? value : {};
+    const action = ["challenge", "defer", "deprecate"].includes(source.action) ? source.action : "unavailable";
+    const result = {
+      actionId: identifier(source.action_id),
+      action,
+      actorId: identifier(source.actor_id),
+      decisionScope: scope(source.scope),
+      reason: text(source.reason, "Reason unavailable"),
+      neededEvidence: strings(source.needed_evidence),
+      sequence: Number.isInteger(source.sequence) && source.sequence > 0 ? source.sequence : null
+    };
+    if (resolved) result.resolvedByActionId = identifier(source.resolved_by_action_id);
+    return result;
+  }
+
+  function dissent(value) {
+    const source = value && typeof value === "object" ? value : {};
+    return {
+      actionId: identifier(source.action_id),
+      actorId: identifier(source.actor_id),
+      authorityStatus: source.authority_status === "declared_not_verified" ? source.authority_status : "unavailable",
+      decisionScope: scope(source.scope),
+      statement: text(source.statement, "Dissent statement unavailable"),
+      competingClaimIds: strings(source.competing_claim_ids),
+      neededEvidence: strings(source.needed_evidence),
+      resolvedByActionId: source.resolved_by_action_id == null ? null : identifier(source.resolved_by_action_id)
+    };
+  }
+
+  function facet(value) {
+    const source = value && typeof value === "object" ? value : {};
+    return {
+      facet: FACETS.has(source.facet) ? source.facet : "unavailable",
+      actorId: identifier(source.actor_id),
+      authorityRole: text(source.authority_role, "unavailable"),
+      authorityStatus: source.authority_status === "declared_not_verified" ? source.authority_status : null,
+      eventId: identifier(source.event_id),
+      evidenceIds: strings(source.evidence_ids),
+      facetScope: scope(source.scope)
+    };
+  }
+
+  function action(value) {
+    const source = value && typeof value === "object" ? value : {};
+    const actionName = ACTION_KEYS.has(source.action) ? source.action : "unavailable";
+    const dissentSource = source.dissent && typeof source.dissent === "object" ? source.dissent : {};
+    return {
+      actionId: identifier(source.action_id),
+      sequence: Number.isInteger(source.sequence) && source.sequence > 0 ? source.sequence : null,
+      occurredAt: text(source.occurred_at, "Time unavailable"),
+      action: actionName,
+      actor: actor(source.actor),
+      actionScope: scope(source.scope),
+      facet: source.facet == null ? null : text(source.facet, "unavailable"),
+      reason: text(source.reason, "Reason unavailable"),
+      evidenceIds: strings(source.evidence_ids),
+      neededEvidence: strings(source.needed_evidence),
+      dissent: {
+        statement: dissentSource.statement == null ? null : text(dissentSource.statement),
+        competingClaimIds: strings(dissentSource.competing_claim_ids)
+      },
+      resolvesActionIds: strings(source.resolves_action_ids),
+      previousActionId: source.previous_action_id == null ? null : identifier(source.previous_action_id)
+    };
+  }
+
+  function caseModel(value) {
+    const payload = value && typeof value === "object" ? value : {};
+    const record = payload.review_case && typeof payload.review_case === "object" ? payload.review_case : {};
+    const target = record.target && typeof record.target === "object" ? record.target : {};
+    const projection = payload.projection && typeof payload.projection === "object" ? payload.projection : {};
+    const resume = payload.resume && typeof payload.resume === "object" ? payload.resume : {};
+    const id = identifier(record.review_case_id);
+    if (!id) return null;
+    return {
+      id,
+      target: {
+        kind: ["claim", "contribution"].includes(target.kind) ? target.kind : "unavailable",
+        id: identifier(target.target_id),
+        version: identifier(target.target_version),
+        cardId: identifier(target.card_id),
+        originActorId: identifier(target.origin_actor_id),
+        snapshotDigest: /^[0-9a-f]{64}$/.test(text(target.snapshot_digest)) ? target.snapshot_digest : "",
+        commitStatus: text(target.commit_status, "unavailable"),
+        baseStatus: text(target.base_status, "unavailable"),
+        baseScope: scope(target.base_scope),
+        baseFacets: (Array.isArray(target.base_validation_facets) ? target.base_validation_facets : []).map(facet),
+        competingClaimIds: strings(target.competing_claim_ids)
+      },
+      openedBy: identifier(record.opened_by),
+      openedAt: text(record.opened_at, "Time unavailable"),
+      custody: {
+        privacyClass: record.privacy_class === "local_private" ? record.privacy_class : "unavailable",
+        exportClass: record.export_class === "never" ? record.export_class : "unavailable"
+      },
+      actions: (Array.isArray(record.actions) ? record.actions : []).map(action),
+      projection: {
+        status: text(projection.status, "unavailable"),
+        terminal: projection.terminal === true,
+        teachingAccepted: projection.teaching_accepted === true,
+        servingExcluded: projection.serving_excluded === true,
+        effectiveScope: scope(projection.effective_scope),
+        facets: (Array.isArray(projection.validation_facets) ? projection.validation_facets : []).map(facet),
+        dissent: (Array.isArray(projection.dissent) ? projection.dissent : []).map(dissent),
+        unresolved: (Array.isArray(projection.unresolved_decisions) ? projection.unresolved_decisions : []).map((item) => decision(item, false)),
+        resolved: (Array.isArray(projection.resolved_decisions) ? projection.resolved_decisions : []).map((item) => decision(item, true)),
+        teachingScopes: (Array.isArray(projection.teaching_acceptance_scopes) ? projection.teaching_acceptance_scopes : []).map((item) => ({
+          actionId: identifier(item && item.action_id),
+          acceptanceScope: scope(item && item.scope),
+          active: Boolean(item && item.active),
+          suspendedByActionIds: strings(item && item.suspended_by_action_ids)
+        })),
+        authorityStatus: projection.authority_status === "declared_not_verified" ? projection.authority_status : "unavailable",
+        privacyClass: projection.privacy_class === "local_private" ? projection.privacy_class : "unavailable",
+        exportClass: projection.export_class === "never" ? projection.export_class : "unavailable"
+      },
+      resume: {
+        expectedVersion: Number.isInteger(resume.expected_version) && resume.expected_version > 0 ? resume.expected_version : null,
+        previousActionId: resume.previous_action_id == null ? null : identifier(resume.previous_action_id),
+        terminal: resume.terminal === true
+      }
+    };
+  }
+
+  function evidenceModel(value) {
+    const source = value && typeof value === "object" ? value : {};
+    return {
+      sourceId: identifier(source.source_id),
+      licenseMarker: identifier(source.license_marker),
+      rightsRecorded: source.rights_recorded === true,
+      reviewDomains: strings(source.review_domains)
+    };
+  }
+
+  function listing(value) {
+    const payload = value && typeof value === "object" ? value : {};
+    const registry = payload.evidence_registry && typeof payload.evidence_registry === "object" ? payload.evidence_registry : {};
+    return {
+      cases: (Array.isArray(payload.review_cases) ? payload.review_cases : []).map(caseModel).filter(Boolean),
+      evidenceAuthority: registry.authority === "local_registered_references_not_truth_verification" ? registry.authority : "unavailable",
+      evidence: (Array.isArray(registry.sources) ? registry.sources : []).map(evidenceModel).filter((item) => item.sourceId)
+    };
+  }
+
+  function viewModel(value) {
+    const payload = value && typeof value === "object" ? value : {};
+    const view = payload.curated_view && typeof payload.curated_view === "object" ? payload.curated_view : {};
+    if (!identifier(view.view_id)) return null;
+    return {
+      viewId: identifier(view.view_id),
+      cardId: identifier(view.card_id),
+      labels: (Array.isArray(view.labels) ? view.labels : []).map((item) => ({ language: text(item && item.language), text: text(item && item.text) })).filter((item) => item.text),
+      generatedAt: text(view.generated_at, "Time unavailable"),
+      authority: view.view_authority === "local_curated_projection_not_consensus" ? view.view_authority : "unavailable",
+      privacyClass: view.privacy_class === "local_private" ? view.privacy_class : "unavailable",
+      exportClass: view.export_class === "never" ? view.export_class : "unavailable",
+      viewScope: scope(view.scope),
+      curator: actor(view.curator),
+      includedClaimIds: strings(view.included_claim_ids, 4096),
+      dissentClaimIds: strings(view.dissent_claim_ids, 4096),
+      excludedClaims: (Array.isArray(view.excluded_claims) ? view.excluded_claims : []).map((item) => ({
+        claimId: identifier(item && item.claim_id),
+        reason: text(item && item.reason, "unavailable"),
+        reviewCaseId: item && item.review_case_id == null ? null : identifier(item && item.review_case_id),
+        actionIds: strings(item && item.action_ids, 4096)
+      })),
+      entries: (Array.isArray(view.claim_entries) ? view.claim_entries : []).map((item) => ({
+        claimId: identifier(item && item.claim_id),
+        targetVersion: identifier(item && item.target_version),
+        selection: ["included", "dissent", "excluded"].includes(item && item.selection) ? item.selection : "unavailable",
+        digest: /^[0-9a-f]{64}$/.test(text(item && item.base_claim_digest)) ? item.base_claim_digest : "",
+        entryScope: scope(item && item.effective_scope),
+        status: text(item && item.status, "unavailable"),
+        teachingAccepted: Boolean(item && item.teaching_accepted),
+        facets: (Array.isArray(item && item.validation_facets) ? item.validation_facets : []).map(facet),
+        dissent: (Array.isArray(item && item.dissent) ? item.dissent : []).map(dissent),
+        unresolved: (Array.isArray(item && item.unresolved_decisions) ? item.unresolved_decisions : []).map((row) => decision(row, false)),
+        resolved: (Array.isArray(item && item.resolved_decisions) ? item.resolved_decisions : []).map((row) => decision(row, true)),
+        teachingScopes: (Array.isArray(item && item.teaching_acceptance_scopes) ? item.teaching_acceptance_scopes : []).map((row) => ({
+          actionId: identifier(row && row.action_id),
+          active: Boolean(row && row.active),
+          suspendedByActionIds: strings(row && row.suspended_by_action_ids),
+          acceptanceScope: scope(row && row.scope)
+        })),
+        reviewCaseId: item && item.review_case_id == null ? null : identifier(item && item.review_case_id),
+        actionIds: strings(item && item.action_ids, 4096),
+        authorityStatus: item && item.authority_status === "declared_not_verified" ? item.authority_status : "unavailable"
+      }))
+    };
+  }
+
+  function canonical(value) {
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+    return JSON.stringify(value);
+  }
+
+  async function key(prefix, value) {
+    const digest = await global.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(value)));
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return prefix + ":" + hex;
+  }
+
+  function routeAvailable(routes, method, path) {
+    return (Array.isArray(routes) ? routes : []).some((route) => route && route.method === method && route.path === path && String(route.status || "").startsWith("available"));
+  }
+
+  function mutationReady(authority, endpoint, readPath) {
+    const value = authority && typeof authority === "object" ? authority : {};
+    const paths = value.capabilityPaths instanceof Set ? value.capabilityPaths : new Set(value.capabilityPaths || []);
+    return Boolean(value.authorized && value.csrf && paths.has(endpoint) && (!readPath || routeAvailable(value.routes, "GET", readPath)));
+  }
+
+  function scopeSubset(childValue, parentValue) {
+    const child = scope(childValue);
+    const parent = scope(parentValue);
+    for (const field of SCOPE_FIELDS) {
+      if (parent[field].length && (!child[field].length || child[field].some((item) => !parent[field].includes(item)))) return false;
+    }
+    if (Object.keys(parent.time).length && canonical(child.time) !== canonical(parent.time)) return false;
+    return true;
+  }
+
+  function scopeStrictSubset(child, parent) {
+    return scopeSubset(child, parent) && canonical(scope(child)) !== canonical(scope(parent));
+  }
+
+  function actionEvidenceLaneIssue(value) {
+    const actionValue = value && typeof value === "object" ? value : {};
+    const authority = actionValue.actor && typeof actionValue.actor === "object"
+      && actionValue.actor.declared_authority && typeof actionValue.actor.declared_authority === "object"
+      ? actionValue.actor.declared_authority
+      : {};
+    if (["attest", "accept_for_teaching"].includes(actionValue.action) && authority.review_domain !== "linguistic_cultural") {
+      return "This decision requires the linguistic/cultural Evidence lane; pedagogical or rights evidence cannot substitute for linguistic or cultural review.";
+    }
+    return null;
+  }
+
+  global.HapaGovernance = Object.freeze({
+    ACTIONS, SCOPE_FIELDS, action, actionEvidenceLaneIssue, actor, canonical, caseModel, key, listing,
+    mutationReady, routeAvailable, scope, scopeStrictSubset, scopeSubset, viewModel
+  });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -431,7 +742,11 @@
     progress: "/v1/progress",
     reviews: "/v1/reviews",
     contributions: "/v1/contributions",
-    contributionPropose: "/v1/contributions/propose"
+    contributionPropose: "/v1/contributions/propose",
+    governanceCases: "/v1/governance/review-cases",
+    governanceOpen: "/v1/governance/review-cases/open",
+    governanceActions: "/v1/governance/review-cases/actions",
+    governanceCuratedView: "/v1/governance/curated-views/project"
   });
   const LESSON_PHASES = Object.freeze([
     { key: "scene_elicitation", label: "Scene elicitation" },
@@ -503,7 +818,7 @@
     { pattern: /accepted_for_teaching/i, label: "self-promotion marker" },
     { pattern: /\b(?:csrf|bearer)\s*[:=_-]\s*[a-z0-9._-]{6,}/i, label: "credential-like token" }
   ]);
-  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "sources", "sync", "privacy", "docs", "settings"]);
+  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "sources", "sync", "privacy", "docs", "settings"]);
   const state = {
     csrf: null,
     cards: [],
@@ -538,7 +853,17 @@
     contributions: [],
     contributionSelectedId: null,
     contributionReceipt: null,
-    contributionAttempt: null
+    contributionAttempt: null,
+    governanceCases: [],
+    governanceEvidence: [],
+    governanceEvidenceAuthority: "unavailable",
+    governanceSelectedId: null,
+    governanceLoaded: false,
+    governanceFailed: false,
+    governanceTargets: new Map(),
+    governanceCuratedView: null,
+    governanceStale: null,
+    governanceReceipt: null
   };
   const idempotencyKeys = new WeakMap();
   let voiceRuntime = blankVoiceRuntime(null);
@@ -1329,6 +1654,7 @@
       state.contributions = [];
       setContributionLedgerState(error.status === 401 || error.status === 403 ? "unauthorized" : navigator.onLine ? "error" : "offline", error.status === 401 || error.status === 403 ? "Contribution ledger unauthorized" : navigator.onLine ? "Proposal ledger unavailable" : "Offline", "Retry the protected read route. No proposal state is inferred from an unavailable response.");
       renderContributionReceipt(null);
+      renderGovernanceTargets();
       return;
     }
     state.contributions = normalizeContributions(payload).slice().sort((left, right) => String(right.created_at || "").localeCompare(String(left.created_at || "")));
@@ -1336,6 +1662,7 @@
       setContributionLedgerState("empty", "No candidate proposals", "The protected ledger returned an empty list. Saving a candidate will create a private, review-pending record.");
       state.contributionSelectedId = null;
       renderContributionReceipt(null);
+      renderGovernanceTargets();
       return;
     }
     byId("contribution-ledger-state").hidden = true;
@@ -1355,6 +1682,7 @@
     });
     const selectedExists = state.contributions.some((item) => contributionId(item) === state.contributionSelectedId);
     selectContribution(selectedExists ? state.contributionSelectedId : contributionId(state.contributions[0]), false);
+    renderGovernanceTargets();
   }
 
   async function refreshContributions(silent) {
@@ -1437,6 +1765,967 @@
     }
   }
 
+  function governanceApi() {
+    return window.HapaGovernance && typeof window.HapaGovernance.listing === "function" ? window.HapaGovernance : null;
+  }
+
+  const GOVERNANCE_SCOPE_IDS = Object.freeze({
+    languages: "languages",
+    regions: "regions",
+    communities: "communities",
+    age_groups: "age-groups",
+    registers: "registers",
+    interaction_contexts: "interaction-contexts",
+    media: "media"
+  });
+
+  function governanceSelectedCase() {
+    return state.governanceCases.find((item) => item.id === state.governanceSelectedId) || null;
+  }
+
+  function governanceMutationReady(endpoint, requireCases) {
+    const api = governanceApi();
+    if (!api) return false;
+    return api.mutationReady({
+      authorized: state.authorized,
+      csrf: state.csrf,
+      capabilityPaths: state.capabilityPaths,
+      routes: state.routeInventory
+    }, endpoint, requireCases ? ROUTES.governanceCases : null);
+  }
+
+  function governanceCanRead() {
+    const api = governanceApi();
+    return Boolean(api && state.authorized && api.routeAvailable(state.routeInventory, "GET", ROUTES.governanceCases));
+  }
+
+  function governanceSetFormState(id, message, kind) {
+    const node = byId(id);
+    node.textContent = message;
+    node.dataset.state = kind || "idle";
+  }
+
+  function governanceParseObject(raw, label) {
+    if (!String(raw || "").trim()) return {};
+    let value;
+    try { value = JSON.parse(raw); }
+    catch (_error) {
+      const error = new Error("invalid_json");
+      error.userMessage = label + " must be valid JSON.";
+      throw error;
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      const error = new Error("json_object_required");
+      error.userMessage = label + " must be a JSON object.";
+      throw error;
+    }
+    return value;
+  }
+
+  function governanceScope(prefix) {
+    const value = {};
+    Object.entries(GOVERNANCE_SCOPE_IDS).forEach(([field, suffix]) => {
+      value[field] = splitContributionList(contributionValue(prefix + "-" + suffix));
+    });
+    value.time = governanceParseObject(contributionValue(prefix + "-time"), "Time qualifiers");
+    return value;
+  }
+
+  function populateGovernanceScope(prefix, scope) {
+    const api = governanceApi();
+    const normalized = api ? api.scope(scope) : scope || {};
+    Object.entries(GOVERNANCE_SCOPE_IDS).forEach(([field, suffix]) => {
+      const node = byId(prefix + "-" + suffix);
+      if (node) node.value = Array.isArray(normalized[field]) ? normalized[field].join(", ") : "";
+    });
+    const time = byId(prefix + "-time");
+    if (time) time.value = normalized.time && Object.keys(normalized.time).length ? JSON.stringify(normalized.time) : "{}";
+  }
+
+  function governanceScopeText(scope) {
+    const api = governanceApi();
+    const normalized = api ? api.scope(scope) : scope || {};
+    const rows = [];
+    Object.keys(GOVERNANCE_SCOPE_IDS).forEach((field) => {
+      if (Array.isArray(normalized[field]) && normalized[field].length) rows.push(humanize(field) + ": " + normalized[field].join(", "));
+    });
+    if (normalized.time && Object.keys(normalized.time).length) rows.push("Time: " + JSON.stringify(normalized.time));
+    return rows.length ? rows.join(" · ") : "Unspecified scope facets";
+  }
+
+  function renderGovernanceScope(root, scope) {
+    const api = governanceApi();
+    const normalized = api ? api.scope(scope) : scope || {};
+    root.replaceChildren();
+    Object.keys(GOVERNANCE_SCOPE_IDS).concat("time").forEach((field) => {
+      const row = element("div", "review-scope-chip");
+      const value = field === "time"
+        ? (normalized.time && Object.keys(normalized.time).length ? JSON.stringify(normalized.time) : "Unspecified")
+        : (normalized[field] && normalized[field].length ? normalized[field].join(" · ") : "Unspecified");
+      row.append(element("strong", "", humanize(field)), element("span", "", value));
+      root.append(row);
+    });
+  }
+
+  function governanceTargetKey(kind, id, version) {
+    return [kind, id, version].join("|");
+  }
+
+  function governanceTargetInventory() {
+    const targets = new Map();
+    state.cards.forEach((card) => {
+      const payload = state.graphByCard.get(graphKey(card));
+      normalizeClaims(payload && payload.claims).forEach((claim, index) => {
+        const identity = claim && claim.identity || {};
+        const id = typeof identity.global_id === "string" ? identity.global_id : "";
+        const version = typeof identity.version === "string" ? identity.version : "";
+        if (!id || !version) return;
+        const key = governanceTargetKey("claim", id, version);
+        targets.set(key, {
+          key, kind: "claim", id, version, cardId: cardCode(card),
+          label: cardCode(card) + " · Claim " + (index + 1) + " · " + humanize(claim.relation || "scoped claim"),
+          scope: claim.scope || {},
+          originActorId: claim.author && claim.author.actor_id || "",
+          competingClaimIds: Array.isArray(claim.competes_with) ? claim.competes_with.slice() : []
+        });
+      });
+    });
+    state.contributions.forEach((contribution) => {
+      const id = contributionId(contribution);
+      const version = contribution && contribution.version != null ? String(contribution.version) : "";
+      if (!id || !version) return;
+      const key = governanceTargetKey("contribution", id, version);
+      const proposal = contribution.proposal && typeof contribution.proposal === "object" ? contribution.proposal : {};
+      targets.set(key, {
+        key, kind: "contribution", id, version,
+        cardId: contribution.candidate_code || "CARD",
+        label: (contribution.candidate_code || "CARD") + " · Contribution · " + humanize(proposal.kind || "candidate"),
+        scope: contribution.scope || proposal.scope || {},
+        originActorId: contribution.author_id || proposal.author && proposal.author.actor_id || "",
+        competingClaimIds: []
+      });
+    });
+    return targets;
+  }
+
+  function governanceCaseTargetKey(item) {
+    return governanceTargetKey(item.target.kind, item.target.id, item.target.version);
+  }
+
+  function renderGovernanceTargets() {
+    const select = byId("review-target-select");
+    if (!select) return;
+    const previous = select.value;
+    state.governanceTargets = governanceTargetInventory();
+    const existing = new Set(state.governanceCases.map(governanceCaseTargetKey));
+    select.replaceChildren();
+    const placeholder = element("option", "", state.governanceTargets.size ? "Select an exact immutable target" : "No exact targets available");
+    placeholder.value = "";
+    select.append(placeholder);
+    ["claim", "contribution"].forEach((kind) => {
+      const rows = [...state.governanceTargets.values()].filter((target) => target.kind === kind).sort((left, right) => left.label.localeCompare(right.label));
+      if (!rows.length) return;
+      const group = element("optgroup");
+      group.label = kind === "claim" ? "Committed Claims" : "Private contribution candidates";
+      rows.forEach((target) => {
+        const option = element("option", "", target.label + " · v" + target.version + (existing.has(target.key) ? " · case exists" : ""));
+        option.value = target.key;
+        option.disabled = existing.has(target.key);
+        group.append(option);
+      });
+      select.append(group);
+    });
+    if (state.governanceTargets.has(previous) && !existing.has(previous)) select.value = previous;
+    else {
+      const selectedCard = state.selectedBundle && state.selectedBundle.card ? cardCode(state.selectedBundle.card) : null;
+      const first = [...state.governanceTargets.values()].find((target) => !existing.has(target.key) && (!selectedCard || target.cardId === selectedCard)) || [...state.governanceTargets.values()].find((target) => !existing.has(target.key));
+      select.value = first ? first.key : "";
+    }
+    updateGovernanceTargetSummary();
+    updateGovernanceOpenState();
+    renderGovernanceCuratorCards();
+  }
+
+  function updateGovernanceTargetSummary() {
+    const target = state.governanceTargets.get(byId("review-target-select").value) || null;
+    setText("review-target-summary", target
+      ? humanize(target.kind) + " · " + target.id + " · exact version " + target.version + " · origin " + (target.originActorId || "not returned")
+      : "No exact target selected. The interface never guesses an ID or version.");
+  }
+
+  function renderGovernanceCuratorCards() {
+    const select = byId("review-curation-card");
+    if (!select) return;
+    const previous = select.value;
+    select.replaceChildren();
+    const placeholder = element("option", "", "Select a Card");
+    placeholder.value = "";
+    select.append(placeholder);
+    const codes = [...new Set(state.cards.map(cardCode).concat(state.governanceCases.map((item) => item.target.cardId)).filter(Boolean))].sort();
+    codes.forEach((code) => {
+      const option = element("option", "", code + " · immutable Claim overlay");
+      option.value = code;
+      select.append(option);
+    });
+    const selected = governanceSelectedCase();
+    select.value = codes.includes(previous) ? previous : selected && codes.includes(selected.target.cardId) ? selected.target.cardId : codes[0] || "";
+    updateGovernanceCurationState();
+  }
+
+  function setGovernanceCaseState(kind, title, copy, retry) {
+    const panel = byId("review-case-state");
+    panel.hidden = false;
+    panel.dataset.state = kind;
+    panel.replaceChildren();
+    const symbols = { loading: "◌", empty: "○", error: "!", unauthorized: "×", offline: "◇", retry: "↻" };
+    const symbol = element("span", "state-symbol", symbols[kind] || "◌");
+    symbol.setAttribute("aria-hidden", "true");
+    const content = element("div");
+    content.append(element("strong", "", title), element("p", "", copy));
+    panel.append(symbol, content);
+    if (retry) {
+      const button = element("button", "hapa-button secondary", "Retry cases");
+      button.type = "button";
+      button.addEventListener("click", () => refreshGovernanceCases(false));
+      panel.append(button);
+    }
+  }
+
+  function governanceStatusLabel(item) {
+    if (item.projection.terminal) return "Terminal · " + humanize(item.projection.status);
+    if (item.projection.teachingAccepted) return "Teaching active";
+    if (item.projection.teachingScopes.some((scope) => !scope.active)) return "Teaching suspended";
+    if (item.projection.unresolved.length) return item.projection.unresolved.length + " unresolved";
+    return humanize(item.projection.status);
+  }
+
+  function renderGovernanceCases() {
+    const root = byId("review-case-list");
+    root.replaceChildren();
+    root.setAttribute("aria-busy", "false");
+    setText("review-case-count", state.governanceCases.length + " case" + (state.governanceCases.length === 1 ? "" : "s"));
+    if (state.governanceFailed) {
+      const unauthorized = !state.authorized;
+      setGovernanceCaseState(unauthorized ? "unauthorized" : navigator.onLine ? "error" : "offline", unauthorized ? "Review ledger unauthorized" : navigator.onLine ? "Review ledger unavailable" : "Offline", unauthorized ? "Reconnect through the local Hapa service. No case authority or state is inferred." : "Retry the protected case route. Existing browser content is not presented as current governance truth.", true);
+      state.governanceSelectedId = null;
+      renderGovernanceDetail(false);
+      renderGovernanceTargets();
+      return;
+    }
+    if (!state.governanceCases.length) {
+      setGovernanceCaseState("empty", "No review cases", "The authenticated ledger returned an empty list. Open one deterministic case for an exact Claim or contribution version.", false);
+      state.governanceSelectedId = null;
+      renderGovernanceDetail(false);
+      renderGovernanceTargets();
+      return;
+    }
+    byId("review-case-state").hidden = true;
+    state.governanceCases.forEach((item, index) => {
+      const button = element("button", "review-case-item");
+      button.type = "button";
+      button.id = "review-case-option-" + index;
+      button.dataset.reviewCaseId = item.id;
+      button.dataset.terminal = item.projection.terminal ? "true" : "false";
+      button.setAttribute("role", "option");
+      const header = element("header");
+      header.append(element("span", "review-case-kind", humanize(item.target.kind) + " · " + item.target.cardId), element("span", "review-case-status", governanceStatusLabel(item)));
+      button.append(header, element("strong", "", item.target.id), element("small", "", "v" + item.target.version + " · head " + item.resume.expectedVersion + " · " + item.actions.length + " action" + (item.actions.length === 1 ? "" : "s")));
+      root.append(button);
+    });
+    const exists = state.governanceCases.some((item) => item.id === state.governanceSelectedId);
+    selectGovernanceCase(exists ? state.governanceSelectedId : state.governanceCases[0].id, false, false);
+    renderGovernanceTargets();
+  }
+
+  function appendGovernanceEmpty(root, copy) {
+    root.replaceChildren();
+    const row = element("div", "review-record");
+    row.append(element("p", "", copy));
+    root.append(row);
+  }
+
+  function appendGovernanceRecord(root, heading, stateLabel, copy, stateName) {
+    const row = element("article", "review-record");
+    row.setAttribute("role", "listitem");
+    if (stateName) row.dataset.state = stateName;
+    const header = element("header");
+    header.append(element("strong", "", heading), element("span", "", stateLabel));
+    row.append(header, element("p", "", copy));
+    root.append(row);
+    return row;
+  }
+
+  function renderGovernanceDetail(resetDraft) {
+    const item = governanceSelectedCase();
+    const empty = byId("review-detail-empty");
+    const content = byId("review-detail-content");
+    if (!item) {
+      setText("review-detail-title", "No review case selected");
+      setText("review-detail-code", "Select a case from the protected queue.");
+      byId("review-detail-status").textContent = "○ Empty";
+      empty.hidden = false;
+      content.hidden = true;
+      renderGovernanceActionContext(true);
+      return;
+    }
+    empty.hidden = true;
+    content.hidden = false;
+    setText("review-detail-title", item.target.cardId + " · " + humanize(item.target.kind));
+    setText("review-detail-code", item.target.id + " · exact version " + item.target.version);
+    byId("review-detail-status").textContent = (item.projection.terminal ? "× " : item.projection.unresolved.length ? "! " : "◐ ") + governanceStatusLabel(item);
+    const facts = byId("review-detail-facts");
+    facts.replaceChildren();
+    [
+      ["Case ID", item.id], ["Projection", humanize(item.projection.status)],
+      ["Target commit", humanize(item.target.commitStatus)], ["Origin actor", item.target.originActorId],
+      ["Opened by", item.openedBy], ["Opened", contributionDate(item.openedAt)],
+      ["Current head", "version " + item.resume.expectedVersion + " · " + (item.resume.previousActionId || "no prior action")],
+      ["Custody", humanize(item.custody.privacyClass) + " · export " + item.custody.exportClass],
+      ["Teaching", item.projection.teachingAccepted ? "Active in at least one scope" : item.projection.teachingScopes.length ? "Historical acceptance suspended" : "Not accepted"],
+      ["Serving", item.projection.servingExcluded ? "Excluded by governed state" : "Not excluded by this projection"]
+    ].forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value || "Unavailable"));
+      facts.append(row);
+    });
+    renderGovernanceScope(byId("review-scope-readout"), item.projection.effectiveScope);
+
+    const facetRoot = byId("review-facet-list");
+    facetRoot.replaceChildren();
+    setText("review-facet-count", item.projection.facets.length + " facet" + (item.projection.facets.length === 1 ? "" : "s"));
+    if (!item.projection.facets.length) appendGovernanceEmpty(facetRoot, "No validation facet was returned; no review status is inferred.");
+    item.projection.facets.forEach((facet) => appendGovernanceRecord(facetRoot, humanize(facet.facet), facet.authorityStatus ? "Declared · not verified" : "Base facet", (facet.actorId || "Actor unavailable") + " · role " + facet.authorityRole + " · " + facet.evidenceIds.length + " evidence reference" + (facet.evidenceIds.length === 1 ? "" : "s") + " · " + governanceScopeText(facet.facetScope)));
+
+    const dissentRoot = byId("review-dissent-list");
+    dissentRoot.replaceChildren();
+    setText("review-dissent-count", item.projection.dissent.length + " record" + (item.projection.dissent.length === 1 ? "" : "s"));
+    if (!item.projection.dissent.length) appendGovernanceEmpty(dissentRoot, "No challenge action was returned. Absence is not consensus.");
+    item.projection.dissent.forEach((record) => appendGovernanceRecord(dissentRoot, record.statement, record.resolvedByActionId ? "Resolved · history retained" : "Unresolved challenge", "By " + record.actorId + " · competing " + (record.competingClaimIds.join(", ") || "none returned") + " · needed " + (record.neededEvidence.join(", ") || "not returned"), record.resolvedByActionId ? "resolved" : "unresolved"));
+
+    const unresolvedRoot = byId("review-unresolved-list");
+    const resolvedRoot = byId("review-resolved-list");
+    unresolvedRoot.replaceChildren();
+    resolvedRoot.replaceChildren();
+    if (!item.projection.unresolved.length) appendGovernanceEmpty(unresolvedRoot, "No active blocker returned.");
+    item.projection.unresolved.forEach((record) => appendGovernanceRecord(unresolvedRoot, humanize(record.action) + " · #" + record.sequence, "Unresolved", record.reason + " · " + governanceScopeText(record.decisionScope), "unresolved"));
+    if (!item.projection.resolved.length) appendGovernanceEmpty(resolvedRoot, "No resolved blocker history returned.");
+    item.projection.resolved.forEach((record) => appendGovernanceRecord(resolvedRoot, humanize(record.action) + " · #" + record.sequence, "Resolved", record.reason + " · resolver " + record.resolvedByActionId, "resolved"));
+
+    const teachingRoot = byId("review-teaching-list");
+    teachingRoot.replaceChildren();
+    if (!item.projection.teachingScopes.length) appendGovernanceEmpty(teachingRoot, "No teaching acceptance action returned.");
+    item.projection.teachingScopes.forEach((record) => appendGovernanceRecord(teachingRoot, record.active ? "Teaching acceptance active" : "Teaching acceptance suspended", record.active ? "Active" : "Suspended", governanceScopeText(record.acceptanceScope) + (record.suspendedByActionIds.length ? " · suspended by " + record.suspendedByActionIds.join(", ") : " · no suspension actions"), record.active ? "active" : "suspended"));
+
+    const history = byId("review-history");
+    history.replaceChildren();
+    setText("review-history-count", item.actions.length + " action" + (item.actions.length === 1 ? "" : "s"));
+    if (!item.actions.length) {
+      const row = element("li");
+      row.append(element("strong", "", "Empty case header"), element("span", "", "No governed action has been appended."));
+      history.append(row);
+    }
+    item.actions.forEach((record) => {
+      const row = element("li");
+      row.append(element("strong", "", humanize(record.action) + (record.facet ? " · " + humanize(record.facet) : "")), element("span", "", "#" + record.sequence + " · " + record.actor.actorId + " · " + contributionDate(record.occurredAt)), element("p", "", record.reason + " · evidence " + (record.evidenceIds.join(", ") || "none") + (record.resolvesActionIds.length ? " · resolves " + record.resolvesActionIds.join(", ") : "")));
+      history.append(row);
+    });
+    renderGovernanceResolutionOptions(item);
+    renderGovernanceActionContext(Boolean(resetDraft));
+    renderGovernanceCuratorCards();
+    if (resetDraft) populateGovernanceScope("review-scope", item.projection.effectiveScope);
+    if (resetDraft || !contributionValue("curated-scope-time")) populateGovernanceScope("curated-scope", item.projection.effectiveScope);
+  }
+
+  function selectGovernanceCase(id, focusDetail, resetDraft) {
+    const previous = state.governanceSelectedId;
+    const item = state.governanceCases.find((candidate) => candidate.id === id) || null;
+    state.governanceSelectedId = item ? item.id : null;
+    all(".review-case-item", byId("review-case-list")).forEach((button) => {
+      const selected = button.dataset.reviewCaseId === state.governanceSelectedId;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    });
+    renderGovernanceDetail(resetDraft === true || previous !== state.governanceSelectedId);
+    if (item && focusDetail && matchMedia("(max-width: 860px)").matches) {
+      const detail = byId("review-detail");
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      detail.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      detail.focus({ preventScroll: true });
+    }
+  }
+
+  function governanceActionRule(name) {
+    const api = governanceApi();
+    return api && api.ACTIONS.find((item) => item.key === name) || { key: name, facet: null };
+  }
+
+  function renderGovernanceResolutionOptions(item) {
+    const root = byId("review-resolution-options");
+    root.replaceChildren();
+    if (!item || !item.projection.unresolved.length) {
+      root.append(element("p", "", "No unresolved decisions are available to cite."));
+      return;
+    }
+    item.projection.unresolved.forEach((record) => {
+      const label = element("label", "review-resolution-choice");
+      const input = element("input");
+      input.type = "checkbox";
+      input.value = record.actionId;
+      input.dataset.reviewResolution = "true";
+      const copy = element("span");
+      copy.append(element("strong", "", humanize(record.action) + " · #" + record.sequence), element("small", "", record.actionId + " · " + record.reason));
+      label.append(input, copy);
+      root.append(label);
+    });
+  }
+
+  function renderGovernanceEvidenceOptions() {
+    const root = byId("review-evidence-options");
+    root.replaceChildren();
+    if (!state.governanceEvidence.length) {
+      root.append(element("p", "", "No browsable source/right shortcuts returned. Typed IDs still require server registry validation."));
+      return;
+    }
+    state.governanceEvidence.forEach((record) => {
+      [record.sourceId, record.rightsRecorded ? record.licenseMarker : ""].filter(Boolean).forEach((reference) => {
+        const button = element("button", "review-evidence-option", (reference === record.licenseMarker ? "Rights · " : "Source · ") + reference);
+        button.type = "button";
+        button.title = reference + " · registered locally, not truth verification";
+        button.dataset.evidenceReference = reference;
+        root.append(button);
+      });
+    });
+  }
+
+  function appendGovernanceEvidenceReference(reference) {
+    const control = byId("review-evidence-ids");
+    const values = splitContributionList(control.value);
+    if (!values.includes(reference)) values.push(reference);
+    control.value = values.join("\n");
+    updateGovernanceActionState();
+    control.focus({ preventScroll: true });
+  }
+
+  function governanceFacetFor(actionName) {
+    if (actionName === "attest") return contributionValue("review-facet") || "community_attested";
+    return governanceActionRule(actionName).facet;
+  }
+
+  function governanceActionCommand() {
+    const item = governanceSelectedCase();
+    if (!item) {
+      const error = new Error("case_required");
+      error.userMessage = "Select a review case before recording an action.";
+      throw error;
+    }
+    const actionName = contributionValue("review-action") || "attest";
+    const decisionScope = governanceScope("review-scope");
+    const actorId = contributionValue("review-actor-id");
+    const roles = splitContributionList(contributionValue("review-roles"));
+    const dissentStatement = contributionValue("review-dissent-statement");
+    return {
+      review_case_id: item.id,
+      expected_version: item.resume.expectedVersion,
+      action: {
+        action: actionName,
+        actor: {
+          actor_id: actorId,
+          declared_roles: roles,
+          declared_authority: {
+            status: "declared_not_verified",
+            review_domain: contributionValue("review-domain") || "linguistic_cultural",
+            scope: JSON.parse(JSON.stringify(decisionScope))
+          },
+          conflict_disclosures: splitContributionList(contributionValue("review-conflicts"))
+        },
+        scope: decisionScope,
+        facet: governanceFacetFor(actionName),
+        reason: contributionValue("review-reason"),
+        evidence_ids: splitContributionList(contributionValue("review-evidence-ids")),
+        needed_evidence: ["challenge", "defer"].includes(actionName) ? splitContributionList(contributionValue("review-needed-evidence")) : [],
+        dissent: actionName === "challenge"
+          ? { statement: dissentStatement || null, competing_claim_ids: splitContributionList(contributionValue("review-competing-claims")) }
+          : { statement: null, competing_claim_ids: [] },
+        resolves_action_ids: actionName === "narrow" ? all('[data-review-resolution="true"]:checked', byId("review-resolution-options")).map((input) => input.value) : [],
+        previous_action_id: item.resume.previousActionId,
+        extensions: governanceParseObject(contributionValue("review-extensions"), "Action extensions")
+      }
+    };
+  }
+
+  function governanceActionIssue(command) {
+    const api = governanceApi();
+    const item = governanceSelectedCase();
+    if (!api || !item) return "Select a current review case.";
+    if (item.projection.terminal || item.resume.terminal) return "This exact target version is terminal. Recovery requires a new committed version or fork.";
+    const action = command.action;
+    if (!action.actor.actor_id || !action.actor.declared_roles.length) return "Declare an actor ID and at least one role.";
+    if (!action.reason) return "State the bounded reason for this decision.";
+    if (!byId("review-authority-ack").checked) return "Acknowledge the unverified authority declaration.";
+    const evidenceLaneIssue = api.actionEvidenceLaneIssue(action);
+    if (evidenceLaneIssue) return evidenceLaneIssue;
+    if (!api.scopeSubset(action.scope, item.projection.effectiveScope)) return "Decision scope cannot broaden the current effective scope.";
+    if (action.actor.actor_id === item.target.originActorId && action.action !== "retract") return "The target originator may only retract this exact version.";
+    if (action.action === "retract" && action.actor.actor_id !== item.target.originActorId) return "Only the target originator may retract this exact version.";
+    if (["attest", "challenge", "narrow", "deprecate", "accept_for_teaching"].includes(action.action) && !action.evidence_ids.length) return humanize(action.action) + " requires registered evidence references.";
+    if (["challenge", "defer"].includes(action.action) && !action.needed_evidence.length) return humanize(action.action) + " must name the evidence still needed.";
+    if (action.action === "challenge" && (!action.dissent.statement || !action.dissent.competing_claim_ids.length)) return "A challenge needs a dissent statement and at least one committed competing Claim ID.";
+    if (action.action === "narrow" && !api.scopeStrictSubset(action.scope, item.projection.effectiveScope)) return "Narrow must make the decision scope a strict subset of the current effective scope.";
+    if (action.action === "retract" && api.canonical(action.scope) !== api.canonical(item.projection.effectiveScope)) return "Terminal retraction must cover the complete current effective scope.";
+    if (action.action === "attest") {
+      const roleByFacet = { community_attested: "community_reviewer", expert_reviewed: "domain_expert", corpus_supported: "corpus_reviewer" };
+      const required = roleByFacet[action.facet];
+      if (!action.actor.declared_roles.includes(required)) return humanize(action.facet) + " requires the " + required + " role declaration.";
+    }
+    if (action.action === "accept_for_teaching") {
+      if (item.target.kind !== "claim") return "A contribution can become a reviewed candidate, never teaching knowledge directly.";
+      if (!action.actor.declared_roles.includes("teaching_curator")) return "Teaching acceptance requires the teaching_curator role declaration.";
+      if (!action.scope.languages.length || !action.scope.communities.length) return "Teaching acceptance requires concrete language and community scope.";
+      const rights = action.evidence_ids.filter((id) => /^(?:rights:|license:|hapa:\/\/hapa\.language\/(?:rights|license)\/)/.test(id));
+      if (!rights.length || rights.length === action.evidence_ids.length) return "Teaching acceptance requires qualifying evidence plus a matching rights or license marker.";
+      const community = item.projection.facets.some((facet) => facet.facet === "community_attested" && facet.actorId !== action.actor.actor_id);
+      if (!community) return "Teaching acceptance requires a prior independently authored, in-scope community attestation.";
+      if (item.projection.unresolved.length) return "Resolve every overlapping challenge, deferral, or deprecation through a cited narrowing decision first.";
+    }
+    return null;
+  }
+
+  function updateGovernanceActionFields() {
+    const actionName = contributionValue("review-action") || "attest";
+    const rule = governanceActionRule(actionName);
+    const facetField = byId("review-facet-field");
+    facetField.hidden = actionName !== "attest";
+    byId("review-facet").required = actionName === "attest";
+    const neededField = byId("review-needed-field");
+    neededField.hidden = !rule.needed;
+    byId("review-needed-evidence").required = Boolean(rule.needed);
+    const dissentFields = byId("review-dissent-fields");
+    dissentFields.hidden = !rule.dissent;
+    byId("review-dissent-statement").required = Boolean(rule.dissent);
+    byId("review-competing-claims").required = Boolean(rule.dissent);
+    byId("review-resolution-fields").hidden = !rule.resolves;
+    const selected = governanceSelectedCase();
+    const accept = byId("review-action").querySelector('option[value="accept_for_teaching"]');
+    if (accept) accept.disabled = Boolean(selected && selected.target.kind !== "claim");
+  }
+
+  function updateGovernanceActionState() {
+    updateGovernanceActionFields();
+    const button = byId("review-action-submit");
+    const fields = byId("review-action-fields");
+    if (fields.disabled) {
+      button.disabled = true;
+      return;
+    }
+    let issue = null;
+    try { issue = governanceActionIssue(governanceActionCommand()); }
+    catch (error) { issue = error.userMessage || "Complete the exact action fields."; }
+    button.disabled = Boolean(issue) || !byId("review-action-form").checkValidity() || Boolean(state.governanceStale);
+    if (state.governanceStale) governanceSetFormState("review-action-state", "Draft is stale. Rebase or discard before appending.", "stale");
+    else if (issue) governanceSetFormState("review-action-state", issue, "idle");
+    else if (!byId("review-action-form").checkValidity()) governanceSetFormState("review-action-state", "Complete every required decision and authority field.", "idle");
+    else governanceSetFormState("review-action-state", "Ready to append one exact action. An identical retry reuses its deterministic key.", "ready");
+  }
+
+  function renderGovernanceActionContext(resetDraft) {
+    const item = governanceSelectedCase();
+    const fields = byId("review-action-fields");
+    const canWrite = governanceMutationReady(ROUTES.governanceActions, true);
+    const terminal = Boolean(item && (item.projection.terminal || item.resume.terminal));
+    fields.disabled = !item || !canWrite || terminal;
+    setText("review-expected-version", item && item.resume.expectedVersion);
+    setText("review-previous-action", item ? (item.resume.previousActionId || "None · empty case") : "—");
+    byId("review-head-status").textContent = !item ? "○ No head" : terminal ? "× Terminal" : "◐ v" + item.resume.expectedVersion;
+    const availability = byId("review-action-availability");
+    availability.replaceChildren();
+    let stateName = "unavailable";
+    let symbol = "×";
+    let copy = "Select a case before declaring a review action.";
+    if (item && terminal) {
+      stateName = "terminal";
+      copy = "Terminal exact version. Its history remains inspectable; a new committed version or fork needs a new deterministic case.";
+    } else if (item && canWrite) {
+      stateName = "ready";
+      symbol = "◆";
+      copy = "Protected action route, CSRF, current expected version, and prior action head are available.";
+    } else if (item && governanceCanRead()) {
+      stateName = "read-only";
+      symbol = "◐";
+      copy = state.csrf ? "Read-only case available. The service did not advertise the action mutation route." : "Read-only case available. Relaunch or reconnect for page-scoped CSRF authority.";
+    }
+    availability.dataset.state = stateName;
+    const icon = element("span", "", symbol);
+    icon.setAttribute("aria-hidden", "true");
+    availability.append(icon, element("span", "", copy));
+    if (resetDraft && item) {
+      populateGovernanceScope("review-scope", item.projection.effectiveScope);
+      byId("review-reason").value = "";
+      byId("review-evidence-ids").value = "";
+      byId("review-needed-evidence").value = "";
+      byId("review-dissent-statement").value = "";
+      byId("review-competing-claims").value = item.target.competingClaimIds.join(", ");
+      byId("review-extensions").value = "{}";
+      byId("review-authority-ack").checked = false;
+      all('[data-review-resolution="true"]', byId("review-resolution-options")).forEach((input) => { input.checked = false; });
+    }
+    renderGovernanceEvidenceOptions();
+    updateGovernanceActionState();
+  }
+
+  function updateGovernanceAvailability() {
+    const node = byId("review-availability");
+    if (!node) return;
+    const canRead = governanceCanRead();
+    const canOpen = governanceMutationReady(ROUTES.governanceOpen, true);
+    const canAct = governanceMutationReady(ROUTES.governanceActions, true);
+    const canProject = governanceMutationReady(ROUTES.governanceCuratedView, false);
+    let stateName = "loading";
+    let symbol = "◌";
+    let copy = "Checking protected governance routes and page-scoped authority.";
+    if (!state.authorized) {
+      stateName = "unauthorized";
+      symbol = "×";
+      copy = "Reconnect through the local Hapa service. No review cases, authority, or consensus are inferred.";
+    } else if (!navigator.onLine) {
+      stateName = "offline";
+      symbol = "◇";
+      copy = "Offline. Existing content is not presented as current review truth and no mutation is attempted.";
+    } else if (canRead && canOpen && canAct && canProject) {
+      stateName = "ready";
+      symbol = "◆";
+      copy = "Case read, exact open, append action, curated projection, session, and CSRF gates are ready. Authority declarations remain unverified.";
+    } else if (canRead) {
+      stateName = "read-only";
+      symbol = "◐";
+      copy = state.csrf ? "Protected cases are readable, but one or more governance actions are not advertised. The workbench remains read-only where authority is missing." : "Protected cases are readable. Relaunch or reconnect for page-scoped mutation authority.";
+    } else if (state.governanceLoaded) {
+      stateName = "error";
+      symbol = "!";
+      copy = "The service did not advertise the protected case read route. No governance state is inferred.";
+    }
+    node.dataset.state = stateName;
+    node.replaceChildren();
+    const icon = element("span", "", symbol);
+    icon.setAttribute("aria-hidden", "true");
+    node.append(icon, element("span", "", copy));
+    byId("review-refresh").disabled = !canRead;
+    updateGovernanceOpenState();
+    renderGovernanceActionContext(false);
+    updateGovernanceCurationState();
+  }
+
+  function updateGovernanceOpenState() {
+    const target = state.governanceTargets.get(byId("review-target-select") && byId("review-target-select").value) || null;
+    const ready = governanceMutationReady(ROUTES.governanceOpen, true) && target && contributionValue("review-opened-by");
+    byId("review-open-submit").disabled = !ready;
+    if (!governanceMutationReady(ROUTES.governanceOpen, true)) governanceSetFormState("review-open-state", governanceCanRead() ? "Read-only case ledger. Exact open authority is unavailable." : "Protected case read and open routes are required.", "idle");
+    else if (!target) governanceSetFormState("review-open-state", "Choose an exact target version not already under review.", "idle");
+    else if (!contributionValue("review-opened-by")) governanceSetFormState("review-open-state", "Declare the case steward ID.", "idle");
+    else governanceSetFormState("review-open-state", "Ready to open one deterministic local-private case for this exact version.", "ready");
+  }
+
+  async function refreshGovernanceCases(silent, options) {
+    const api = governanceApi();
+    const preservedId = options && options.reviewCaseId || state.governanceSelectedId;
+    const preserveDraft = Boolean(options && options.preserveDraft);
+    if (!api || !state.authorized || !governanceCanRead()) {
+      state.governanceLoaded = true;
+      state.governanceFailed = true;
+      renderGovernanceCases();
+      updateGovernanceAvailability();
+      return;
+    }
+    byId("review-case-list").setAttribute("aria-busy", "true");
+    setGovernanceCaseState("loading", "Loading review cases", "Requesting the authenticated local-private case ledger.", false);
+    try {
+      const model = api.listing(await requestJson(ROUTES.governanceCases));
+      state.governanceCases = model.cases.slice().sort((left, right) => left.id.localeCompare(right.id));
+      state.governanceEvidence = model.evidence;
+      state.governanceEvidenceAuthority = model.evidenceAuthority;
+      state.governanceLoaded = true;
+      state.governanceFailed = false;
+      state.governanceSelectedId = state.governanceCases.some((item) => item.id === preservedId) ? preservedId : null;
+      renderGovernanceCases();
+      if (state.governanceSelectedId) selectGovernanceCase(state.governanceSelectedId, false, !preserveDraft);
+      if (!silent) toast("Evidence review cases refreshed from the protected local ledger.", true);
+    } catch (error) {
+      state.governanceLoaded = true;
+      state.governanceFailed = true;
+      renderGovernanceCases();
+      if (!silent) toast("The review ledger is unavailable; no case state was inferred.", false);
+    } finally {
+      byId("review-case-list").setAttribute("aria-busy", "false");
+      updateGovernanceAvailability();
+    }
+  }
+
+  async function openGovernanceCase() {
+    const target = state.governanceTargets.get(byId("review-target-select").value) || null;
+    const form = byId("review-open-form");
+    if (!target || !governanceMutationReady(ROUTES.governanceOpen, true)) {
+      updateGovernanceOpenState();
+      return;
+    }
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      updateGovernanceOpenState();
+      return;
+    }
+    const command = {
+      target_kind: target.kind,
+      target_id: target.id,
+      target_version: target.version,
+      opened_by: contributionValue("review-opened-by")
+    };
+    const button = byId("review-open-submit");
+    button.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    governanceSetFormState("review-open-state", "Opening the exact immutable target case…", "working");
+    try {
+      const key = await governanceApi().key("governance-open", command);
+      const payload = await mutateJson(ROUTES.governanceOpen, command, key);
+      const caseId = payload && payload.review_case && payload.review_case.review_case_id;
+      state.governanceReceipt = payload && payload.receipt || null;
+      await refreshGovernanceCases(true, { reviewCaseId: caseId, preserveDraft: false });
+      if (caseId) selectGovernanceCase(caseId, true, true);
+      const replayed = Boolean(payload && payload.receipt && payload.receipt.idempotent);
+      governanceSetFormState("review-open-state", replayed ? "Replay confirmed. The deterministic case was not duplicated." : "Exact local-private review case opened.", "success");
+      toast(replayed ? "Review case replay confirmed without duplication." : "Exact review case opened.", true);
+    } catch (error) {
+      if (error.code === "review_case_exists") {
+        await refreshGovernanceCases(true);
+        const existing = state.governanceCases.find((item) => governanceCaseTargetKey(item) === target.key);
+        if (existing) selectGovernanceCase(existing.id, true, false);
+        governanceSetFormState("review-open-state", "This exact target already has its one deterministic case; the existing case is selected.", "success");
+      } else {
+        governanceSetFormState("review-open-state", error.detail || "Case open was not acknowledged. No case is claimed.", "error");
+        toast("Review case was not acknowledged; no saved state is claimed.", false);
+      }
+    } finally {
+      form.removeAttribute("aria-busy");
+      updateGovernanceOpenState();
+    }
+  }
+
+  function showGovernanceStale(error) {
+    const item = governanceSelectedCase();
+    state.governanceStale = {
+      reviewCaseId: item && item.id,
+      code: error.code || "stale_review_case",
+      detail: error.detail || "The review head changed before this action was appended."
+    };
+    byId("review-stale-gate").hidden = false;
+    setText("review-stale-copy", state.governanceStale.detail + " Rebase keeps the visible draft while updating exact head fields; discard restores the server projection.");
+    byId("review-stale-gate").focus({ preventScroll: false });
+    updateGovernanceActionState();
+  }
+
+  async function rebaseGovernanceDraft() {
+    if (!state.governanceStale) return;
+    const id = state.governanceStale.reviewCaseId;
+    governanceSetFormState("review-action-state", "Refreshing the case and rebasing exact head fields…", "working");
+    await refreshGovernanceCases(true, { reviewCaseId: id, preserveDraft: true });
+    const item = governanceSelectedCase();
+    state.governanceStale = null;
+    byId("review-stale-gate").hidden = true;
+    setText("review-expected-version", item && item.resume.expectedVersion);
+    setText("review-previous-action", item ? (item.resume.previousActionId || "None · empty case") : "—");
+    governanceSetFormState("review-action-state", item ? "Draft rebased to version " + item.resume.expectedVersion + ". Recheck the action before appending." : "The case is no longer available; discard this draft.", item ? "stale" : "error");
+    updateGovernanceActionState();
+  }
+
+  function discardGovernanceDraft() {
+    state.governanceStale = null;
+    byId("review-stale-gate").hidden = true;
+    renderGovernanceActionContext(true);
+    governanceSetFormState("review-action-state", "Draft discarded. The form now reflects the current server projection.", "success");
+  }
+
+  async function submitGovernanceAction() {
+    const form = byId("review-action-form");
+    if (!governanceMutationReady(ROUTES.governanceActions, true) || state.governanceStale) {
+      updateGovernanceActionState();
+      return;
+    }
+    let command;
+    try { command = governanceActionCommand(); }
+    catch (error) {
+      governanceSetFormState("review-action-state", error.userMessage || "The exact action could not be constructed.", "error");
+      return;
+    }
+    const issue = governanceActionIssue(command);
+    if (issue || !form.checkValidity()) {
+      if (!form.checkValidity()) form.reportValidity();
+      governanceSetFormState("review-action-state", issue || "Complete every required action field.", "error");
+      return;
+    }
+    const itemId = command.review_case_id;
+    const button = byId("review-action-submit");
+    button.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    governanceSetFormState("review-action-state", "Appending one exact governed action…", "working");
+    try {
+      const key = await governanceApi().key("governance-action", command);
+      const payload = await mutateJson(ROUTES.governanceActions, command, key);
+      state.governanceReceipt = payload && payload.receipt || null;
+      const replayed = Boolean(payload && payload.receipt && payload.receipt.idempotent);
+      await refreshGovernanceCases(true, { reviewCaseId: itemId, preserveDraft: false });
+      selectGovernanceCase(itemId, false, true);
+      governanceSetFormState("review-action-state", replayed ? "Replay confirmed. The stable key returned the original action receipt without duplication." : "Governed action appended. The dossier now reflects the server projection.", "success");
+      toast(replayed ? "Review action replay confirmed without duplication." : "Governed review action appended.", true);
+      byId("review-detail").focus({ preventScroll: true });
+    } catch (error) {
+      if (["stale_version", "stale_review_case"].includes(error.code) || error.status === 409 && error.code === "idempotency_conflict") showGovernanceStale(error);
+      else {
+        governanceSetFormState("review-action-state", error.detail || (error.status === 409 ? "The service rejected this governed decision against current case truth." : "Action not acknowledged. The visible draft remains available for retry."), "error");
+        toast("Review action was not acknowledged; no appended state is claimed.", false);
+      }
+    } finally {
+      form.removeAttribute("aria-busy");
+      updateGovernanceActionState();
+    }
+  }
+
+  function governanceCurationCommand() {
+    const scope = governanceScope("curated-scope");
+    return {
+      card_id: contributionValue("review-curation-card"),
+      scope,
+      curator: {
+        actor_id: contributionValue("review-curator-id"),
+        declared_roles: splitContributionList(contributionValue("review-curator-roles")),
+        declared_authority: {
+          status: "declared_not_verified",
+          review_domain: contributionValue("review-curator-domain") || "linguistic_cultural",
+          scope: JSON.parse(JSON.stringify(scope))
+        },
+        conflict_disclosures: []
+      }
+    };
+  }
+
+  function governanceCurationIssue(command) {
+    if (!command.card_id) return "Choose a Card for the local projection.";
+    if (!command.curator.actor_id || !command.curator.declared_roles.length) return "Declare a curator ID and at least one role.";
+    if (!byId("review-curator-ack").checked) return "Acknowledge that this projection is local, private, and not consensus.";
+    return null;
+  }
+
+  function updateGovernanceCurationState() {
+    const button = byId("review-curation-submit");
+    if (!button) return;
+    const canProject = governanceMutationReady(ROUTES.governanceCuratedView, false);
+    let issue = null;
+    try { issue = governanceCurationIssue(governanceCurationCommand()); }
+    catch (error) { issue = error.userMessage || "Complete the curated scope."; }
+    button.disabled = !canProject || Boolean(issue) || !byId("review-curation-form").checkValidity();
+    if (!canProject) governanceSetFormState("review-curation-state", governanceCanRead() ? "The case ledger is readable, but the curated projection route or CSRF authority is unavailable." : "Protected governance authority is required.", "idle");
+    else if (issue) governanceSetFormState("review-curation-state", issue, "idle");
+    else if (!byId("review-curation-form").checkValidity()) governanceSetFormState("review-curation-state", "Complete every required curator field.", "idle");
+    else governanceSetFormState("review-curation-state", "Ready to request a server-projected local Claim overlay. No consensus will be inferred.", "ready");
+  }
+
+  function appendGovernanceViewEntry(root, entry) {
+    const article = element("article", "review-claim-entry");
+    article.dataset.selection = entry.selection;
+    article.setAttribute("role", "listitem");
+    const header = element("header");
+    header.append(element("strong", "", entry.claimId), element("span", "", humanize(entry.selection) + " · " + humanize(entry.status)));
+    article.append(header, element("p", "", "Exact v" + entry.targetVersion + " · base digest " + (entry.digest || "unavailable") + " · " + governanceScopeText(entry.entryScope)));
+    const facets = element("div", "card-facets");
+    entry.facets.forEach((item) => facets.append(element("span", "", humanize(item.facet) + (item.authorityStatus ? " · declared" : " · base"))));
+    if (!entry.facets.length) facets.append(element("span", "", "No facet returned"));
+    article.append(facets);
+    const boundaries = [];
+    boundaries.push(entry.teachingAccepted ? "Teaching accepted in complete view scope" : "Not teaching accepted in complete view scope");
+    if (entry.dissent.length) boundaries.push(entry.dissent.length + " dissent record" + (entry.dissent.length === 1 ? "" : "s"));
+    if (entry.unresolved.length) boundaries.push(entry.unresolved.length + " unresolved blocker" + (entry.unresolved.length === 1 ? "" : "s"));
+    if (entry.resolved.length) boundaries.push(entry.resolved.length + " resolved blocker" + (entry.resolved.length === 1 ? "" : "s"));
+    const suspended = entry.teachingScopes.filter((item) => !item.active).flatMap((item) => item.suspendedByActionIds);
+    if (suspended.length) boundaries.push("Teaching suspended by " + suspended.join(", "));
+    boundaries.push(entry.reviewCaseId ? "Case " + entry.reviewCaseId + " · " + entry.actionIds.length + " action links" : "No review case overlays this immutable Claim");
+    article.append(element("p", "", boundaries.join(" · ")));
+    root.append(article);
+  }
+
+  function renderGovernanceCuratedView(model) {
+    const root = byId("review-curated-result");
+    root.replaceChildren();
+    if (!model) {
+      const empty = element("div", "review-empty");
+      const symbol = element("span", "", "◇");
+      symbol.setAttribute("aria-hidden", "true");
+      empty.append(symbol, element("p", "", "No curated projection requested. No consensus or teaching status is inferred."));
+      root.append(empty);
+      return;
+    }
+    const summary = element("dl", "review-view-summary");
+    [
+      ["Included", model.includedClaimIds.length],
+      ["Dissent", model.dissentClaimIds.length],
+      ["Excluded", model.excludedClaims.length],
+      ["Claim entries", model.entries.length]
+    ].forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value));
+      summary.append(row);
+    });
+    root.append(summary, element("p", "review-view-truth", model.authority + " · " + model.privacyClass + " · export " + model.exportClass + " · " + model.viewId + " · generated " + contributionDate(model.generatedAt)));
+    const entries = element("div", "review-claim-entries");
+    entries.setAttribute("role", "list");
+    entries.setAttribute("aria-label", "Immutable Claim entries in the local curated projection");
+    if (!model.entries.length) appendGovernanceEmpty(entries, "The server returned no Claim entries. No content or consensus is inferred.");
+    model.entries.forEach((entry) => appendGovernanceViewEntry(entries, entry));
+    root.append(entries);
+    if (model.excludedClaims.length) {
+      const exclusions = element("section", "review-dossier-section");
+      exclusions.append(element("h4", "", "Explicit exclusions"));
+      model.excludedClaims.forEach((entry) => appendGovernanceRecord(exclusions, entry.claimId, humanize(entry.reason), (entry.reviewCaseId || "No case") + " · actions " + (entry.actionIds.join(", ") || "none"), "unresolved"));
+      root.append(exclusions);
+    }
+  }
+
+  async function projectGovernanceView() {
+    const form = byId("review-curation-form");
+    let command;
+    try { command = governanceCurationCommand(); }
+    catch (error) {
+      governanceSetFormState("review-curation-state", error.userMessage || "The curated scope could not be constructed.", "error");
+      return;
+    }
+    const issue = governanceCurationIssue(command);
+    if (!governanceMutationReady(ROUTES.governanceCuratedView, false) || issue || !form.checkValidity()) {
+      if (!form.checkValidity()) form.reportValidity();
+      updateGovernanceCurationState();
+      return;
+    }
+    const button = byId("review-curation-submit");
+    button.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    governanceSetFormState("review-curation-state", "Projecting immutable Claim versions through current local cases…", "working");
+    try {
+      const payload = await requestJson(ROUTES.governanceCuratedView, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf },
+        body: JSON.stringify(command)
+      });
+      state.governanceCuratedView = governanceApi().viewModel(payload);
+      if (!state.governanceCuratedView) throw new Error("curated_view_missing");
+      renderGovernanceCuratedView(state.governanceCuratedView);
+      governanceSetFormState("review-curation-state", "Local plural projection returned. It remains private, non-exportable, and not consensus.", "success");
+      toast("Local plural Card projection returned without rewriting Claims.", true);
+      byId("review-curated-result").focus && byId("review-curated-result").focus({ preventScroll: true });
+    } catch (error) {
+      state.governanceCuratedView = null;
+      renderGovernanceCuratedView(null);
+      governanceSetFormState("review-curation-state", error.detail || "Curated view unavailable. No selection, consensus, or teaching state is inferred.", "error");
+      toast("Curated projection unavailable; no governance state was inferred.", false);
+    } finally {
+      form.removeAttribute("aria-busy");
+      updateGovernanceCurationState();
+    }
+  }
+
   function truthFlags(card) {
     const facets = truthFacets(card).map((facet) => facet.toLocaleLowerCase());
     const claims = claimsForCard(card);
@@ -1512,6 +2801,7 @@
     if (ready === cards.length) setText("library-index-status", ready + " protected Card graph" + (ready === 1 ? "" : "s") + " indexed. Fields are returned object kinds, not a universal ontology.");
     else setText("library-index-status", ready + " of " + cards.length + " protected Card graphs indexed; unavailable graphs remain visibly unindexed.");
     renderCards();
+    renderGovernanceTargets();
   }
 
   function showLibraryState(kind, heading, message, retry) {
@@ -4042,6 +5332,7 @@
     });
     all("[data-endpoint]").forEach((control) => { control.disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(control.dataset.endpoint); });
     updateContributionAvailability();
+    updateGovernanceAvailability();
     const resumable = advertisedRoute("GET", ROUTES.lessons + "{lesson}");
     byId("lesson-resume-form").hidden = !resumable;
     let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
@@ -4093,6 +5384,14 @@
     state.contributions = [];
     state.contributionSelectedId = null;
     state.contributionReceipt = null;
+    state.governanceCases = [];
+    state.governanceEvidence = [];
+    state.governanceSelectedId = null;
+    state.governanceLoaded = true;
+    state.governanceFailed = true;
+    state.governanceTargets.clear();
+    state.governanceCuratedView = null;
+    state.governanceStale = null;
     runtime("unauthorized", "Session required");
     showLibraryState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session.", true);
     byId("card-grid").replaceChildren();
@@ -4110,6 +5409,9 @@
     capabilityPaths({});
     populateContributionContext(null);
     renderContributionLedger(null, { status: 401 });
+    renderGovernanceCases();
+    renderGovernanceCuratedView(null);
+    updateGovernanceAvailability();
     showOnboardingState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session. No profile choices can be saved without authority.", true);
   }
 
@@ -4128,7 +5430,8 @@
         requestJson(ROUTES.sources).catch(() => ({ status: "unavailable", sources: [] })),
         requestJson(ROUTES.progress).catch(() => null),
         requestJson(ROUTES.reviews).catch(() => null),
-        requestJson(ROUTES.contributions).then((payload) => ({ payload })).catch((error) => ({ error }))
+        requestJson(ROUTES.contributions).then((payload) => ({ payload })).catch((error) => ({ error })),
+        requestJson(ROUTES.governanceCases).then((payload) => ({ payload })).catch((error) => ({ error }))
       ]);
       state.authorized = true;
       updateStatus(results[0]);
@@ -4145,6 +5448,22 @@
       renderLearningProgress(results[5]);
       renderReviewQueue(results[6], !results[6]);
       renderContributionLedger(results[7].payload || null, results[7].error || null);
+      if (results[8].payload && governanceApi()) {
+        const governance = governanceApi().listing(results[8].payload);
+        state.governanceCases = governance.cases.slice().sort((left, right) => left.id.localeCompare(right.id));
+        state.governanceEvidence = governance.evidence;
+        state.governanceEvidenceAuthority = governance.evidenceAuthority;
+        state.governanceLoaded = true;
+        state.governanceFailed = false;
+      } else {
+        state.governanceCases = [];
+        state.governanceEvidence = [];
+        state.governanceLoaded = true;
+        state.governanceFailed = true;
+      }
+      renderGovernanceCases();
+      renderGovernanceCuratedView(state.governanceCuratedView);
+      updateGovernanceAvailability();
       populateCardFilterOptions();
       renderSourceRegistry();
       renderCards();
@@ -4340,6 +5659,39 @@
       buttons[index].focus();
       event.preventDefault();
     });
+    byId("review-refresh").addEventListener("click", () => refreshGovernanceCases(false));
+    byId("review-target-select").addEventListener("change", () => { updateGovernanceTargetSummary(); updateGovernanceOpenState(); });
+    byId("review-opened-by").addEventListener("input", updateGovernanceOpenState);
+    byId("review-open-form").addEventListener("submit", (event) => { event.preventDefault(); openGovernanceCase(); });
+    byId("review-case-list").addEventListener("click", (event) => {
+      const button = event.target.closest(".review-case-item");
+      if (button) selectGovernanceCase(button.dataset.reviewCaseId, true, false);
+    });
+    byId("review-case-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const buttons = all(".review-case-item", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest(".review-case-item");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      selectGovernanceCase(buttons[index].dataset.reviewCaseId, false, false);
+      buttons[index].focus();
+      event.preventDefault();
+    });
+    byId("review-evidence-options").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-evidence-reference]");
+      if (button) appendGovernanceEvidenceReference(button.dataset.evidenceReference);
+    });
+    byId("review-action-form").addEventListener("submit", (event) => { event.preventDefault(); submitGovernanceAction(); });
+    byId("review-action-form").addEventListener("input", updateGovernanceActionState);
+    byId("review-action-form").addEventListener("change", updateGovernanceActionState);
+    byId("review-rebase").addEventListener("click", rebaseGovernanceDraft);
+    byId("review-discard").addEventListener("click", discardGovernanceDraft);
+    byId("review-curation-form").addEventListener("submit", (event) => { event.preventDefault(); projectGovernanceView(); });
+    byId("review-curation-form").addEventListener("input", updateGovernanceCurationState);
+    byId("review-curation-form").addEventListener("change", updateGovernanceCurationState);
     byId("refresh-button").addEventListener("click", load);
     byId("reconnect-button").addEventListener("click", () => location.reload());
     byId("card-search").addEventListener("input", renderCards);
@@ -4368,6 +5720,8 @@
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
       const lessonVisible = !byId("practice").hidden && state.lesson && !state.lesson.completed;
       const contributionVisible = !byId("contribute").hidden;
+      const governanceVisible = !byId("review").hidden;
+      if (governanceVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("review-action-form").requestSubmit(); return; }
       if (contributionVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("contribution-form").requestSubmit(); return; }
       if (lessonVisible && event.altKey && event.key === "ArrowLeft") { event.preventDefault(); previousLessonPhase(); return; }
       if (lessonVisible && event.altKey && event.key === "ArrowRight") { event.preventDefault(); advanceLesson(); return; }
@@ -4386,6 +5740,13 @@
       }
       if (event.key === "Escape" && contributionVisible) {
         byId("contribution-context").focus();
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Escape" && governanceVisible) {
+        const selected = document.querySelector('.review-case-item[aria-selected="true"]');
+        if (selected) selected.focus();
+        else byId("review-detail").focus();
         event.preventDefault();
         return;
       }
@@ -4410,6 +5771,7 @@
         runtime("offline", "Offline · local only");
         if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
       } else syncVoiceUi();
+      updateGovernanceAvailability();
     };
     window.addEventListener("online", () => { update(); load(); });
     window.addEventListener("offline", update);
