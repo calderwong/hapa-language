@@ -1,0 +1,520 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hapa.language.transfer-hypothesis.v1",
+  "title": "Hapa Language conceptual-transfer hypothesis",
+  "description": "A learner-owned, append-only, revisable coded hypothesis. It is never a personal fact, independent verification, pedagogical proof, or mastery claim.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "hypothesis_id",
+    "learner_id",
+    "card_id",
+    "lesson_id",
+    "target_language",
+    "concept_domain",
+    "statement_code",
+    "known_language_patterns",
+    "status",
+    "learner_position",
+    "confidence",
+    "evidence_ids",
+    "counterevidence_ids",
+    "revision_of",
+    "recorded_at",
+    "truth_status",
+    "privacy_class",
+    "export_class",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.transfer-hypothesis.v1"},
+    "hypothesis_id": {"$ref": "#/$defs/identifier"},
+    "learner_id": {"$ref": "#/$defs/identifier"},
+    "card_id": {"$ref": "#/$defs/identifier"},
+    "lesson_id": {"$ref": "#/$defs/nullableIdentifier"},
+    "target_language": {"$ref": "#/$defs/language"},
+    "concept_domain": {"$ref": "#/$defs/code"},
+    "statement_code": {"$ref": "#/$defs/code"},
+    "known_language_patterns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/knownLanguagePattern"}
+    },
+    "status": {"$ref": "#/$defs/transferStatus"},
+    "learner_position": {"$ref": "#/$defs/learnerPosition"},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "evidence_ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "counterevidence_ids": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "revision_of": {"$ref": "#/$defs/nullableIdentifier"},
+    "recorded_at": {"$ref": "#/$defs/timestamp"},
+    "truth_status": {"const": "revisable_hypothesis_not_personal_fact"},
+    "privacy_class": {"const": "private_learner"},
+    "export_class": {"enum": ["never", "private_backup"]},
+    "extensions": {"$ref": "#/$defs/extensions"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "candidate"}}, "required": ["status"]},
+      "then": {"properties": {"revision_of": {"type": "null"}}},
+      "else": {"properties": {"revision_of": {"$ref": "#/$defs/identifier"}}}
+    },
+    {
+      "if": {"properties": {"learner_position": {"const": "rejected"}}, "required": ["learner_position"]},
+      "then": {"properties": {"status": {"const": "rejected"}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "rejected"}}, "required": ["status"]},
+      "then": {"properties": {"learner_position": {"const": "rejected"}}}
+    }
+  ],
+  "x-runtime-constraints": [
+    "evidence_ids and counterevidence_ids are disjoint",
+    "known-language labels and patterns are unique after Unicode NFC plus case folding",
+    "recorded_at is normalized to canonical UTC",
+    "revisions require an included prior record, immutable scope, a later timestamp, no fork, and no cycle",
+    "possible_interference requires coded form or conceptual-framing error evidence",
+    "extensions contain finite JSON and use x-* or reverse-DNS names"
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/-]{1,200}$"
+    },
+    "nullableIdentifier": {
+      "anyOf": [
+        {"$ref": "#/$defs/identifier"},
+        {"type": "null"}
+      ]
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.:-]{0,63}$"
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001F\\u007F]+$"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?Z$"
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?:x-[a-z0-9][a-z0-9._-]*|[a-z0-9]+(?:\\.[a-z0-9-]+)+)$"
+      },
+      "additionalProperties": true
+    },
+    "stage": {
+      "enum": [
+        "initial_interpretation",
+        "confidence",
+        "attempt",
+        "error_or_hesitation",
+        "intervention",
+        "revised_interpretation",
+        "novel_application",
+        "delayed_recall",
+        "spontaneous_use"
+      ]
+    },
+    "nullableStage": {
+      "anyOf": [
+        {"$ref": "#/$defs/stage"},
+        {"type": "null"}
+      ]
+    },
+    "transferStatus": {
+      "enum": ["candidate", "revised", "rejected", "withdrawn"]
+    },
+    "learnerPosition": {
+      "enum": ["unreviewed", "confirmed", "disputed", "rejected"]
+    },
+    "knownLanguagePattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "pattern_code", "relation"],
+      "properties": {
+        "language": {"$ref": "#/$defs/language"},
+        "pattern_code": {"$ref": "#/$defs/code"},
+        "relation": {
+          "enum": [
+            "possible_influence",
+            "possible_interference",
+            "possible_bridge",
+            "alternative_explanation"
+          ]
+        }
+      }
+    },
+    "intervention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "applied"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/code"},
+        "applied": {"type": "boolean"}
+      }
+    },
+    "dimensionEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "evidence_strength",
+        "evidence_source",
+        "uncertainty",
+        "source_stage",
+        "observed",
+        "mastery_claimed"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {"type": "number", "minimum": 0, "maximum": 1},
+            {"type": "null"}
+          ]
+        },
+        "evidence_strength": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_source": {
+          "enum": [
+            "unobserved",
+            "self_report",
+            "learner_action",
+            "coded_lesson_observation",
+            "direct_observation",
+            "delayed_recall",
+            "verified_retest"
+          ]
+        },
+        "uncertainty": {"type": "number", "minimum": 0, "maximum": 1},
+        "source_stage": {"$ref": "#/$defs/nullableStage"},
+        "observed": {"type": "boolean"},
+        "mastery_claimed": {"const": false}
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recognition", "production", "conceptual_interpretation", "confidence"],
+      "properties": {
+        "recognition": {"$ref": "#/$defs/dimensionEvidence"},
+        "production": {"$ref": "#/$defs/dimensionEvidence"},
+        "conceptual_interpretation": {"$ref": "#/$defs/dimensionEvidence"},
+        "confidence": {"$ref": "#/$defs/dimensionEvidence"},
+        "pronunciation": {"$ref": "#/$defs/dimensionEvidence"},
+        "cultural_nuance": {"$ref": "#/$defs/dimensionEvidence"},
+        "gesture_observation": {"$ref": "#/$defs/dimensionEvidence"},
+        "gesture_interpretation": {"$ref": "#/$defs/dimensionEvidence"},
+        "gesture_imitation": {"$ref": "#/$defs/dimensionEvidence"},
+        "gesture_context_production": {"$ref": "#/$defs/dimensionEvidence"},
+        "retention": {"$ref": "#/$defs/dimensionEvidence"},
+        "teach_back": {"$ref": "#/$defs/dimensionEvidence"}
+      }
+    },
+    "projectedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "sequence_index",
+        "stage",
+        "stage_ordinal",
+        "observed_at",
+        "lesson_id",
+        "lesson_version",
+        "outcome",
+        "response_mode",
+        "intervention",
+        "feedback_codes",
+        "dimensions"
+      ],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/identifier"},
+        "sequence_index": {"type": "integer", "minimum": 0},
+        "stage": {"$ref": "#/$defs/stage"},
+        "stage_ordinal": {"type": "integer", "minimum": 1, "maximum": 9},
+        "observed_at": {"$ref": "#/$defs/timestamp"},
+        "lesson_id": {"$ref": "#/$defs/nullableIdentifier"},
+        "lesson_version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "outcome": {"enum": ["not_observed", "skipped", "incorrect", "partial", "successful"]},
+        "response_mode": {"enum": ["none", "selection", "typed", "spoken", "signed", "gesture", "mixed"]},
+        "intervention": {"$ref": "#/$defs/intervention"},
+        "feedback_codes": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/code"}
+        },
+        "dimensions": {"$ref": "#/$defs/dimensions"}
+      }
+    },
+    "errorRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "code"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/identifier"},
+        "code": {"$ref": "#/$defs/code"}
+      }
+    },
+    "separatedErrors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "conceptual_framing"],
+      "properties": {
+        "form": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/errorRow"}
+        },
+        "conceptual_framing": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/errorRow"}
+        }
+      }
+    },
+    "lineageMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root_hypothesis_id", "revision_depth", "is_current_head"],
+      "properties": {
+        "root_hypothesis_id": {"$ref": "#/$defs/identifier"},
+        "revision_depth": {"type": "integer", "minimum": 0},
+        "is_current_head": {"type": "boolean"}
+      }
+    },
+    "projectedHypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hypothesis_id",
+        "lesson_id",
+        "concept_domain",
+        "statement_code",
+        "known_language_patterns",
+        "target_language",
+        "status",
+        "learner_position",
+        "confidence",
+        "evidence_ids",
+        "counterevidence_ids",
+        "revision_of",
+        "recorded_at",
+        "truth_status",
+        "evidence_error_domains",
+        "lineage"
+      ],
+      "properties": {
+        "hypothesis_id": {"$ref": "#/$defs/identifier"},
+        "lesson_id": {"$ref": "#/$defs/nullableIdentifier"},
+        "concept_domain": {"$ref": "#/$defs/code"},
+        "statement_code": {"$ref": "#/$defs/code"},
+        "known_language_patterns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/knownLanguagePattern"}
+        },
+        "target_language": {"$ref": "#/$defs/language"},
+        "status": {"$ref": "#/$defs/transferStatus"},
+        "learner_position": {"$ref": "#/$defs/learnerPosition"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "counterevidence_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "revision_of": {"$ref": "#/$defs/nullableIdentifier"},
+        "recorded_at": {"$ref": "#/$defs/timestamp"},
+        "truth_status": {"const": "revisable_hypothesis_not_personal_fact"},
+        "evidence_error_domains": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"enum": ["linguistic_form", "conceptual_framing"]}
+        },
+        "lineage": {"$ref": "#/$defs/lineageMetadata"}
+      }
+    },
+    "trajectorySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordering_rule",
+        "observed_stages",
+        "unobserved_stages",
+        "coverage",
+        "ordered_prefix",
+        "next_expected_stage",
+        "complete_stage_set",
+        "complete_ordered_path",
+        "path_status"
+      ],
+      "properties": {
+        "ordering_rule": {"const": "observed_at_then_event_id"},
+        "observed_stages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stage"}
+        },
+        "unobserved_stages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stage"}
+        },
+        "coverage": {"type": "number", "minimum": 0, "maximum": 1},
+        "ordered_prefix": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stage"}
+        },
+        "next_expected_stage": {"$ref": "#/$defs/nullableStage"},
+        "complete_stage_set": {"type": "boolean"},
+        "complete_ordered_path": {"type": "boolean"},
+        "path_status": {"enum": ["partial", "all_stages_out_of_order", "complete_ordered"]}
+      }
+    },
+    "hypothesisLineageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["independent_root_ids", "current_head_ids"],
+      "properties": {
+        "independent_root_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "current_head_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "truthBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transfer_is_hypothesis",
+        "hypothesis_confirmation_is_not_verification",
+        "learner_position_is_explicit",
+        "personal_fact_claimed",
+        "pedagogical_proof_claimed",
+        "independent_verification_claimed",
+        "mastery_claimed",
+        "known_languages_are_plural_not_primary",
+        "completion_requires_chronological_stage_path"
+      ],
+      "properties": {
+        "transfer_is_hypothesis": {"const": true},
+        "hypothesis_confirmation_is_not_verification": {"const": true},
+        "learner_position_is_explicit": {"const": true},
+        "personal_fact_claimed": {"const": false},
+        "pedagogical_proof_claimed": {"const": false},
+        "independent_verification_claimed": {"const": false},
+        "mastery_claimed": {"const": false},
+        "known_languages_are_plural_not_primary": {"const": true},
+        "completion_requires_chronological_stage_path": {"const": true}
+      }
+    },
+    "learningTrajectoryProjection": {
+      "title": "Hapa Language private deterministic learning trajectory projection",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "learner_id",
+        "card_id",
+        "lesson_ids",
+        "lesson_versions",
+        "known_languages",
+        "target_language",
+        "pivot_language",
+        "events",
+        "trajectory",
+        "errors",
+        "transfer_hypotheses",
+        "hypothesis_lineage",
+        "truth",
+        "excluded_private_fields",
+        "privacy_class",
+        "export_class"
+      ],
+      "properties": {
+        "schema_version": {"const": "hapa.language.learning-trajectory.v1"},
+        "learner_id": {"$ref": "#/$defs/identifier"},
+        "card_id": {"$ref": "#/$defs/identifier"},
+        "lesson_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/nullableIdentifier"}
+        },
+        "lesson_versions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "known_languages": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/language"}
+        },
+        "target_language": {"$ref": "#/$defs/language"},
+        "pivot_language": {"type": "null"},
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/projectedEvent"}
+        },
+        "trajectory": {"$ref": "#/$defs/trajectorySummary"},
+        "errors": {"$ref": "#/$defs/separatedErrors"},
+        "transfer_hypotheses": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/projectedHypothesis"}
+        },
+        "hypothesis_lineage": {"$ref": "#/$defs/hypothesisLineageSummary"},
+        "truth": {"$ref": "#/$defs/truthBoundary"},
+        "excluded_private_fields": {
+          "const": [
+            "private_evidence",
+            "raw_attempt",
+            "raw_transcript",
+            "raw_audio",
+            "raw_video",
+            "hesitation_pattern"
+          ]
+        },
+        "privacy_class": {"const": "private_learner"},
+        "export_class": {"const": "never"}
+      }
+    }
+  }
+}
