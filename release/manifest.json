@@ -65,6 +65,31 @@
     }
   ],
   "board": {
+    "final_closure_snapshot": {
+      "as_of_sequence": 334,
+      "backlog": 0,
+      "blocked": 0,
+      "closed_at": "2026-07-15T22:29:00.995Z",
+      "dependency_issues": {
+        "critical_path_inversions": 0,
+        "cycles": 0,
+        "milestone_inversions": 0,
+        "prose_dependency_gaps": 0,
+        "ready_violations": 0,
+        "unknown": 0,
+        "unrooted_gates": 0
+      },
+      "done": 64,
+      "event_count": 334,
+      "in_progress": 0,
+      "progress_percent": 100,
+      "ready": 0,
+      "review": 0,
+      "smoke_passed": 7,
+      "smoke_total": 7,
+      "total": 64,
+      "violations": 0
+    },
     "id": "hapa-app-hapa-language",
     "pre_closure_snapshot": {
       "as_of_sequence": 329,
@@ -127,6 +152,7 @@
     "git_repository": true,
     "remote_configured": false,
     "repository": "/Users/calderwong/Desktop/hapa-language",
+    "release_evidence_head_before_board_closure": "1e8675613fc108afc3f9592bbc12d8beba4be5c4",
     "worktree_clean_at_implementation_baseline": true
   },
   "integrity": {
