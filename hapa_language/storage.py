@@ -324,7 +324,6 @@ class Storage:
         self.database_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.database_root.is_symlink() or not self.database_root.is_dir():
             raise StorageError("database root must be a private directory")
-        os.chmod(str(self.database_root), 0o700)
         self.busy_timeout_ms = int(busy_timeout_ms)
         if self.busy_timeout_ms < 1:
             raise ValueError("busy_timeout_ms must be positive")
@@ -332,6 +331,13 @@ class Storage:
             partition: self.database_root / filename
             for partition, filename in DATABASE_FILENAMES.items()
         }
+        # Refuse foreign or future databases before initializing either
+        # partition.  This preflight is deliberately read-only and immutable:
+        # normal ``connect`` enables WAL and repairs permissions, both of which
+        # would mutate a database that this runtime does not own.
+        for partition in sorted(PARTITIONS):
+            self._preflight_migration(partition)
+        os.chmod(str(self.database_root), 0o700)
         for partition in sorted(PARTITIONS):
             self._migrate(partition)
 
@@ -355,19 +361,190 @@ class Storage:
         os.chmod(str(path), 0o600)
         return connection
 
-    def _migrate(self, partition: str) -> None:
-        connection = self.connect(partition)
+    @staticmethod
+    def _execute_schema(connection: sqlite3.Connection, script: str) -> None:
+        """Execute a schema script without ``executescript``'s implicit commit."""
+
+        pending = ""
+        for line in script.splitlines():
+            pending += line + "\n"
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                if statement:
+                    connection.execute(statement)
+                pending = ""
+        if pending.strip():
+            raise StorageError("database_migration_script_incomplete")
+
+    @staticmethod
+    def _migration_metadata(
+        connection: sqlite3.Connection, partition: str
+    ) -> Tuple[int, int, Tuple[int, ...]]:
         try:
-            connection.execute("PRAGMA application_id = %d" % APPLICATION_ID)
-            connection.executescript(COMMON_SCHEMA)
-            connection.executescript(
-                PRIVATE_SCHEMA if partition == "private" else PUBLIC_SCHEMA
+            application_id = int(
+                connection.execute("PRAGMA application_id").fetchone()[0]
+            )
+            user_version = int(
+                connection.execute("PRAGMA user_version").fetchone()[0]
+            )
+            table = connection.execute(
+                "SELECT type FROM sqlite_master WHERE name = 'schema_migrations'"
+            ).fetchone()
+            if table is None:
+                versions: Tuple[int, ...] = ()
+            else:
+                if table[0] != "table":
+                    raise StorageError(
+                        "database_migration_metadata_invalid: partition=%s reason=not_table"
+                        % partition
+                    )
+                columns = {
+                    str(row[1])
+                    for row in connection.execute(
+                        "PRAGMA table_info(schema_migrations)"
+                    ).fetchall()
+                }
+                if not {"version", "applied_at"}.issubset(columns):
+                    raise StorageError(
+                        "database_migration_metadata_invalid: partition=%s reason=columns"
+                        % partition
+                    )
+                versions = tuple(
+                    sorted(
+                        int(row[0])
+                        for row in connection.execute(
+                            "SELECT version FROM schema_migrations ORDER BY version"
+                        ).fetchall()
+                    )
+                )
+            return application_id, user_version, versions
+        except StorageError:
+            raise
+        except (sqlite3.Error, TypeError, ValueError, OverflowError) as exc:
+            raise StorageError(
+                "database_migration_metadata_unreadable: partition=%s cause=%s"
+                % (partition, exc.__class__.__name__)
+            ) from exc
+
+    @staticmethod
+    def _validate_migration_metadata(
+        partition: str,
+        application_id: int,
+        user_version: int,
+        versions: Sequence[int],
+    ) -> None:
+        if application_id not in {0, APPLICATION_ID}:
+            raise StorageError(
+                "database_application_id_mismatch: partition=%s expected=%d actual=%d"
+                % (partition, APPLICATION_ID, application_id)
+            )
+        newest = max(versions, default=0)
+        if user_version > STORAGE_SCHEMA_VERSION or newest > STORAGE_SCHEMA_VERSION:
+            raise StorageError(
+                "database_schema_newer_than_runtime: partition=%s supported=%d actual=%d"
+                % (partition, STORAGE_SCHEMA_VERSION, max(user_version, newest))
+            )
+        if user_version < 0 or any(version < 1 for version in versions):
+            raise StorageError(
+                "database_migration_metadata_invalid: partition=%s reason=version_range"
+                % partition
+            )
+        if application_id == 0 and (user_version != 0 or versions):
+            raise StorageError(
+                "database_migration_metadata_invalid: partition=%s reason=unowned_versioned"
+                % partition
+            )
+        expected = tuple(range(1, user_version + 1))
+        if tuple(versions) != expected:
+            raise StorageError(
+                "database_migration_metadata_invalid: partition=%s reason=version_history"
+                % partition
+            )
+
+    def _preflight_migration(self, partition: str) -> None:
+        partition = _assert_partition(partition)
+        path = self.path(partition)
+        if not path.exists() and not path.is_symlink():
+            return
+        details = path.lstat()
+        if path.is_symlink() or not stat.S_ISREG(details.st_mode):
+            raise StorageError("database path is not a regular file")
+        if details.st_size == 0:
+            return
+        try:
+            connection = sqlite3.connect(
+                path.resolve().as_uri() + "?mode=ro&immutable=1",
+                uri=True,
+                isolation_level=None,
+            )
+        except sqlite3.Error as exc:
+            raise StorageError(
+                "database_migration_metadata_unreadable: partition=%s cause=%s"
+                % (partition, exc.__class__.__name__)
+            ) from exc
+        try:
+            metadata = self._migration_metadata(connection, partition)
+            self._validate_migration_metadata(partition, *metadata)
+        finally:
+            connection.close()
+
+    def _migrate(self, partition: str) -> None:
+        partition = _assert_partition(partition)
+        path = self.path(partition)
+        if not path.exists():
+            try:
+                descriptor = os.open(
+                    str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+                )
+            except FileExistsError:
+                descriptor = None
+            if descriptor is not None:
+                os.close(descriptor)
+        if path.is_symlink() or not path.is_file():
+            raise StorageError("database path is not a regular file")
+        connection = sqlite3.connect(
+            str(path),
+            timeout=self.busy_timeout_ms / 1000.0,
+            isolation_level=None,
+        )
+        try:
+            connection.execute("PRAGMA busy_timeout = %d" % self.busy_timeout_ms)
+            metadata = self._migration_metadata(connection, partition)
+            self._validate_migration_metadata(partition, *metadata)
+            connection.execute("BEGIN IMMEDIATE")
+            if metadata[0] == 0:
+                connection.execute("PRAGMA application_id = %d" % APPLICATION_ID)
+            self._execute_schema(connection, COMMON_SCHEMA)
+            self._execute_schema(
+                connection, PRIVATE_SCHEMA if partition == "private" else PUBLIC_SCHEMA
             )
             connection.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (STORAGE_SCHEMA_VERSION, utc_now()),
             )
             connection.execute("PRAGMA user_version = %d" % STORAGE_SCHEMA_VERSION)
+            migrated = self._migration_metadata(connection, partition)
+            self._validate_migration_metadata(partition, *migrated)
+            if migrated != (
+                APPLICATION_ID,
+                STORAGE_SCHEMA_VERSION,
+                tuple(range(1, STORAGE_SCHEMA_VERSION + 1)),
+            ):
+                raise StorageError(
+                    "database_migration_metadata_invalid: partition=%s reason=postcondition"
+                    % partition
+                )
+            connection.commit()
+            os.chmod(str(path), 0o600)
+        except StorageError:
+            connection.rollback()
+            raise
+        except Exception as exc:
+            connection.rollback()
+            raise StorageError(
+                "database_migration_failed: partition=%s cause=%s"
+                % (partition, exc.__class__.__name__)
+            ) from exc
         finally:
             connection.close()
 
@@ -1050,4 +1227,3 @@ class Storage:
 
 # Compatibility with the architecture prose and likely application-core naming.
 EventStore = Storage
-

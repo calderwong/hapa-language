@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional
 
@@ -17,37 +19,76 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
     """
 
     from .constants import project_root
+    from .events import canonical_json
     from .service import HapaLanguageService
     from .storage import scan_public_payload
 
+    suite_started = time.monotonic()
     checks: Dict[str, Dict[str, Any]] = {}
+    check_durations: Dict[str, float] = {}
+
+    def record_check(
+        name: str,
+        *,
+        ok: bool,
+        status: str,
+        duration_seconds: float,
+        error: Optional[str] = None,
+    ) -> None:
+        result: Dict[str, Any] = {"ok": bool(ok), "status": str(status)}
+        if error is not None:
+            result["error"] = error
+        checks[name] = result
+        check_durations[name] = check_durations.get(name, 0.0) + max(
+            float(duration_seconds), 0.0
+        )
 
     def check(name: str, operation: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
+        started = time.monotonic()
         try:
             result = operation()
-            checks[name] = {
-                "ok": result.get("ok") is True,
-                "status": result.get("status", "passed" if result.get("ok") else "failed"),
-            }
+            record_check(
+                name,
+                ok=result.get("ok") is True,
+                status=result.get(
+                    "status", "passed" if result.get("ok") else "failed"
+                ),
+                duration_seconds=time.monotonic() - started,
+            )
             return result
         except Exception as exc:
-            checks[name] = {
-                "ok": False,
-                "status": "failed",
-                "error": exc.__class__.__name__,
-            }
+            record_check(
+                name,
+                ok=False,
+                status="failed",
+                error=exc.__class__.__name__,
+                duration_seconds=time.monotonic() - started,
+            )
             return {"ok": False}
+
+    committed_data_root = (project_root() / "data").resolve()
+    selected_data_root = (data_root or committed_data_root).resolve()
+    data_custody = (
+        "committed_repository_data"
+        if selected_data_root == committed_data_root
+        else "caller_supplied_data"
+    )
 
     with tempfile.TemporaryDirectory(prefix="hapa-language-smoke-") as state:
         service = HapaLanguageService(
-            data_root=data_root or project_root() / "data",
+            data_root=selected_data_root,
             state_root=state,
         )
         check("health", service.health)
         check("readiness", service.readiness)
         cards = check("cards", service.cards)
         if cards.get("count") != 10:
-            checks["cards"] = {"ok": False, "status": "unexpected_card_count"}
+            record_check(
+                "cards",
+                ok=False,
+                status="unexpected_card_count",
+                duration_seconds=0.0,
+            )
         check("card_graph_evidence", lambda: service.card("C01"))
         check(
             "profile_onboarding",
@@ -143,10 +184,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
             "recommendation_policy", service.recommendation_policy
         )
         if policy_result.get("policy", {}).get("factor_count") != 12:
-            checks["recommendation_policy"] = {
-                "ok": False,
-                "status": "factor_contract_mismatch",
-            }
+            record_check(
+                "recommendation_policy",
+                ok=False,
+                status="factor_contract_mismatch",
+                duration_seconds=0.0,
+            )
         recommendation_result = check(
             "recommendation_preview",
             lambda: service.recommendation_preview(
@@ -171,10 +214,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
             or recommendation_result.get("status") != "computed_not_stored"
             or len(recommendation_result.get("recommendations", [])) != 3
         ):
-            checks["recommendation_preview"] = {
-                "ok": False,
-                "status": "preview_persistence_or_shape_mismatch",
-            }
+            record_check(
+                "recommendation_preview",
+                ok=False,
+                status="preview_persistence_or_shape_mismatch",
+                duration_seconds=0.0,
+            )
 
         def authority(actor_id: str, role: str, scope: str) -> Dict[str, Any]:
             return {
@@ -247,19 +292,23 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
         )
         aggregate_state = aggregate.get("aggregate", {})
         if aggregate_state:
+            boundary_started = time.monotonic()
             public_rendered = json.dumps(service.storage.events("public"), ensure_ascii=False)
-            checks["learning_aggregate_boundary"] = {
-                "ok": (
-                    aggregate_state.get("evidence", {}).get("cohort_size") == 5
-                    and "learner:smoke:aggregate" not in public_rendered
-                    and "HAPA_PRIVATE_CANARY" not in public_rendered
-                    and not any(
-                        scan_public_payload(event.get("payload"))
-                        for event in service.storage.events("public")
-                    )
-                ),
-                "status": "passed",
-            }
+            boundary_ok = (
+                aggregate_state.get("evidence", {}).get("cohort_size") == 5
+                and "learner:smoke:aggregate" not in public_rendered
+                and "HAPA_PRIVATE_CANARY" not in public_rendered
+                and not any(
+                    scan_public_payload(event.get("payload"))
+                    for event in service.storage.events("public")
+                )
+            )
+            record_check(
+                "learning_aggregate_boundary",
+                ok=boundary_ok,
+                status="passed" if boundary_ok else "failed",
+                duration_seconds=time.monotonic() - boundary_started,
+            )
             revision = check(
                 "lesson_revision_propose",
                 lambda: service.lesson_revision_propose(
@@ -312,10 +361,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     ),
                 )
                 if selected.get("selection", {}).get("version") != "1.1.0-smoke":
-                    checks["lesson_revision_select_later"] = {
-                        "ok": False,
-                        "status": "candidate_not_selected",
-                    }
+                    record_check(
+                        "lesson_revision_select_later",
+                        ok=False,
+                        status="candidate_not_selected",
+                        duration_seconds=0.0,
+                    )
             withdrawn = check(
                 "learning_aggregate_withdraw",
                 lambda: service.learning_aggregate_withdraw(
@@ -336,10 +387,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 ),
             )
             if withdrawn.get("aggregate", {}).get("status") != "invalidated":
-                checks["learning_aggregate_withdraw"] = {
-                    "ok": False,
-                    "status": "expected_cohort_invalidation",
-                }
+                record_check(
+                    "learning_aggregate_withdraw",
+                    ok=False,
+                    status="expected_cohort_invalidation",
+                    duration_seconds=0.0,
+                )
             check(
                 "learning_projection_rebuild",
                 lambda: {
@@ -467,10 +520,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 ),
             )
             if replay.get("receipt", {}).get("idempotent") is not True:
-                checks["trajectory_hypothesis_replay"] = {
-                    "ok": False,
-                    "status": "receipt_replay_mismatch",
-                }
+                record_check(
+                    "trajectory_hypothesis_replay",
+                    ok=False,
+                    status="receipt_replay_mismatch",
+                    duration_seconds=0.0,
+                )
             hypothesis = proposed.get("hypothesis", {})
             if hypothesis:
                 revised = check(
@@ -496,6 +551,7 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     ),
                 )
                 heads = projected.get("hypothesis_heads", [])
+                custody_started = time.monotonic()
                 private_ok = (
                     "HAPA_SMOKE_PRIVATE_TRAJECTORY_CANARY"
                     not in json.dumps(projected, ensure_ascii=False)
@@ -508,10 +564,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     == revised.get("hypothesis", {}).get("hypothesis_id")
                     and heads[0].get("expected_version") == 2
                 )
-                checks["trajectory_private_custody"] = {
-                    "ok": private_ok,
-                    "status": "passed" if private_ok else "failed",
-                }
+                record_check(
+                    "trajectory_private_custody",
+                    ok=private_ok,
+                    status="passed" if private_ok else "failed",
+                    duration_seconds=time.monotonic() - custody_started,
+                )
                 check(
                     "trajectory_projection_rebuild",
                     lambda: {
@@ -529,10 +587,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     ),
                 )
                 if projected != rebuilt_projection:
-                    checks["trajectory_projection_after_rebuild"] = {
-                        "ok": False,
-                        "status": "projection_rebuild_mismatch",
-                    }
+                    record_check(
+                        "trajectory_projection_after_rebuild",
+                        ok=False,
+                        status="projection_rebuild_mismatch",
+                        duration_seconds=0.0,
+                    )
 
         governance_claims = service._claims["C01"]["claims"]
         governance_scope = governance_claims[0]["scope"]
@@ -602,10 +662,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 ),
             )
             if replayed.get("receipt", {}).get("idempotent") is not True:
-                checks["governance_attest_replay"] = {
-                    "ok": False,
-                    "status": "receipt_replay_mismatch",
-                }
+                record_check(
+                    "governance_attest_replay",
+                    ok=False,
+                    status="receipt_replay_mismatch",
+                    duration_seconds=0.0,
+                )
             challenge = check(
                 "governance_challenge",
                 lambda: service.governance_review_action_append(
@@ -653,20 +715,24 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 ),
             )
             view = curated.get("curated_view", {})
-            checks["governance_plural_truth"] = {
-                "ok": (
-                    challenge.get("projection", {}).get("status")
-                    == "disputed_candidate"
-                    and len(view.get("dissent_claim_ids", [])) == 2
-                    and not any(
-                        entry.get("teaching_accepted")
-                        for entry in view.get("claim_entries", [])
-                    )
-                    and view.get("view_authority")
-                    == "local_curated_projection_not_consensus"
-                ),
-                "status": "passed",
-            }
+            plural_started = time.monotonic()
+            plural_ok = (
+                challenge.get("projection", {}).get("status")
+                == "disputed_candidate"
+                and len(view.get("dissent_claim_ids", [])) == 2
+                and not any(
+                    entry.get("teaching_accepted")
+                    for entry in view.get("claim_entries", [])
+                )
+                and view.get("view_authority")
+                == "local_curated_projection_not_consensus"
+            )
+            record_check(
+                "governance_plural_truth",
+                ok=plural_ok,
+                status="passed" if plural_ok else "failed",
+                duration_seconds=time.monotonic() - plural_started,
+            )
             before_rebuild = service.governance_review_cases()
             check(
                 "governance_projection_rebuild",
@@ -677,10 +743,14 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 },
             )
             after_rebuild = service.governance_review_cases()
-            checks["governance_rebuild_parity"] = {
-                "ok": before_rebuild == after_rebuild,
-                "status": "passed" if before_rebuild == after_rebuild else "failed",
-            }
+            parity_started = time.monotonic()
+            parity_ok = before_rebuild == after_rebuild
+            record_check(
+                "governance_rebuild_parity",
+                ok=parity_ok,
+                status="passed" if parity_ok else "failed",
+                duration_seconds=time.monotonic() - parity_started,
+            )
 
         lineage_empty = check("lineage_workbench", service.lineage_conflicts)
         lineage_root = next(
@@ -772,6 +842,7 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     "lineage_detail",
                     lambda: service.lineage_conflict(first_ref["artifact_id"]),
                 )
+                lineage_plural_started = time.monotonic()
                 lineage_plural_ok = (
                     lineage_projection.get("conflict_count") == 1
                     and bool(detail.get("presentation_registers"))
@@ -780,10 +851,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                         for item in detail.get("artifacts", [])
                     )
                 )
-                checks["lineage_plural_truth"] = {
-                    "ok": lineage_plural_ok,
-                    "status": "passed" if lineage_plural_ok else "failed",
-                }
+                record_check(
+                    "lineage_plural_truth",
+                    ok=lineage_plural_ok,
+                    status="passed" if lineage_plural_ok else "failed",
+                    duration_seconds=time.monotonic() - lineage_plural_started,
+                )
                 published = check(
                     "lineage_publish_queue",
                     lambda: service.lineage_publish(
@@ -795,16 +868,19 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                         "smoke.lineage.publish.v1",
                     ),
                 )
+                lineage_custody_started = time.monotonic()
                 lineage_custody_ok = (
                     published.get("record", {}).get("custody_state")
                     == "local_unacknowledged"
                     and published.get("publication", {}).get("acknowledged")
                     is False
                 )
-                checks["lineage_custody"] = {
-                    "ok": lineage_custody_ok,
-                    "status": "passed" if lineage_custody_ok else "failed",
-                }
+                record_check(
+                    "lineage_custody",
+                    ok=lineage_custody_ok,
+                    status="passed" if lineage_custody_ok else "failed",
+                    duration_seconds=time.monotonic() - lineage_custody_started,
+                )
             check(
                 "lineage_trust",
                 lambda: service.lineage_trust_set(
@@ -871,10 +947,12 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     appended.get("receipt") != retry.get("receipt")
                     or retry.get("idempotent") is not True
                 ):
-                    checks["peer_sync_append_retry"] = {
-                        "ok": False,
-                        "status": "receipt_replay_mismatch",
-                    }
+                    record_check(
+                        "peer_sync_append_retry",
+                        ok=False,
+                        status="receipt_replay_mismatch",
+                        duration_seconds=0.0,
+                    )
                 check(
                     "peer_sync_inspect",
                     lambda: service.sync_inspect({"feed_id": feed_id}),
@@ -884,11 +962,70 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     lambda: service.sync_verify({"feed_id": feed_id}),
                 )
 
+    schema_version = "hapa.language.smoke.v1"
+    steps_results = [
+        {
+            "name": name,
+            "ok": item["ok"],
+            "duration_seconds": round(check_durations[name], 9),
+            "error": (
+                None
+                if item["ok"]
+                else str(item.get("error") or item.get("status") or "failed")
+            ),
+            "data": {"status": item["status"]},
+        }
+        for name, item in checks.items()
+    ]
     ok = bool(checks) and all(item["ok"] for item in checks.values())
+    provenance = {
+        "suite": "hapa-language-canonical-smoke",
+        "suite_schema": schema_version,
+        "state_root": "isolated_temporary",
+        "data_root": data_custody,
+        "evidence_class": "deterministic_fixture_not_pedagogical_or_community_truth",
+    }
+    normalized_evidence = {
+        "ok": ok,
+        "status": "passed" if ok else "failed",
+        "schema_version": schema_version,
+        "isolated_state": True,
+        "steps_results": [
+            {
+                "name": step["name"],
+                "ok": step["ok"],
+                "error": step["error"],
+                "data": step["data"],
+            }
+            for step in steps_results
+        ],
+        "tasks": [],
+        "downloads": [],
+        "provenance": provenance,
+    }
+    run_id = "sha256:" + hashlib.sha256(
+        canonical_json(normalized_evidence).encode("utf-8")
+    ).hexdigest()
+    first_failure = next((step for step in steps_results if not step["ok"]), None)
+    top_error = (
+        None
+        if first_failure is None
+        else {
+            "step": first_failure["name"],
+            "code": first_failure["error"],
+        }
+    )
     return {
         "ok": ok,
         "status": "passed" if ok else "failed",
-        "schema_version": "hapa.language.smoke.v1",
+        "schema_version": schema_version,
         "isolated_state": True,
         "checks": checks,
+        "run_id": run_id,
+        "steps_results": steps_results,
+        "tasks": [],
+        "downloads": [],
+        "duration_seconds": round(time.monotonic() - suite_started, 9),
+        "error": top_error,
+        "provenance": provenance,
     }
