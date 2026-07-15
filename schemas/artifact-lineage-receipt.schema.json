@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/artifact-lineage-receipt.schema.json",
+  "title": "Hapa Language receipt-only origin-owned artifact lineage payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "receipt_id", "origin_key", "action", "tombstone", "receipt_digest"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.artifact-lineage.v1"},
+    "kind": {"const": "artifact_lineage"},
+    "receipt_id": {"type": "string", "pattern": "^urn:hapa:language:lineage-receipt:[0-9a-f]{64}$"},
+    "origin_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$"},
+    "action": {"$ref": "artifact-lineage-action.schema.json"},
+    "tombstone": {"oneOf": [{"$ref": "#/$defs/tombstone"}, {"type": "null"}]},
+    "receipt_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "allOf": [
+    {"if": {"properties": {"action": {"properties": {"action": {"enum": ["retract", "withdraw"]}}}}}, "then": {"properties": {"tombstone": {"$ref": "#/$defs/tombstone"}}}, "else": {"properties": {"tombstone": {"type": "null"}}}},
+    {"if": {"properties": {"action": {"properties": {"action": {"const": "retract"}}}}}, "then": {"properties": {"tombstone": {"properties": {"state": {"const": "retracted"}}}}}},
+    {"if": {"properties": {"action": {"properties": {"action": {"const": "withdraw"}}}}}, "then": {"properties": {"tombstone": {"properties": {"state": {"const": "withdrawn"}}}}}}
+  ],
+  "$defs": {
+    "tombstone": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "target", "protected_payload_retained"],
+      "properties": {"state": {"enum": ["retracted", "withdrawn"]}, "target": {"$ref": "artifact-lineage-action.schema.json#/$defs/artifactRef"}, "protected_payload_retained": {"const": false}}
+    }
+  }
+}

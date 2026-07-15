@@ -12,6 +12,7 @@ sync.  The topology is intentionally narrow:
 
 - one origin-owned catalog core;
 - one origin-owned core for each selectively shareable Card bundle;
+- origin-owned artifact-lineage cores containing minimized receipts only;
 - optional media cores (the 0.1 test keeps media absent and reports `partial`);
 - block zero is a signed feed declaration binding the Hapa node/key identity,
   Hypercore key, feed type, origin, schema, and public privacy class;
@@ -43,6 +44,24 @@ language/community selectors, availability/media declarations, bundle feed key,
 block position, event ID, and digest.  `build_catalog_metadata` signs a sorted
 catalog event.  `select_catalog_entries` produces a deterministic selection.
 
+`build_artifact_lineage_event` validates the exact action and minimized receipt,
+binds `actor_ref.key_id` to the signing identity, scans the complete receipt and
+event, derives the event ID from the receipt digest, and constructs the
+registered `lineage` event. Lineage v1 extensions are always `{}`, and its
+optional envelope metadata (`actor_pseudonym`, `correlation_id`,
+`causation_id`) is always `null`. Peers use
+`reconstruct_artifact_lineage` to verify signatures, feed ancestry and origin
+key continuity before the permutation-invariant conflict projection described
+in [CONFLICTS_AND_LINEAGE.md](CONFLICTS_AND_LINEAGE.md).
+
+Lineage identity-bearing strings are bounded opaque ASCII tokens; direct prose,
+whitespace, controls, and surrogate code points are rejected in Python, Schema,
+and Node. Scope lists are different by design: they are bounded human-readable
+public publication labels. The recursive scanner rejects registered prohibited
+keys and test canaries, but no syntactic scanner can decide whether an otherwise
+allowed label or token is semantically private. Origins must use registry-issued
+identities and explicitly review every scope label before public-feed append.
+
 `reconstruct_selected_bundles` requires an explicit trust policy:
 
 | Trust state | Projection behavior |
@@ -71,6 +90,14 @@ Two otherwise valid events cannot win a trusted feed position by input order.
 Conflicting event IDs or feed positions quarantine every competing candidate,
 and quarantine receipts have a total content-based order, so the complete
 reconstruction result and projection digest are invariant under permutation.
+An identical invalid event replay is one quarantine fact rather than a
+cardinality signal, preserving set idempotence. A minimized observed-input
+fingerprint is part of lineage transport quarantine, so distinct invalid byte
+variants do not collapse merely because they claim the same identities and
+digests; rejected bodies are not retained. Exact byte-like API inputs are
+fingerprinted before parsing. A mapping input instead commits to canonical
+object identity because any original byte spelling was already discarded by
+its upstream parser.
 Competing object variants remain visible with their variant digests; there is no
 last-write-wins knowledge merge.  Projection lists and their digest are sorted
 and byte-deterministic regardless of input ordering.  Missing local media emits
@@ -104,7 +131,7 @@ Supported commands are:
 
 - `doctor`: reports the exact Node, Hypercore, and Hyperswarm versions and the
   explicit absence of Hyperbee/Autobase.
-- `feed.init`: idempotently creates a `catalog`, `bundle`, or `media` core and
+- `feed.init`: idempotently creates a `catalog`, `bundle`, `media`, or `lineage` core and
   appends its signed declaration at block zero.
 - `feed.append`: rejects duplicate JSON members recursively before parsing,
   privacy-scans and verifies the exact canonical signed event bytes, enforces
@@ -163,6 +190,7 @@ The declaration's `feed_type` binds every later event to one exact contract:
 | `catalog` | `peer.catalog.published` | `peer_catalog` | `catalog` | `hapa.language.peer-catalog.v1` |
 | `bundle` | `peer.card_bundle.published` | `card_bundle` | `card_bundle` | `hapa.language.peer-card-bundle.v1` |
 | `media` | `peer.media.published` | `media` | `media` | `hapa.language.peer-media.v1` |
+| `lineage` | `peer.artifact_lineage.published` | `artifact_lineage` | `artifact_lineage` | `hapa.language.artifact-lineage.v1` |
 
 For `aggregate_research` / `consented_aggregate`, the sidecar mirrors the
 storage partition boundary: `payload.consent.allowed` and
@@ -258,7 +286,7 @@ Install the app-local, locked dependencies and run the focused gates:
 
 ```sh
 (cd sidecar && npm ci)
-python3 -m unittest tests.test_sync tests.test_hypercore -v
+python3 -m unittest tests.test_sync tests.test_hypercore tests.test_conflict_sync tests.test_conflict_hypercore -v
 ```
 
 The prototype intentionally does not use Hyperbee or Autobase.  Hyperswarm is

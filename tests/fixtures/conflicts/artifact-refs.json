@@ -1,0 +1,18 @@
+{
+  "schema_version": "hapa.language.conflict-fixture.v1",
+  "truth_status": "synthetic_engineering_fixture_not_cultural_settlement",
+  "refs": {
+    "root": {"artifact_kind": "claim", "artifact_id": "urn:hapa:claim:root", "version": "1.0.0", "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "branch_a": {"artifact_kind": "claim", "artifact_id": "urn:hapa:claim:branch-a", "version": "1.0.0", "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    "branch_b": {"artifact_kind": "claim", "artifact_id": "urn:hapa:claim:branch-b", "version": "1.0.0", "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+    "synthesis": {"artifact_kind": "claim", "artifact_id": "urn:hapa:claim:synthesis", "version": "1.0.0", "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+    "same_v2": {"artifact_kind": "claim", "artifact_id": "urn:hapa:claim:root", "version": "2.0.0", "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+    "evidence": {"artifact_kind": "source", "artifact_id": "urn:hapa:source:fixture", "version": "1.0.0", "digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+    "media": {"artifact_kind": "media", "artifact_id": "urn:hapa:media:sha256:fixture", "version": null, "digest": "1111111111111111111111111111111111111111111111111111111111111111"}
+  },
+  "scope": {
+    "languages": ["ja"], "regions": [], "communities": ["fixture-community"],
+    "age_groups": [], "registers": ["informal"], "interaction_contexts": ["fixture"],
+    "media": ["text"], "time": {"start": null, "end": null}
+  }
+}

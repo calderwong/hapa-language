@@ -3,6 +3,20 @@
 from .cards import CARD_TYPES, derive_quality, validate_card_manifest
 from .claims import VALIDATION_FACETS, validate_claim, validate_curated_view
 from .constructions import validate_construction, validate_parse_result
+from .conflicts import (
+    CONFLICT_PROJECTION_SCHEMA,
+    LINEAGE_ACTIONS,
+    LINEAGE_ACTION_SCHEMA,
+    LINEAGE_RECEIPT_SCHEMA,
+    MERGE_STRATEGIES,
+    create_lineage_action,
+    create_lineage_receipt,
+    project_artifact_conflicts,
+    validate_artifact_ref,
+    validate_conflict_projection,
+    validate_lineage_action,
+    validate_lineage_receipt,
+)
 from .meaning import GRAPH_OBJECT_KINDS, validate_meaning_graph
 from .learning import MASTERY_DIMENSIONS, TRAJECTORY_STAGES, apply_credit_events, derive_aggregate_evidence, propose_lesson_revision, review_lesson_revision, select_lesson_version, validate_learner_event
 from .lessons import LESSON_DIMENSIONS, LESSON_STAGE_IDS, advance_lesson_state, build_lesson_plan, completion_summary, initial_dimension_state, normalize_lesson_observation
@@ -28,6 +42,18 @@ __all__ = [
     "validate_curated_view",
     "validate_meaning_graph",
     "validate_parse_result",
+    "CONFLICT_PROJECTION_SCHEMA",
+    "LINEAGE_ACTIONS",
+    "LINEAGE_ACTION_SCHEMA",
+    "LINEAGE_RECEIPT_SCHEMA",
+    "MERGE_STRATEGIES",
+    "create_lineage_action",
+    "create_lineage_receipt",
+    "project_artifact_conflicts",
+    "validate_artifact_ref",
+    "validate_conflict_projection",
+    "validate_lineage_action",
+    "validate_lineage_receipt",
     "MASTERY_DIMENSIONS",
     "TRAJECTORY_STAGES",
     "apply_credit_events",

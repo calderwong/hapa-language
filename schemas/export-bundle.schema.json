@@ -8,7 +8,7 @@
   "properties": {
     "@context": {"const": "https://hapa.local/schemas/hapa-language/context.jsonld"},
     "@id": {"type": "string"}, "@type": {"const": "hapa:LanguageInterchangeBundle"}, "schema_version": {"const": "hapa.language.jsonld-bundle.v1"}, "generated_at": {"type": "string"},
-    "@graph": {"type": "array", "items": {"type": "object", "required": ["@id", "@type", "hapa:native"]}},
+    "@graph": {"type": "array", "items": {"type": "object", "required": ["@id", "@type", "hapa:native"], "properties": {"@id": {"type": "string"}, "@type": {"enum": ["hapa:card_manifest", "hapa:meaning_graph", "hapa:claim", "hapa:source", "hapa:artifact_lineage_receipt", "hapa:artifact_conflict_projection"]}, "hapa:native": {"type": "object"}}}},
     "provenance": {"type": "object"}, "extensions": {"type": "object"}, "content_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
   }
 }

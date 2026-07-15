@@ -7,6 +7,8 @@
     "Claim": "hapa:claim",
     "MeaningGraph": "hapa:meaning_graph",
     "Source": "hapa:source",
+    "ArtifactLineageReceipt": "hapa:artifact_lineage_receipt",
+    "ArtifactConflictProjection": "hapa:artifact_conflict_projection",
     "native": "hapa:native",
     "language": "hapa:language",
     "community": "hapa:community",
@@ -15,6 +17,11 @@
     "source": {"@id": "hapa:source", "@type": "@id"},
     "residual": {"@id": "hapa:residual", "@type": "@id"},
     "validationFacet": "hapa:validationFacet",
-    "provenance": "hapa:provenance"
+    "provenance": "hapa:provenance",
+    "lineageAction": "hapa:lineageAction",
+    "lineageInput": {"@id": "hapa:lineageInput", "@type": "@id"},
+    "lineageResult": {"@id": "hapa:lineageResult", "@type": "@id"},
+    "conflictHead": {"@id": "hapa:conflictHead", "@type": "@id"},
+    "compensatesAction": {"@id": "hapa:compensatesAction", "@type": "@id"}
   }
 }

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/artifact-conflict-projection.schema.json",
+  "title": "Hapa Language deterministic artifact conflict projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "projection_id", "merge_policy", "receipts", "artifacts", "relations", "conflicts", "syntheses", "supersessions", "presentation_registers", "available_artifact_refs", "pending_refs", "quarantine", "projection_digest"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.artifact-conflict-projection.v1"},
+    "projection_id": {"type": "string", "pattern": "^urn:hapa:language:conflict-projection:[0-9a-f]{64}$"},
+    "merge_policy": {
+      "type": "object", "additionalProperties": false, "required": ["knowledge", "presentation", "epistemic_resolution"],
+      "properties": {"knowledge": {"const": "set_union_no_last_write_wins"}, "presentation": {"const": "multi_value_register_allowlist"}, "epistemic_resolution": {"const": "explicit_actions_only"}}
+    },
+    "receipts": {"type": "array", "uniqueItems": true, "items": {"$ref": "artifact-lineage-receipt.schema.json"}},
+    "artifacts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/artifactState"}},
+    "relations": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/relation"}},
+    "conflicts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/conflict"}},
+    "syntheses": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/synthesis"}},
+    "supersessions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/supersession"}},
+    "presentation_registers": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/presentationRegister"}},
+    "available_artifact_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "artifact-lineage-action.schema.json#/$defs/artifactRef"}},
+    "pending_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/pendingRef"}},
+    "quarantine": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/quarantine"}},
+    "projection_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "$defs": {
+    "artifactRef": {"$ref": "artifact-lineage-action.schema.json#/$defs/artifactRef"},
+    "actionId": {"$ref": "artifact-lineage-action.schema.json#/$defs/actionId"},
+    "scope": {"$ref": "artifact-lineage-action.schema.json#/$defs/scope"},
+    "refList": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/artifactRef"}},
+    "actionIdList": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/actionId"}},
+    "artifactState": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ref", "lifecycle", "terminal_action_ids"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/artifactRef"},
+        "lifecycle": {"enum": ["active", "retracted", "withdrawn"]},
+        "terminal_action_ids": {"$ref": "#/$defs/actionIdList"}
+      }
+    },
+    "relation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "action", "strategy", "inputs", "result", "scope", "effective", "compensated_by"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/actionId"},
+        "action": {"enum": ["fork", "cite", "merge", "supersede", "retract", "withdraw", "compensate"]},
+        "strategy": {"oneOf": [{"enum": ["explicit_synthesis", "presentation_mvr"]}, {"type": "null"}]},
+        "inputs": {"$ref": "#/$defs/refList"},
+        "result": {"oneOf": [{"$ref": "#/$defs/artifactRef"}, {"type": "null"}]},
+        "scope": {"oneOf": [{"$ref": "#/$defs/scope"}, {"type": "null"}]},
+        "effective": {"type": "boolean"},
+        "compensated_by": {"$ref": "#/$defs/actionIdList"}
+      }
+    },
+    "conflict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["conflict_id", "artifact_refs", "active_heads", "reasons", "settled"],
+      "properties": {
+        "conflict_id": {"type": "string", "pattern": "^urn:hapa:language:conflict:[0-9a-f]{64}$"},
+        "artifact_refs": {"$ref": "#/$defs/refList"},
+        "active_heads": {"$ref": "#/$defs/refList"},
+        "reasons": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["identity_version_variants", "coexisting_epistemic_branches"]}},
+        "settled": {"const": false}
+      }
+    },
+    "synthesis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "inputs", "result", "epistemic_resolution"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/actionId"},
+        "inputs": {"$ref": "#/$defs/refList"},
+        "result": {"$ref": "#/$defs/artifactRef"},
+        "epistemic_resolution": {"const": "explicit_synthesis_without_erasure"}
+      }
+    },
+    "supersession": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "inputs", "result", "scope", "global_terminal"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/actionId"},
+        "inputs": {"$ref": "#/$defs/refList"},
+        "result": {"$ref": "#/$defs/artifactRef"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "global_terminal": {"const": false}
+      }
+    },
+    "presentationValue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "action_id", "origin_key"],
+      "properties": {
+        "value": {"oneOf": [{"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/opaqueIdentifier"}, {"maxLength": 128}]}, {"type": "array", "uniqueItems": true, "items": {"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/opaqueIdentifier"}, {"maxLength": 128}]}}]},
+        "action_id": {"$ref": "#/$defs/actionId"},
+        "origin_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$"}
+      }
+    },
+    "presentationRegister": {
+      "type": "object", "additionalProperties": false,
+      "required": ["card_id", "card_version", "field", "strategy", "values", "epistemic_resolution"],
+      "properties": {
+        "card_id": {"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/opaqueIdentifier"}, {"maxLength": 1024}]},
+        "card_version": {"$ref": "artifact-lineage-action.schema.json#/$defs/semver"},
+        "field": {"enum": ["presentation.card_form", "presentation.density", "presentation.collapsed_sections", "presentation.media_visibility"]},
+        "strategy": {"const": "multi_value_register"},
+        "values": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/presentationValue"}},
+        "epistemic_resolution": {"const": "none"}
+      }
+    },
+    "pendingRef": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ref", "roles"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/artifactRef"},
+        "roles": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["input", "expected_head", "evidence", "governance"]}}
+      }
+    },
+    "quarantine": {
+      "type": "object", "additionalProperties": false,
+      "required": ["receipt_id", "action_id", "receipt_digest", "observed_input_fingerprint", "reason", "errors"],
+      "properties": {
+        "receipt_id": {"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/opaqueIdentifier"}, {"maxLength": 512}]},
+        "action_id": {"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/opaqueIdentifier"}, {"maxLength": 512}]},
+        "receipt_digest": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{64}$"}, {"type": "null"}]},
+        "observed_input_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "reason": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$", "maxLength": 128},
+        "errors": {"type": "array", "uniqueItems": true, "items": {"allOf": [{"$ref": "artifact-lineage-action.schema.json#/$defs/publicIdentifier"}, {"maxLength": 256}]}}
+      }
+    }
+  }
+}

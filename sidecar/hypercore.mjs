@@ -2,8 +2,8 @@
 /**
  * Real Hypercore JSON boundary for Hapa Language selective peer replication.
  *
- * Each origin has one catalog core and one core per Card bundle.  Block zero is
- * a signed feed declaration; subsequent blocks are signed Hapa event envelopes.
+ * Each origin has catalog, Card-bundle, optional media, and receipt-only lineage
+ * cores. Block zero is a signed declaration; later blocks are signed Hapa events.
  * Direct TCP is used for deterministic isolated loopback tests.  Hypercore's
  * Noise/protomux replication stream still authenticates every sparse block.
  */
@@ -45,6 +45,10 @@ const PROTOCOL = "hapa.language.hypercore-sidecar.v1";
 const FEED_SCHEMA = "hapa.language.hypercore-feed.v1";
 const REGISTRY_SCHEMA = "hapa.language.hypercore-registry.v1";
 const EVENT_SCHEMA = "hapa.language.v1";
+const LINEAGE_PUBLIC_IDENTIFIER_PATTERN = "^(?![\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*(?![\\s\\S]))[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]+(?![\\s\\S])";
+const LINEAGE_OPAQUE_IDENTIFIER_PATTERN = "^[A-Za-z0-9][A-Za-z0-9:._/-]*(?![\\s\\S])";
+const LINEAGE_PUBLIC_IDENTIFIER = new RegExp(LINEAGE_PUBLIC_IDENTIFIER_PATTERN, "u");
+const LINEAGE_OPAQUE_IDENTIFIER = new RegExp(LINEAGE_OPAQUE_IDENTIFIER_PATTERN, "u");
 const FEED_EVENT_CONTRACTS = Object.freeze({
   catalog: Object.freeze({
     eventType: "peer.catalog.published",
@@ -64,9 +68,15 @@ const FEED_EVENT_CONTRACTS = Object.freeze({
     payloadKind: "media",
     payloadSchema: "hapa.language.peer-media.v1",
   }),
+  lineage: Object.freeze({
+    eventType: "peer.artifact_lineage.published",
+    aggregateType: "artifact_lineage",
+    payloadKind: "artifact_lineage",
+    payloadSchema: "hapa.language.artifact-lineage.v1",
+  }),
 });
 const GENESIS_DIGEST = "0".repeat(64);
-const ALLOWED_FEED_TYPES = new Set(["catalog", "bundle", "media"]);
+const ALLOWED_FEED_TYPES = new Set(["catalog", "bundle", "media", "lineage"]);
 const EVENT_FIELDS = new Set([
   "event_id",
   "event_type",
@@ -456,6 +466,14 @@ function unsignedCanonical(raw) {
   return `{${members.map((part) => part.raw).join(",")}}`;
 }
 
+function canonicalWithoutMembers(raw, excludedFields) {
+  const excluded = new Set(excludedFields);
+  const members = splitTopLevelMembers(raw)
+    .map(memberParts)
+    .filter((part) => !excluded.has(part.key));
+  return `{${members.map((part) => part.raw).join(",")}}`;
+}
+
 function rawMemberValue(raw, wanted) {
   for (const part of splitTopLevelMembers(raw).map(memberParts)) {
     if (part.key === wanted) return part.valueRaw;
@@ -784,7 +802,7 @@ function verifyEventBlock(raw, value, declaration = null, sharedCanonical = null
   }
   errors.push(...scanPublic(value, "event"));
   if (declaration) {
-    errors.push(...verifyFeedEventContract(value, declaration));
+    errors.push(...verifyFeedEventContract(value, declaration, canonicalEventRaw));
     if (value.key_id !== declaration.key_id) errors.push("event_key_id_mismatch");
     try {
       const publicKey = createPublicKey({
@@ -884,7 +902,602 @@ function verifyEventShape(value) {
   return errors;
 }
 
-function verifyFeedEventContract(value, declaration) {
+function lineageObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function lineageUnicodeLength(value) {
+  return Array.from(value).length;
+}
+
+function lineagePublicLabel(value, maximum) {
+  return (
+    typeof value === "string" &&
+    lineageUnicodeLength(value) > 0 &&
+    lineageUnicodeLength(value) <= maximum &&
+    LINEAGE_PUBLIC_IDENTIFIER.test(value)
+  );
+}
+
+function lineageOpaqueIdentifier(value, maximum) {
+  return (
+    typeof value === "string" &&
+    lineageUnicodeLength(value) > 0 &&
+    lineageUnicodeLength(value) <= maximum &&
+    LINEAGE_OPAQUE_IDENTIFIER.test(value)
+  );
+}
+
+function lineagePrefixedIdentifier(value, prefix, maximum) {
+  return (
+    lineageOpaqueIdentifier(value, maximum) &&
+    value.startsWith(prefix) &&
+    lineageOpaqueIdentifier(value.slice(prefix.length), maximum - lineageUnicodeLength(prefix))
+  );
+}
+
+function verifyLineageExactKeys(value, fields, label, errors) {
+  if (!lineageObject(value)) {
+    errors.push(`${label}_object_required`);
+    return false;
+  }
+  const expected = new Set(fields);
+  const missing = fields.filter((field) => !Object.hasOwn(value, field)).sort();
+  const unknown = Object.keys(value).filter((field) => !expected.has(field)).sort();
+  if (missing.length) errors.push(`${label}_missing_fields:${missing.join(",")}`);
+  if (unknown.length) errors.push(`${label}_unknown_fields:${unknown.join(",")}`);
+  return missing.length === 0 && unknown.length === 0;
+}
+
+function verifyLineageStringList(value, label, errors) {
+  if (!Array.isArray(value)) {
+    errors.push(`${label}_array_required`);
+    return false;
+  }
+  if (value.some((item) => typeof item !== "string" || !item)) {
+    errors.push(`${label}_string_items_required`);
+    return false;
+  }
+  if (new Set(value).size !== value.length) errors.push(`${label}_duplicate_items`);
+  return true;
+}
+
+function verifyLineageArtifactRef(value, label, errors) {
+  const exact = verifyLineageExactKeys(
+    value,
+    ["artifact_kind", "artifact_id", "version", "digest"],
+    label,
+    errors,
+  );
+  if (!exact) return false;
+  let valid = true;
+  if (typeof value.artifact_kind !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(value.artifact_kind)) {
+    errors.push(`${label}_artifact_kind_invalid`);
+    valid = false;
+  }
+  if (
+    !lineageOpaqueIdentifier(value.artifact_id, 1024)
+  ) {
+    errors.push(`${label}_artifact_id_invalid`);
+    valid = false;
+  }
+  const semver = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  if (value.version === null) {
+    if (value.artifact_kind !== "media") {
+      errors.push(`${label}_null_version_non_media`);
+      valid = false;
+    }
+  } else if (typeof value.version !== "string" || !semver.test(value.version)) {
+    errors.push(`${label}_version_invalid`);
+    valid = false;
+  }
+  if (typeof value.digest !== "string" || !/^[0-9a-f]{64}$/.test(value.digest)) {
+    errors.push(`${label}_digest_invalid`);
+    valid = false;
+  }
+  return valid;
+}
+
+function verifyLineageRefList(value, label, errors) {
+  if (!Array.isArray(value)) {
+    errors.push(`${label}_array_required`);
+    return false;
+  }
+  let valid = true;
+  for (let index = 0; index < value.length; index += 1) {
+    valid = verifyLineageArtifactRef(value[index], `${label}[${index}]`, errors) && valid;
+  }
+  if (valid) {
+    const keys = value.map((item) => canonical(item));
+    if (new Set(keys).size !== keys.length) errors.push(`${label}_duplicate_refs`);
+    const sorted = [...keys].sort(compareUnicodeCodePoints);
+    if (keys.some((key, index) => key !== sorted[index])) errors.push(`${label}_not_sorted`);
+  }
+  return valid;
+}
+
+function parseLineageSemver(value) {
+  if (typeof value !== "string") return null;
+  const matched = value.match(
+    /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
+  );
+  if (!matched) return null;
+  return {
+    core: matched.slice(1, 4).map((item) => BigInt(item)),
+    prerelease: matched[4] === undefined ? null : matched[4].split("."),
+  };
+}
+
+function compareLineageSemver(left, right) {
+  const a = parseLineageSemver(left);
+  const b = parseLineageSemver(right);
+  if (!a || !b) return null;
+  for (let index = 0; index < 3; index += 1) {
+    if (a.core[index] !== b.core[index]) return a.core[index] < b.core[index] ? -1 : 1;
+  }
+  if (a.prerelease === null || b.prerelease === null) {
+    if (a.prerelease === b.prerelease) return 0;
+    return a.prerelease === null ? 1 : -1;
+  }
+  const length = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let index = 0; index < length; index += 1) {
+    if (a.prerelease[index] === undefined) return -1;
+    if (b.prerelease[index] === undefined) return 1;
+    const aNumeric = /^[0-9]+$/.test(a.prerelease[index]);
+    const bNumeric = /^[0-9]+$/.test(b.prerelease[index]);
+    if (aNumeric && bNumeric) {
+      const aNumber = BigInt(a.prerelease[index]);
+      const bNumber = BigInt(b.prerelease[index]);
+      if (aNumber !== bNumber) return aNumber < bNumber ? -1 : 1;
+    } else if (aNumeric !== bNumeric) {
+      return aNumeric ? -1 : 1;
+    } else {
+      const difference = compareUnicodeCodePoints(a.prerelease[index], b.prerelease[index]);
+      if (difference) return difference;
+    }
+  }
+  return 0;
+}
+
+function lineageUtcKey(value) {
+  if (typeof value !== "string") return null;
+  const matched = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/,
+  );
+  if (!matched || Number(matched[1]) < 1) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const components = matched.slice(1, 7).map(Number);
+  if (
+    parsed.getUTCFullYear() !== components[0] ||
+    parsed.getUTCMonth() + 1 !== components[1] ||
+    parsed.getUTCDate() !== components[2] ||
+    parsed.getUTCHours() !== components[3] ||
+    parsed.getUTCMinutes() !== components[4] ||
+    parsed.getUTCSeconds() !== components[5]
+  ) {
+    return null;
+  }
+  return `${matched.slice(1, 7).join("")}.${(matched[7] || "").padEnd(6, "0")}`;
+}
+
+function verifyLineageScope(value, errors) {
+  if (value === null) return true;
+  const listFields = [
+    "languages",
+    "regions",
+    "communities",
+    "age_groups",
+    "registers",
+    "interaction_contexts",
+    "media",
+  ];
+  if (!verifyLineageExactKeys(value, [...listFields, "time"], "lineage_scope", errors)) {
+    return false;
+  }
+  for (const field of listFields) {
+    if (verifyLineageStringList(value[field], `lineage_scope_${field}`, errors)) {
+      if (
+        value[field].some(
+          (item) => !lineagePublicLabel(item, 256),
+        )
+      ) {
+        errors.push(`lineage_scope_${field}_identifier_invalid`);
+      }
+    }
+  }
+  if (verifyLineageExactKeys(value.time, ["start", "end"], "lineage_scope_time", errors)) {
+    const keys = {};
+    for (const field of ["start", "end"]) {
+      keys[field] = value.time[field] === null ? null : lineageUtcKey(value.time[field]);
+      if (value.time[field] !== null && keys[field] === null) {
+        errors.push(`lineage_scope_time_${field}_invalid`);
+      }
+    }
+    if (keys.start !== null && keys.end !== null && keys.start > keys.end) {
+      errors.push("lineage_scope_time_order_invalid");
+    }
+  }
+  return true;
+}
+
+function verifyLineagePresentation(value, errors) {
+  if (value === null) return true;
+  if (!lineageObject(value)) {
+    errors.push("lineage_presentation_object_required");
+    return false;
+  }
+  const allowed = new Set(["card_form", "density", "collapsed_sections", "media_visibility"]);
+  const unknown = Object.keys(value).filter((field) => !allowed.has(field)).sort();
+  if (!Object.keys(value).length) errors.push("lineage_presentation_empty");
+  if (unknown.length) errors.push(`lineage_presentation_unknown_fields:${unknown.join(",")}`);
+  if (
+    Object.hasOwn(value, "card_form") &&
+    !["chip", "mini", "standard", "detail", "hero"].includes(value.card_form)
+  ) {
+    errors.push("lineage_presentation_card_form_invalid");
+  }
+  if (
+    Object.hasOwn(value, "density") &&
+    !["compact", "comfortable", "expanded"].includes(value.density)
+  ) {
+    errors.push("lineage_presentation_density_invalid");
+  }
+  if (Object.hasOwn(value, "collapsed_sections")) {
+    const validSections = verifyLineageStringList(
+      value.collapsed_sections,
+      "lineage_presentation_collapsed_sections",
+      errors,
+    );
+    if (
+      validSections &&
+      value.collapsed_sections.some(
+        (item) => !lineageOpaqueIdentifier(item, 128),
+      )
+    ) {
+      errors.push("lineage_presentation_collapsed_sections_identifier_invalid");
+    }
+  }
+  if (
+    Object.hasOwn(value, "media_visibility") &&
+    !["auto", "visible", "hidden"].includes(value.media_visibility)
+  ) {
+    errors.push("lineage_presentation_media_visibility_invalid");
+  }
+  return unknown.length === 0;
+}
+
+function verifyLineageAction(action, actionRaw, event, errors) {
+  const fields = [
+    "schema_version",
+    "action_id",
+    "action",
+    "strategy",
+    "occurred_at",
+    "actor_ref",
+    "card_id",
+    "card_version",
+    "inputs",
+    "result",
+    "expected_heads",
+    "scope",
+    "evidence_refs",
+    "governance_ref",
+    "presentation",
+    "withdrawal",
+    "compensates_action_id",
+    "publication",
+    "request_digest",
+    "inverse",
+    "extensions",
+  ];
+  if (!verifyLineageExactKeys(action, fields, "lineage_action", errors)) return;
+  const actionNames = new Set([
+    "fork",
+    "cite",
+    "merge",
+    "supersede",
+    "retract",
+    "withdraw",
+    "compensate",
+  ]);
+  if (action.schema_version !== "hapa.language.artifact-lineage-action.v1") {
+    errors.push("lineage_action_schema_mismatch");
+  }
+  if (
+    !lineagePrefixedIdentifier(
+      action.action_id,
+      "urn:hapa:language:lineage-action:",
+      512,
+    )
+  ) {
+    errors.push("lineage_action_id_invalid");
+  }
+  if (!actionNames.has(action.action)) errors.push("lineage_action_name_invalid");
+  if (
+    lineageUtcKey(action.occurred_at) === null
+  ) {
+    errors.push("lineage_action_timestamp_invalid");
+  }
+  if (
+    !verifyLineageExactKeys(action.actor_ref, ["actor_id", "key_id"], "lineage_actor_ref", errors) ||
+    !lineageOpaqueIdentifier(action.actor_ref.actor_id, 512) ||
+    typeof action.actor_ref.key_id !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$/.test(action.actor_ref.key_id)
+  ) {
+    errors.push("lineage_actor_ref_invalid");
+  }
+  if (
+    !lineageOpaqueIdentifier(action.card_id, 1024)
+  ) {
+    errors.push("lineage_card_id_invalid");
+  }
+  if (parseLineageSemver(action.card_version) === null) errors.push("lineage_card_version_invalid");
+
+  const inputsValid = verifyLineageRefList(action.inputs, "lineage_inputs", errors);
+  const headsValid = verifyLineageRefList(action.expected_heads, "lineage_expected_heads", errors);
+  verifyLineageRefList(action.evidence_refs, "lineage_evidence_refs", errors);
+  const inputs = Array.isArray(action.inputs) ? action.inputs : [];
+  const expectedHeads = Array.isArray(action.expected_heads) ? action.expected_heads : [];
+  let resultValid = action.result === null;
+  if (action.result !== null) {
+    resultValid = verifyLineageArtifactRef(action.result, "lineage_result", errors);
+  }
+  if (action.governance_ref !== null) {
+    verifyLineageArtifactRef(action.governance_ref, "lineage_governance_ref", errors);
+  }
+  verifyLineageScope(action.scope, errors);
+  verifyLineagePresentation(action.presentation, errors);
+
+  if (!verifyLineageExactKeys(action.publication, ["privacy_class", "export_class", "payload_policy", "acknowledgement_state"], "lineage_publication", errors)) {
+    errors.push("lineage_publication_invalid");
+  } else if (
+    !["public_knowledge", "public_contribution"].includes(action.publication.privacy_class) ||
+    action.publication.export_class !== "public_feed" ||
+    action.publication.payload_policy !== "receipt_only" ||
+    action.publication.acknowledgement_state !== "pending"
+  ) {
+    errors.push("lineage_publication_invalid");
+  }
+
+  if (!lineageObject(action.extensions) || Object.keys(action.extensions).length) {
+    errors.push("lineage_extensions_must_be_empty");
+  }
+
+  const terminal = action.action === "retract" || action.action === "withdraw";
+  const mutation = new Set(["fork", "merge", "supersede", "retract", "withdraw"]);
+  if (action.action === "fork" && (inputs.length !== 1 || action.result === null)) {
+    errors.push("lineage_fork_shape_invalid");
+  }
+  if (action.action === "cite" && (!inputs.length || action.result !== null)) {
+    errors.push("lineage_cite_shape_invalid");
+  }
+  if (action.action === "merge") {
+    if (!["explicit_synthesis", "presentation_mvr"].includes(action.strategy) || inputs.length < 2) {
+      errors.push("lineage_merge_shape_invalid");
+    }
+    if (action.strategy === "explicit_synthesis" && action.result === null) {
+      errors.push("lineage_explicit_synthesis_result_required");
+    }
+    if (action.strategy === "presentation_mvr" && (action.result !== null || action.presentation === null)) {
+      errors.push("lineage_presentation_mvr_shape_invalid");
+    }
+  } else if (action.strategy !== null) {
+    errors.push("lineage_strategy_reserved");
+  }
+  if (
+    action.action === "supersede" &&
+    (!inputs.length || action.result === null || action.scope === null)
+  ) {
+    errors.push("lineage_supersede_shape_invalid");
+  }
+  if (terminal && (inputs.length !== 1 || action.result !== null)) {
+    errors.push("lineage_terminal_shape_invalid");
+  }
+  if (
+    action.action === "compensate" &&
+    (inputs.length ||
+      action.result !== null ||
+      !lineagePrefixedIdentifier(
+        action.compensates_action_id,
+        "urn:hapa:language:lineage-action:",
+        512,
+      ))
+  ) {
+    errors.push("lineage_compensation_shape_invalid");
+  }
+  if (action.action !== "compensate" && action.compensates_action_id !== null) {
+    errors.push("lineage_compensation_reserved");
+  }
+  if (!(action.action === "merge" && action.strategy === "presentation_mvr") && action.presentation !== null) {
+    errors.push("lineage_presentation_reserved");
+  }
+
+  if (action.action === "withdraw") {
+    if (
+      !verifyLineageExactKeys(
+        action.withdrawal,
+        ["reason_code", "protected_payload_retained", "media_access", "replicated_bytes"],
+        "lineage_withdrawal",
+        errors,
+      ) ||
+      typeof action.withdrawal.reason_code !== "string" ||
+      !/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/.test(action.withdrawal.reason_code) ||
+      action.withdrawal.reason_code.length > 128 ||
+      action.withdrawal.protected_payload_retained !== false ||
+      action.withdrawal.media_access !== "withdraw_where_possible" ||
+      action.withdrawal.replicated_bytes !== "may_remain" ||
+      !lineageObject(action.extensions) ||
+      Object.keys(action.extensions).length
+    ) {
+      errors.push("lineage_withdrawal_invalid");
+    }
+  } else if (action.withdrawal !== null) {
+    errors.push("lineage_withdrawal_reserved");
+  }
+
+  if (terminal || action.action === "compensate") {
+    if (action.inverse !== null) errors.push("lineage_inverse_terminal_denied");
+  } else if (
+    !verifyLineageExactKeys(action.inverse, ["action", "compensates_action_id", "available"], "lineage_inverse", errors) ||
+    action.inverse.action !== "compensate" ||
+    action.inverse.compensates_action_id !== action.action_id ||
+    action.inverse.available !== true
+  ) {
+    errors.push("lineage_inverse_invalid");
+  }
+
+  if (inputsValid && headsValid) {
+    const inputsCanonical = canonical(inputs);
+    const headsCanonical = canonical(expectedHeads);
+    if (mutation.has(action.action)) {
+      if (inputsCanonical !== headsCanonical) errors.push("lineage_expected_heads_mismatch");
+    } else if (expectedHeads.length) {
+      errors.push("lineage_expected_heads_reserved");
+    }
+    if (resultValid && action.result !== null) {
+      const resultKey = canonical(action.result);
+      if (inputs.some((item) => canonical(item) === resultKey)) {
+        errors.push("lineage_result_self_reference");
+      }
+      if (["fork", "merge", "supersede"].includes(action.action)) {
+        if (action.result.artifact_kind === "media" || action.result.version === null) {
+          errors.push("lineage_result_immutable_media");
+        }
+        if (inputs.some((item) => item.artifact_kind !== action.result.artifact_kind)) {
+          errors.push("lineage_result_kind_mismatch");
+        }
+        const sameIdentity = inputs.filter(
+          (item) => item.artifact_id === action.result.artifact_id,
+        );
+        if (action.action === "supersede" && sameIdentity.length !== inputs.length) {
+          errors.push("lineage_supersede_identity_mismatch");
+        }
+        if (
+          sameIdentity.some(
+            (item) => compareLineageSemver(action.result.version, item.version) <= 0,
+          )
+        ) {
+          errors.push("lineage_result_version_not_advanced");
+        }
+      }
+    }
+  }
+
+  if (typeof action.request_digest !== "string" || !/^[0-9a-f]{64}$/.test(action.request_digest)) {
+    errors.push("lineage_request_digest_invalid");
+  } else {
+    try {
+      if (sha256(canonicalWithoutMembers(actionRaw, ["request_digest"])) !== action.request_digest) {
+        errors.push("lineage_request_digest_mismatch");
+      }
+    } catch {
+      errors.push("lineage_request_digest_mismatch");
+    }
+  }
+
+  if (
+    event.actor_id !== action.actor_ref?.actor_id ||
+    event.aggregate_id !== action.card_id ||
+    event.privacy_class !== action.publication?.privacy_class ||
+    event.export_class !== action.publication?.export_class ||
+    event.occurred_at !== action.occurred_at
+  ) {
+    errors.push("lineage_event_action_envelope_mismatch");
+  }
+}
+
+function verifyLineagePayload(event, canonicalEventRaw) {
+  const errors = [];
+  if (!lineageOpaqueIdentifier(event.feed_id, 512)) {
+    errors.push("lineage_feed_id_invalid");
+  }
+  const receipt = event.payload;
+  const receiptFields = [
+    "schema_version",
+    "kind",
+    "receipt_id",
+    "origin_key",
+    "action",
+    "tombstone",
+    "receipt_digest",
+  ];
+  if (!verifyLineageExactKeys(receipt, receiptFields, "lineage_receipt", errors)) return errors;
+  const payloadRaw = rawMemberValue(canonicalEventRaw, "payload");
+  const actionRaw = payloadRaw ? rawMemberValue(payloadRaw, "action") : null;
+  if (!payloadRaw || !actionRaw) {
+    errors.push("lineage_receipt_raw_contract_invalid");
+    return errors;
+  }
+  if (receipt.schema_version !== "hapa.language.artifact-lineage.v1") {
+    errors.push("lineage_receipt_schema_mismatch");
+  }
+  if (receipt.kind !== "artifact_lineage") errors.push("lineage_receipt_kind_mismatch");
+  verifyLineageAction(receipt.action, actionRaw, event, errors);
+
+  if (
+    typeof receipt.origin_key !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$/.test(receipt.origin_key) ||
+    receipt.origin_key !== receipt.action?.actor_ref?.key_id ||
+    receipt.origin_key !== event.key_id
+  ) {
+    errors.push("lineage_origin_key_mismatch");
+  }
+  const expectedReceiptId = `urn:hapa:language:lineage-receipt:${receipt.action?.request_digest || ""}`;
+  if (receipt.receipt_id !== expectedReceiptId) errors.push("lineage_receipt_id_mismatch");
+  const expectedEventId = `urn:hapa:language:event:artifact-lineage:${receipt.receipt_digest || ""}`;
+  if (event.event_id !== expectedEventId) errors.push("lineage_event_id_mismatch");
+
+  const terminal = receipt.action?.action === "retract" || receipt.action?.action === "withdraw";
+  if (terminal) {
+    if (
+      !verifyLineageExactKeys(
+        receipt.tombstone,
+        ["state", "target", "protected_payload_retained"],
+        "lineage_tombstone",
+        errors,
+      )
+    ) {
+      errors.push("lineage_tombstone_invalid");
+    } else {
+      verifyLineageArtifactRef(receipt.tombstone.target, "lineage_tombstone_target", errors);
+      const expectedState = receipt.action.action === "retract" ? "retracted" : "withdrawn";
+      const terminalInputs = Array.isArray(receipt.action.inputs) ? receipt.action.inputs : [];
+      if (
+        receipt.tombstone.state !== expectedState ||
+        receipt.tombstone.protected_payload_retained !== false ||
+        terminalInputs.length !== 1 ||
+        canonical(receipt.tombstone.target) !== canonical(terminalInputs[0])
+      ) {
+        errors.push("lineage_tombstone_invalid");
+      }
+    }
+  } else if (receipt.tombstone !== null) {
+    errors.push("lineage_tombstone_reserved");
+  }
+
+  if (typeof receipt.receipt_digest !== "string" || !/^[0-9a-f]{64}$/.test(receipt.receipt_digest)) {
+    errors.push("lineage_receipt_digest_invalid");
+  } else {
+    try {
+      if (sha256(canonicalWithoutMembers(payloadRaw, ["receipt_digest"])) !== receipt.receipt_digest) {
+        errors.push("lineage_receipt_digest_mismatch");
+      }
+    } catch {
+      errors.push("lineage_receipt_digest_mismatch");
+    }
+  }
+  if (event.aggregate_version !== 1) errors.push("lineage_aggregate_version_mismatch");
+  if (lineageObject(event.extensions) && Object.keys(event.extensions).length) {
+    errors.push("lineage_event_extensions_denied");
+  }
+  for (const field of ["actor_pseudonym", "correlation_id", "causation_id"]) {
+    if (event[field] !== null) errors.push(`lineage_event_metadata_denied:${field}`);
+  }
+  return errors;
+}
+
+function verifyFeedEventContract(value, declaration, canonicalEventRaw) {
   const contract = FEED_EVENT_CONTRACTS[declaration.feed_type];
   if (!contract) return ["feed_event_contract_unknown"];
   const errors = [];
@@ -893,6 +1506,9 @@ function verifyFeedEventContract(value, declaration) {
   if (value.payload?.kind !== contract.payloadKind) errors.push("feed_payload_kind_mismatch");
   if (value.payload?.schema_version !== contract.payloadSchema) {
     errors.push("feed_payload_schema_mismatch");
+  }
+  if (declaration.feed_type === "lineage") {
+    errors.push(...verifyLineagePayload(value, canonicalEventRaw));
   }
   return errors;
 }
@@ -985,7 +1601,10 @@ async function feedInit(paths, request) {
   }
   const feedType = request.feed_type || request.kind;
   if (!ALLOWED_FEED_TYPES.has(feedType)) {
-    throw codedError("invalid_feed_type", "feed_type must be catalog, bundle, or media");
+    throw codedError("invalid_feed_type", "feed_type must be catalog, bundle, media, or lineage");
+  }
+  if (feedType === "lineage" && !lineageOpaqueIdentifier(request.feed_id, 512)) {
+    throw codedError("invalid_feed_id", "lineage feed_id must be a bounded opaque identifier");
   }
   request = { ...request, feed_type: feedType };
   const violations = scanPublic(request.metadata || {}, "metadata");

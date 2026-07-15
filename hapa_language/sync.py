@@ -11,13 +11,26 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from .constants import project_root
+from .constants import SCHEMA_VERSION, project_root
+from .domain.conflicts import (
+    LINEAGE_AGGREGATE_TYPE,
+    LINEAGE_EVENT_TYPE,
+    LINEAGE_PAYLOAD_KIND,
+    LINEAGE_RECEIPT_SCHEMA,
+    OPAQUE_IDENTIFIER_PATTERN,
+    create_lineage_receipt,
+    project_artifact_conflicts,
+    validate_artifact_ref,
+    validate_lineage_action,
+    validate_lineage_receipt,
+)
 from .events import (
     GENESIS_DIGEST,
     canonical_json,
@@ -40,6 +53,35 @@ GRAPH_CLOSURE_ROLES = frozenset(
 )
 SYNC_STATES = frozenset(
     {"unavailable", "degraded", "pending", "acknowledged", "partial", "quarantined"}
+)
+_LINEAGE_EVENT_ID_PREFIX = "urn:hapa:language:event:artifact-lineage:"
+_LINEAGE_OPAQUE_IDENTIFIER = re.compile(OPAQUE_IDENTIFIER_PATTERN)
+_LINEAGE_EVENT_FIELDS = frozenset(
+    {
+        "event_id",
+        "event_type",
+        "aggregate_id",
+        "aggregate_type",
+        "aggregate_version",
+        "feed_id",
+        "feed_sequence",
+        "previous_digest",
+        "payload_digest",
+        "actor_id",
+        "actor_pseudonym",
+        "correlation_id",
+        "causation_id",
+        "privacy_class",
+        "export_class",
+        "occurred_at",
+        "schema_version",
+        "key_id",
+        "payload",
+        "extensions",
+        "digest",
+        "signature",
+        "signature_status",
+    }
 )
 
 
@@ -69,6 +111,62 @@ class QuarantineReceipt:
             "reason": self.reason,
             "errors": list(self.errors),
         }
+
+
+def _lineage_input_fingerprint(raw: Any) -> str:
+    """Minimized commitment used only by lineage transport quarantine."""
+
+    if isinstance(raw, (bytes, bytearray, memoryview)):
+        return sha256_hex(bytes(raw))
+    try:
+        serialized = canonical_json(raw)
+    except (TypeError, ValueError):
+        try:
+            serialized = json.dumps(
+                raw,
+                ensure_ascii=False,
+                allow_nan=True,
+                separators=(",", ":"),
+                sort_keys=True,
+                default=lambda value: (
+                    {"$bytes": bytes(value).hex()}
+                    if isinstance(value, (bytes, bytearray))
+                    else {"$python_type": type(value).__name__}
+                ),
+            )
+        except (TypeError, ValueError):
+            serialized = repr(raw)
+    try:
+        return sha256_hex(serialized)
+    except UnicodeEncodeError:
+        # Invalid Unicode scalar values cannot cross UTF-8, but an in-process
+        # Python mapping can still contain one. Escape it so quarantine remains
+        # deterministic instead of leaking a UnicodeEncodeError.
+        escaped = json.dumps(
+            raw,
+            ensure_ascii=True,
+            allow_nan=True,
+            separators=(",", ":"),
+            sort_keys=True,
+            default=lambda value: {"$python_type": type(value).__name__},
+        )
+        return sha256_hex(escaped)
+
+
+def _lineage_quarantine(
+    raw: Any,
+    event_id: str,
+    digest: Optional[str],
+    key_id: Optional[str],
+    trust_state: str,
+    reason: str,
+    errors: Tuple[str, ...] = (),
+) -> Dict[str, Any]:
+    result = QuarantineReceipt(
+        event_id, digest, key_id, trust_state, reason, errors
+    ).as_dict()
+    result["observed_input_fingerprint"] = _lineage_input_fingerprint(raw)
+    return result
 
 
 class PeerTrustPolicy:
@@ -106,6 +204,14 @@ class PeerTrustPolicy:
 TrustRegistry = PeerTrustPolicy
 
 
+def _signer_key_id(signer: Any) -> str:
+    key_id = getattr(signer, "key_id", None)
+    if not isinstance(key_id, str) and hasattr(signer, "identity"):
+        identity = signer.identity()
+        key_id = identity.get("key_id") if isinstance(identity, Mapping) else None
+    return _require_string(key_id, "signer.key_id")
+
+
 def _require_public(value: Any, *, path: str = "payload") -> None:
     violations = scan_public_payload(value, path=path)
     if violations:
@@ -115,6 +221,16 @@ def _require_public(value: Any, *, path: str = "payload") -> None:
 def _require_string(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise PeerSyncError("%s must be a non-empty string" % name)
+    return value
+
+
+def _lineage_feed_id(value: Any) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) > 512
+        or _LINEAGE_OPAQUE_IDENTIFIER.fullmatch(value) is None
+    ):
+        raise PeerSyncError("lineage feed_id must be a bounded opaque identifier")
     return value
 
 
@@ -320,6 +436,325 @@ def _assert_imported_bundle_closure(
     ):
         raise PeerSyncError("peer bundle Card identity does not match its signed envelope")
     _assert_exact_bundle_closure(card, graphs[0], claims, sources)
+
+
+def build_artifact_lineage_event(
+    *,
+    action: Mapping[str, Any],
+    signer: Any,
+    feed_id: str,
+    feed_sequence: int = 0,
+    previous_digest: Optional[str] = None,
+    event_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build one signed, receipt-only origin lineage-feed event."""
+
+    lineage_feed_id = _lineage_feed_id(feed_id)
+    normalized_action = validate_lineage_action(action)
+    key_id = _signer_key_id(signer)
+    if normalized_action["actor_ref"]["key_id"] != key_id:
+        raise PeerSyncError("lineage actor key does not match the signing identity")
+    receipt = create_lineage_receipt(normalized_action, origin_key=key_id)
+    _require_public(receipt, path="lineage_receipt")
+    expected_event_id = _LINEAGE_EVENT_ID_PREFIX + receipt["receipt_digest"]
+    if event_id is not None and event_id != expected_event_id:
+        raise PeerSyncError("lineage event ID must derive from the exact receipt")
+    chosen_event_id = expected_event_id
+    event = create_event(
+        event_type=LINEAGE_EVENT_TYPE,
+        aggregate_id=normalized_action["card_id"],
+        aggregate_type=LINEAGE_AGGREGATE_TYPE,
+        aggregate_version=1,
+        feed_id=lineage_feed_id,
+        feed_sequence=feed_sequence,
+        previous_digest=_chain_parent(feed_sequence, previous_digest),
+        actor_id=normalized_action["actor_ref"]["actor_id"],
+        payload=receipt,
+        privacy_class=normalized_action["publication"]["privacy_class"],
+        export_class=normalized_action["publication"]["export_class"],
+        event_id=chosen_event_id,
+        occurred_at=normalized_action["occurred_at"],
+        signer=signer,
+    )
+    _require_public(event, path="event")
+    return event
+
+
+build_lineage_event = build_artifact_lineage_event
+
+
+def _validated_lineage_event(
+    event: Mapping[str, Any],
+    *,
+    verifier: Any,
+) -> Dict[str, Any]:
+    missing = sorted(_LINEAGE_EVENT_FIELDS.difference(event.keys()))
+    unknown = sorted(set(event.keys()).difference(_LINEAGE_EVENT_FIELDS))
+    if missing or unknown:
+        details = []
+        if missing:
+            details.append("missing=" + ",".join(missing))
+        if unknown:
+            details.append("unknown=" + ",".join(unknown))
+        raise PeerSyncError("invalid lineage envelope fields: " + ";".join(details))
+    _lineage_feed_id(event.get("feed_id"))
+    validation = validate_event(event, verifier=verifier, require_signature=True)
+    if not validation.ok:
+        raise PeerSyncError("invalid lineage event: " + ";".join(validation.errors))
+    for field in ("actor_pseudonym", "correlation_id", "causation_id"):
+        if event[field] is not None:
+            raise PeerSyncError(
+                "lineage v1 envelope metadata must be null: " + field
+            )
+    if (
+        event.get("event_type") != LINEAGE_EVENT_TYPE
+        or event.get("aggregate_type") != LINEAGE_AGGREGATE_TYPE
+        or type(event.get("aggregate_version")) is not int
+        or event.get("aggregate_version") != 1
+        or event.get("schema_version") != SCHEMA_VERSION
+        or event.get("signature_status") != "signed_unverified"
+        or event.get("extensions") != {}
+    ):
+        raise PeerSyncError("unsupported lineage event contract")
+    receipt = validate_lineage_receipt(event.get("payload"), "$.payload")
+    action = receipt["action"]
+    expected_event_id = _LINEAGE_EVENT_ID_PREFIX + receipt["receipt_digest"]
+    if (
+        canonical_json(event.get("payload")) != canonical_json(receipt)
+        or event.get("event_id") != expected_event_id
+        or event.get("key_id") != receipt["origin_key"]
+        or event.get("actor_id") != action["actor_ref"]["actor_id"]
+        or event.get("aggregate_id") != action["card_id"]
+        or event.get("privacy_class") != action["publication"]["privacy_class"]
+        or event.get("export_class") != action["publication"]["export_class"]
+        or event.get("occurred_at") != action["occurred_at"]
+    ):
+        raise PeerSyncError("lineage receipt does not match its signed envelope")
+    violations = scan_public_payload(event, path="event")
+    if violations:
+        raise PeerSyncError("lineage privacy scan failed: " + ";".join(violations))
+    return receipt
+
+
+def reconstruct_artifact_lineage(
+    events: Sequence[Mapping[str, Any]],
+    *,
+    trust: Union[PeerTrustPolicy, Mapping[str, str]],
+    verifier: Any,
+    available_artifacts: Sequence[Mapping[str, Any]] = (),
+) -> Dict[str, Any]:
+    """Verify origin feeds and project the deterministic lineage receipt set."""
+
+    policy = trust if isinstance(trust, PeerTrustPolicy) else PeerTrustPolicy(trust)
+    transport_quarantine: List[Dict[str, Any]] = []
+    candidates: List[Tuple[Mapping[str, Any], Dict[str, Any]]] = []
+
+    def stable_event_json(item: Any) -> str:
+        try:
+            return canonical_json(item) if isinstance(item, Mapping) else ""
+        except (TypeError, ValueError):
+            # Non-finite/non-JSON mappings are invalid events, but sorting must
+            # not turn their quarantine path into an uncaught exception.
+            return ""
+
+    ordered = sorted(
+        events,
+        key=lambda item: (
+            str(item.get("feed_id", "")) if isinstance(item, Mapping) else "",
+            int(item.get("feed_sequence", -1))
+            if isinstance(item, Mapping) and isinstance(item.get("feed_sequence"), int)
+            else -1,
+            str(item.get("event_id", "")) if isinstance(item, Mapping) else "",
+            str(item.get("digest", "")) if isinstance(item, Mapping) else "",
+            stable_event_json(item),
+        ),
+    )
+    for raw in ordered:
+        if not isinstance(raw, Mapping):
+            transport_quarantine.append(
+                _lineage_quarantine(
+                    raw,
+                    "unknown",
+                    None,
+                    None,
+                    "unknown",
+                    "invalid_event",
+                    ("not_object",),
+                )
+            )
+            continue
+        event_id = str(raw.get("event_id") or "unknown")
+        digest = raw.get("digest") if isinstance(raw.get("digest"), str) else None
+        key_id = raw.get("key_id") if isinstance(raw.get("key_id"), str) else None
+        state = policy.state_for(raw)
+        if state != "trusted":
+            transport_quarantine.append(
+                _lineage_quarantine(
+                    raw, event_id, digest, key_id, state, state + "_peer"
+                )
+            )
+            continue
+        event_verifier = verifier.get(key_id) if isinstance(verifier, Mapping) else verifier
+        try:
+            receipt = _validated_lineage_event(raw, verifier=event_verifier)
+        except Exception as exc:
+            transport_quarantine.append(
+                _lineage_quarantine(
+                    raw,
+                    event_id,
+                    digest,
+                    key_id,
+                    state,
+                    "invalid_lineage_event",
+                    (exc.__class__.__name__,),
+                )
+            )
+            continue
+        candidates.append((raw, receipt))
+
+    collision_errors: Dict[int, Set[str]] = {}
+    by_event_id: Dict[str, List[int]] = {}
+    by_feed_position: Dict[Tuple[str, int], List[int]] = {}
+    for index, (event, _) in enumerate(candidates):
+        by_event_id.setdefault(str(event["event_id"]), []).append(index)
+        by_feed_position.setdefault(
+            (str(event["feed_id"]), int(event["feed_sequence"])), []
+        ).append(index)
+    for indexes in by_event_id.values():
+        if len({str(candidates[index][0]["digest"]) for index in indexes}) > 1:
+            for index in indexes:
+                collision_errors.setdefault(index, set()).add("event_id_digest_collision")
+    for indexes in by_feed_position.values():
+        identities = {
+            (str(candidates[index][0]["event_id"]), str(candidates[index][0]["digest"]))
+            for index in indexes
+        }
+        if len(identities) > 1:
+            for index in indexes:
+                collision_errors.setdefault(index, set()).add("feed_position_collision")
+
+    collision_free: List[Tuple[Mapping[str, Any], Dict[str, Any]]] = []
+    seen_candidates: Set[Tuple[str, int, str, str]] = set()
+    for original_index, candidate in sorted(
+        enumerate(candidates),
+        key=lambda pair: (
+            str(pair[1][0]["feed_id"]),
+            int(pair[1][0]["feed_sequence"]),
+            str(pair[1][0]["event_id"]),
+            str(pair[1][0]["digest"]),
+            str(pair[1][0]["key_id"]),
+        ),
+    ):
+        event = candidate[0]
+        if original_index in collision_errors:
+            transport_quarantine.append(
+                _lineage_quarantine(
+                    event,
+                    str(event["event_id"]),
+                    str(event["digest"]),
+                    str(event["key_id"]),
+                    "trusted",
+                    "event_identity_conflict",
+                    tuple(sorted(collision_errors[original_index])),
+                )
+            )
+            continue
+        identity = (
+            str(event["feed_id"]),
+            int(event["feed_sequence"]),
+            str(event["event_id"]),
+            str(event["digest"]),
+        )
+        if identity not in seen_candidates:
+            seen_candidates.add(identity)
+            collision_free.append(candidate)
+
+    accepted: List[Tuple[Mapping[str, Any], Dict[str, Any]]] = []
+    by_feed: Dict[str, List[Tuple[Mapping[str, Any], Dict[str, Any]]]] = {}
+    for candidate in collision_free:
+        by_feed.setdefault(str(candidate[0]["feed_id"]), []).append(candidate)
+    for _, feed_candidates in sorted(by_feed.items()):
+        feed_candidates.sort(
+            key=lambda candidate: (
+                int(candidate[0]["feed_sequence"]),
+                str(candidate[0]["event_id"]),
+                str(candidate[0]["digest"]),
+            )
+        )
+        expected_sequence = 0
+        previous = GENESIS_DIGEST
+        pinned_key: Optional[str] = None
+        broken = False
+        for event, receipt in feed_candidates:
+            errors: List[str] = []
+            if broken or event.get("feed_sequence") != expected_sequence:
+                errors.append("feed_sequence_gap")
+            if broken or event.get("previous_digest") != previous:
+                errors.append("previous_digest_mismatch")
+            event_key = str(event.get("key_id"))
+            if pinned_key is not None and event_key != pinned_key:
+                errors.append("feed_origin_key_splice")
+            if errors:
+                broken = True
+                transport_quarantine.append(
+                    _lineage_quarantine(
+                        event,
+                        str(event["event_id"]),
+                        str(event["digest"]),
+                        event_key,
+                        "trusted",
+                        "invalid_feed_chain",
+                        tuple(sorted(errors)),
+                    )
+                )
+                continue
+            if pinned_key is None:
+                pinned_key = event_key
+            accepted.append((event, receipt))
+            expected_sequence += 1
+            previous = str(event["digest"])
+
+    projection = project_artifact_conflicts(
+        [receipt for _, receipt in accepted],
+        available_artifacts=available_artifacts,
+    )
+    # Replication input is a set of signed events. Identical replays must not
+    # multiply quarantine facts or alter the reconstruction output.
+    transport_quarantine = list(
+        {canonical_json(item): item for item in transport_quarantine}.values()
+    )
+    transport_quarantine.sort(
+        key=lambda item: (
+            item["event_id"],
+            item["reason"],
+            item.get("digest") or "",
+            item.get("key_id") or "",
+            item["trust_state"],
+            item["observed_input_fingerprint"],
+            canonical_json(item.get("errors", [])),
+        )
+    )
+    if not accepted:
+        status = "quarantined" if transport_quarantine or projection["quarantine"] else "partial"
+    elif projection["conflicts"]:
+        status = "conflicted"
+    elif transport_quarantine or projection["quarantine"] or projection["pending_refs"]:
+        status = "partial"
+    else:
+        status = "ready"
+    return {
+        "ok": bool(accepted) and status == "ready",
+        "status": status,
+        "trust_state": "trusted" if accepted else "untrusted",
+        "accepted_event_ids": sorted({str(event["event_id"]) for event, _ in accepted}),
+        "projection": projection,
+        "projection_digest": projection["projection_digest"],
+        "transport_quarantine": transport_quarantine,
+        "lineage_quarantine": copy.deepcopy(projection["quarantine"]),
+    }
+
+
+reconstruct_lineage_events = reconstruct_artifact_lineage
 
 
 def build_card_bundle(
@@ -1112,13 +1547,17 @@ __all__ = [
     "PeerTrustPolicy",
     "QuarantineReceipt",
     "TrustRegistry",
+    "build_artifact_lineage_event",
     "build_card_bundle",
     "build_catalog_event",
     "build_catalog_metadata",
     "build_selective_card_bundle",
+    "build_lineage_event",
     "catalog_entry_from_bundle",
     "project_bundles",
     "reconstruct_bundles",
+    "reconstruct_artifact_lineage",
+    "reconstruct_lineage_events",
     "reconstruct_selected_bundles",
     "select_catalog_entries",
     "sync_status",

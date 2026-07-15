@@ -15,6 +15,12 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .events import validate_event
+from .domain.conflicts import (
+    LINEAGE_AGGREGATE_TYPE,
+    LINEAGE_EVENT_TYPE,
+    LINEAGE_PAYLOAD_KIND,
+    LINEAGE_RECEIPT_SCHEMA,
+)
 from .storage import scan_public_payload
 from .sync import (
     CATALOG_SCHEMA,
@@ -32,7 +38,8 @@ AUTO_ADAPTER = object()
 _HEX_64 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._:-]{1,256}$")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
-_FEED_TYPES = frozenset({"catalog", "bundle", "media"})
+_FEED_TYPES = frozenset({"catalog", "bundle", "media", "lineage"})
+_FEED_TYPE_MESSAGE = "feed_type must be catalog, bundle, media, or lineage"
 _FEED_DECLARATION_SCHEMA = "hapa.language.hypercore-feed.v1"
 _ACTIONS = frozenset(
     {
@@ -135,7 +142,7 @@ class PeerSyncRuntime:
             if feed_type not in _FEED_TYPES:
                 raise SyncRuntimeError(
                     "invalid_feed_type",
-                    "feed_type must be catalog, bundle, or media",
+                    _FEED_TYPE_MESSAGE,
                     400,
                 )
             metadata = self._mapping(value.get("metadata", {}), "metadata")
@@ -413,7 +420,7 @@ class PeerSyncRuntime:
         feed_type = value["feed_type"]
         if feed_type not in _FEED_TYPES:
             raise SyncRuntimeError(
-                "invalid_feed_type", "feed_type must be catalog, bundle, or media", 400
+                "invalid_feed_type", _FEED_TYPE_MESSAGE, 400
             )
         metadata = self._mapping(value.get("metadata", {}), "metadata")
         with self._mutation_lock:
@@ -1190,6 +1197,12 @@ class PeerSyncRuntime:
                 "media",
                 "hapa.language.peer-media.v1",
             ): "media",
+            (
+                LINEAGE_EVENT_TYPE,
+                LINEAGE_AGGREGATE_TYPE,
+                LINEAGE_PAYLOAD_KIND,
+                LINEAGE_RECEIPT_SCHEMA,
+            ): "lineage",
         }
         if contract not in contracts:
             raise SyncRuntimeError(

@@ -10,6 +10,10 @@ from typing import Any, Dict, Mapping, Sequence
 
 from .contracts import ContractError, fail, require_fields, require_mapping, require_string
 from .domain import validate_card_manifest, validate_claim, validate_meaning_graph
+from .domain.conflicts import (
+    validate_conflict_projection,
+    validate_lineage_receipt,
+)
 from .events import canonical_json, sha256_hex
 
 
@@ -26,7 +30,7 @@ def _node(native: Mapping[str, Any], expected_kind: str = "") -> Dict[str, Any]:
     return {"@id": global_id, "@type": "hapa:" + entity_kind, "hapa:native": copy.deepcopy(dict(native))}
 
 
-def build_jsonld_bundle(*, bundle_id: str, generated_at: str, cards: Sequence[Mapping[str, Any]], graphs: Sequence[Mapping[str, Any]], claim_sets: Sequence[Mapping[str, Any]], source_registry: Mapping[str, Any], provenance: Mapping[str, Any], extensions: Mapping[str, Any] = None) -> Dict[str, Any]:
+def build_jsonld_bundle(*, bundle_id: str, generated_at: str, cards: Sequence[Mapping[str, Any]], graphs: Sequence[Mapping[str, Any]], claim_sets: Sequence[Mapping[str, Any]], source_registry: Mapping[str, Any], provenance: Mapping[str, Any], extensions: Mapping[str, Any] = None, lineage_receipts: Sequence[Mapping[str, Any]] = (), conflict_projections: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
     validated_cards = [validate_card_manifest(card) for card in cards]
     validated_graphs = [validate_meaning_graph(graph) for graph in graphs]
     validated_claims = []
@@ -42,6 +46,24 @@ def build_jsonld_bundle(*, bundle_id: str, generated_at: str, cards: Sequence[Ma
     nodes += [_node(graph, "meaning_graph") for graph in validated_graphs]
     nodes += [_node(claim, "claim") for claim in validated_claims]
     nodes += [_node(source, "source") for source in sources]
+    for raw in lineage_receipts:
+        receipt = validate_lineage_receipt(raw)
+        nodes.append(
+            {
+                "@id": receipt["receipt_id"],
+                "@type": "hapa:artifact_lineage_receipt",
+                "hapa:native": receipt,
+            }
+        )
+    for raw in conflict_projections:
+        projection = validate_conflict_projection(raw)
+        nodes.append(
+            {
+                "@id": projection["projection_id"],
+                "@type": "hapa:artifact_conflict_projection",
+                "hapa:native": projection,
+            }
+        )
     nodes.sort(key=lambda node: node["@id"])
     bundle = {
         "@context": CONTEXT_ID,
@@ -79,9 +101,14 @@ def import_jsonld_bundle(value: Any) -> Dict[str, Any]:
             fail("duplicate_id", "$.@graph[%d].@id" % index, "JSON-LD nodes must be unique")
         seen.add(node_id)
         native = copy.deepcopy(dict(require_mapping(node["hapa:native"], "$.@graph[%d].hapa:native" % index)))
-        if native.get("identity", {}).get("global_id") != node_id:
-            fail("identity_mismatch", "$.@graph[%d]" % index, "native and JSON-LD identity differ")
         node_type = node["@type"]
+        if node_type in {
+            "hapa:card_manifest",
+            "hapa:meaning_graph",
+            "hapa:claim",
+            "hapa:source",
+        } and native.get("identity", {}).get("global_id") != node_id:
+            fail("identity_mismatch", "$.@graph[%d]" % index, "native and JSON-LD identity differ")
         if node_type == "hapa:card_manifest":
             card = validate_card_manifest(native)
             if "accepted_for_teaching" in card["validation_facets"]:
@@ -96,8 +123,22 @@ def import_jsonld_bundle(value: Any) -> Dict[str, Any]:
             result["claims"].append(claim)
         elif node_type == "hapa:source":
             result["sources"].append(native)
+        elif node_type == "hapa:artifact_lineage_receipt":
+            receipt = validate_lineage_receipt(native)
+            if receipt["receipt_id"] != node_id:
+                fail("identity_mismatch", "$.@graph[%d]" % index, "lineage receipt ID differs")
+            result.setdefault("lineage_receipts", []).append(receipt)
+        elif node_type == "hapa:artifact_conflict_projection":
+            projection = validate_conflict_projection(native)
+            if projection["projection_id"] != node_id:
+                fail("identity_mismatch", "$.@graph[%d]" % index, "conflict projection ID differs")
+            result.setdefault("conflict_projections", []).append(projection)
         else:
             fail("jsonld_type", "$.@graph[%d].@type" % index, "unsupported native projection")
     for key in ("cards", "graphs", "claims", "sources"):
         result[key].sort(key=lambda item: item["identity"]["global_id"])
+    if "lineage_receipts" in result:
+        result["lineage_receipts"].sort(key=lambda item: item["receipt_id"])
+    if "conflict_projections" in result:
+        result["conflict_projections"].sort(key=lambda item: item["projection_id"])
     return result

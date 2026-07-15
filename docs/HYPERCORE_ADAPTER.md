@@ -34,6 +34,29 @@ The intended shared service actions are:
 | `push` | yes | acknowledges only after verified receipt is accepted by SQLite |
 | `pull` | yes, sparse replica | never acknowledges origin publication |
 
+The coordinator and Node adapter also register the `lineage` feed type. Its
+only accepted application block is a signed
+`peer.artifact_lineage.published` event whose payload is
+`hapa.language.artifact-lineage.v1` / `artifact_lineage`. The payload is a
+minimized receipt, not an artifact body. `append`, `push`, `inspect`, `verify`,
+`select`, and `pull` retain their existing custody semantics for this feed type.
+The Node append boundary validates the exact nested action, ArtifactRefs,
+request/receipt digests, envelope-to-origin bindings, terminal tombstone, and
+presentation allowlist. Lineage v1 extensions must be exactly empty. Actor,
+Card, Artifact, action, compensation, and section identities use the exact
+bounded opaque ASCII-token predicate shared with Python and the schema. Scope
+list values instead use the shared bounded public-label predicate: it rejects
+blank-only text, C0/C1 controls, and unpaired surrogates but deliberately remains
+a human-readable public publication channel. The event ID
+derives from the receipt digest, the envelope timestamp equals the action
+timestamp, and ArtifactRef sets arrive in canonical order; a freshly signed but
+non-exact lineage payload is still rejected. Lineage-v1
+`actor_pseudonym`/`correlation_id`/`causation_id` are null-only; metadata belongs
+in typed, minimized receipt fields rather than arbitrary envelope strings.
+Canary/prohibited-key scanning closes known structural channels; it cannot infer
+semantic privacy in an allowed scope label or opaque token, so registry authority
+and explicit publication review remain required.
+
 `catalog` publication remains a typed orchestration to add later. Until
 signing, catalog-entry construction, origin append,
 and SQLite receipt custody are wired together, no surface may label catalog
