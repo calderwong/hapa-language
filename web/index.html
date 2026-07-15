@@ -371,12 +371,68 @@
         <p class="lesson-truth-footer"><span aria-hidden="true">◐</span> Candidate-language content remains a scoped hypothesis. Sources, missing evidence, and competing analyses stay available in Meaning Atlas.</p>
       </section>
 
-      <section class="view" id="character" data-view="character" aria-labelledby="character-title" hidden>
-        <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Evidence, not decorative levels</h2><p class="lede">Recognition, production, interpretation, and confidence are tracked independently; delayed review tests retention without claiming mastery.</p></div><span class="status-badge"><span aria-hidden="true">◆</span> Private local</span></div>
-        <div class="character-layout">
-          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong id="progress-recognition">—</strong></div><div class="hapa-readout"><span>Production</span><strong id="progress-production">—</strong></div><div class="hapa-readout"><span>Interpretation</span><strong id="progress-interpretation">—</strong></div><div class="hapa-readout"><span>Confidence</span><strong id="progress-confidence">—</strong></div><div class="hapa-readout"><span>Pronunciation</span><strong id="progress-pronunciation">—</strong></div></div><p class="operator-note" id="progress-truth">Readouts stay blank until linked private learner events are available.</p></article>
-          <section class="hapa-panel" aria-labelledby="review-title"><div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Review queue</h3></div><span class="count-chip" id="review-count">0 scheduled</span></div><div class="collection-state" id="review-queue-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review queue</strong><p>Requesting the authenticated private schedule.</p></div></div><div class="review-queue-list" id="review-queue-list"></div><button class="hapa-button secondary" id="review-refresh-button" type="button">Refresh queue</button></section>
+      <section class="view character-view" id="character" data-view="character" aria-labelledby="character-title" hidden>
+        <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Your concepts, with the uncertainty left in</h2><p class="lede">Explore Card-scoped observations by language, inspect every evidence source and gap, and return for delayed recall without turning one attempt into a rank.</p></div><span class="status-badge" data-status="private"><span aria-hidden="true">◆</span> Private learner projection</span></div>
+
+        <section class="portfolio-telemetry" aria-label="Private portfolio summary">
+          <div class="hapa-readout"><span>Language scopes</span><strong id="portfolio-language-count">—</strong></div>
+          <div class="hapa-readout"><span>Concept Cards</span><strong id="portfolio-concept-count">—</strong></div>
+          <div class="hapa-readout"><span>Linked observations</span><strong id="portfolio-observation-count">—</strong></div>
+          <div class="hapa-readout"><span>Delayed reviews</span><strong id="portfolio-review-due-count">—</strong></div>
+        </section>
+
+        <p class="portfolio-truth-banner" id="progress-truth" role="status" aria-live="polite"><span aria-hidden="true">◇</span> Requesting the protected progress projection. No mastery is inferred while it is unavailable.</p>
+
+        <div class="portfolio-console">
+          <section class="hapa-panel portfolio-master" aria-labelledby="portfolio-list-title">
+            <div class="panel-heading"><div><p class="micro-label">Concept portfolio</p><h3 id="portfolio-list-title">Cards in this language scope</h3></div><span class="count-chip" id="portfolio-filter-count">0 Cards</span></div>
+            <label class="select-field portfolio-language-field" for="portfolio-language-filter"><span>Language scope</span><select id="portfolio-language-filter" aria-describedby="portfolio-language-scope-note"><option value="">Awaiting protected progress</option></select></label>
+            <p class="portfolio-scope-note" id="portfolio-language-scope-note">A multilingual Card appears in each language it touches. That is Card scope, not proof of isolated ability in one language.</p>
+            <div class="collection-state" id="portfolio-list-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading portfolio</strong><p>Requesting Card-scoped evidence from the private learner projection.</p></div></div>
+            <div class="portfolio-concept-list" id="portfolio-concept-list" role="list" aria-label="Concept Cards in selected language"></div>
+          </section>
+
+          <article class="hapa-panel portfolio-dossier" id="portfolio-dossier" tabindex="-1" aria-labelledby="portfolio-dossier-title">
+            <header class="portfolio-dossier-head">
+              <div><p class="micro-label" id="portfolio-dossier-code">No Card selected</p><h3 id="portfolio-dossier-title">Choose a concept to inspect its evidence</h3><p id="portfolio-dossier-languages">Language scope will appear here.</p></div>
+              <span class="status-badge" id="portfolio-dossier-status"><span aria-hidden="true">○</span> Unobserved</span>
+            </header>
+            <p class="portfolio-selection-status" id="portfolio-selection-status" role="status" aria-live="polite">The detail dossier updates when you choose a Card.</p>
+            <section class="portfolio-language-summary" aria-labelledby="portfolio-language-summary-title">
+              <div class="panel-heading"><div><p class="micro-label">Selected language view</p><h4 id="portfolio-language-summary-title">No language selected</h4></div><span class="count-chip" id="portfolio-language-observed-count">0 observations</span></div>
+              <div class="portfolio-summary-meters" id="portfolio-language-meters"></div>
+            </section>
+            <section class="portfolio-evidence-section" aria-labelledby="portfolio-evidence-title">
+              <div class="panel-heading"><div><p class="micro-label">Concept evidence matrix</p><h4 id="portfolio-evidence-title">Dimensions stay separate</h4></div><span class="count-chip" id="portfolio-dimension-count">0 observed</span></div>
+              <div class="portfolio-evidence-matrix" id="portfolio-evidence-matrix"></div>
+            </section>
+            <section class="portfolio-retention" id="portfolio-retention-panel" aria-labelledby="portfolio-retention-title">
+              <div><p class="micro-label">Last retention</p><h4 id="portfolio-retention-title">No delayed retention observation yet</h4><p id="portfolio-retention-copy">A scheduled review is an invitation to gather later evidence, not proof that anything was retained.</p></div>
+              <span class="portfolio-retention-value" id="portfolio-retention-value">—</span>
+            </section>
+            <footer class="portfolio-provenance"><span aria-hidden="true">◆</span><span>Derived from the protected <code>/v1/progress</code> projection. Raw attempts, transcripts, recordings, consent detail, and private retention settings are excluded.</span></footer>
+          </article>
+
+          <section class="hapa-panel portfolio-reviews" aria-labelledby="review-title">
+            <div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Why each review is due</h3></div><span class="count-chip" id="review-count">0 scheduled</span></div>
+            <p class="portfolio-review-intro">Every queue item names the returned schedule and evidence boundary. Reviewing adds a new observation; it never upgrades a Card or claims mastery.</p>
+            <div class="collection-state" id="review-queue-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review queue</strong><p>Requesting the authenticated private schedule.</p></div></div>
+            <div class="review-queue-list" id="review-queue-list" role="list" aria-label="Delayed review schedule"></div>
+            <button class="hapa-button secondary" id="review-refresh-button" type="button">Refresh private schedule</button>
+          </section>
         </div>
+
+        <section class="hapa-panel portfolio-ledger" aria-labelledby="portfolio-ledger-title">
+          <div><p class="micro-label">Evidence ledger</p><h3 id="portfolio-ledger-title">Reversible learning credit, not vanity XP</h3><p id="portfolio-credit-truth">Credit remains zero until the protected projection returns linked, policy-eligible evidence. Self-report stays visible without silently earning credit.</p></div>
+          <dl class="portfolio-ledger-facts">
+            <div><dt>Evidence-derived total</dt><dd id="portfolio-credit-total">—</dd></div>
+            <div><dt>Accepted receipts</dt><dd id="portfolio-credit-accepted">—</dd></div>
+            <div><dt>Ignored / zero-credit</dt><dd id="portfolio-credit-ignored">—</dd></div>
+            <div><dt>Reversals</dt><dd id="portfolio-credit-reversals">—</dd></div>
+            <div><dt>Trajectory coverage</dt><dd id="portfolio-trajectory-coverage">—</dd></div>
+          </dl>
+          <a class="text-link" href="/docs/CONCEPT_PORTFOLIO.md">Read the portfolio evidence contract <span aria-hidden="true">→</span></a>
+        </section>
       </section>
 
       <section class="view" id="contribute" data-view="contribute" aria-labelledby="contribute-title" hidden>

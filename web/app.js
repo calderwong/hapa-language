@@ -1,3 +1,283 @@
+;(function (global) {
+  "use strict";
+
+  const DIMENSIONS = Object.freeze([
+    { key: "recognition", label: "Recognition", copy: "Notice the distinction when it appears." },
+    { key: "production", label: "Production", copy: "Use the form or behavior in a fresh context." },
+    { key: "conceptual_interpretation", label: "Conceptual interpretation", copy: "Track the meaning or perspective without flattening the residual." },
+    { key: "pronunciation", label: "Pronunciation", copy: "A bounded pronunciation observation, never accent scoring." },
+    { key: "cultural_nuance", label: "Cultural nuance", copy: "Notice scoped social or cultural conditions." },
+    { key: "gesture_observation", label: "Gesture observation", copy: "Notice a gesture without treating every gesture as a sign." },
+    { key: "gesture_interpretation", label: "Gesture interpretation", copy: "Interpret an embodied cue within its returned scope." },
+    { key: "gesture_imitation", label: "Gesture imitation", copy: "Reproduce a returned form without implying contextual fluency." },
+    { key: "gesture_context_production", label: "Gesture in context", copy: "Use an embodied form in an appropriate returned context." },
+    { key: "confidence", label: "Confidence", copy: "Learner confidence stays separate from correctness." },
+    { key: "retention", label: "Retention", copy: "What remained in a delayed or later observation." },
+    { key: "teach_back", label: "Teach-back", copy: "Explain the distinction and one limit in your own way." }
+  ]);
+  const DIMENSION_KEYS = new Set(DIMENSIONS.map((item) => item.key));
+  const EVIDENCE_SOURCES = new Set([
+    "unobserved", "self_report", "learner_action", "coded_lesson_observation",
+    "direct_observation", "delayed_recall", "verified_retest"
+  ]);
+  const STAGES = new Set([
+    "initial_interpretation", "confidence", "attempt", "error_or_hesitation",
+    "intervention", "revised_interpretation", "novel_application", "delayed_recall",
+    "spontaneous_use"
+  ]);
+  const REVIEW_DIMENSIONS = new Set(["recognition", "production", "interpretation", "confidence"]);
+  const CARD_CODE = /^[A-Za-z0-9._:-]{1,80}$/;
+  const LANGUAGE_CODE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+
+  function finite(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+  }
+
+  function bounded(value, fallback) {
+    return Math.max(0, Math.min(1, finite(value, fallback)));
+  }
+
+  function count(value) {
+    return Math.max(0, Math.floor(finite(value, 0)));
+  }
+
+  function safeCode(value, fallback) {
+    const text = String(value || "").trim();
+    return CARD_CODE.test(text) ? text : fallback;
+  }
+
+  function safeLanguages(card) {
+    const values = card && Array.isArray(card.languages) ? card.languages : [];
+    const safe = values.map((value) => String(value || "").trim()).filter((value) => LANGUAGE_CODE.test(value));
+    return [...new Set(safe.length ? safe : ["und"])];
+  }
+
+  function cardCode(card) {
+    if (card && typeof card.candidate_code === "string") return safeCode(card.candidate_code, "CARD");
+    if (card && card.scope && typeof card.scope.candidate_code === "string") return safeCode(card.scope.candidate_code, "CARD");
+    return "CARD";
+  }
+
+  function cardTitle(card, code) {
+    if (card && typeof card.title === "string" && card.title.trim()) return card.title.trim().slice(0, 180);
+    if (card && Array.isArray(card.labels)) {
+      const label = card.labels.find((item) => item && typeof item.text === "string" && item.text.trim());
+      if (label) return label.text.trim().slice(0, 180);
+    }
+    return code === "CARD" ? "Unlabelled concept Card" : code + " concept Card";
+  }
+
+  function dimensionSummary(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const observations = count(source.observation_count);
+    const latestRaw = source.latest && typeof source.latest === "object" ? source.latest : null;
+    const latestSource = latestRaw && EVIDENCE_SOURCES.has(latestRaw.evidence_source) ? latestRaw.evidence_source : "unobserved";
+    const latestStage = latestRaw && STAGES.has(latestRaw.source_stage) ? latestRaw.source_stage : null;
+    const evidenceSources = Array.isArray(source.evidence_sources)
+      ? [...new Set(source.evidence_sources.filter((item) => EVIDENCE_SOURCES.has(item)))]
+      : [];
+    const observed = observations > 0 && source.evidence_weighted_value != null;
+    return {
+      observed,
+      observationCount: observations,
+      value: observed ? bounded(source.evidence_weighted_value, 0) : null,
+      meanEvidenceStrength: observed ? bounded(source.mean_evidence_strength, 0) : 0,
+      meanUncertainty: observed ? bounded(source.mean_uncertainty, 1) : 1,
+      uncertaintyRange: observed && Array.isArray(source.uncertainty_range) && source.uncertainty_range.length === 2
+        ? [bounded(source.uncertainty_range[0], 1), bounded(source.uncertainty_range[1], 1)]
+        : [1, 1],
+      evidenceSources,
+      latest: observed && latestRaw ? {
+        value: bounded(latestRaw.value, 0),
+        evidenceStrength: bounded(latestRaw.evidence_strength, 0),
+        uncertainty: bounded(latestRaw.uncertainty, 1),
+        evidenceSource: latestSource,
+        sourceStage: latestStage,
+        masteryClaimed: false
+      } : null,
+      masteryClaimed: false
+    };
+  }
+
+  function emptyDimensions(raw) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    return Object.fromEntries(DIMENSIONS.map((item) => [item.key, dimensionSummary(source[item.key])]));
+  }
+
+  function reviewForCode(reviews, code) {
+    return reviews
+      .filter((item) => item && safeCode(item.candidate_code, "") === code)
+      .sort((left, right) => String(left.due_at || "").localeCompare(String(right.due_at || "")));
+  }
+
+  function build(progressPayload, cards, reviewPayload) {
+    const progress = progressPayload && progressPayload.progress && typeof progressPayload.progress === "object"
+      ? progressPayload.progress
+      : null;
+    const sheet = progress && progress.character_sheet && typeof progress.character_sheet === "object"
+      ? progress.character_sheet
+      : {};
+    const cardRows = sheet.cards && typeof sheet.cards === "object" ? sheet.cards : {};
+    const safeCards = Array.isArray(cards) ? cards.filter((item) => item && typeof item === "object") : [];
+    const reviews = reviewPayload && Array.isArray(reviewPayload.reviews) ? reviewPayload.reviews : [];
+    const metadata = new Map(safeCards.map((card) => [cardCode(card), card]));
+    const codes = [...new Set([...metadata.keys(), ...Object.keys(cardRows).map((code) => safeCode(code, "")).filter(Boolean)])].sort();
+    const concepts = codes.map((code) => {
+      const card = metadata.get(code) || null;
+      const dimensions = emptyDimensions(cardRows[code]);
+      const observationCount = Object.values(dimensions).reduce((total, row) => total + row.observationCount, 0);
+      return {
+        code,
+        title: cardTitle(card, code),
+        languages: safeLanguages(card),
+        dimensions,
+        observationCount,
+        observedDimensionCount: Object.values(dimensions).filter((row) => row.observed).length,
+        reviewCount: reviewForCode(reviews, code).length
+      };
+    });
+    const languageCodes = [...new Set(concepts.flatMap((concept) => concept.languages))].sort();
+    const creditRaw = sheet.learning_credit && typeof sheet.learning_credit === "object" ? sheet.learning_credit : {};
+    const trajectoryRaw = sheet.trajectory && typeof sheet.trajectory === "object" ? sheet.trajectory : {};
+    const observedStages = Array.isArray(trajectoryRaw.observed_stages)
+      ? trajectoryRaw.observed_stages.filter((stage) => STAGES.has(stage))
+      : [];
+    return {
+      available: Boolean(progress),
+      truthState: progress && progress.truth_state === "private_observation_not_pedagogical_proof"
+        ? progress.truth_state
+        : "progress_unavailable_no_mastery_inferred",
+      concepts,
+      languages: languageCodes.map((code) => ({
+        code,
+        label: languageLabel(code),
+        conceptCount: concepts.filter((concept) => concept.languages.includes(code)).length,
+        observedConceptCount: concepts.filter((concept) => concept.languages.includes(code) && concept.observationCount > 0).length
+      })),
+      overallDimensions: emptyDimensions(sheet.dimensions),
+      practiceEvents: count(progress && progress.practice_events),
+      reviews: reviews.map((review) => ({
+        candidateCode: safeCode(review && review.candidate_code, "CARD"),
+        dueAt: typeof (review && review.due_at) === "string" && Number.isFinite(Date.parse(review.due_at)) ? review.due_at : null,
+        completionQuality: ["completed_with_evidence", "completed_with_evidence_gaps"].includes(review && review.completion_quality)
+          ? review.completion_quality
+          : "completion_quality_unavailable",
+        dimensions: Array.isArray(review && review.dimensions)
+          ? review.dimensions.filter((item) => REVIEW_DIMENSIONS.has(item))
+          : [],
+        truthState: "private_observation_not_pedagogical_proof"
+      })),
+      credit: {
+        total: finite(creditRaw.total, 0),
+        acceptedReceipts: count(creditRaw.accepted_receipts),
+        ignoredReceipts: count(creditRaw.ignored_receipts),
+        reversals: count(creditRaw.reversals),
+        reversible: creditRaw.reversible === true,
+        evidenceDerived: creditRaw.evidence_derived === true,
+        independentVerification: false,
+        pedagogicalProof: false
+      },
+      trajectory: {
+        observedStages,
+        coverage: bounded(trajectoryRaw.coverage, 0)
+      }
+    };
+  }
+
+  function languageLabel(code) {
+    if (code === "und") return "Unspecified language scope";
+    try {
+      if (global.Intl && typeof global.Intl.DisplayNames === "function") {
+        const label = new global.Intl.DisplayNames([global.navigator && global.navigator.language || "en"], { type: "language" }).of(code);
+        if (label) return label + " · " + code;
+      }
+    } catch (_error) { /* the language code remains the safe fallback */ }
+    return code;
+  }
+
+  function aggregate(concepts) {
+    const rows = Array.isArray(concepts) ? concepts : [];
+    const dimensions = {};
+    DIMENSIONS.forEach(({ key }) => {
+      const observed = rows.map((concept) => concept.dimensions && concept.dimensions[key]).filter((row) => row && row.observed);
+      const observations = observed.reduce((total, row) => total + row.observationCount, 0);
+      const totalStrength = observed.reduce((total, row) => total + row.meanEvidenceStrength * row.observationCount, 0);
+      const value = totalStrength > 0
+        ? observed.reduce((total, row) => total + row.value * row.meanEvidenceStrength * row.observationCount, 0) / totalStrength
+        : null;
+      const uncertainty = observations > 0
+        ? observed.reduce((total, row) => total + row.meanUncertainty * row.observationCount, 0) / observations
+        : 1;
+      dimensions[key] = {
+        observed: observations > 0,
+        observationCount: observations,
+        value: value == null ? null : bounded(value, 0),
+        meanEvidenceStrength: observations > 0 ? bounded(totalStrength / observations, 0) : 0,
+        meanUncertainty: bounded(uncertainty, 1),
+        masteryClaimed: false
+      };
+    });
+    return dimensions;
+  }
+
+  function percent(value) {
+    return value == null ? "Not observed" : Math.round(bounded(value, 0) * 100) + "%";
+  }
+
+  function evidenceTruth(summary) {
+    if (!summary || !summary.observed) return "No linked observation";
+    const sources = new Set(summary.evidenceSources || (summary.latest ? [summary.latest.evidenceSource] : []));
+    if (sources.size === 1 && sources.has("self_report")) return "Self-report only · preserved with zero credit";
+    if (sources.has("delayed_recall")) return "Includes delayed-recall evidence · not independent proof";
+    if (sources.has("verified_retest")) return "Includes a coded retest source · not pedagogical proof";
+    return "Schema-validated local attestation · not independently verified";
+  }
+
+  function reviewReason(review, nowValue) {
+    const dueAt = review && typeof review.dueAt === "string" ? review.dueAt : review && review.due_at;
+    const due = Date.parse(dueAt || "");
+    const now = Number.isFinite(Number(nowValue)) ? Number(nowValue) : Date.now();
+    const code = safeCode(review && (review.candidateCode || review.candidate_code), "This Card");
+    if (!Number.isFinite(due)) {
+      return {
+        timing: "Schedule unavailable",
+        state: "unavailable",
+        reason: "The protected queue did not return a valid review time for " + code + ". No due date is inferred."
+      };
+    }
+    const deltaDays = Math.ceil((due - now) / 86400000);
+    const dueText = new Date(due).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    const ready = due <= now;
+    const timing = ready ? "Due now" : deltaDays <= 1 ? "Due within a day" : "Due in " + deltaDays + " days";
+    const quality = review && (review.completionQuality || review.completion_quality);
+    const qualityReason = quality === "completed_with_evidence_gaps"
+      ? " The completed lesson had observation gaps, so this review can add a new bounded observation without rewriting the earlier gap."
+      : quality === "completed_with_evidence"
+        ? " The earlier lesson returned all four lesson observations; this review checks what remains after time."
+        : " The completion evidence detail is unavailable, so no stronger reason is inferred.";
+    const opening = ready
+      ? code + " reached its saved delayed-recall time (" + dueText + ")."
+      : code + " is scheduled to return on " + dueText + ", after its saved review interval.";
+    return {
+      timing,
+      state: ready ? "due" : "scheduled",
+      reason: opening + qualityReason + " A review adds evidence; it does not claim mastery."
+    };
+  }
+
+  global.HapaPortfolio = Object.freeze({
+    DIMENSIONS,
+    DIMENSION_KEYS,
+    aggregate,
+    build,
+    evidenceTruth,
+    languageLabel,
+    percent,
+    reviewReason
+  });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -117,6 +397,10 @@
     lessonStartKey: null,
     progress: null,
     reviews: [],
+    reviewsFailed: true,
+    portfolioModel: null,
+    portfolioLanguage: null,
+    portfolioCardCode: null,
     contributions: [],
     contributionSelectedId: null,
     contributionReceipt: null,
@@ -2995,51 +3279,372 @@
     }
   }
 
-  function showLearningDimension(name, row) {
-    if (!row || row.value == null) return "—";
-    if (row.rating) return humanize(row.rating);
-    const value = Number(row.value);
-    return Number.isFinite(value) ? Math.round(value * 100) + "% self-observation" : "Returned observation";
+  function portfolioApi() {
+    return window.HapaPortfolio && typeof window.HapaPortfolio.build === "function" ? window.HapaPortfolio : null;
   }
 
-  function renderLearningProgress(payload) {
-    state.progress = payload && payload.progress || null;
-    const mastery = state.progress && state.progress.latest_mastery || {};
-    ["recognition", "production", "interpretation", "confidence", "pronunciation"].forEach((dimension) => setText("progress-" + dimension, showLearningDimension(dimension, mastery[dimension])));
-    setText("progress-truth", state.progress ? "Private observation only · " + humanize(state.progress.truth_state || "not pedagogical proof") : "Progress is unavailable; no mastery is inferred.");
+  function setPortfolioCollectionState(kind, heading, copy) {
+    const panel = byId("portfolio-list-state");
+    panel.replaceChildren();
+    const symbols = { loading: "◌", empty: "○", unavailable: "!" };
+    const symbol = element("span", "state-symbol", symbols[kind] || "◇");
+    symbol.setAttribute("aria-hidden", "true");
+    const body = element("div");
+    body.append(element("strong", "", heading), element("p", "", copy));
+    panel.append(symbol, body);
+    panel.hidden = false;
   }
 
-  function renderReviewQueue(payload, failed) {
-    const root = byId("review-queue-list");
-    const panel = byId("review-queue-state");
+  function portfolioConceptsForLanguage(model) {
+    if (!model || !state.portfolioLanguage) return [];
+    return model.concepts.filter((concept) => concept.languages.includes(state.portfolioLanguage));
+  }
+
+  function syncPortfolioSelection(model) {
+    const availableLanguages = new Set(model.languages.map((item) => item.code));
+    if (!availableLanguages.has(state.portfolioLanguage)) {
+      const firstObserved = model.languages.find((item) => item.observedConceptCount > 0);
+      state.portfolioLanguage = firstObserved ? firstObserved.code : model.languages[0] && model.languages[0].code || null;
+    }
+    const scoped = portfolioConceptsForLanguage(model);
+    if (!scoped.some((concept) => concept.code === state.portfolioCardCode)) {
+      const firstObserved = scoped.find((concept) => concept.observationCount > 0);
+      state.portfolioCardCode = firstObserved ? firstObserved.code : scoped[0] && scoped[0].code || null;
+    }
+  }
+
+  function renderPortfolioLanguageOptions(model) {
+    const select = byId("portfolio-language-filter");
+    select.replaceChildren();
+    if (!model.languages.length) {
+      const option = element("option", "", "No Card language scopes returned");
+      option.value = "";
+      select.append(option);
+      select.disabled = true;
+      return;
+    }
+    model.languages.forEach((language) => {
+      const option = element("option", "", language.label + " · " + language.observedConceptCount + "/" + language.conceptCount + " with observations");
+      option.value = language.code;
+      option.selected = language.code === state.portfolioLanguage;
+      select.append(option);
+    });
+    select.disabled = false;
+  }
+
+  function renderPortfolioTelemetry(model) {
+    setText("portfolio-language-count", model.available ? model.languages.length : "Unavailable");
+    setText("portfolio-concept-count", model.available ? model.concepts.length : "Unavailable");
+    const observations = model.concepts.reduce((total, concept) => total + concept.observationCount, 0);
+    setText("portfolio-observation-count", model.available ? observations : "Unavailable");
+    setText("portfolio-review-due-count", state.reviewsFailed ? "Unavailable" : model.reviews.length);
+    const truth = byId("progress-truth");
+    truth.replaceChildren();
+    const symbol = element("span", "", model.available ? "◆" : "!");
+    symbol.setAttribute("aria-hidden", "true");
+    truth.append(
+      symbol,
+      document.createTextNode(model.available
+        ? " Private learner projection · observations and uncertainty are shown without a mastery claim. Multilingual Cards remain shared Card evidence, not isolated language scores."
+        : " Progress is unavailable. No concept ability, evidence strength, retention, or credit is inferred.")
+    );
+    truth.dataset.state = model.available ? "ready" : "unavailable";
+  }
+
+  function setPortfolioBadge(node, symbolValue, label, stateValue) {
+    node.replaceChildren();
+    const symbol = element("span", "", symbolValue);
+    symbol.setAttribute("aria-hidden", "true");
+    node.append(symbol, document.createTextNode(" " + label));
+    node.dataset.state = stateValue;
+  }
+
+  function renderPortfolioConceptList(model) {
+    const root = byId("portfolio-concept-list");
+    const panel = byId("portfolio-list-state");
+    const concepts = portfolioConceptsForLanguage(model);
     root.replaceChildren();
-    state.reviews = payload && Array.isArray(payload.reviews) ? payload.reviews : [];
-    setText("review-count", failed ? "Unavailable" : state.reviews.length + " scheduled");
-    if (failed || !state.reviews.length) {
-      panel.hidden = false;
-      panel.replaceChildren();
-      const symbol = element("span", "state-symbol", failed ? "!" : "○");
-      symbol.setAttribute("aria-hidden", "true");
-      const copy = element("div");
-      copy.append(element("strong", "", failed ? "Review queue unavailable" : "Empty review queue"), element("p", "", failed ? "Retry the authenticated private schedule; no due date is inferred." : "No authenticated delayed-review schedule was returned."));
-      panel.append(symbol, copy);
+    setText("portfolio-filter-count", concepts.length + " Card" + (concepts.length === 1 ? "" : "s"));
+    if (!model.available) {
+      setPortfolioCollectionState("unavailable", "Portfolio unavailable", "Retry the protected progress projection. Card metadata alone is not presented as learner progress.");
+      return;
+    }
+    if (!concepts.length) {
+      setPortfolioCollectionState("empty", "No Cards in this scope", "The protected Card library returned no concept in the selected language scope.");
       return;
     }
     panel.hidden = true;
-    state.reviews.forEach((review) => {
-      const item = element("div", "review-queue-item");
-      item.append(element("strong", "", (review.candidate_code || "Candidate") + " · " + humanize(review.status || "scheduled")), element("span", "", formatReviewDate(review.due_at)));
+    concepts.forEach((concept) => {
+      const item = element("article", "portfolio-concept-item");
+      item.setAttribute("role", "listitem");
+      const button = element("button", "portfolio-concept-card hapa-card");
+      button.type = "button";
+      button.dataset.portfolioCard = concept.code;
+      button.dataset.cardType = "skill";
+      button.dataset.granularity = "mini";
+      button.dataset.state = concept.code === state.portfolioCardCode ? "selected" : "idle";
+      button.setAttribute("aria-pressed", button.dataset.state === "selected" ? "true" : "false");
+      button.append(element("span", "portfolio-concept-code", concept.code), element("strong", "", concept.title));
+      const meta = element("span", "portfolio-concept-meta");
+      meta.append(
+        element("span", "", concept.observedDimensionCount + " observed dimension" + (concept.observedDimensionCount === 1 ? "" : "s")),
+        element("span", "", concept.observationCount + " linked observation" + (concept.observationCount === 1 ? "" : "s"))
+      );
+      button.append(meta);
+      const footer = element("span", "portfolio-concept-footer");
+      const retention = concept.dimensions.retention;
+      footer.append(
+        element("span", "", retention.observed ? "◆ Retention observed" : "○ Retention unobserved"),
+        element("span", "", model.reviews.some((review) => review.candidateCode === concept.code) ? "◷ Review scheduled" : "No review returned")
+      );
+      button.append(footer);
+      item.append(button);
       root.append(item);
     });
   }
 
+  function dimensionMeter(spec, summary) {
+    const row = element("div", "portfolio-summary-meter");
+    row.dataset.state = summary.observed ? "observed" : "unobserved";
+    row.append(element("span", "portfolio-summary-label", spec.label), element("strong", "", portfolioApi().percent(summary.value)));
+    const track = element("span", "portfolio-meter-track");
+    const fill = element("i");
+    fill.style.width = summary.observed ? Math.round(summary.value * 100) + "%" : "0%";
+    track.append(fill);
+    const meta = element("small", "", summary.observed
+      ? summary.observationCount + " obs · strength " + Math.round(summary.meanEvidenceStrength * 100) + "% · uncertainty " + Math.round(summary.meanUncertainty * 100) + "%"
+      : "No linked observation · uncertainty remains 100%");
+    row.append(track, meta);
+    return row;
+  }
+
+  function renderPortfolioLanguageSummary(model) {
+    const api = portfolioApi();
+    const concepts = portfolioConceptsForLanguage(model);
+    const language = model.languages.find((item) => item.code === state.portfolioLanguage);
+    const dimensions = api.aggregate(concepts);
+    const observationCount = Object.values(dimensions).reduce((total, row) => total + row.observationCount, 0);
+    setText("portfolio-language-summary-title", language ? language.label : "No language selected");
+    setText("portfolio-language-observed-count", observationCount + " observation" + (observationCount === 1 ? "" : "s"));
+    const root = byId("portfolio-language-meters");
+    root.replaceChildren();
+    api.DIMENSIONS.forEach((spec) => root.append(dimensionMeter(spec, dimensions[spec.key])));
+  }
+
+  function portfolioDimensionCard(spec, summary) {
+    const api = portfolioApi();
+    const card = element("article", "portfolio-dimension-card");
+    card.dataset.state = summary.observed ? "observed" : "unobserved";
+    const head = element("header");
+    head.append(element("h5", "", spec.label), element("strong", "", api.percent(summary.value)));
+    card.append(head, element("p", "portfolio-dimension-copy", spec.copy));
+    const facts = element("dl", "portfolio-dimension-facts");
+    const values = summary.observed ? [
+      ["Evidence strength", Math.round(summary.meanEvidenceStrength * 100) + "% mean"],
+      ["Uncertainty", Math.round(summary.meanUncertainty * 100) + "% mean · " + Math.round(summary.uncertaintyRange[0] * 100) + "–" + Math.round(summary.uncertaintyRange[1] * 100) + "% range"],
+      ["Observations", summary.observationCount],
+      ["Latest source", summary.latest ? humanize(summary.latest.evidenceSource) + (summary.latest.sourceStage ? " · " + humanize(summary.latest.sourceStage) : "") : "Not returned"]
+    ] : [
+      ["Evidence strength", "0% · unobserved"],
+      ["Uncertainty", "100% · no inference"],
+      ["Observations", 0],
+      ["Latest source", "Unobserved"]
+    ];
+    values.forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value));
+      facts.append(row);
+    });
+    card.append(facts, element("p", "portfolio-evidence-truth", api.evidenceTruth(summary)));
+    return card;
+  }
+
+  function renderPortfolioRetention(model, concept) {
+    const api = portfolioApi();
+    const panel = byId("portfolio-retention-panel");
+    const retention = concept && concept.dimensions.retention;
+    const review = concept && model.reviews.find((item) => item.candidateCode === concept.code);
+    if (retention && retention.observed && retention.latest) {
+      setText("portfolio-retention-title", "Latest coded retention observation · " + humanize(retention.latest.sourceStage || "stage unavailable"));
+      setText("portfolio-retention-copy", api.evidenceTruth(retention) + ". Latest strength " + Math.round(retention.latest.evidenceStrength * 100) + "% and uncertainty " + Math.round(retention.latest.uncertainty * 100) + "%. This row remains an observation, not a mastery claim.");
+      setText("portfolio-retention-value", api.percent(retention.latest.value));
+      panel.dataset.state = "observed";
+      return;
+    }
+    if (review) {
+      const reason = api.reviewReason(review, Date.now());
+      setText("portfolio-retention-title", "Retention not observed yet · " + reason.timing);
+      setText("portfolio-retention-copy", reason.reason);
+      setText("portfolio-retention-value", "Pending");
+      panel.dataset.state = reason.state;
+      return;
+    }
+    setText("portfolio-retention-title", "No delayed retention observation yet");
+    setText("portfolio-retention-copy", "The protected progress and review projections returned neither a retention row nor a review schedule for this Card. No due date or retained ability is inferred.");
+    setText("portfolio-retention-value", "—");
+    panel.dataset.state = "unobserved";
+  }
+
+  function renderPortfolioDossier(model) {
+    const api = portfolioApi();
+    const concept = model.concepts.find((item) => item.code === state.portfolioCardCode);
+    const matrix = byId("portfolio-evidence-matrix");
+    matrix.replaceChildren();
+    if (!concept) {
+      setText("portfolio-dossier-code", "No Card selected");
+      setText("portfolio-dossier-title", "Choose a concept to inspect its evidence");
+      setText("portfolio-dossier-languages", "Language scope will appear here.");
+      setText("portfolio-selection-status", "The detail dossier updates when you choose a Card.");
+      setPortfolioBadge(byId("portfolio-dossier-status"), "○", "Unobserved", "unobserved");
+      setText("portfolio-dimension-count", "0 observed");
+      renderPortfolioRetention(model, null);
+      return;
+    }
+    setText("portfolio-dossier-code", concept.code + " · concept evidence dossier");
+    setText("portfolio-dossier-title", concept.title);
+    setText("portfolio-dossier-languages", concept.languages.map(api.languageLabel).join(" · "));
+    setText("portfolio-selection-status", concept.title + " selected. " + concept.observedDimensionCount + " of " + api.DIMENSIONS.length + " supported dimensions have linked observations; no mastery is claimed.");
+    setPortfolioBadge(
+      byId("portfolio-dossier-status"),
+      concept.observedDimensionCount ? "◐" : "○",
+      concept.observedDimensionCount ? concept.observedDimensionCount + " observed" : "Unobserved",
+      concept.observedDimensionCount ? "partial" : "unobserved"
+    );
+    setText("portfolio-dimension-count", concept.observedDimensionCount + " observed");
+    api.DIMENSIONS.forEach((spec) => matrix.append(portfolioDimensionCard(spec, concept.dimensions[spec.key])));
+    renderPortfolioRetention(model, concept);
+  }
+
+  function renderPortfolioLedger(model) {
+    if (!model.available) {
+      ["portfolio-credit-total", "portfolio-credit-accepted", "portfolio-credit-ignored", "portfolio-credit-reversals", "portfolio-trajectory-coverage"].forEach((id) => setText(id, "Unavailable"));
+      setText("portfolio-credit-truth", "The protected progress projection is unavailable. No learning credit, reversal, or trajectory coverage is inferred.");
+      return;
+    }
+    setText("portfolio-credit-total", Math.round(model.credit.total * 100) / 100 + " evidence units");
+    setText("portfolio-credit-accepted", model.credit.acceptedReceipts);
+    setText("portfolio-credit-ignored", model.credit.ignoredReceipts);
+    setText("portfolio-credit-reversals", model.credit.reversals);
+    setText("portfolio-trajectory-coverage", Math.round(model.trajectory.coverage * 100) + "% · " + model.trajectory.observedStages.length + "/9 stages");
+    setText("portfolio-credit-truth", "Evidence-derived and reversible · schema-validated local attestations only · no independent verification or pedagogical proof. Self-report and incomplete work remain visible without silently earning credit.");
+  }
+
+  function renderReviewItems(model) {
+    const api = portfolioApi();
+    const root = byId("review-queue-list");
+    const panel = byId("review-queue-state");
+    root.replaceChildren();
+    setText("review-count", state.reviewsFailed ? "Unavailable" : model.reviews.length + " scheduled");
+    if (state.reviewsFailed || !model.reviews.length) {
+      panel.hidden = false;
+      panel.replaceChildren();
+      const symbol = element("span", "state-symbol", state.reviewsFailed ? "!" : "○");
+      symbol.setAttribute("aria-hidden", "true");
+      const copy = element("div");
+      copy.append(
+        element("strong", "", state.reviewsFailed ? "Review queue unavailable" : "Review queue clear"),
+        element("p", "", state.reviewsFailed ? "Retry the authenticated private schedule; no due date is inferred." : "No authenticated delayed-review schedule was returned. Nothing is presented as overdue.")
+      );
+      panel.append(symbol, copy);
+      return;
+    }
+    panel.hidden = true;
+    model.reviews.forEach((review) => {
+      const concept = model.concepts.find((item) => item.code === review.candidateCode);
+      const explanation = api.reviewReason(review, Date.now());
+      const item = element("article", "review-queue-item");
+      item.setAttribute("role", "listitem");
+      item.dataset.state = explanation.state;
+      const head = element("header");
+      const copy = element("div");
+      copy.append(element("span", "portfolio-concept-code", review.candidateCode), element("strong", "", concept ? concept.title : review.candidateCode + " concept Card"));
+      const timing = element("span", "count-chip", explanation.timing);
+      timing.dataset.state = explanation.state;
+      head.append(copy, timing);
+      const due = element("time", "review-due-time", review.dueAt ? formatReviewDate(review.dueAt) : "Schedule unavailable");
+      if (review.dueAt) due.dateTime = review.dueAt;
+      const reason = element("p", "review-reason", explanation.reason);
+      const chips = element("div", "review-dimension-chips");
+      review.dimensions.forEach((dimension) => chips.append(element("span", "", humanize(dimension))));
+      const inspect = element("button", "hapa-button quiet", "Inspect evidence");
+      inspect.type = "button";
+      inspect.dataset.reviewCard = review.candidateCode;
+      inspect.disabled = !concept;
+      item.append(head, due, reason, chips, inspect);
+      root.append(item);
+    });
+  }
+
+  function renderPortfolio() {
+    const api = portfolioApi();
+    if (!api) {
+      setPortfolioCollectionState("unavailable", "Portfolio module unavailable", "The static evidence renderer did not load. No progress is inferred.");
+      return;
+    }
+    const model = api.build(state.progress, state.cards, { reviews: state.reviews });
+    state.portfolioModel = model;
+    syncPortfolioSelection(model);
+    renderPortfolioTelemetry(model);
+    renderPortfolioLanguageOptions(model);
+    renderPortfolioConceptList(model);
+    renderPortfolioLanguageSummary(model);
+    renderPortfolioDossier(model);
+    renderPortfolioLedger(model);
+    renderReviewItems(model);
+  }
+
+  function selectPortfolioConcept(code, reveal) {
+    const model = state.portfolioModel;
+    if (!model) return;
+    const concept = model.concepts.find((item) => item.code === code);
+    if (!concept) return;
+    if (!concept.languages.includes(state.portfolioLanguage)) state.portfolioLanguage = concept.languages[0] || null;
+    state.portfolioCardCode = concept.code;
+    renderPortfolioLanguageOptions(model);
+    renderPortfolioConceptList(model);
+    renderPortfolioLanguageSummary(model);
+    renderPortfolioDossier(model);
+    if (reveal && window.matchMedia("(max-width: 1100px)").matches) {
+      const dossier = byId("portfolio-dossier");
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      dossier.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      dossier.focus({ preventScroll: true });
+    }
+  }
+
+  function renderLearningProgress(payload) {
+    state.progress = payload && payload.progress ? payload : null;
+    renderPortfolio();
+  }
+
+  function renderReviewQueue(payload, failed) {
+    state.reviews = payload && Array.isArray(payload.reviews) ? payload.reviews : [];
+    state.reviewsFailed = Boolean(failed);
+    renderPortfolio();
+  }
+
   async function refreshLearningStatus(silent) {
-    const results = await Promise.allSettled([requestJson(ROUTES.progress), requestJson(ROUTES.reviews)]);
-    if (results[0].status === "fulfilled") renderLearningProgress(results[0].value);
-    else renderLearningProgress(null);
-    if (results[1].status === "fulfilled") renderReviewQueue(results[1].value, false);
-    else renderReviewQueue(null, true);
-    if (!silent && results.some((result) => result.status === "rejected")) toast("Some private learning readouts are unavailable; no progress was inferred.", false);
+    const button = byId("review-refresh-button");
+    if (!silent) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Refreshing private schedule…";
+    }
+    try {
+      const results = await Promise.allSettled([requestJson(ROUTES.progress), requestJson(ROUTES.reviews)]);
+      if (results[0].status === "fulfilled") renderLearningProgress(results[0].value);
+      else renderLearningProgress(null);
+      if (results[1].status === "fulfilled") renderReviewQueue(results[1].value, false);
+      else renderReviewQueue(null, true);
+      if (!silent && results.some((result) => result.status === "rejected")) toast("Some private learning readouts are unavailable; no progress was inferred.", false);
+      else if (!silent) toast("Private portfolio and review schedule refreshed.", true);
+    } finally {
+      if (!silent) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = "Refresh private schedule";
+      }
+    }
   }
 
   function renderSourceRegistry() {
@@ -3318,6 +3923,37 @@
       if (control.dataset.lessonMode === "contribution") state.lesson.answers.contributionChoice = control.value;
       const validation = byId("lesson-validation");
       if (validation) validation.remove();
+    });
+    byId("portfolio-language-filter").addEventListener("change", (event) => {
+      if (!state.portfolioModel) return;
+      state.portfolioLanguage = event.target.value || null;
+      state.portfolioCardCode = null;
+      syncPortfolioSelection(state.portfolioModel);
+      renderPortfolioLanguageOptions(state.portfolioModel);
+      renderPortfolioConceptList(state.portfolioModel);
+      renderPortfolioLanguageSummary(state.portfolioModel);
+      renderPortfolioDossier(state.portfolioModel);
+    });
+    byId("portfolio-concept-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-portfolio-card]");
+      if (button) selectPortfolioConcept(button.dataset.portfolioCard, true);
+    });
+    byId("portfolio-concept-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const buttons = all("[data-portfolio-card]", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest("[data-portfolio-card]");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[index].focus();
+      selectPortfolioConcept(buttons[index].dataset.portfolioCard, false);
+      event.preventDefault();
+    });
+    byId("review-queue-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-review-card]");
+      if (button) selectPortfolioConcept(button.dataset.reviewCard, true);
     });
     byId("review-refresh-button").addEventListener("click", () => refreshLearningStatus(false));
     byId("contribution-form").addEventListener("submit", (event) => {
