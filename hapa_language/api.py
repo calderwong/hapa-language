@@ -399,6 +399,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.reviews())
         elif path == "/v1/contributions":
             self._write_json(200, self.app_server.service.contributions())
+        elif path == "/v1/learning-intelligence":
+            self._write_json(200, self.app_server.service.learning_intelligence())
         elif path == "/v1/events/verify":
             result = self.app_server.service.verify_events()
             self._write_json(200 if result["ok"] else 409, result)
@@ -511,6 +513,32 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                         command, self._idempotency_key()
                     )
                 self._write_json(200, result)
+                return
+            learning_actions = {
+                "/v1/learning-intelligence/consent": ("consent", "learning_consent"),
+                "/v1/learning-intelligence/aggregates/derive": ("derive", "learning_aggregate_derive"),
+                "/v1/learning-intelligence/aggregates/withdraw": ("withdraw", "learning_aggregate_withdraw"),
+                "/v1/learning-intelligence/lesson-revisions/propose": ("propose", "lesson_revision_propose"),
+                "/v1/learning-intelligence/lesson-revisions/review": ("review", "lesson_revision_review"),
+            }
+            learning_action = learning_actions.get(path)
+            if learning_action is not None:
+                action, method_name = learning_action
+                dry_run = command.pop("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    raise RequestError("invalid_request", "dry_run must be a boolean", 400)
+                if dry_run:
+                    result = service.learning_intelligence_dry_run(
+                        action, command, self._optional_idempotency_key()
+                    )
+                else:
+                    result = getattr(service, method_name)(
+                        command, self._idempotency_key()
+                    )
+                self._write_json(200, result)
+                return
+            if path == "/v1/learning-intelligence/lesson-selection":
+                self._write_json(200, service.learning_lesson_select(command))
                 return
             mutation_paths = {
                 "/v1/profile/onboarding",

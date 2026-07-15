@@ -37,10 +37,14 @@ from .domain import (
     advance_lesson_state,
     build_lesson_plan,
     completion_summary,
+    derive_aggregate_evidence,
     initial_dimension_state,
     normalize_lesson_observation,
     project_learning_trajectory,
+    propose_lesson_revision,
     revise_transfer_hypothesis,
+    review_lesson_revision,
+    select_lesson_version,
     validate_card_manifest,
     validate_claim,
     validate_meaning_graph,
@@ -54,7 +58,14 @@ from .domain.learning import (
     LEARNER_EVENT_SCHEMA,
     TRAJECTORY_STAGE_ORDER,
 )
-from .events import GENESIS_DIGEST, create_event, sha256_hex, utc_now
+from .events import (
+    GENESIS_DIGEST,
+    IdentitySidecar,
+    IdentitySidecarError,
+    create_event,
+    sha256_hex,
+    utc_now,
+)
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
 from .storage import Storage, StorageError, scan_public_payload
 from .sync_runtime import AUTO_ADAPTER, PeerSyncRuntime, SyncRuntimeError
@@ -71,6 +82,16 @@ IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 LESSON_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 TRANSFER_CHAIN_SCHEMA = "hapa.language.transfer-hypothesis-chain.v1"
 TRANSFER_CHAIN_OBJECT_TYPE = "transfer_hypothesis_chain"
+LEARNING_AGGREGATE_SCHEMA = "hapa.language.lesson-effectiveness-aggregate.v1"
+LEARNING_CONSENT_SCHEMA = "hapa.language.aggregate-research-consent.v1"
+LESSON_REVISION_SCHEMA = "hapa.language.lesson-revision.v1"
+LEARNING_AGGREGATE_OBJECT_TYPE = "lesson_effectiveness_aggregate"
+LEARNING_AGGREGATE_CONTROL_OBJECT_TYPE = "lesson_effectiveness_aggregate_control"
+LEARNING_CONSENT_OBJECT_TYPE = "aggregate_research_consent"
+LEARNING_WITHDRAWAL_OBJECT_TYPE = "aggregate_research_withdrawal"
+LESSON_REVISION_OBJECT_TYPE = "lesson_revision"
+LEARNING_AGGREGATE_FEED = "hapa.language.aggregate-research.local"
+LEARNING_MINIMUM_COHORT = 5
 LEARNER_EVENT_FIELDS = (
     "schema_version",
     "event_id",
@@ -111,6 +132,13 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/lessons/step", "protected", True, "available"),
     ("POST", "/v1/lessons/complete", "protected", True, "available"),
     ("POST", "/v1/practice", "protected", True, "available"),
+    ("GET", "/v1/learning-intelligence", "protected", False, "available"),
+    ("POST", "/v1/learning-intelligence/consent", "protected", True, "available"),
+    ("POST", "/v1/learning-intelligence/aggregates/derive", "protected", True, "available"),
+    ("POST", "/v1/learning-intelligence/aggregates/withdraw", "protected", True, "available"),
+    ("POST", "/v1/learning-intelligence/lesson-revisions/propose", "protected", True, "available"),
+    ("POST", "/v1/learning-intelligence/lesson-revisions/review", "protected", True, "available"),
+    ("POST", "/v1/learning-intelligence/lesson-selection", "protected", False, "available"),
     ("POST", "/v1/trajectories/project", "protected", False, "available"),
     ("POST", "/v1/trajectories/hypotheses/propose", "protected", True, "available"),
     ("POST", "/v1/trajectories/hypotheses/revise", "protected", True, "available"),
@@ -149,6 +177,26 @@ class ServiceError(RuntimeError):
 
     def as_dict(self) -> Dict[str, Any]:
         return {"code": self.code, "message": self.message, "status": self.status}
+
+
+class _PlanningSigner:
+    """Non-production signer used only inside an isolated dry-run ledger."""
+
+    key_id = "dry-run:ephemeral-planning-key"
+
+    def identity(self) -> Dict[str, Any]:
+        return {"key_id": self.key_id}
+
+    def sign(self, message: bytes) -> str:
+        return "dry-run-signature:" + sha256_hex(message.decode("ascii"))
+
+    def verify(
+        self, message: bytes, signature: str, *, key_id: Optional[str] = None
+    ) -> bool:
+        return (
+            (key_id is None or key_id == self.key_id)
+            and signature == self.sign(message)
+        )
 
 
 def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -193,6 +241,7 @@ class HapaLanguageService:
         state_root: Optional[Union[str, Path]] = None,
         storage: Optional[Storage] = None,
         sync_runtime: Any = AUTO_ADAPTER,
+        identity_signer: Optional[Any] = None,
     ) -> None:
         self.data_root = Path(data_root or (project_root() / "data")).expanduser().resolve()
         if not self.data_root.is_dir() or self.data_root.is_symlink():
@@ -209,6 +258,7 @@ class HapaLanguageService:
         else:
             self.storage = storage
         self.state_root = self.storage.state_root
+        self._identity_signer = identity_signer or IdentitySidecar(self.state_root)
         self.backup_manager = BackupManager(self.storage)
         if sync_runtime is AUTO_ADAPTER:
             self.sync_runtime = PeerSyncRuntime(
@@ -1064,6 +1114,7 @@ class HapaLanguageService:
     def _safe_practice_state(state: Mapping[str, Any]) -> Dict[str, Any]:
         safe = copy.deepcopy(dict(state))
         safe.pop("private_evidence", None)
+        safe.pop("aggregate_consent_epoch", None)
         consent = safe.pop("consent", None)
         retention = safe.pop("retention", None)
         if isinstance(consent, Mapping):
@@ -1083,6 +1134,35 @@ class HapaLanguageService:
             }
         safe["evidence_custody"] = "private_learner_non_exportable"
         return safe
+
+    @staticmethod
+    def _learning_object_id(prefix: str, *parts: str) -> str:
+        return "%s:%s" % (prefix, sha256_hex("|".join(parts)))
+
+    def _learning_consent_id(
+        self, learner_id: str, card_id: str, lesson_version: str
+    ) -> str:
+        return self._learning_object_id(
+            "aggregate-consent", learner_id, card_id, lesson_version
+        )
+
+    def _active_learning_consent(
+        self, learner_id: str, card_id: str, lesson_version: str
+    ) -> Optional[Dict[str, Any]]:
+        row = self.storage.projection(
+            "private", self._learning_consent_id(learner_id, card_id, lesson_version)
+        )
+        if row is None or row.get("object_type") != LEARNING_CONSENT_OBJECT_TYPE:
+            return None
+        state = row.get("state", {})
+        if (
+            state.get("schema_version") != LEARNING_CONSENT_SCHEMA
+            or state.get("allowed") is not True
+            or state.get("status") != "active"
+            or state.get("scope") != ["lesson-effectiveness"]
+        ):
+            return None
+        return copy.deepcopy(dict(state))
 
     @staticmethod
     def _dimension_summary(rows: List[Tuple[str, Mapping[str, Any]]]) -> Dict[str, Any]:
@@ -1574,26 +1654,54 @@ class HapaLanguageService:
         private_evidence = command.get("private_evidence", {})
         if not isinstance(private_evidence, Mapping):
             raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
-        consent = command.get(
-            "consent",
-            {
-                "contribution": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
-                "aggregate_research": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
-            },
+        card = self._cards[code]
+        lesson_version = (
+            lesson_state["lesson_version"]
+            if lesson_state is not None
+            else card["identity"]["version"]
         )
+        active_aggregate_consent = self._active_learning_consent(
+            learner, str(card["identity"]["global_id"]), str(lesson_version)
+        )
+        consent = command.get("consent")
+        if consent is None:
+            aggregate_record = (
+                {
+                    "allowed": True,
+                    "scope": ["lesson-effectiveness"],
+                    "recorded_at": active_aggregate_consent["recorded_at"],
+                    "revoked_at": None,
+                }
+                if active_aggregate_consent is not None
+                else {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None}
+            )
+            consent = {
+                "contribution": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
+                "aggregate_research": aggregate_record,
+            }
+        elif (
+            isinstance(consent, Mapping)
+            and isinstance(consent.get("aggregate_research"), Mapping)
+            and consent["aggregate_research"].get("allowed") is True
+            and active_aggregate_consent is None
+        ):
+            raise ServiceError(
+                "aggregate_consent_required",
+                "separate active aggregate-research consent is required",
+                409,
+            )
         retention = command.get(
             "retention",
             {"policy": "local_until_deleted", "delete_after": None, "withdrawal_state": "active"},
         )
         practice_id = "practice:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "practice:" + idempotency_key))
-        card = self._cards[code]
         canonical_event = {
             "schema_version": LEARNER_EVENT_SCHEMA,
             "event_id": practice_id,
             "learner_id": learner,
             "card_id": card["identity"]["global_id"],
             "lesson_id": lesson_id,
-            "lesson_version": lesson_state["lesson_version"] if lesson_state is not None else card["identity"]["version"],
+            "lesson_version": lesson_version,
             "stage": stage,
             "observed_at": utc_now(),
             "attempt": attempt,
@@ -1631,6 +1739,12 @@ class HapaLanguageService:
             "mastery": evidence["mastery"],
             "private_evidence": evidence["private_evidence"],
             "consent": evidence["consent"],
+            "aggregate_consent_epoch": (
+                active_aggregate_consent.get("epoch")
+                if active_aggregate_consent is not None
+                and evidence["consent"]["aggregate_research"]["allowed"] is True
+                else None
+            ),
             "retention": evidence["retention"],
             "credit_event": credit_event,
             "credit_receipt": credit_receipt,
@@ -1745,6 +1859,1008 @@ class HapaLanguageService:
         if action == "reverse_credit":
             return self._reverse_practice_credit(command, idempotency_key)
         raise ServiceError("invalid_practice_action", "practice action is unsupported", 400)
+
+    @staticmethod
+    def _learning_authority(
+        command: Mapping[str, Any],
+        *,
+        scope: str,
+        roles: set,
+        subject_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        authority = command.get("authority")
+        if not isinstance(authority, Mapping) or set(authority) != {
+            "actor_id", "role", "scopes", "status"
+        }:
+            raise ServiceError(
+                "operation_authority_required",
+                "explicit operation authority is required",
+                403,
+            )
+        actor_id = authority.get("actor_id")
+        role = authority.get("role")
+        scopes = authority.get("scopes")
+        if (
+            not isinstance(actor_id, str)
+            or not actor_id.strip()
+            or role not in roles
+            or not isinstance(scopes, list)
+            or any(not isinstance(item, str) for item in scopes)
+            or scope not in scopes
+            or authority.get("status") != "declared_not_verified"
+            or (subject_id is not None and actor_id.strip() != subject_id)
+        ):
+            raise ServiceError(
+                "operation_authority_denied",
+                "operation authority does not permit this action",
+                403,
+            )
+        return {
+            "actor_id": actor_id.strip(),
+            "role": str(role),
+            "scope": scope,
+            "status": "declared_not_verified",
+        }
+
+    @staticmethod
+    def _expected_learning_version(value: Any, field: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ServiceError(
+                "invalid_request", "%s must be a non-negative integer" % field, 400
+            )
+        return value
+
+    def learning_consent(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed_fields = {
+            "learner_id", "card_id", "lesson_version", "allowed",
+            "expected_version", "authority",
+        }
+        if not isinstance(command, Mapping) or set(command) - allowed_fields:
+            raise ServiceError("invalid_learning_consent", "learning consent request is invalid", 400)
+        learner_id = self._text(command.get("learner_id"), "learner_id")
+        code = self._code(command.get("card_id"))
+        card_id = str(self._cards[code]["identity"]["global_id"])
+        lesson_version = self._text(command.get("lesson_version"), "lesson_version")
+        allowed = command.get("allowed")
+        if not isinstance(allowed, bool):
+            raise ServiceError("invalid_learning_consent", "allowed must be a boolean", 400)
+        authority = self._learning_authority(
+            command,
+            scope="aggregate_research.consent",
+            roles={"learner"},
+            subject_id=learner_id,
+        )
+        expected = self._expected_learning_version(
+            command.get("expected_version"), "expected_version"
+        )
+        replay = self._replay("learning.aggregate_consent_changed", idempotency_key, command)
+        if replay is not None:
+            replay["consent"] = replay.pop("state")
+            return replay
+        consent_id = self._learning_consent_id(learner_id, card_id, lesson_version)
+        row = self.storage.projection("private", consent_id)
+        current_epoch = int(row["state"].get("epoch", 0)) if row is not None else 0
+        decided_at = utc_now()
+        state = {
+            "schema_version": LEARNING_CONSENT_SCHEMA,
+            "consent_id": consent_id,
+            "learner_id": learner_id,
+            "candidate_code": code,
+            "card_id": card_id,
+            "lesson_version": lesson_version,
+            "purpose": "aggregate_research",
+            "scope": ["lesson-effectiveness"],
+            "allowed": allowed,
+            "status": "active" if allowed else "revoked",
+            "epoch": current_epoch + 1,
+            "recorded_at": decided_at,
+            "revoked_at": None if allowed else decided_at,
+            "authority": authority,
+            "privacy_class": "local_private",
+            "export_class": "never",
+        }
+        result = self._mutate(
+            "learning.aggregate_consent_changed",
+            idempotency_key,
+            consent_id,
+            LEARNING_CONSENT_OBJECT_TYPE,
+            state,
+            actor_id=learner_id,
+            idempotency_payload=command,
+            expected_object_version=expected,
+        )
+        result["consent"] = result.pop("state")
+        return result
+
+    def _aggregate_identity(
+        self, card_value: Any, lesson_version_value: Any
+    ) -> Tuple[str, str, str, str]:
+        code = self._code(card_value)
+        card_id = str(self._cards[code]["identity"]["global_id"])
+        lesson_version = self._text(lesson_version_value, "lesson_version")
+        aggregate_id = self._learning_object_id(
+            "lesson-effectiveness", card_id, lesson_version
+        )
+        return aggregate_id, code, card_id, lesson_version
+
+    def _aggregate_withdrawals(self, aggregate_id: str) -> set:
+        return {
+            str(state.get("learner_id"))
+            for state in self._latest_states(LEARNING_WITHDRAWAL_OBJECT_TYPE)
+            if state.get("aggregate_id") == aggregate_id
+            and state.get("withdrawal_state") in {"withdrawn", "deleted"}
+        }
+
+    def _eligible_aggregate_events(
+        self, aggregate_id: str, card_id: str, lesson_version: str
+    ) -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
+        withdrawn = self._aggregate_withdrawals(aggregate_id)
+        selected: Dict[str, Tuple[str, str, Dict[str, Any]]] = {}
+        exclusion_codes = set()
+        for state in self._latest_states("practice"):
+            if state.get("card_id") != card_id or state.get("lesson_version") != lesson_version:
+                continue
+            learner_id = state.get("learner_id")
+            event_id = state.get("event_id") or state.get("practice_id")
+            if not isinstance(learner_id, str) or not isinstance(event_id, str):
+                exclusion_codes.add("invalid_private_record")
+                continue
+            if learner_id in withdrawn:
+                exclusion_codes.add("withdrawn_or_deleted")
+                continue
+            retention = state.get("retention")
+            if not isinstance(retention, Mapping) or retention.get("withdrawal_state") != "active":
+                exclusion_codes.add("withdrawn_or_deleted")
+                continue
+            embedded = state.get("consent", {}).get("aggregate_research", {})
+            active = self._active_learning_consent(learner_id, card_id, lesson_version)
+            if (
+                active is None
+                or embedded.get("allowed") is not True
+                or embedded.get("revoked_at") is not None
+                or "lesson-effectiveness" not in embedded.get("scope", [])
+                or state.get("aggregate_consent_epoch") != active.get("epoch")
+            ):
+                exclusion_codes.add("missing_or_revoked_consent")
+                continue
+            event = {
+                field: copy.deepcopy(state.get(field)) for field in LEARNER_EVENT_FIELDS
+            }
+            try:
+                validated = validate_learner_event(event)
+            except ContractError:
+                exclusion_codes.add("invalid_practice_v2")
+                continue
+            ordering = (str(validated["observed_at"]), str(validated["event_id"]))
+            prior = selected.get(learner_id)
+            if prior is None or ordering > prior[:2]:
+                selected[learner_id] = (ordering[0], ordering[1], validated)
+        events = [selected[key][2] for key in sorted(selected)]
+        return (
+            events,
+            [event["event_id"] for event in events],
+            sorted(exclusion_codes),
+        )
+
+    def _append_learning_aggregate(
+        self,
+        *,
+        event_type: str,
+        aggregate_id: str,
+        expected_version: int,
+        state: Mapping[str, Any],
+        idempotency_key: str,
+        request: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        key = self._validated_idempotency_key(idempotency_key)
+        event_id = "urn:hapa:language:event:" + str(
+            uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (event_type, key))
+        )
+        request_digest = sha256_hex(json.dumps(
+            dict(request), ensure_ascii=False, allow_nan=False,
+            separators=(",", ":"), sort_keys=True,
+        ))
+        with self._mutation_lock:
+            events = self.storage.events("public")
+            existing = next((item for item in events if item.get("event_id") == event_id), None)
+            if existing is not None:
+                if existing.get("payload", {}).get("request_digest") != request_digest:
+                    raise ServiceError(
+                        "idempotency_conflict",
+                        "idempotency key was already used for a different request",
+                        409,
+                    )
+                prior = existing.get("payload", {}).get("projection", {}).get("state", {})
+                return {
+                    "ok": True,
+                    "receipt": dict(existing.get("receipt", {}), **{
+                        "event_id": event_id,
+                        "digest": existing.get("digest"),
+                        "partition": "public",
+                        "accepted": True,
+                        "idempotent": True,
+                        "operation": event_type,
+                    }),
+                    "aggregate": copy.deepcopy(dict(prior)),
+                }
+            current = self.storage.projection("public", aggregate_id)
+            actual = 0 if current is None else int(current["object_version"])
+            if actual != expected_version:
+                raise ServiceError("stale_version", "stored aggregate version has changed", 409)
+            version = actual + 1
+            next_state = copy.deepcopy(dict(state))
+            next_state["version"] = version
+            projection_operation = "upsert"
+            payload = {
+                "schema_version": LEARNING_AGGREGATE_SCHEMA,
+                "kind": "consented_aggregate",
+                "consent": {"allowed": True, "cohort_safe": True},
+                "request_digest": request_digest,
+                "projection": {
+                    "object_id": aggregate_id,
+                    "object_type": LEARNING_AGGREGATE_OBJECT_TYPE,
+                    "version": version,
+                    "operation": projection_operation,
+                    "state": next_state,
+                },
+            }
+            if scan_public_payload(payload):
+                raise ServiceError(
+                    "aggregate_boundary_violation",
+                    "aggregate publication contains prohibited private data",
+                    409,
+                )
+            feed_events = [item for item in events if item.get("feed_id") == LEARNING_AGGREGATE_FEED]
+            previous = feed_events[-1]["digest"] if feed_events else GENESIS_DIGEST
+            try:
+                event = create_event(
+                    event_type=event_type,
+                    aggregate_id=aggregate_id,
+                    aggregate_type=LEARNING_AGGREGATE_OBJECT_TYPE,
+                    aggregate_version=version,
+                    feed_id=LEARNING_AGGREGATE_FEED,
+                    feed_sequence=len(feed_events),
+                    previous_digest=previous,
+                    actor_id="local-aggregate-controller",
+                    payload=payload,
+                    privacy_class="aggregate_research",
+                    export_class="consented_aggregate",
+                    event_id=event_id,
+                    signer=self._identity_signer,
+                )
+            except IdentitySidecarError as exc:
+                raise ServiceError(
+                    "signing_identity_unavailable",
+                    "aggregate publication requires an available signing identity",
+                    503,
+                ) from exc
+            try:
+                appended = self.storage.append_event(
+                    "public", event, verifier=self._identity_signer
+                )
+            except StorageError as exc:
+                raise ServiceError("storage_unavailable", "aggregate could not be stored", 503) from exc
+            if not appended.accepted or appended.quarantined:
+                raise ServiceError("aggregate_conflict", "aggregate publication conflicted with history", 409)
+            receipt = appended.as_dict()
+            receipt["operation"] = event_type
+            return {"ok": True, "receipt": receipt, "aggregate": next_state}
+
+    def _store_aggregate_control(
+        self,
+        aggregate: Mapping[str, Any],
+        source_events: List[Mapping[str, Any]],
+        idempotency_key: str,
+    ) -> None:
+        aggregate_id = str(aggregate["aggregate_id"])
+        version = int(aggregate["version"])
+        control_id = self._learning_object_id("aggregate-control", aggregate_id)
+        internal_key = "learning.control." + sha256_hex(idempotency_key)[:48]
+        state = {
+            "aggregate_id": aggregate_id,
+            "public_version": version,
+            "status": aggregate.get("status"),
+            "source_event_ids": sorted(str(item["event_id"]) for item in source_events),
+            "source_learner_ids": sorted(str(item["learner_id"]) for item in source_events),
+            "recorded_at": utc_now(),
+            "privacy_class": "local_private",
+            "export_class": "never",
+        }
+        self._mutate(
+            "learning.aggregate_control_recorded",
+            internal_key,
+            control_id,
+            LEARNING_AGGREGATE_CONTROL_OBJECT_TYPE,
+            state,
+            idempotency_payload={
+                "aggregate_id": aggregate_id,
+                "public_version": version,
+                "source_event_ids": state["source_event_ids"],
+                "status": state["status"],
+            },
+            expected_object_version=version - 1,
+        )
+
+    def learning_aggregate_derive(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {"card_id", "lesson_version", "expected_version", "authority"}
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError("invalid_aggregate_request", "aggregate request is invalid", 400)
+        authority = self._learning_authority(
+            command,
+            scope="aggregate_research.derive",
+            roles={"researcher"},
+        )
+        expected = self._expected_learning_version(
+            command.get("expected_version"), "expected_version"
+        )
+        aggregate_id, code, card_id, lesson_version = self._aggregate_identity(
+            command.get("card_id"), command.get("lesson_version")
+        )
+        events, _event_ids, exclusion_codes = self._eligible_aggregate_events(
+            aggregate_id, card_id, lesson_version
+        )
+        try:
+            evidence = derive_aggregate_evidence(
+                events, minimum_cohort=LEARNING_MINIMUM_COHORT
+            )
+        except ContractError as exc:
+            raise ServiceError(
+                "aggregate_not_eligible",
+                "at least five distinct actively consented learners are required",
+                409,
+            ) from exc
+        generated_at = utc_now()
+        state = {
+            "schema_version": LEARNING_AGGREGATE_SCHEMA,
+            "aggregate_id": aggregate_id,
+            "candidate_code": code,
+            "card_id": card_id,
+            "lesson_version": lesson_version,
+            "status": "active",
+            "evidence": evidence,
+            "sample_boundary": {
+                "unit": "distinct_learner_latest_practice_v2",
+                "minimum_cohort": LEARNING_MINIMUM_COHORT,
+                "cohort_size": evidence["cohort_size"],
+                "same_card_and_lesson_version": True,
+            },
+            "comparison": "descriptive_baseline_only_no_control_group",
+            "uncertainty": "not_estimated",
+            "consumed_event_classes": [LEARNER_EVENT_SCHEMA],
+            "exclusion_policy_codes": exclusion_codes,
+            "truth_labels": {
+                "claim_class": "teaching_effectiveness_candidate",
+                "linguistic_truth": False,
+                "cultural_truth": False,
+                "proven_better": False,
+                "adaptation_label": "adapted_from_aggregate_evidence",
+            },
+            "consent": {"allowed": True, "cohort_safe": True},
+            "derived_at": generated_at,
+            "derivation_authority_role": authority["role"],
+            "operation_authority_status": "declared_not_verified",
+        }
+        result = self._append_learning_aggregate(
+            event_type="learning.aggregate_derived",
+            aggregate_id=aggregate_id,
+            expected_version=expected,
+            state=state,
+            idempotency_key=idempotency_key,
+            request=command,
+        )
+        self._store_aggregate_control(result["aggregate"], events, idempotency_key)
+        if int(result["aggregate"]["version"]) > 1:
+            self._invalidate_stale_revisions(
+                aggregate_id, int(result["aggregate"]["version"])
+            )
+        return result
+
+    def _aggregate_control(self, aggregate_id: str) -> Optional[Dict[str, Any]]:
+        row = self.storage.projection(
+            "private", self._learning_object_id("aggregate-control", aggregate_id)
+        )
+        if row is None or row.get("object_type") != LEARNING_AGGREGATE_CONTROL_OBJECT_TYPE:
+            return None
+        return copy.deepcopy(dict(row.get("state", {})))
+
+    def _aggregate_is_current(self, aggregate: Mapping[str, Any]) -> bool:
+        if aggregate.get("status") != "active":
+            return False
+        aggregate_id = aggregate.get("aggregate_id")
+        card_id = aggregate.get("card_id")
+        lesson_version = aggregate.get("lesson_version")
+        if not all(isinstance(item, str) and item for item in (aggregate_id, card_id, lesson_version)):
+            return False
+        control = self._aggregate_control(str(aggregate_id))
+        if control is None or control.get("public_version") != aggregate.get("version"):
+            return False
+        events, event_ids, _excluded = self._eligible_aggregate_events(
+            str(aggregate_id), str(card_id), str(lesson_version)
+        )
+        return (
+            len({str(item["learner_id"]) for item in events}) >= LEARNING_MINIMUM_COHORT
+            and sorted(event_ids) == sorted(control.get("source_event_ids", []))
+        )
+
+    def _invalidate_stale_revisions(
+        self, aggregate_id: str, aggregate_version: int
+    ) -> None:
+        for state in self._latest_states(LESSON_REVISION_OBJECT_TYPE):
+            proposal_id = state.get("proposal_id")
+            if (
+                state.get("aggregate_id") != aggregate_id
+                or state.get("aggregate_version") == aggregate_version
+                or state.get("status") in {"rejected", "evidence_invalidated"}
+                or not isinstance(proposal_id, str)
+            ):
+                continue
+            row = self.storage.projection("private", proposal_id)
+            if row is None:
+                continue
+            next_state = copy.deepcopy(dict(state))
+            next_state["status"] = "evidence_invalidated"
+            next_state["accepted_for_later_learners"] = False
+            next_state["invalidation"] = {
+                "reason_code": "aggregate_version_changed",
+                "replacement_aggregate_version": aggregate_version,
+                "recorded_at": utc_now(),
+            }
+            key = "learning.revision.invalidate." + sha256_hex(
+                "%s|%d|%s" % (aggregate_id, aggregate_version, proposal_id)
+            )[:40]
+            self._mutate(
+                "learning.lesson_revision_evidence_invalidated",
+                key,
+                proposal_id,
+                LESSON_REVISION_OBJECT_TYPE,
+                next_state,
+                idempotency_payload={
+                    "proposal_id": proposal_id,
+                    "aggregate_id": aggregate_id,
+                    "replacement_aggregate_version": aggregate_version,
+                },
+                expected_object_version=int(row["object_version"]),
+            )
+
+    def learning_aggregate_withdraw(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {
+            "card_id", "lesson_version", "learner_id", "withdrawal_state",
+            "reason_code", "expected_version", "authority",
+        }
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError("invalid_withdrawal", "aggregate withdrawal request is invalid", 400)
+        learner_id = self._text(command.get("learner_id"), "learner_id")
+        authority = self._learning_authority(
+            command,
+            scope="aggregate_research.withdraw",
+            roles={"learner"},
+            subject_id=learner_id,
+        )
+        withdrawal_state = command.get("withdrawal_state")
+        reason_code = command.get("reason_code")
+        if withdrawal_state not in {"withdrawn", "deleted"} or not isinstance(reason_code, str) or not re.fullmatch(
+            r"[a-z][a-z0-9_.:-]{0,63}", reason_code
+        ):
+            raise ServiceError("invalid_withdrawal", "aggregate withdrawal request is invalid", 400)
+        expected = self._expected_learning_version(
+            command.get("expected_version"), "expected_version"
+        )
+        aggregate_id, code, card_id, lesson_version = self._aggregate_identity(
+            command.get("card_id"), command.get("lesson_version")
+        )
+        public_row = self.storage.projection("public", aggregate_id)
+        if public_row is None or public_row.get("object_type") != LEARNING_AGGREGATE_OBJECT_TYPE:
+            raise ServiceError("aggregate_not_found", "aggregate was not found", 404)
+        if int(public_row["object_version"]) != expected:
+            raise ServiceError("stale_version", "stored aggregate version has changed", 409)
+        control = self._aggregate_control(aggregate_id)
+        if (
+            control is None
+            or control.get("public_version") != expected
+            or learner_id not in control.get("source_learner_ids", [])
+        ):
+            raise ServiceError(
+                "withdrawal_not_applicable",
+                "learner evidence is not in the current aggregate source cohort",
+                409,
+            )
+        withdrawal_id = self._learning_object_id(
+            "aggregate-withdrawal", aggregate_id, learner_id
+        )
+        withdrawal_row = self.storage.projection("private", withdrawal_id)
+        withdrawal_expected = (
+            0 if withdrawal_row is None else int(withdrawal_row["object_version"])
+        )
+        withdrawal = self._mutate(
+            "learning.aggregate_source_withdrawn",
+            idempotency_key,
+            withdrawal_id,
+            LEARNING_WITHDRAWAL_OBJECT_TYPE,
+            {
+                "aggregate_id": aggregate_id,
+                "candidate_code": code,
+                "card_id": card_id,
+                "lesson_version": lesson_version,
+                "learner_id": learner_id,
+                "withdrawal_state": withdrawal_state,
+                "reason_code": reason_code,
+                "authority": authority,
+                "recorded_at": utc_now(),
+                "privacy_class": "local_private",
+                "export_class": "never",
+            },
+            actor_id=learner_id,
+            idempotency_payload=command,
+            expected_object_version=withdrawal_expected,
+        )
+        events, _event_ids, exclusion_codes = self._eligible_aggregate_events(
+            aggregate_id, card_id, lesson_version
+        )
+        distinct = len({str(item["learner_id"]) for item in events})
+        generated_at = utc_now()
+        if distinct >= LEARNING_MINIMUM_COHORT:
+            try:
+                evidence = derive_aggregate_evidence(
+                    events, minimum_cohort=LEARNING_MINIMUM_COHORT
+                )
+            except ContractError as exc:
+                raise ServiceError("aggregate_recalculation_failed", "aggregate could not be recalculated", 409) from exc
+            aggregate_state = {
+                "schema_version": LEARNING_AGGREGATE_SCHEMA,
+                "aggregate_id": aggregate_id,
+                "candidate_code": code,
+                "card_id": card_id,
+                "lesson_version": lesson_version,
+                "status": "active",
+                "evidence": evidence,
+                "sample_boundary": {
+                    "unit": "distinct_learner_latest_practice_v2",
+                    "minimum_cohort": LEARNING_MINIMUM_COHORT,
+                    "cohort_size": evidence["cohort_size"],
+                    "same_card_and_lesson_version": True,
+                },
+                "comparison": "descriptive_baseline_only_no_control_group",
+                "uncertainty": "not_estimated",
+                "consumed_event_classes": [LEARNER_EVENT_SCHEMA],
+                "exclusion_policy_codes": sorted(set(exclusion_codes + ["withdrawn_or_deleted"])),
+                "truth_labels": {
+                    "claim_class": "teaching_effectiveness_candidate",
+                    "linguistic_truth": False,
+                    "cultural_truth": False,
+                    "proven_better": False,
+                    "adaptation_label": "adapted_from_aggregate_evidence",
+                },
+                "consent": {"allowed": True, "cohort_safe": True},
+                "derived_at": generated_at,
+                "derivation_authority_role": "learner_withdrawal_recalculation",
+                "operation_authority_status": "declared_not_verified",
+            }
+            event_type = "learning.aggregate_recalculated"
+        else:
+            aggregate_state = {
+                "schema_version": LEARNING_AGGREGATE_SCHEMA,
+                "aggregate_id": aggregate_id,
+                "candidate_code": code,
+                "card_id": card_id,
+                "lesson_version": lesson_version,
+                "status": "invalidated",
+                "invalidation_reason": "cohort_below_minimum_after_withdrawal",
+                "minimum_cohort": LEARNING_MINIMUM_COHORT,
+                "evidence": None,
+                "consumed_event_classes": [LEARNER_EVENT_SCHEMA],
+                "exclusion_policy_codes": ["withdrawn_or_deleted"],
+                "truth_labels": {
+                    "claim_class": "teaching_effectiveness_candidate_invalidated",
+                    "linguistic_truth": False,
+                    "cultural_truth": False,
+                    "proven_better": False,
+                    "adaptation_label": "baseline_only",
+                },
+                "consent": {"allowed": True, "cohort_safe": True},
+                "invalidated_at": generated_at,
+                "derivation_authority_role": "learner_withdrawal_invalidation",
+                "operation_authority_status": "declared_not_verified",
+            }
+            event_type = "learning.aggregate_invalidated"
+        transition_key = "learning.withdraw.transition." + sha256_hex(idempotency_key)[:40]
+        result = self._append_learning_aggregate(
+            event_type=event_type,
+            aggregate_id=aggregate_id,
+            expected_version=expected,
+            state=aggregate_state,
+            idempotency_key=transition_key,
+            request={
+                "withdrawal_request_digest": sha256_hex(json.dumps(
+                    dict(command), ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":"), sort_keys=True,
+                )),
+                "expected_version": expected,
+                "transition": event_type,
+            },
+        )
+        self._store_aggregate_control(result["aggregate"], events, transition_key)
+        self._invalidate_stale_revisions(aggregate_id, int(result["aggregate"]["version"]))
+        return {
+            "ok": True,
+            "receipt": withdrawal["receipt"],
+            "aggregate_receipt": result["receipt"],
+            "withdrawal": {
+                "status": withdrawal_state,
+                "reason_code": reason_code,
+                "aggregate_recalculated": True,
+            },
+            "aggregate": result["aggregate"],
+        }
+
+    @staticmethod
+    def _safe_lesson_revision(state: Mapping[str, Any]) -> Dict[str, Any]:
+        result = copy.deepcopy(dict(state))
+        result.pop("source_learner_ids", None)
+        result.pop("source_event_ids", None)
+        return result
+
+    def lesson_revision_propose(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {
+            "card_id", "lesson_version", "candidate_version", "proposal_id",
+            "teaching_change", "expected_aggregate_version", "authority",
+        }
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError("invalid_lesson_revision", "lesson revision request is invalid", 400)
+        authority = self._learning_authority(
+            command,
+            scope="lesson_revision.propose",
+            roles={"teaching_author", "researcher"},
+        )
+        replay = self._replay(
+            "learning.lesson_revision_proposed", idempotency_key, command
+        )
+        if replay is not None:
+            replay["revision"] = self._safe_lesson_revision(replay.pop("state"))
+            return replay
+        aggregate_id, code, card_id, lesson_version = self._aggregate_identity(
+            command.get("card_id"), command.get("lesson_version")
+        )
+        expected_aggregate = self._expected_learning_version(
+            command.get("expected_aggregate_version"), "expected_aggregate_version"
+        )
+        aggregate_row = self.storage.projection("public", aggregate_id)
+        if aggregate_row is None or int(aggregate_row["object_version"]) != expected_aggregate:
+            raise ServiceError("stale_version", "stored aggregate version has changed", 409)
+        aggregate = copy.deepcopy(dict(aggregate_row["state"]))
+        if not self._aggregate_is_current(aggregate):
+            raise ServiceError("aggregate_not_current", "aggregate evidence requires recalculation", 409)
+        change = command.get("teaching_change")
+        if not isinstance(change, Mapping) or set(change) != {
+            "teaching_strategy_code", "target_stage_ids", "expected_effect_code"
+        }:
+            raise ServiceError("invalid_lesson_revision", "teaching change is invalid", 400)
+        strategy = change.get("teaching_strategy_code")
+        effect = change.get("expected_effect_code")
+        stages = change.get("target_stage_ids")
+        if (
+            not isinstance(strategy, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", strategy)
+            or not isinstance(effect, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", effect)
+            or not isinstance(stages, list)
+            or not stages
+            or len(stages) != len(set(stages))
+            or any(stage not in LESSON_STAGE_IDS for stage in stages)
+            or scan_public_payload(change)
+        ):
+            raise ServiceError("invalid_lesson_revision", "teaching change is invalid", 400)
+        candidate_version = self._text(command.get("candidate_version"), "candidate_version")
+        if candidate_version == lesson_version:
+            raise ServiceError("invalid_lesson_revision", "candidate version must differ from baseline", 400)
+        proposal_id = command.get("proposal_id") or self._learning_object_id(
+            "lesson-revision", aggregate_id, candidate_version, idempotency_key
+        )
+        proposal_id = self._text(proposal_id, "proposal_id")
+        try:
+            proposal = propose_lesson_revision(
+                proposal_id,
+                lesson_version,
+                candidate_version,
+                aggregate["evidence"],
+                authority["actor_id"],
+            )
+        except ContractError as exc:
+            raise ServiceError("invalid_lesson_revision", "lesson revision request is invalid", 400) from exc
+        control = self._aggregate_control(aggregate_id)
+        if control is None:
+            raise ServiceError("aggregate_not_current", "aggregate source control is unavailable", 409)
+        proposal.update({
+            "schema_version": LESSON_REVISION_SCHEMA,
+            "candidate_code": code,
+            "card_id": card_id,
+            "aggregate_id": aggregate_id,
+            "aggregate_version": expected_aggregate,
+            "teaching_change": copy.deepcopy(dict(change)),
+            "source_learner_ids": copy.deepcopy(control["source_learner_ids"]),
+            "source_event_ids": copy.deepcopy(control["source_event_ids"]),
+            "evidence_summary": {
+                "sample_boundary": copy.deepcopy(aggregate["sample_boundary"]),
+                "comparison": aggregate["comparison"],
+                "uncertainty": aggregate["uncertainty"],
+                "consumed_event_classes": copy.deepcopy(aggregate["consumed_event_classes"]),
+                "excluded_private_fields": copy.deepcopy(aggregate["evidence"]["excluded_private_fields"]),
+            },
+            "accepted_for_later_learners": False,
+            "truth_labels": copy.deepcopy(aggregate["truth_labels"]),
+            "operation_authority_status": "declared_not_verified",
+            "created_at": utc_now(),
+            "privacy_class": "local_private",
+            "export_class": "never",
+        })
+        result = self._mutate(
+            "learning.lesson_revision_proposed",
+            idempotency_key,
+            proposal_id,
+            LESSON_REVISION_OBJECT_TYPE,
+            proposal,
+            actor_id=authority["actor_id"],
+            idempotency_payload=command,
+            expected_object_version=0,
+        )
+        result["revision"] = self._safe_lesson_revision(result.pop("state"))
+        return result
+
+    def lesson_revision_review(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {"proposal_id", "decision", "note", "expected_version", "authority"}
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError("invalid_lesson_review", "lesson review request is invalid", 400)
+        authority = self._learning_authority(
+            command,
+            scope="lesson_revision.review",
+            roles={"teaching_reviewer"},
+        )
+        replay = self._replay(
+            "learning.lesson_revision_reviewed", idempotency_key, command
+        )
+        if replay is not None:
+            replay["revision"] = self._safe_lesson_revision(replay.pop("state"))
+            return replay
+        proposal_id = self._text(command.get("proposal_id"), "proposal_id")
+        row = self.storage.projection("private", proposal_id)
+        if row is None or row.get("object_type") != LESSON_REVISION_OBJECT_TYPE:
+            raise ServiceError("lesson_revision_not_found", "lesson revision was not found", 404)
+        expected = self._expected_learning_version(command.get("expected_version"), "expected_version")
+        if expected < 1 or expected != int(row["object_version"]):
+            raise ServiceError("stale_version", "stored revision version has changed", 409)
+        state = copy.deepcopy(dict(row["state"]))
+        aggregate_row = self.storage.projection("public", str(state.get("aggregate_id")))
+        if (
+            aggregate_row is None
+            or int(aggregate_row["object_version"]) != state.get("aggregate_version")
+            or not self._aggregate_is_current(aggregate_row["state"])
+        ):
+            raise ServiceError("aggregate_not_current", "aggregate evidence requires recalculation", 409)
+        decision = command.get("decision")
+        note = command.get("note")
+        if not isinstance(note, str) or not note.strip() or len(note) > 1000:
+            raise ServiceError("invalid_lesson_review", "review note is required and bounded", 400)
+        try:
+            reviewed = review_lesson_revision(
+                state, authority["actor_id"], str(decision), note.strip()
+            )
+        except ContractError as exc:
+            message = str(exc)
+            if "lesson_self_approval" in message:
+                raise ServiceError("self_review_forbidden", "an author cannot approve their own revision", 409) from exc
+            raise ServiceError("invalid_lesson_review", "lesson review request is invalid", 400) from exc
+        reviewed["review"].update({
+            "reviewed_at": utc_now(),
+                "authority_scope": authority["scope"],
+                "authority_status": "declared_not_verified",
+        })
+        reviewed["accepted_for_later_learners"] = decision == "accept"
+        result = self._mutate(
+            "learning.lesson_revision_reviewed",
+            idempotency_key,
+            proposal_id,
+            LESSON_REVISION_OBJECT_TYPE,
+            reviewed,
+            actor_id=authority["actor_id"],
+            idempotency_payload=command,
+            expected_object_version=expected,
+        )
+        result["revision"] = self._safe_lesson_revision(result.pop("state"))
+        return result
+
+    def learning_lesson_select(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        allowed = {"card_id", "lesson_version", "learner_id", "authority"}
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError("invalid_lesson_selection", "lesson selection request is invalid", 400)
+        learner_id = self._text(command.get("learner_id"), "learner_id")
+        authority = self._learning_authority(
+            command,
+            scope="lesson_revision.select",
+            roles={"learner", "teacher"},
+        )
+        if authority["role"] == "learner" and authority["actor_id"] != learner_id:
+            raise ServiceError("operation_authority_denied", "operation authority does not permit this learner", 403)
+        aggregate_id, code, _card_id, lesson_version = self._aggregate_identity(
+            command.get("card_id"), command.get("lesson_version")
+        )
+        aggregate_row = self.storage.projection("public", aggregate_id)
+        eligible: List[Dict[str, Any]] = []
+        if aggregate_row is not None and self._aggregate_is_current(aggregate_row["state"]):
+            aggregate_version = int(aggregate_row["object_version"])
+            for state in self._latest_states(LESSON_REVISION_OBJECT_TYPE):
+                if (
+                    state.get("aggregate_id") == aggregate_id
+                    and state.get("aggregate_version") == aggregate_version
+                    and state.get("status") == "reviewed_accepted"
+                    and state.get("accepted_for_later_learners") is True
+                    and learner_id not in state.get("source_learner_ids", [])
+                ):
+                    eligible.append(state)
+        selected = select_lesson_version(lesson_version, eligible)
+        selected_proposal = next(
+            (item for item in eligible if item.get("proposal_id") == selected.get("proposal_id")),
+            None,
+        )
+        return {
+            "ok": True,
+            "candidate_code": code,
+            "selection": {
+                "version": selected["version"],
+                "baseline_available": lesson_version,
+                "reason": selected["reason"],
+                "proposal_id": selected.get("proposal_id"),
+                "teaching_change": (
+                    copy.deepcopy(selected_proposal.get("teaching_change"))
+                    if selected_proposal is not None else None
+                ),
+                "adaptation_label": (
+                    "adapted_from_aggregate_evidence"
+                    if selected_proposal is not None else "baseline"
+                ),
+                "later_learners_only": selected_proposal is not None,
+                "proven_better": False,
+                "linguistic_truth": False,
+                "cultural_truth": False,
+                "operation_authority_status": "declared_not_verified",
+            },
+        }
+
+    def learning_intelligence(self) -> Dict[str, Any]:
+        aggregates: Dict[str, Dict[str, Any]] = {}
+        for event in self.storage.events("public"):
+            projection = event.get("payload", {}).get("projection", {})
+            if projection.get("object_type") == LEARNING_AGGREGATE_OBJECT_TYPE:
+                state = copy.deepcopy(dict(projection.get("state", {})))
+                aggregates[str(projection.get("object_id"))] = state
+        safe_aggregates = []
+        for aggregate_id in sorted(aggregates):
+            state = aggregates[aggregate_id]
+            state["effective_status"] = (
+                "invalidated"
+                if state.get("status") == "invalidated"
+                else state.get("status")
+                if self._aggregate_is_current(state)
+                else "recalculation_required"
+            )
+            safe_aggregates.append(state)
+        revisions = [
+            self._safe_lesson_revision(state)
+            for state in self._latest_states(LESSON_REVISION_OBJECT_TYPE)
+        ]
+        active_consents = sum(
+            state.get("status") == "active"
+            for state in self._latest_states(LEARNING_CONSENT_OBJECT_TYPE)
+        )
+        return {
+            "ok": True,
+            "schema_version": "hapa.language.learning-intelligence-status.v1",
+            "aggregates": safe_aggregates,
+            "revisions": revisions,
+            "consent_summary": {
+                "active_records": active_consents,
+                "purpose": "aggregate_research",
+                "scope": "lesson-effectiveness",
+                "identities_exposed": False,
+            },
+            "capabilities": {
+                "api": "available_protected",
+                "cli": "available_json",
+                "browser_ui": "unavailable_not_implemented",
+            },
+        }
+
+    def learning_intelligence_dry_run(
+        self,
+        action: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        methods = {
+            "consent": "learning_consent",
+            "derive": "learning_aggregate_derive",
+            "withdraw": "learning_aggregate_withdraw",
+            "propose": "lesson_revision_propose",
+            "review": "lesson_revision_review",
+        }
+        if action not in methods:
+            raise ServiceError("invalid_request", "learning-intelligence dry-run action is unsupported", 400)
+        key = (
+            self._validated_idempotency_key(idempotency_key)
+            if idempotency_key is not None
+            else "learning.dry-run." + uuid.uuid4().hex
+        )
+        before = {
+            partition: len(self.storage.events(partition))
+            for partition in ("private", "public")
+        }
+        with tempfile.TemporaryDirectory(prefix="hapa-language-learning-plan-") as temporary:
+            clone_storage = Storage(temporary)
+            for partition in ("private", "public"):
+                source = self.storage.connect(partition)
+                target = clone_storage.connect(partition)
+                try:
+                    source.backup(target)
+                    target.commit()
+                finally:
+                    target.close()
+                    source.close()
+            clone = HapaLanguageService(
+                data_root=self.data_root,
+                storage=clone_storage,
+                sync_runtime=None,
+                identity_signer=_PlanningSigner(),
+            )
+            clone_before = {
+                partition: len(clone.storage.events(partition))
+                for partition in ("private", "public")
+            }
+            result = getattr(clone, methods[action])(command, key)
+            clone_after = {
+                partition: len(clone.storage.events(partition))
+                for partition in ("private", "public")
+            }
+        after = {
+            partition: len(self.storage.events(partition))
+            for partition in ("private", "public")
+        }
+        if before != after:
+            raise ServiceError(
+                "dry_run_isolation_failed",
+                "dry-run could not prove that live history was unchanged",
+                500,
+            )
+        target = result.get("aggregate") or result.get("revision") or result.get("consent") or {}
+        plan = {
+            "target_type": methods[action],
+            "would_append_events": {
+                partition: clone_after[partition] - clone_before[partition]
+                for partition in clone_before
+            },
+            "status": target.get("status"),
+            "next_version": target.get("version"),
+            "cohort_size": target.get("evidence", {}).get("cohort_size")
+            if isinstance(target.get("evidence"), Mapping) else None,
+            "claim_class": target.get("truth_labels", {}).get("claim_class")
+            if isinstance(target.get("truth_labels"), Mapping) else None,
+            "private_identifiers_exposed": False,
+        }
+        return {
+            "ok": True,
+            "dry_run": True,
+            "status": "validated_not_applied",
+            "operation": "learning-intelligence.%s" % action,
+            "truth_state": "live_history_unchanged",
+            "plan": {key: value for key, value in plan.items() if value is not None},
+        }
 
     @staticmethod
     def _trajectory_request(
@@ -2561,7 +3677,9 @@ class HapaLanguageService:
 
     def verify_events(self) -> Dict[str, Any]:
         private = self.storage.verify_chains("private")
-        public = self.storage.verify_chains("public")
+        public = self.storage.verify_chains(
+            "public", verifier=self._identity_signer
+        )
         return {
             "ok": private["ok"] and public["ok"],
             "status": "verified" if private["ok"] and public["ok"] else "invalid",

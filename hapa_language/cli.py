@@ -155,6 +155,22 @@ def _parser() -> argparse.ArgumentParser:
     practice.add_argument("--reason-code")
     practice.add_argument("--expected-credit-version", type=int)
 
+    learning = commands.add_parser(
+        "learning-intelligence",
+        help="manage consented lesson-effectiveness evidence and reviewed adaptations",
+    )
+    learning_actions = learning.add_subparsers(
+        dest="learning_action", required=True
+    )
+    learning_actions.add_parser("status", help="show safe aggregate and revision status")
+    for name in ("consent", "derive", "withdraw", "propose", "review"):
+        action = learning_actions.add_parser(name)
+        _mutation_arguments(action)
+    learning_select = learning_actions.add_parser(
+        "select", help="select a baseline or reviewed later-learner lesson version"
+    )
+    _payload_arguments(learning_select)
+
     trajectory = commands.add_parser(
         "trajectory", help="project or revise private transfer trajectories"
     )
@@ -730,6 +746,28 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             expected_credit_version=args.expected_credit_version,
         )
         return _mutation(service, args, "practice.record", value)
+    if command == "learning-intelligence":
+        if args.learning_action == "status":
+            return service.learning_intelligence()
+        value = _payload(args, stdin)
+        if args.learning_action == "select":
+            return service.learning_lesson_select(value)
+        if args.dry_run:
+            supplied_key = _validate_idempotency_key(
+                args.idempotency_key, required=False
+            )
+            return service.learning_intelligence_dry_run(
+                args.learning_action, value, supplied_key
+            )
+        key = _idempotency_key(args)
+        method = {
+            "consent": service.learning_consent,
+            "derive": service.learning_aggregate_derive,
+            "withdraw": service.learning_aggregate_withdraw,
+            "propose": service.lesson_revision_propose,
+            "review": service.lesson_revision_review,
+        }[args.learning_action]
+        return method(value, key)
     if command == "trajectory":
         supplied = _payload(args, stdin)
         if args.trajectory_action == "project":

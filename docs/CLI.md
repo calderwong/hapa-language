@@ -181,6 +181,39 @@ Private practice, profile, progress, and review history stay in the private
 ledger with export class `never`. The CLI does not provide a flag that changes
 that custody boundary.
 
+## Consented learning intelligence
+
+The shared service exposes the complete aggregate/review/selection workflow as
+JSON-first subcommands:
+
+```sh
+hapa-language learning-intelligence status
+hapa-language learning-intelligence consent \
+  --input consent.json --idempotency-key consent-001
+hapa-language learning-intelligence derive \
+  --input derive.json --idempotency-key derive-001
+hapa-language learning-intelligence withdraw \
+  --input withdrawal.json --idempotency-key withdraw-001
+hapa-language learning-intelligence propose \
+  --input proposal.json --idempotency-key lesson-revision-001
+hapa-language learning-intelligence review \
+  --input review.json --idempotency-key lesson-review-001
+hapa-language learning-intelligence select --input selection.json
+```
+
+Each input supplies exact operation authority with
+`status: declared_not_verified`, Card and lesson scope, and the documented
+expected version. The client-declared actor and role are not credential proof.
+Consent is separate from operation authority.
+Derivation requires at least five distinct active learners and emits only a
+signed minimized teaching-effectiveness candidate. Revision cannot alter
+linguistic/cultural truth, requires a different reviewer, preserves the
+baseline, and is selectable for later learners only. Add `--dry-run` to consent,
+derive, withdraw, propose, or review to execute the exact transition on copied
+ledgers and return only a non-identifying plan. Full request shapes, withdrawal
+rules, and truth labels are in
+[LEARNING_INTELLIGENCE.md](LEARNING_INTELLIGENCE.md).
+
 ## Transfer trajectories
 
 Projection reads strict practice across sessions for the same learner and Card:

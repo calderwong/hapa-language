@@ -18,6 +18,7 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
 
     from .constants import project_root
     from .service import HapaLanguageService
+    from .storage import scan_public_payload
 
     checks: Dict[str, Dict[str, Any]] = {}
 
@@ -132,6 +133,181 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 "smoke.practice.v1",
             ),
         )
+
+        def authority(actor_id: str, role: str, scope: str) -> Dict[str, Any]:
+            return {
+                "actor_id": actor_id,
+                "role": role,
+                "scopes": [scope],
+                "status": "declared_not_verified",
+            }
+
+        aggregate_mastery = {
+            name: {
+                "value": 0.7,
+                "evidence_strength": 0.8,
+                "evidence_source": "learner_action",
+                "uncertainty": 0.2,
+                "source_stage": "novel_application",
+                "observed": True,
+                "mastery_claimed": False,
+            }
+            for name in (
+                "recognition", "production", "conceptual_interpretation", "confidence"
+            )
+        }
+        for index in range(5):
+            learner_id = "learner:smoke:aggregate:%d" % index
+            check(
+                "aggregate_consent_%d" % (index + 1),
+                lambda index=index, learner_id=learner_id: service.learning_consent(
+                    {
+                        "learner_id": learner_id,
+                        "card_id": "C01",
+                        "lesson_version": "1.0.0",
+                        "allowed": True,
+                        "expected_version": 0,
+                        "authority": authority(
+                            learner_id, "learner", "aggregate_research.consent"
+                        ),
+                    },
+                    "smoke.aggregate.consent.%d.v1" % index,
+                ),
+            )
+            check(
+                "aggregate_practice_%d" % (index + 1),
+                lambda index=index, learner_id=learner_id: service.practice(
+                    {
+                        "card_id": "C01",
+                        "learner_id": learner_id,
+                        "stage": "novel_application",
+                        "mastery": aggregate_mastery,
+                        "private_evidence": {
+                            "raw_transcript": "HAPA_PRIVATE_CANARY_SMOKE_AGGREGATE_%d" % index
+                        },
+                    },
+                    "smoke.aggregate.practice.%d.v1" % index,
+                ),
+            )
+        aggregate = check(
+            "learning_aggregate_derive",
+            lambda: service.learning_aggregate_derive(
+                {
+                    "card_id": "C01",
+                    "lesson_version": "1.0.0",
+                    "expected_version": 0,
+                    "authority": authority(
+                        "researcher:smoke", "researcher", "aggregate_research.derive"
+                    ),
+                },
+                "smoke.aggregate.derive.v1",
+            ),
+        )
+        aggregate_state = aggregate.get("aggregate", {})
+        if aggregate_state:
+            public_rendered = json.dumps(service.storage.events("public"), ensure_ascii=False)
+            checks["learning_aggregate_boundary"] = {
+                "ok": (
+                    aggregate_state.get("evidence", {}).get("cohort_size") == 5
+                    and "learner:smoke:aggregate" not in public_rendered
+                    and "HAPA_PRIVATE_CANARY" not in public_rendered
+                    and not any(
+                        scan_public_payload(event.get("payload"))
+                        for event in service.storage.events("public")
+                    )
+                ),
+                "status": "passed",
+            }
+            revision = check(
+                "lesson_revision_propose",
+                lambda: service.lesson_revision_propose(
+                    {
+                        "card_id": "C01",
+                        "lesson_version": "1.0.0",
+                        "candidate_version": "1.1.0-smoke",
+                        "expected_aggregate_version": 1,
+                        "teaching_change": {
+                            "teaching_strategy_code": "contrastive.retrieval",
+                            "target_stage_ids": ["production"],
+                            "expected_effect_code": "improve.production",
+                        },
+                        "authority": authority(
+                            "author:smoke", "teaching_author", "lesson_revision.propose"
+                        ),
+                    },
+                    "smoke.lesson.revision.propose.v1",
+                ),
+            ).get("revision", {})
+            if revision:
+                check(
+                    "lesson_revision_review",
+                    lambda: service.lesson_revision_review(
+                        {
+                            "proposal_id": revision["proposal_id"],
+                            "decision": "accept",
+                            "note": "Independent smoke review of bounded teaching change.",
+                            "expected_version": 1,
+                            "authority": authority(
+                                "reviewer:smoke",
+                                "teaching_reviewer",
+                                "lesson_revision.review",
+                            ),
+                        },
+                        "smoke.lesson.revision.review.v1",
+                    ),
+                )
+                selected = check(
+                    "lesson_revision_select_later",
+                    lambda: service.learning_lesson_select(
+                        {
+                            "card_id": "C01",
+                            "lesson_version": "1.0.0",
+                            "learner_id": "learner:smoke:later",
+                            "authority": authority(
+                                "learner:smoke:later", "learner", "lesson_revision.select"
+                            ),
+                        }
+                    ),
+                )
+                if selected.get("selection", {}).get("version") != "1.1.0-smoke":
+                    checks["lesson_revision_select_later"] = {
+                        "ok": False,
+                        "status": "candidate_not_selected",
+                    }
+            withdrawn = check(
+                "learning_aggregate_withdraw",
+                lambda: service.learning_aggregate_withdraw(
+                    {
+                        "card_id": "C01",
+                        "lesson_version": "1.0.0",
+                        "learner_id": "learner:smoke:aggregate:0",
+                        "withdrawal_state": "withdrawn",
+                        "reason_code": "smoke.privacy_withdrawal",
+                        "expected_version": 1,
+                        "authority": authority(
+                            "learner:smoke:aggregate:0",
+                            "learner",
+                            "aggregate_research.withdraw",
+                        ),
+                    },
+                    "smoke.aggregate.withdraw.v1",
+                ),
+            )
+            if withdrawn.get("aggregate", {}).get("status") != "invalidated":
+                checks["learning_aggregate_withdraw"] = {
+                    "ok": False,
+                    "status": "expected_cohort_invalidation",
+                }
+            check(
+                "learning_projection_rebuild",
+                lambda: {
+                    "ok": (
+                        service.storage.rebuild_projections("private").event_count > 0
+                        and service.storage.rebuild_projections("public").event_count == 2
+                    ),
+                    "status": "rebuilt",
+                },
+            )
 
         def record_trajectory_practice(
             lesson_state: Mapping[str, Any], stage: str, index: int
@@ -281,7 +457,10 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 private_ok = (
                     "HAPA_SMOKE_PRIVATE_TRAJECTORY_CANARY"
                     not in json.dumps(projected, ensure_ascii=False)
-                    and service.storage.events("public") == []
+                    and "HAPA_SMOKE_PRIVATE_TRAJECTORY_CANARY"
+                    not in json.dumps(
+                        service.storage.events("public"), ensure_ascii=False
+                    )
                     and len(heads) == 1
                     and heads[0].get("head_hypothesis_id")
                     == revised.get("hypothesis", {}).get("hypothesis_id")

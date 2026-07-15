@@ -61,6 +61,13 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/lessons/step` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/complete` | bearer or session + CSRF | yes | available |
 | POST | `/v1/practice` | bearer or session + CSRF | yes | available |
+| GET | `/v1/learning-intelligence` | bearer or session | no | available; minimized status |
+| POST | `/v1/learning-intelligence/consent` | bearer or session + CSRF | yes | available; local-private |
+| POST | `/v1/learning-intelligence/aggregates/derive` | bearer or session + CSRF | yes | available; signed consented aggregate |
+| POST | `/v1/learning-intelligence/aggregates/withdraw` | bearer or session + CSRF | yes | available; recalculates or invalidates |
+| POST | `/v1/learning-intelligence/lesson-revisions/propose` | bearer or session + CSRF | yes | available; candidate only |
+| POST | `/v1/learning-intelligence/lesson-revisions/review` | bearer or session + CSRF | yes | available; independent review |
+| POST | `/v1/learning-intelligence/lesson-selection` | bearer or session + CSRF | no | available; baseline or later-learner candidate |
 | POST | `/v1/trajectories/project` | bearer or session + CSRF | no | available, local-private |
 | POST | `/v1/trajectories/hypotheses/propose` | bearer or session + CSRF | yes | available, local-private |
 | POST | `/v1/trajectories/hypotheses/revise` | bearer or session + CSRF | yes | available, local-private |
@@ -131,6 +138,18 @@ reversible learning totals. See [PRACTICE_EVIDENCE.md](PRACTICE_EVIDENCE.md) for
 the request, receipt, reversal, and custody contracts.
 Receipt truth labels explicitly state `independent_verification: false` and
 `pedagogical_proof: false`; a source enum is not an authenticated observer.
+
+Learning-intelligence mutations require both loopback authorization and an
+explicit role/scope authority object labelled `status: declared_not_verified`;
+the client-declared actor and role are not credential-verified. Only strict v2 practice from at least five
+distinct, separately consented learners on the same Card and lesson version can
+produce a signed public aggregate. Withdrawal deterministically recalculates or
+publishes a metric-free invalidation. Lesson revision is teaching-only,
+independently reviewed, baseline-preserving, and eligible for later learners
+only. `dry_run: true` uses copied ledgers and the same service transition without
+requiring `Idempotency-Key`. See
+[LEARNING_INTELLIGENCE.md](LEARNING_INTELLIGENCE.md) for schemas, truth labels,
+withdrawal behavior, and the privacy/adaptation test matrix.
 
 Transfer trajectories are profile-bound private projections over strict
 practice records sharing learner and global Card identity, including evidence
