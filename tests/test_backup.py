@@ -1,0 +1,164 @@
+import base64
+import hashlib
+import hmac
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from hapa_language.backup import BackupError, BackupManager
+from hapa_language.events import create_event
+from hapa_language.storage import Storage
+
+
+class FixtureSigner:
+    key_id = "fixture:key"
+
+    def sign(self, message):
+        return base64.b64encode(hmac.new(b"fixture", message, hashlib.sha256).digest()).decode()
+
+    def verify(self, message, signature, *, key_id=None):
+        return key_id == self.key_id and hmac.compare_digest(signature, self.sign(message))
+
+
+def private_event(number=1, previous=None):
+    return create_event(
+        event_type="learner.attempt.recorded",
+        aggregate_id="attempt:%d" % number,
+        aggregate_type="attempt",
+        aggregate_version=number,
+        feed_id="private:fixture",
+        feed_sequence=number - 1,
+        previous_digest=previous,
+        actor_id="learner:local",
+        payload={
+            "projection": {
+                "object_id": "attempt:%d" % number,
+                "object_type": "attempt",
+                "version": number,
+                "operation": "upsert",
+                "state": {"private": True},
+            },
+            "raw_transcript": "HAPA_PRIVATE_CANARY_BACKUP_%d" % number,
+        },
+        privacy_class="private_learner",
+        export_class="private_backup",
+        occurred_at="2026-07-14T00:00:0%d.000Z" % number,
+    )
+
+
+def public_event(signer):
+    return create_event(
+        event_type="card.created",
+        aggregate_id="card:fixture",
+        aggregate_type="card",
+        aggregate_version=1,
+        feed_id="public:fixture",
+        feed_sequence=0,
+        previous_digest=None,
+        actor_id="curator:fixture",
+        payload={
+            "projection": {
+                "object_id": "card:fixture",
+                "object_type": "card",
+                "version": 1,
+                "operation": "upsert",
+                "state": {"truth_state": "candidate"},
+            }
+        },
+        privacy_class="public_knowledge",
+        export_class="public_feed",
+        occurred_at="2026-07-14T00:00:00.000Z",
+        signer=signer,
+    )
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name) / "state"
+        self.store = Storage(self.root)
+        self.signer = FixtureSigner()
+        self.first = private_event()
+        self.assertTrue(self.store.append_event("private", self.first).accepted)
+        self.assertTrue(
+            self.store.append_event("public", public_event(self.signer), verifier=self.signer).accepted
+        )
+        self.manager = BackupManager(self.store, verifier=self.signer)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_backup_restores_both_ledgers_and_rebuilds_projections(self):
+        backup = self.manager.create()
+        verified = self.manager.verify(backup["path"])
+        self.assertTrue(verified["ok"], verified["errors"])
+        second = private_event(2, self.first["digest"])
+        self.assertTrue(self.store.append_event("private", second).accepted)
+        receipt = self.manager.restore(backup["path"])
+        restored = Storage(self.root)
+        self.assertEqual(len(restored.events("private")), 1)
+        self.assertEqual(len(restored.events("public")), 1)
+        self.assertTrue(Path(receipt["rollback_backup"]).is_dir())
+        self.assertTrue(Path(receipt["audit_path"]).is_file())
+        self.assertTrue(receipt["migration_audit"]["private"]["deterministic"])
+
+    def test_tampered_or_missing_member_cannot_restore(self):
+        backup = self.manager.create()
+        private_path = Path(backup["path"]) / "private.sqlite3"
+        with private_path.open("ab") as handle:
+            handle.write(b"tamper")
+        verified = self.manager.verify(backup["path"])
+        self.assertFalse(verified["ok"])
+        with self.assertRaises(BackupError):
+            self.manager.restore(backup["path"])
+
+        another = self.manager.create()
+        (Path(another["path"]) / "public.sqlite3").unlink()
+        self.assertFalse(self.manager.verify(another["path"])["ok"])
+
+    def test_chain_tamper_is_detected_even_if_outer_digests_are_rewritten(self):
+        backup = self.manager.create()
+        bundle = Path(backup["path"])
+        database = bundle / "private.sqlite3"
+        connection = sqlite3.connect(str(database))
+        try:
+            connection.execute("DROP TRIGGER events_no_update")
+            envelope = json.loads(connection.execute("SELECT envelope_json FROM events").fetchone()[0])
+            envelope["payload"]["raw_transcript"] = "changed"
+            connection.execute(
+                "UPDATE events SET envelope_json = ? WHERE event_id = ?",
+                (json.dumps(envelope), envelope["event_id"]),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        raw = database.read_bytes()
+        manifest["databases"]["private"]["sha256"] = hashlib.sha256(raw).hexdigest()
+        manifest["databases"]["private"]["byte_length"] = len(raw)
+        manifest_bytes = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n").encode()
+        manifest_path.write_bytes(manifest_bytes)
+        (bundle / "manifest.sha256").write_text(hashlib.sha256(manifest_bytes).hexdigest() + "\n")
+        verified = self.manager.verify(bundle)
+        self.assertFalse(verified["ok"])
+        self.assertTrue(any(error.get("error") == "database_chain_invalid" for error in verified["errors"]))
+
+    def test_bundle_is_database_only_and_plaintext_truthful(self):
+        (self.root / "bearer-token.txt").write_text("do-not-copy")
+        backup = self.manager.create()
+        bundle = Path(backup["path"])
+        self.assertEqual(
+            {path.name for path in bundle.iterdir()},
+            {"private.sqlite3", "public.sqlite3", "manifest.json", "manifest.sha256"},
+        )
+        manifest_text = (bundle / "manifest.json").read_text().lower()
+        self.assertIn("plaintext-owner-selected-copy", manifest_text)
+        self.assertNotIn("do-not-copy", manifest_text)
+        self.assertNotIn("encrypted", manifest_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

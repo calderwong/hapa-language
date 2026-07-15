@@ -1,0 +1,85 @@
+# Backup and recovery
+
+Status: implemented prototype custody contract  
+Applies to: the private and public SQLite ledgers under `HAPA_LANGUAGE_STATE_ROOT`
+
+## What a backup contains
+
+A backup is an owner-selected directory with exactly four files:
+
+- `private.sqlite3`, containing private learner/local history;
+- `public.sqlite3`, containing local public history and publication receipts;
+- `manifest.json`, naming both partitions, their byte lengths and SHA-256 digests;
+- `manifest.sha256`, covering the canonical manifest bytes.
+
+The bundle is a **plaintext owner-selected copy**. It contains private data and
+must be stored with the same care as the live private database. This prototype
+does not claim that the bundle is encrypted. Use an independently verified
+encrypted volume or archive if protection at rest is required.
+
+Only the two databases are copied. Bearer tokens, bootstrap secrets, sessions,
+identity private keys, and artifact bytes are excluded by default. The artifact
+store therefore needs its own retention and recovery plan; a restored Card can
+truthfully report linked media as missing until those content-addressed bytes
+are recovered separately.
+
+## Creating and checking a bundle
+
+`BackupManager.create()` uses SQLite's online backup operation so committed WAL
+content is included in each snapshot. It writes into a private staging
+directory, fsyncs members, and publishes the completed directory by rename. It
+never overwrites an existing destination.
+
+`BackupManager.verify()` checks, before any restore:
+
+1. the manifest digest and required private/public scope;
+2. each database byte length and SHA-256 digest;
+3. SQLite integrity, application identity, and supported schema version;
+4. every event payload digest, event digest, feed sequence, previous digest,
+   physical privacy partition, and export policy;
+5. every public-event signature when supplied the trusted identity verifier;
+6. that an event identifier does not cross the private/public boundary.
+
+A backup with public events cannot be restored without their signature
+verifier. Technical verification proves custody of bytes and ancestry; it does
+not prove a linguistic claim, consent authority, or teaching effectiveness.
+
+## Restore transaction
+
+`BackupManager.restore()` follows this order:
+
+1. verify the source bundle and both event chains without touching live state;
+2. make a separate pre-restore rollback bundle of both current databases;
+3. copy the verified source into a private staging root;
+4. run supported migrations only in staging;
+5. rebuild each projection twice from ordered history and require identical
+   projection digests;
+6. integrity-check the migrated databases;
+7. replace the live database directory by rename, restoring the displaced
+   directory immediately if publication of the staged directory fails;
+8. write a recovery receipt naming the source manifest digest, rollback bundle,
+   schema versions, replay counts, and deterministic projection digests.
+
+The rollback bundle is not automatically deleted. Keep it until application
+smoke checks pass, then apply the operator's retention policy. A process or
+device failure at the filesystem rename boundary may leave a hidden
+`.restore-displaced-*` directory; stop the service and preserve both directories
+before attempting manual recovery.
+
+## Failure handling
+
+- `manifest_digest_mismatch` or `database_digest_mismatch`: do not restore; get
+  another independently stored copy.
+- `database_chain_invalid`: treat the bundle as tampered or corrupt. Do not
+  repair append-only history in place.
+- `signature_verifier_unavailable`: restore is intentionally blocked until the
+  trusted public identity verifier is available.
+- `database_schema_is_newer_than_runtime`: upgrade the application; never
+  downgrade or rewrite the newer database.
+- missing artifact bytes after a database restore: preserve the explicit
+  `missing`/`partial` availability state and recover by expected SHA-256 digest.
+
+Never copy one partition over the other, edit an event to make a chain pass, or
+describe a local SQLite publication intent as peer-acknowledged. Recovery
+preserves custody boundaries and rebuilds disposable projections; it does not
+rewrite origin history.

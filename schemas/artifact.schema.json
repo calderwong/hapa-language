@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/artifact.schema.json",
+  "title": "Hapa Language content-addressed artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_id",
+    "artifact_class",
+    "digest_algorithm",
+    "digest",
+    "byte_length",
+    "media_type",
+    "privacy_class",
+    "export_class",
+    "source",
+    "license",
+    "consent",
+    "retention",
+    "derivation",
+    "availability",
+    "extensions",
+    "record_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.artifact.v1"},
+    "artifact_id": {
+      "type": "string",
+      "pattern": "^urn:hapa:language:artifact:(raw|derived):sha256:[0-9a-f]{64}$"
+    },
+    "artifact_class": {"enum": ["raw", "derived"]},
+    "digest_algorithm": {"const": "sha256"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "byte_length": {"type": ["integer", "null"], "minimum": 0},
+    "media_type": {"type": "string", "minLength": 1},
+    "privacy_class": {"type": "string", "minLength": 1},
+    "export_class": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "required": ["identifier"],
+      "properties": {"identifier": {"type": "string", "minLength": 1}},
+      "additionalProperties": true
+    },
+    "license": {
+      "type": "object",
+      "required": ["identifier"],
+      "properties": {
+        "identifier": {"type": "string", "minLength": 1},
+        "redistributable": {"type": "boolean"},
+        "allows_redistribution": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "consent": {
+      "type": "object",
+      "required": ["required", "granted"],
+      "properties": {
+        "required": {"type": "boolean"},
+        "granted": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "retention": {
+      "type": "object",
+      "required": ["policy"],
+      "properties": {
+        "policy": {"type": "string", "minLength": 1},
+        "delete_after": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "derivation": {
+      "type": "object",
+      "required": ["parent_artifact_ids"],
+      "properties": {
+        "type": {"type": "string"},
+        "parent_artifact_ids": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "reason", "checked_at"],
+      "properties": {
+        "state": {"enum": ["available", "missing", "unavailable", "withdrawn", "quarantined"]},
+        "reason": {"type": ["string", "null"]},
+        "checked_at": {"type": "string", "minLength": 1}
+      }
+    },
+    "extensions": {"type": "object"},
+    "record_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

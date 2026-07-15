@@ -1,0 +1,524 @@
+"""Hardened loopback HTTP adapter for :mod:`hapa_language.service`."""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from urllib.parse import unquote_to_bytes, urlsplit
+
+from .auth import (
+    AuthManager,
+    AuthorizationError,
+    reject_credentials_in_target,
+    require_literal_loopback,
+    validate_request_origin,
+)
+from .constants import DEFAULT_HOST, DEFAULT_PORT
+from .constants import project_root
+from .service import HapaLanguageService, ServiceError
+
+
+MAX_REQUEST_BODY = 512 * 1024
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+STATIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+_BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+class RequestError(ValueError):
+    def __init__(self, code: str, message: str, status: int = 400, *, close: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.close = close
+
+
+def _json_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    value: Dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate key")
+        value[key] = item
+    return value
+
+
+def _nonfinite(_value: str) -> None:
+    raise ValueError("non-finite number")
+
+
+class HapaLanguageHTTPServer(ThreadingHTTPServer):
+    """A threaded server that refuses every non-loopback bind address."""
+
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(
+        self,
+        server_address: Tuple[str, int],
+        *,
+        service: Optional[HapaLanguageService] = None,
+        auth_manager: Optional[AuthManager] = None,
+        state_root: Optional[Union[str, Path]] = None,
+        data_root: Optional[Union[str, Path]] = None,
+    ) -> None:
+        host, port = server_address
+        normalized = require_literal_loopback(host)
+        if isinstance(port, bool) or not isinstance(port, int) or not (0 <= port <= 65535):
+            raise ValueError("port must be between 0 and 65535")
+        self.address_family = socket.AF_INET6 if ":" in normalized else socket.AF_INET
+        self.service = service or HapaLanguageService(data_root=data_root, state_root=state_root)
+        root = Path(state_root).expanduser().resolve() if state_root is not None else self.service.state_root
+        super().__init__((normalized, port), HapaLanguageRequestHandler)
+        self.bind_host = normalized
+        self.bind_port = int(self.server_address[1])
+        try:
+            self.auth_manager = auth_manager or AuthManager(
+                root, host=self.bind_host, port=self.bind_port
+            )
+            if (
+                self.auth_manager.host != self.bind_host
+                or self.auth_manager.port != self.bind_port
+            ):
+                raise ValueError("auth manager origin does not match server origin")
+        except Exception:
+            self.server_close()
+            raise
+
+    @property
+    def api_token(self) -> str:
+        """Launcher/CLI authority; never exposed by an HTTP response."""
+
+        return self.auth_manager.api_token
+
+    def create_bootstrap(self) -> str:
+        return self.auth_manager.create_bootstrap()
+
+
+class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = ""
+    sys_version = ""
+
+    @property
+    def app_server(self) -> HapaLanguageHTTPServer:
+        return self.server  # type: ignore[return-value]
+
+    def log_message(self, _format: str, *args: Any) -> None:
+        """Do not put request targets (which may be hostile) into stderr."""
+
+    def send_error(
+        self,
+        code: int,
+        message: Optional[str] = None,
+        explain: Optional[str] = None,
+    ) -> None:
+        try:
+            phrase = HTTPStatus(code).phrase
+        except ValueError:
+            phrase = "HTTP request rejected"
+        self._write_error("http_request_rejected", phrase, code)
+
+    def _write_json(
+        self,
+        status: int,
+        value: Mapping[str, Any],
+        *,
+        headers: Optional[Mapping[str, str]] = None,
+        body: bool = True,
+    ) -> None:
+        encoded = json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True
+        ).encode("utf-8")
+        self.send_response_only(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded) if body else 0))
+        for name, item in SECURITY_HEADERS.items():
+            self.send_header(name, item)
+        if headers:
+            for name, item in headers.items():
+                self.send_header(name, item)
+        self.end_headers()
+        if body and self.command != "HEAD":
+            self.wfile.write(encoded)
+
+    def _write_error(self, code: str, message: str, status: int, *, close: bool = False) -> None:
+        if close:
+            self.close_connection = True
+        headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+        self._write_json(
+            status,
+            {"ok": False, "error": {"code": code, "message": message, "status": status}},
+            headers=headers,
+            body=self.command != "HEAD",
+        )
+
+    def _write_static(self, path: str) -> bool:
+        files = {
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/index.html": ("index.html", "text/html; charset=utf-8"),
+            "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+        }
+        selected = files.get(path)
+        if selected is None:
+            return False
+        file_path = project_root() / "web" / selected[0]
+        try:
+            if file_path.is_symlink() or not file_path.is_file():
+                raise OSError("static asset unavailable")
+            encoded = file_path.read_bytes()
+        except OSError:
+            self._write_error("ui_unavailable", "interface asset is unavailable", 503)
+            return True
+        self.send_response_only(200)
+        self.send_header("Content-Type", selected[1])
+        self.send_header("Content-Length", str(len(encoded) if self.command != "HEAD" else 0))
+        for name, item in SECURITY_HEADERS.items():
+            self.send_header(name, STATIC_CSP if name == "Content-Security-Policy" else item)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(encoded)
+        return True
+
+    def _single_header(self, name: str, *, required: bool = False) -> Optional[str]:
+        values = self.headers.get_all(name, [])
+        if len(values) > 1:
+            raise RequestError("ambiguous_headers", "request contains an ambiguous header")
+        value = values[0] if values else None
+        if required and (value is None or not value.strip()):
+            raise RequestError("required_header", "request is missing a required header", 400)
+        return value
+
+    def _metadata(self) -> Tuple[str, Optional[str], Optional[str], int]:
+        reject_credentials_in_target(self.path)
+        if _BAD_PERCENT.search(self.path):
+            raise RequestError("invalid_request_target", "request target is invalid")
+        parsed = urlsplit(self.path)
+        if parsed.scheme or parsed.netloc or parsed.fragment or not parsed.path.startswith("/"):
+            raise RequestError("invalid_request_target", "request target is invalid")
+        try:
+            path = unquote_to_bytes(parsed.path).decode("utf-8")
+        except UnicodeError as exc:
+            raise RequestError("invalid_request_target", "request target is invalid") from exc
+        if any(ord(character) < 0x20 for character in path) or "\\" in path:
+            raise RequestError("invalid_request_target", "request target is invalid")
+
+        host = self._single_header("Host", required=True)
+        origin = self._single_header("Origin")
+        validate_request_origin(
+            host,
+            origin,
+            host=self.app_server.bind_host,
+            port=self.app_server.bind_port,
+            require_origin=False,
+        )
+
+        if self.headers.get_all("Transfer-Encoding", []):
+            raise RequestError(
+                "transfer_encoding_rejected",
+                "Transfer-Encoding is not supported",
+                400,
+                close=True,
+            )
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) > 1:
+            raise RequestError("ambiguous_content_length", "Content-Length is ambiguous", close=True)
+        if not lengths:
+            length = 0
+        elif not lengths[0].isdigit():
+            raise RequestError("invalid_content_length", "Content-Length is invalid", close=True)
+        else:
+            length = int(lengths[0])
+        if length > MAX_REQUEST_BODY:
+            raise RequestError("request_too_large", "request body is too large", 413, close=True)
+        if self.command in {"GET", "HEAD", "OPTIONS"} and length:
+            raise RequestError("unexpected_body", "request method does not accept a body", close=True)
+        return path, host, origin, length
+
+    def _authorize(
+        self,
+        *,
+        method: str,
+        host: Optional[str],
+        origin: Optional[str],
+    ) -> None:
+        authorization = self._single_header("Authorization")
+        cookie = self._single_header("Cookie")
+        if authorization:
+            self.app_server.auth_manager.authorize_bearer(
+                authorization, host_header=host, origin_header=origin
+            )
+            return
+        self.app_server.auth_manager.authorize_browser(
+            cookie,
+            method=method,
+            host_header=host,
+            origin_header=origin,
+            csrf_header=self._single_header("X-Hapa-CSRF"),
+        )
+
+    def _read_json(self, length: int) -> Dict[str, Any]:
+        if length < 1:
+            raise RequestError("body_required", "a JSON request body is required", 400)
+        content_types = self.headers.get_all("Content-Type", [])
+        if len(content_types) != 1:
+            raise RequestError("json_content_type_required", "Content-Type must be application/json", 415)
+        parts = [part.strip().lower() for part in content_types[0].split(";")]
+        if parts[0] != "application/json" or any(
+            part not in {"charset=utf-8", "charset=\"utf-8\""} for part in parts[1:]
+        ):
+            raise RequestError("json_content_type_required", "Content-Type must be application/json", 415)
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise RequestError("incomplete_body", "request body is incomplete", 400, close=True)
+        try:
+            value = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_json_pairs,
+                parse_constant=_nonfinite,
+            )
+        except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+            raise RequestError("invalid_json", "request body is not valid JSON", 400) from exc
+        if not isinstance(value, dict):
+            raise RequestError("invalid_json", "JSON request body must be an object", 400)
+        return value
+
+    def _idempotency_key(self) -> str:
+        value = self._single_header("Idempotency-Key")
+        if value is None or not value.strip():
+            raise RequestError(
+                "idempotency_key_required",
+                "Idempotency-Key is required for stored mutations",
+                400,
+            )
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value):
+            raise RequestError(
+                "invalid_idempotency_key",
+                "Idempotency-Key must use 1-128 safe characters",
+                400,
+            )
+        return value
+
+    def _handle(self, method: str) -> None:
+        try:
+            path, host, origin, length = self._metadata()
+            if method == "GET":
+                self._get(path, host, origin)
+            elif method == "POST":
+                self._post(path, host, origin, length)
+            elif method == "OPTIONS":
+                self._write_error("method_not_allowed", "OPTIONS is not supported", 405)
+            elif path == "/capabilities" or path == "/v1" or path.startswith("/v1/"):
+                self._authorize(method=method, host=host, origin=origin)
+                self._write_error("method_not_allowed", "method is not allowed", 405, close=bool(length))
+            else:
+                self._write_error("method_not_allowed", "method is not allowed", 405, close=bool(length))
+        except AuthorizationError as exc:
+            self._write_error(exc.code, exc.message, exc.status)
+        except ServiceError as exc:
+            self._write_error(exc.code, exc.message, exc.status)
+        except RequestError as exc:
+            self._write_error(exc.code, exc.message, exc.status, close=exc.close)
+        except Exception:
+            self._write_error("internal_error", "request could not be completed", 500, close=True)
+
+    def _get(self, path: str, host: Optional[str], origin: Optional[str]) -> None:
+        if self._write_static(path):
+            return
+        if path == "/health":
+            self._write_json(200, self.app_server.service.health())
+            return
+        protected = path == "/capabilities" or path == "/v1" or path.startswith("/v1/")
+        if protected:
+            self._authorize(method="GET", host=host, origin=origin)
+        if path in {"/capabilities", "/v1/capabilities"}:
+            self._write_json(200, self.app_server.service.capabilities())
+        elif path == "/v1/health":
+            self._write_json(200, self.app_server.service.health())
+        elif path == "/v1/status":
+            self._write_json(200, self.app_server.service.status())
+        elif path == "/v1/readiness":
+            result = self.app_server.service.readiness()
+            self._write_json(200 if result["ok"] else 503, result)
+        elif path == "/v1/cards":
+            self._write_json(200, self.app_server.service.cards())
+        elif path.startswith("/v1/cards/") and path != "/v1/cards/":
+            suffix = path[len("/v1/cards/") :]
+            if suffix.endswith("/graph"):
+                self._write_json(200, self.app_server.service.graph(suffix[:-len("/graph")]))
+            else:
+                self._write_json(200, self.app_server.service.card(suffix))
+        elif path == "/v1/routes":
+            self._write_json(200, self.app_server.service.routes())
+        elif path == "/v1/sources":
+            self._write_json(200, self.app_server.service.sources())
+        elif path.startswith("/v1/graph/") and path != "/v1/graph/":
+            self._write_json(200, self.app_server.service.graph(path[len("/v1/graph/") :]))
+        elif path in {"/v1/profile", "/v1/learner/profile"}:
+            self._write_json(200, self.app_server.service.profile())
+        elif path in {"/v1/progress", "/v1/learner/progress"}:
+            self._write_json(200, self.app_server.service.progress())
+        elif path == "/v1/reviews":
+            self._write_json(200, self.app_server.service.reviews())
+        elif path == "/v1/contributions":
+            self._write_json(200, self.app_server.service.contributions())
+        elif path == "/v1/events/verify":
+            result = self.app_server.service.verify_events()
+            self._write_json(200 if result["ok"] else 409, result)
+        elif path in {"/v1/interchange/export", "/v1/export/jsonld", "/v1/export"}:
+            self._write_json(200, self.app_server.service.export_jsonld())
+        elif path in {"/v1/sync/status", "/v1/sync"}:
+            self._write_json(200, self.app_server.service.sync_status())
+        elif path in {"/v1/backup/status", "/v1/backup"}:
+            self._write_json(200, self.app_server.service.backup_status())
+        else:
+            self._write_error("not_found", "resource was not found", 404)
+
+    def _post(
+        self,
+        path: str,
+        host: Optional[str],
+        origin: Optional[str],
+        length: int,
+    ) -> None:
+        if path == "/session/exchange":
+            value = self._read_json(length)
+            if set(value) != {"bootstrap"}:
+                raise RequestError("invalid_bootstrap_request", "bootstrap request is invalid")
+            bundle = self.app_server.auth_manager.exchange_bootstrap(
+                value.get("bootstrap"), host_header=host, origin_header=origin
+            )
+            self._write_json(
+                200,
+                {"ok": True, "csrf_token": bundle.csrf_token, "expires_at": bundle.expires_at},
+                headers={"Set-Cookie": bundle.cookie},
+            )
+            return
+        if path == "/capabilities" or path == "/v1" or path.startswith("/v1/"):
+            self._authorize(method="POST", host=host, origin=origin)
+            command = self._read_json(length)
+            service = self.app_server.service
+            if path in {
+                "/v1/interchange/import/verify",
+                "/v1/import/jsonld/verify",
+                "/v1/import/verify",
+            }:
+                self._write_json(200, service.verify_jsonld_import(command))
+                return
+            mutation_paths = {
+                "/v1/lessons/start", "/v1/lesson/start",
+                "/v1/lessons/step", "/v1/lesson/step",
+                "/v1/lessons/complete", "/v1/lesson/complete",
+                "/v1/practice",
+                "/v1/contributions/propose", "/v1/contribution/propose",
+                "/v1/contributions/review", "/v1/contribution/review",
+            }
+            dynamic_review = path.startswith("/v1/contributions/") and path.endswith("/review")
+            if path not in mutation_paths and not dynamic_review:
+                self._write_error("method_not_allowed", "method is not allowed", 405)
+                return
+            key = self._idempotency_key()
+            if path in {"/v1/lessons/start", "/v1/lesson/start"}:
+                result = service.lesson_start(command, key)
+            elif path in {"/v1/lessons/step", "/v1/lesson/step"}:
+                result = service.lesson_step(command, key)
+            elif path in {"/v1/lessons/complete", "/v1/lesson/complete"}:
+                result = service.lesson_complete(command, key)
+            elif path == "/v1/practice":
+                result = service.practice(command, key)
+            elif path in {"/v1/contributions/propose", "/v1/contribution/propose"}:
+                result = service.contribution_propose(command, key)
+            elif path in {"/v1/contributions/review", "/v1/contribution/review"}:
+                result = service.contribution_review(command, key)
+            elif dynamic_review:
+                command = dict(command)
+                command.setdefault(
+                    "contribution_id",
+                    path[len("/v1/contributions/") : -len("/review")],
+                )
+                result = service.contribution_review(command, key)
+            else:
+                self._write_error("method_not_allowed", "method is not allowed", 405)
+                return
+            self._write_json(200, result)
+            return
+        self._write_error("not_found", "resource was not found", 404, close=bool(length))
+
+    def do_GET(self) -> None:
+        self._handle("GET")
+
+    def do_HEAD(self) -> None:
+        self._handle("HEAD")
+
+    def do_POST(self) -> None:
+        self._handle("POST")
+
+    def do_PUT(self) -> None:
+        self._handle("PUT")
+
+    def do_PATCH(self) -> None:
+        self._handle("PATCH")
+
+    def do_DELETE(self) -> None:
+        self._handle("DELETE")
+
+    def do_OPTIONS(self) -> None:
+        self._handle("OPTIONS")
+
+    def do_TRACE(self) -> None:
+        self._handle("TRACE")
+
+    def do_CONNECT(self) -> None:
+        self._handle("CONNECT")
+
+
+def create_server(
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    *,
+    service: Optional[HapaLanguageService] = None,
+    auth_manager: Optional[AuthManager] = None,
+    state_root: Optional[Union[str, Path]] = None,
+    data_root: Optional[Union[str, Path]] = None,
+) -> HapaLanguageHTTPServer:
+    return HapaLanguageHTTPServer(
+        (host, port),
+        service=service,
+        auth_manager=auth_manager,
+        state_root=state_root,
+        data_root=data_root,
+    )
+
+
+make_server = create_server
+
+
+def serve(
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    *,
+    state_root: Optional[Union[str, Path]] = None,
+    data_root: Optional[Union[str, Path]] = None,
+) -> None:
+    server = create_server(host, port, state_root=state_root, data_root=data_root)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+run_server = serve

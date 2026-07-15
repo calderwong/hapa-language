@@ -1,0 +1,138 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+
+from hapa_language.api import create_server
+
+
+class ApiContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.server = create_server(port=0, state_root=self.temporary.name)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.host = "127.0.0.1:%d" % self.server.bind_port
+        self.bearer = "Bearer " + self.server.api_token
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.temporary.cleanup()
+
+    def request(self, method, path, body=None, key=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.bind_port, timeout=3)
+        headers = {"Host": self.host, "Authorization": self.bearer}
+        encoded = None
+        if body is not None:
+            encoded = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if key is not None:
+            headers["Idempotency-Key"] = key
+        connection.request(method, path, body=encoded, headers=headers)
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        connection.close()
+        return response.status, payload
+
+    def test_route_inventory_and_read_parity_preserve_truth(self):
+        status, inventory = self.request("GET", "/v1/routes")
+        self.assertEqual(status, 200)
+        paths = {(item["method"], item["path"]) for item in inventory["routes"]}
+        self.assertIn(("POST", "/v1/lessons/start"), paths)
+        self.assertIn(("GET", "/v1/sync/status"), paths)
+        self.assertEqual(self.request("GET", "/v1/sources")[1]["count"], 23)
+        graph = self.request("GET", "/v1/graph/C01")[1]
+        self.assertEqual(graph["candidate_code"], "C01")
+        self.assertTrue(graph["graph"]["objects"])
+        card = self.request("GET", "/v1/cards/C01")[1]
+        self.assertNotIn("accepted_for_teaching", card["card"]["validation_facets"])
+
+    def test_lesson_practice_progress_and_receipts_are_idempotent(self):
+        command = {"card_id": "C01", "learner_id": "learner:local"}
+        missing = self.request("POST", "/v1/lessons/start", command)
+        self.assertEqual(missing[0], 400)
+        first = self.request("POST", "/v1/lessons/start", command, "lesson-start-1")
+        replay = self.request("POST", "/v1/lessons/start", command, "lesson-start-1")
+        self.assertEqual(first[0], 200)
+        self.assertFalse(first[1]["receipt"]["idempotent"])
+        self.assertTrue(replay[1]["receipt"]["idempotent"])
+        self.assertEqual(first[1]["receipt"]["event_id"], replay[1]["receipt"]["event_id"])
+        conflict = self.request(
+            "POST", "/v1/lessons/start", {"card_id": "C02"}, "lesson-start-1"
+        )
+        self.assertEqual(conflict[0], 409)
+
+        practice = self.request(
+            "POST",
+            "/v1/practice",
+            {"card_id": "C01", "mastery": {"recognition": {"value": 0.5}}},
+            "practice-1",
+        )
+        self.assertEqual(practice[0], 200)
+        self.assertEqual(practice[1]["practice"]["export_class"], "never")
+        progress = self.request("GET", "/v1/progress")[1]["progress"]
+        self.assertEqual(progress["practice_events"], 1)
+        self.assertEqual(progress["truth_state"], "private_observation_not_pedagogical_proof")
+
+    def test_contribution_is_proposal_only_and_separation_of_duties_holds(self):
+        proposed = self.request(
+            "POST",
+            "/v1/contributions/propose",
+            {
+                "card_id": "C01",
+                "author_id": "author-1",
+                "proposal": {"text": "A scoped candidate example"},
+            },
+            "contribution-1",
+        )
+        self.assertEqual(proposed[0], 200)
+        contribution = proposed[1]["contribution"]
+        self.assertEqual(contribution["status"], "proposed")
+        self.assertFalse(contribution["accepted_for_teaching"])
+        self_review = self.request(
+            "POST",
+            "/v1/contributions/review",
+            {
+                "contribution_id": contribution["contribution_id"],
+                "reviewer_id": "author-1",
+                "decision": "accept",
+            },
+            "review-self",
+        )
+        self.assertEqual(self_review[0], 409)
+        reviewed = self.request(
+            "POST",
+            "/v1/contributions/review",
+            {
+                "contribution_id": contribution["contribution_id"],
+                "reviewer_id": "reviewer-2",
+                "decision": "accept",
+                "note": "Scoped proposal review only",
+            },
+            "review-independent",
+        )
+        self.assertEqual(reviewed[1]["contribution"]["status"], "reviewed_candidate")
+        self.assertFalse(reviewed[1]["contribution"]["accepted_for_teaching"])
+
+    def test_interchange_is_verify_only_and_integrations_report_unavailable(self):
+        exported = self.request("GET", "/v1/interchange/export")[1]
+        verified = self.request(
+            "POST",
+            "/v1/interchange/import/verify",
+            {"bundle": exported["bundle"], "dry_run": True},
+        )
+        self.assertEqual(verified[0], 200)
+        self.assertEqual(verified[1]["status"], "verified_not_imported")
+        self.assertEqual(self.request("GET", "/v1/events/verify")[1]["status"], "verified")
+        for path in ("/v1/sync/status", "/v1/backup/status"):
+            value = self.request("GET", path)[1]
+            self.assertFalse(value["available"])
+            self.assertEqual(value["status"], "unavailable")
+
+
+if __name__ == "__main__":
+    unittest.main()
+

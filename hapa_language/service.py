@@ -1,0 +1,838 @@
+"""Shared application core for the first Hapa Language read surface.
+
+The service owns content loading and truth-labelled operation results.  HTTP and
+future CLI/UI adapters call this object rather than reading committed fixtures
+directly.  Returned values are defensive copies so one request cannot mutate the
+process-wide content snapshot observed by another request.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+
+from . import __version__
+from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, project_root
+from .contracts import ContractError
+from .domain import validate_card_manifest, validate_claim, validate_meaning_graph
+from .events import GENESIS_DIGEST, create_event, sha256_hex, utc_now
+from .interchange import build_jsonld_bundle, import_jsonld_bundle
+from .storage import Storage, StorageError, scan_public_payload
+
+
+PUBLIC_HEALTH: Mapping[str, Any] = {
+    "ok": True,
+    "node_id": NODE_ID,
+    "status": "ok",
+    "version": __version__,
+}
+
+ROUTE_INVENTORY = (
+    ("GET", "/health", "public", False, "available"),
+    ("POST", "/session/exchange", "bootstrap", True, "available"),
+    ("GET", "/capabilities", "protected", False, "available"),
+    ("GET", "/v1/routes", "protected", False, "available"),
+    ("GET", "/v1/status", "protected", False, "available"),
+    ("GET", "/v1/readiness", "protected", False, "available"),
+    ("GET", "/v1/cards", "protected", False, "available"),
+    ("GET", "/v1/cards/{card}", "protected", False, "available"),
+    ("GET", "/v1/sources", "protected", False, "available"),
+    ("GET", "/v1/graph/{card}", "protected", False, "available"),
+    ("GET", "/v1/profile", "protected", False, "available"),
+    ("GET", "/v1/progress", "protected", False, "available"),
+    ("POST", "/v1/lessons/start", "protected", True, "available"),
+    ("POST", "/v1/lessons/step", "protected", True, "available"),
+    ("POST", "/v1/lessons/complete", "protected", True, "available"),
+    ("POST", "/v1/practice", "protected", True, "available"),
+    ("GET", "/v1/reviews", "protected", False, "available"),
+    ("GET", "/v1/contributions", "protected", False, "available"),
+    ("POST", "/v1/contributions/propose", "protected", True, "available"),
+    ("POST", "/v1/contributions/review", "protected", True, "available"),
+    ("GET", "/v1/events/verify", "protected", False, "available"),
+    ("GET", "/v1/interchange/export", "protected", False, "available"),
+    ("POST", "/v1/interchange/import/verify", "protected", False, "available"),
+    ("GET", "/v1/sync/status", "protected", False, "unavailable"),
+    ("GET", "/v1/backup/status", "protected", False, "unavailable"),
+)
+
+
+class ServiceError(RuntimeError):
+    """A stable application error safe to expose through an adapter."""
+
+    def __init__(self, code: str, message: str, status: int = 500) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"code": self.code, "message": self.message, "status": self.status}
+
+
+def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _reject_nonfinite(_value: str) -> None:
+    raise ValueError("non-finite JSON number")
+
+
+def _read_json(path: Path) -> Dict[str, Any]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+        value = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_nonfinite,
+        )
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise ServiceError(
+            "content_unavailable", "required application content is unavailable", 503
+        ) from exc
+    if not isinstance(value, dict):
+        raise ServiceError(
+            "invalid_content", "required application content is invalid", 503
+        )
+    return value
+
+
+class HapaLanguageService:
+    """Load one immutable candidate-content snapshot and expose core reads."""
+
+    def __init__(
+        self,
+        *,
+        data_root: Optional[Union[str, Path]] = None,
+        state_root: Optional[Union[str, Path]] = None,
+        storage: Optional[Storage] = None,
+    ) -> None:
+        self.data_root = Path(data_root or (project_root() / "data")).expanduser().resolve()
+        if not self.data_root.is_dir() or self.data_root.is_symlink():
+            raise ServiceError("content_unavailable", "content directory is unavailable", 503)
+
+        if storage is None:
+            if state_root is None:
+                from .constants import state_root as default_state_root
+
+                resolved_state_root = default_state_root()
+            else:
+                resolved_state_root = Path(state_root).expanduser().resolve()
+            self.storage = Storage(resolved_state_root)
+        else:
+            self.storage = storage
+        self.state_root = self.storage.state_root
+
+        self._index: Dict[str, Any] = {}
+        self._cards: Dict[str, Dict[str, Any]] = {}
+        self._graphs: Dict[str, Dict[str, Any]] = {}
+        self._claims: Dict[str, Dict[str, Any]] = {}
+        self._sources: Dict[str, Dict[str, Any]] = {}
+        self._source_registry: Dict[str, Any] = {}
+        self._summaries: List[Dict[str, Any]] = []
+        self._aliases: Dict[str, str] = {}
+        self._mutation_lock = threading.RLock()
+        self._load_content()
+
+    @staticmethod
+    def health() -> Dict[str, Any]:
+        """Return the deliberately constant, non-diagnostic public response."""
+
+        return dict(PUBLIC_HEALTH)
+
+    def _safe_content_path(self, relative: str) -> Path:
+        if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+            raise ServiceError("invalid_content", "content index path is invalid", 503)
+        candidate = (self.data_root / relative).resolve()
+        try:
+            candidate.relative_to(self.data_root)
+        except ValueError as exc:
+            raise ServiceError("invalid_content", "content index path is invalid", 503) from exc
+        if candidate.is_symlink() or not candidate.is_file():
+            raise ServiceError("content_unavailable", "indexed content is unavailable", 503)
+        return candidate
+
+    def _load_content(self) -> None:
+        index = _read_json(self._safe_content_path("index.json"))
+        entries = index.get("cards")
+        if not isinstance(entries, list) or not entries:
+            raise ServiceError("invalid_content", "content index has no Cards", 503)
+
+        registry = _read_json(self._safe_content_path("source-registry.json"))
+        raw_sources = registry.get("sources")
+        if not isinstance(raw_sources, list):
+            raise ServiceError("invalid_content", "source registry is invalid", 503)
+        sources: Dict[str, Dict[str, Any]] = {}
+        for source in raw_sources:
+            if not isinstance(source, dict):
+                raise ServiceError("invalid_content", "source registry is invalid", 503)
+            identity = source.get("identity")
+            source_id = identity.get("global_id") if isinstance(identity, dict) else None
+            if not isinstance(source_id, str) or not source_id or source_id in sources:
+                raise ServiceError("invalid_content", "source registry identity is invalid", 503)
+            sources[source_id] = copy.deepcopy(source)
+
+        cards: Dict[str, Dict[str, Any]] = {}
+        graphs: Dict[str, Dict[str, Any]] = {}
+        claims: Dict[str, Dict[str, Any]] = {}
+        summaries: List[Dict[str, Any]] = []
+        aliases: Dict[str, str] = {}
+
+        for raw_entry in entries:
+            if not isinstance(raw_entry, dict):
+                raise ServiceError("invalid_content", "content index entry is invalid", 503)
+            code = raw_entry.get("candidate_code")
+            relative = raw_entry.get("path")
+            if not isinstance(code, str) or not code or not isinstance(relative, str):
+                raise ServiceError("invalid_content", "content index entry is invalid", 503)
+            canonical_code = code.upper()
+            if canonical_code in cards:
+                raise ServiceError("invalid_content", "content index repeats a Card", 503)
+
+            try:
+                card = validate_card_manifest(_read_json(self._safe_content_path(relative)))
+                graph = validate_meaning_graph(
+                    _read_json(self._safe_content_path("graph/%s.json" % code.lower()))
+                )
+                raw_claim_set = _read_json(
+                    self._safe_content_path("claims/%s.json" % code.lower())
+                )
+                raw_claims = raw_claim_set.get("claims")
+                if not isinstance(raw_claims, list) or not raw_claims:
+                    raise ValueError("claim set has no claims")
+                normalized_claims = [
+                    validate_claim(value) for value in raw_claims
+                ]
+            except ServiceError:
+                raise
+            except Exception as exc:
+                raise ServiceError(
+                    "invalid_content", "candidate Card content is invalid", 503
+                ) from exc
+
+            card_identity = card.get("identity", {})
+            global_id = card_identity.get("global_id")
+            native_id = card_identity.get("native_id")
+            if global_id != raw_entry.get("card_id"):
+                raise ServiceError("invalid_content", "Card index identity mismatch", 503)
+
+            graph_ids = {
+                item.get("identity", {}).get("global_id")
+                for item in graph.get("objects", [])
+                if isinstance(item, dict) and isinstance(item.get("identity"), dict)
+            }
+            claim_ids = {
+                item.get("identity", {}).get("global_id") for item in normalized_claims
+            }
+            refs = card.get("graph_refs", {})
+            if not set(refs.get("claim", [])).issubset(claim_ids):
+                raise ServiceError("invalid_content", "Card claim reference is unresolved", 503)
+            referenced_graph = set()
+            for key in ("construal", "construction", "contrast", "focal", "form", "frame", "residual"):
+                referenced_graph.update(refs.get(key, []))
+            if not referenced_graph.issubset(graph_ids):
+                raise ServiceError("invalid_content", "Card graph reference is unresolved", 503)
+            if not set(refs.get("source", [])).issubset(sources):
+                raise ServiceError("invalid_content", "Card source reference is unresolved", 503)
+
+            cards[canonical_code] = card
+            graphs[canonical_code] = graph
+            claims[canonical_code] = {
+                "card_code": canonical_code,
+                "claims": normalized_claims,
+                "schema_version": raw_claim_set.get("schema_version"),
+            }
+            summary = copy.deepcopy(raw_entry)
+            summary.update(
+                {
+                    "availability": copy.deepcopy(card.get("availability", {})),
+                    "card_type": card.get("card_type"),
+                    "truth_facets": copy.deepcopy(card.get("validation_facets", [])),
+                    "version": card_identity.get("version"),
+                }
+            )
+            summaries.append(summary)
+            for alias in (canonical_code, canonical_code.lower(), global_id, native_id):
+                if isinstance(alias, str) and alias:
+                    aliases[alias] = canonical_code
+
+        self._index = copy.deepcopy(index)
+        self._cards = cards
+        self._graphs = graphs
+        self._claims = claims
+        self._sources = sources
+        self._source_registry = copy.deepcopy(registry)
+        self._summaries = summaries
+        self._aliases = aliases
+
+    def readiness(self) -> Dict[str, Any]:
+        checks: Dict[str, Dict[str, Any]] = {
+            "content": {
+                "ok": bool(self._cards and self._graphs and self._claims and self._sources),
+                "status": "ready" if self._cards else "unavailable",
+            }
+        }
+        try:
+            self.storage.projection_digest("private")
+            self.storage.projection_digest("public")
+            checks["storage"] = {"ok": True, "status": "ready"}
+        except Exception:
+            checks["storage"] = {"ok": False, "status": "unavailable"}
+        ready = all(item["ok"] for item in checks.values())
+        return {
+            "ok": ready,
+            "node_id": NODE_ID,
+            "status": "ready" if ready else "degraded",
+            "checks": checks,
+        }
+
+    def status(self) -> Dict[str, Any]:
+        readiness = self.readiness()
+        return {
+            "ok": readiness["ok"],
+            "node_id": NODE_ID,
+            "status": readiness["status"],
+            "content": {
+                "cards": len(self._cards),
+                "claims": sum(len(value["claims"]) for value in self._claims.values()),
+                "graph_objects": sum(len(value.get("objects", [])) for value in self._graphs.values()),
+                "sources": len(self._sources),
+                "truth_state": "candidate_not_accepted_for_teaching",
+            },
+            "custody": {
+                "private_learner_history": "local_non_exportable_ledger",
+                "public_history": "local-unacknowledged_until_hypercore_receipt",
+            },
+            "replication": {"status": "unavailable", "acknowledged": False},
+        }
+
+    def capabilities(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "node_id": NODE_ID,
+            "origin_namespace": ORIGIN_NAMESPACE,
+            "contract_version": CONTRACT_VERSION,
+            "capabilities": {
+                "health": {"auth": "public", "method": "GET", "path": "/health", "status": "available"},
+                "status": {"auth": "protected", "method": "GET", "path": "/v1/status", "status": "available"},
+                "readiness": {"auth": "protected", "method": "GET", "path": "/v1/readiness", "status": "available"},
+                "cards": {"auth": "protected", "method": "GET", "path": "/v1/cards", "status": "available"},
+                "graph": {"auth": "protected", "status": "available"},
+                "learning": {"auth": "protected", "status": "available_local_private"},
+                "contributions": {"auth": "protected", "status": "available_proposal_only"},
+                "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
+                "publication": {"auth": "protected", "status": "unavailable"},
+                "peer_sync": {"auth": "protected", "status": "unavailable"},
+                "backup": {"auth": "protected", "status": "unavailable"},
+            },
+            "routes": self.routes()["routes"],
+        }
+
+    @staticmethod
+    def routes() -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "schema_version": "hapa.language.route-inventory.v1",
+            "routes": [
+                {
+                    "method": method,
+                    "path": path,
+                    "auth": auth,
+                    "mutation": mutation,
+                    "status": status,
+                }
+                for method, path, auth, mutation, status in ROUTE_INVENTORY
+            ],
+        }
+
+    def cards(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "count": len(self._summaries),
+            "truth_state": "candidate_not_accepted_for_teaching",
+            "cards": copy.deepcopy(self._summaries),
+        }
+
+    def list_cards(self) -> List[Dict[str, Any]]:
+        """Return just the Card summaries for in-process callers."""
+
+        return copy.deepcopy(self._summaries)
+
+    def card(self, identifier: str) -> Dict[str, Any]:
+        code = self._aliases.get(identifier)
+        if code is None:
+            code = self._aliases.get(identifier.upper()) if isinstance(identifier, str) else None
+        if code is None:
+            raise ServiceError("card_not_found", "Card was not found", 404)
+        card = self._cards[code]
+        source_ids = card.get("graph_refs", {}).get("source", [])
+        return {
+            "ok": True,
+            "candidate_code": code,
+            "card": copy.deepcopy(card),
+            "graph": copy.deepcopy(self._graphs[code]),
+            "claims": copy.deepcopy(self._claims[code]),
+            "sources": [copy.deepcopy(self._sources[source_id]) for source_id in source_ids],
+        }
+
+    get_card = card
+    get_status = status
+    get_readiness = readiness
+    get_capabilities = capabilities
+
+    @staticmethod
+    def _text(value: Any, field: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ServiceError("invalid_request", "%s must be a non-empty string" % field, 400)
+        return value.strip()
+
+    def _code(self, identifier: Any) -> str:
+        value = self._text(identifier, "card_id")
+        code = self._aliases.get(value) or self._aliases.get(value.upper())
+        if code is None:
+            raise ServiceError("card_not_found", "Card was not found", 404)
+        return code
+
+    def sources(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "count": len(self._sources),
+            "status": self._source_registry.get("status", "candidate_registry"),
+            "sources": copy.deepcopy(list(self._sources.values())),
+        }
+
+    def graph(self, identifier: str) -> Dict[str, Any]:
+        code = self._code(identifier)
+        return {
+            "ok": True,
+            "candidate_code": code,
+            "graph": copy.deepcopy(self._graphs[code]),
+            "claims": copy.deepcopy(self._claims[code]),
+        }
+
+    def _latest_states(self, object_type: str) -> List[Dict[str, Any]]:
+        states: Dict[str, Dict[str, Any]] = {}
+        for event in self.storage.events("private"):
+            projection = event.get("payload", {}).get("projection", {})
+            if projection.get("object_type") == object_type:
+                states[str(projection.get("object_id"))] = copy.deepcopy(
+                    dict(projection.get("state", {}))
+                )
+        return [states[key] for key in sorted(states)]
+
+    def _mutate(
+        self,
+        operation: str,
+        idempotency_key: str,
+        object_id: str,
+        object_type: str,
+        state: Mapping[str, Any],
+        *,
+        actor_id: str = "local-user",
+        idempotency_payload: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        key = self._text(idempotency_key, "idempotency_key")
+        if len(key) > 128:
+            raise ServiceError("invalid_idempotency_key", "idempotency key is too long", 400)
+        event_id = "urn:hapa:language:event:" + str(
+            uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (operation, key))
+        )
+        stable_state = dict(idempotency_payload) if idempotency_payload is not None else {
+            name: value for name, value in state.items()
+            if name != "version" and not name.endswith("_at")
+        }
+        request_digest = sha256_hex(
+            json.dumps(stable_state, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
+        )
+        feed_id = "hapa.language.private.local"
+        with self._mutation_lock:
+            events = self.storage.events("private")
+            existing = next((item for item in events if item.get("event_id") == event_id), None)
+            if existing is not None:
+                if existing.get("payload", {}).get("request_digest") != request_digest:
+                    raise ServiceError(
+                        "idempotency_conflict",
+                        "idempotency key was already used for a different request",
+                        409,
+                    )
+                prior = existing.get("payload", {}).get("projection", {}).get("state", {})
+                return {
+                    "ok": True,
+                    "receipt": {
+                        "event_id": event_id,
+                        "digest": existing.get("digest"),
+                        "partition": "private",
+                        "accepted": True,
+                        "idempotent": True,
+                        "operation": operation,
+                    },
+                    "state": copy.deepcopy(dict(prior)),
+                }
+            current = self.storage.projection("private", object_id)
+            version = 1 if current is None else int(current["object_version"]) + 1
+            next_state = copy.deepcopy(dict(state))
+            next_state["version"] = version
+            feed_events = [item for item in events if item.get("feed_id") == feed_id]
+            previous = feed_events[-1]["digest"] if feed_events else GENESIS_DIGEST
+            event = create_event(
+                event_type=operation,
+                aggregate_id=object_id,
+                aggregate_type=object_type,
+                aggregate_version=version,
+                feed_id=feed_id,
+                feed_sequence=len(feed_events),
+                previous_digest=previous,
+                actor_id=self._text(actor_id, "actor_id"),
+                payload={
+                    "idempotency_key": key,
+                    "request_digest": request_digest,
+                    "projection": {
+                        "object_id": object_id,
+                        "object_type": object_type,
+                        "version": version,
+                        "operation": "upsert",
+                        "state": next_state,
+                    },
+                },
+                privacy_class="local_private",
+                export_class="never",
+                event_id=event_id,
+            )
+            try:
+                appended = self.storage.append_event("private", event)
+            except StorageError as exc:
+                raise ServiceError("storage_unavailable", "mutation could not be stored", 503) from exc
+            if not appended.accepted or appended.quarantined:
+                raise ServiceError("mutation_conflict", "mutation conflicted with stored history", 409)
+            receipt = appended.as_dict()
+            receipt["operation"] = operation
+            return {"ok": True, "receipt": receipt, "state": next_state}
+
+    def _replay(
+        self, operation: str, idempotency_key: str, command: Mapping[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        key = self._text(idempotency_key, "idempotency_key")
+        event_id = "urn:hapa:language:event:" + str(
+            uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (operation, key))
+        )
+        existing = next(
+            (item for item in self.storage.events("private") if item.get("event_id") == event_id),
+            None,
+        )
+        if existing is None:
+            return None
+        digest = sha256_hex(
+            json.dumps(dict(command), ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
+        )
+        if existing.get("payload", {}).get("request_digest") != digest:
+            raise ServiceError(
+                "idempotency_conflict",
+                "idempotency key was already used for a different request",
+                409,
+            )
+        state = existing.get("payload", {}).get("projection", {}).get("state", {})
+        return {
+            "ok": True,
+            "receipt": {
+                "event_id": event_id,
+                "digest": existing.get("digest"),
+                "partition": "private",
+                "accepted": True,
+                "idempotent": True,
+                "operation": operation,
+            },
+            "state": copy.deepcopy(dict(state)),
+        }
+
+    def profile(self, learner_id: str = "learner:local") -> Dict[str, Any]:
+        learner = self._text(learner_id, "learner_id")
+        return {
+            "ok": True,
+            "profile": {
+                "learner_id": learner,
+                "custody": "local_private",
+                "export_class": "never",
+                "status": "local",
+            },
+        }
+
+    def progress(self, learner_id: str = "learner:local") -> Dict[str, Any]:
+        learner = self._text(learner_id, "learner_id")
+        practices = [
+            item for item in self._latest_states("practice") if item.get("learner_id") == learner
+        ]
+        lessons = [
+            item for item in self._latest_states("lesson") if item.get("learner_id") == learner
+        ]
+        return {
+            "ok": True,
+            "progress": {
+                "learner_id": learner,
+                "practice_events": len(practices),
+                "lessons_started": len(lessons),
+                "lessons_completed": sum(item.get("status") == "completed" for item in lessons),
+                "latest_mastery": copy.deepcopy(practices[-1].get("mastery", {})) if practices else {},
+                "truth_state": "private_observation_not_pedagogical_proof",
+            },
+        }
+
+    def lesson_start(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        code = self._code(command.get("card_id"))
+        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        lesson_id = command.get("lesson_id") or (
+            "lesson:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "lesson:" + idempotency_key))
+        )
+        lesson_id = self._text(lesson_id, "lesson_id")
+        card = self._cards[code]
+        state = {
+            "lesson_id": lesson_id,
+            "learner_id": learner,
+            "candidate_code": code,
+            "card_id": card["identity"]["global_id"],
+            "lesson_version": card["identity"]["version"],
+            "status": "active",
+            "step_index": 0,
+            "sequence": copy.deepcopy(card["lesson"]["sequence"]),
+            "started_at": utc_now(),
+            "truth_state": "candidate_not_accepted_for_teaching",
+        }
+        result = self._mutate("lesson.started", idempotency_key, lesson_id, "lesson", state, actor_id=learner, idempotency_payload=command)
+        result["lesson"] = result.pop("state")
+        return result
+
+    def _lesson(self, lesson_id: Any) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+        identifier = self._text(lesson_id, "lesson_id")
+        row = self.storage.projection("private", identifier)
+        if row is None or row.get("object_type") != "lesson":
+            raise ServiceError("lesson_not_found", "lesson was not found", 404)
+        return identifier, copy.deepcopy(row["state"]), row
+
+    @staticmethod
+    def _expected_version(command: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+        expected = command.get("expected_version")
+        if expected is not None and expected != row.get("object_version"):
+            raise ServiceError("stale_version", "stored version has changed", 409)
+
+    def lesson_step(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        replay = self._replay("lesson.step_recorded", idempotency_key, command)
+        if replay is not None:
+            replay["lesson"] = replay.pop("state")
+            return replay
+        lesson_id, state, row = self._lesson(command.get("lesson_id"))
+        self._expected_version(command, row)
+        if state.get("status") != "active":
+            raise ServiceError("lesson_not_active", "lesson is not active", 409)
+        sequence = state.get("sequence", [])
+        index = int(state.get("step_index", 0))
+        requested = command.get("step")
+        if requested is not None and (index >= len(sequence) or requested != sequence[index]):
+            raise ServiceError("lesson_step_mismatch", "lesson step is out of sequence", 409)
+        state["step_index"] = min(index + 1, len(sequence))
+        state["last_step_at"] = utc_now()
+        result = self._mutate("lesson.step_recorded", idempotency_key, lesson_id, "lesson", state, actor_id=state["learner_id"], idempotency_payload=command)
+        result["lesson"] = result.pop("state")
+        return result
+
+    def lesson_complete(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        replay = self._replay("lesson.completed", idempotency_key, command)
+        if replay is not None:
+            replay["lesson"] = replay.pop("state")
+            return replay
+        lesson_id, state, row = self._lesson(command.get("lesson_id"))
+        self._expected_version(command, row)
+        if state.get("status") != "active":
+            raise ServiceError("lesson_not_active", "lesson is not active", 409)
+        code = state["candidate_code"]
+        delay = int(self._cards[code]["lesson"]["delayed_review"].get("after_days", 2))
+        now = datetime.now(timezone.utc)
+        state.update(
+            {
+                "status": "completed",
+                "completed_at": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "review_due_at": (now + timedelta(days=delay)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            }
+        )
+        result = self._mutate("lesson.completed", idempotency_key, lesson_id, "lesson", state, actor_id=state["learner_id"], idempotency_payload=command)
+        result["lesson"] = result.pop("state")
+        return result
+
+    def practice(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        code = self._code(command.get("card_id"))
+        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        mastery = command.get("mastery", {})
+        if not isinstance(mastery, Mapping):
+            raise ServiceError("invalid_practice", "mastery must be an object", 400)
+        practice_id = "practice:" + str(
+            uuid.uuid5(uuid.NAMESPACE_URL, "practice:" + idempotency_key)
+        )
+        state = {
+            "practice_id": practice_id,
+            "learner_id": learner,
+            "candidate_code": code,
+            "card_id": self._cards[code]["identity"]["global_id"],
+            "lesson_id": command.get("lesson_id"),
+            "stage": command.get("stage", "attempt"),
+            "mastery": copy.deepcopy(dict(mastery)),
+            "form_errors": copy.deepcopy(command.get("form_errors", [])),
+            "concept_errors": copy.deepcopy(command.get("concept_errors", [])),
+            "private_evidence": copy.deepcopy(command.get("private_evidence", {})),
+            "recorded_at": utc_now(),
+            "privacy_class": "private_learner",
+            "export_class": "never",
+        }
+        result = self._mutate("practice.recorded", idempotency_key, practice_id, "practice", state, actor_id=learner, idempotency_payload=command)
+        result["practice"] = result.pop("state")
+        return result
+
+    def reviews(self, learner_id: str = "learner:local") -> Dict[str, Any]:
+        learner = self._text(learner_id, "learner_id")
+        queue = [
+            {
+                "lesson_id": item["lesson_id"],
+                "candidate_code": item["candidate_code"],
+                "due_at": item.get("review_due_at"),
+                "status": "scheduled",
+            }
+            for item in self._latest_states("lesson")
+            if item.get("learner_id") == learner and item.get("status") == "completed"
+        ]
+        return {"ok": True, "count": len(queue), "reviews": queue}
+
+    def contributions(self) -> Dict[str, Any]:
+        values = self._latest_states("contribution")
+        return {"ok": True, "count": len(values), "contributions": values}
+
+    def contribution_propose(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        code = self._code(command.get("card_id"))
+        author = self._text(command.get("author_id"), "author_id")
+        proposal = command.get("proposal", command.get("content"))
+        if not isinstance(proposal, Mapping) or not proposal:
+            raise ServiceError("invalid_contribution", "proposal must be a non-empty object", 400)
+        if scan_public_payload(proposal):
+            raise ServiceError("private_data_in_contribution", "proposal contains private learner data", 400)
+        rendered = json.dumps(proposal, sort_keys=True).lower()
+        if "accepted_for_teaching" in rendered:
+            raise ServiceError("promotion_forbidden", "proposal cannot promote teaching knowledge", 409)
+        contribution_id = command.get("contribution_id") or (
+            "contribution:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "contribution:" + idempotency_key))
+        )
+        contribution_id = self._text(contribution_id, "contribution_id")
+        state = {
+            "contribution_id": contribution_id,
+            "candidate_code": code,
+            "author_id": author,
+            "proposal": copy.deepcopy(dict(proposal)),
+            "scope": copy.deepcopy(command.get("scope", {})),
+            "source_ids": copy.deepcopy(command.get("source_ids", [])),
+            "license": command.get("license", "unspecified_review_required"),
+            "status": "proposed",
+            "accepted_for_teaching": False,
+            "review": None,
+            "created_at": utc_now(),
+        }
+        result = self._mutate("contribution.proposed", idempotency_key, contribution_id, "contribution", state, actor_id=author, idempotency_payload=command)
+        result["contribution"] = result.pop("state")
+        return result
+
+    def contribution_review(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        replay = self._replay("contribution.reviewed", idempotency_key, command)
+        if replay is not None:
+            replay["contribution"] = replay.pop("state")
+            return replay
+        contribution_id = self._text(command.get("contribution_id"), "contribution_id")
+        reviewer = self._text(command.get("reviewer_id"), "reviewer_id")
+        decision = self._text(command.get("decision"), "decision")
+        if decision not in {"accept", "revise", "reject"}:
+            raise ServiceError("invalid_review", "review decision is unsupported", 400)
+        row = self.storage.projection("private", contribution_id)
+        if row is None or row.get("object_type") != "contribution":
+            raise ServiceError("contribution_not_found", "contribution was not found", 404)
+        self._expected_version(command, row)
+        state = copy.deepcopy(row["state"])
+        if state.get("status") not in {"proposed", "revision_requested"}:
+            raise ServiceError("contribution_not_reviewable", "contribution is not reviewable", 409)
+        if decision == "accept" and reviewer == state.get("author_id"):
+            raise ServiceError("self_review_forbidden", "an author cannot accept their own proposal", 409)
+        state["status"] = {"accept": "reviewed_candidate", "revise": "revision_requested", "reject": "rejected"}[decision]
+        state["accepted_for_teaching"] = False
+        state["review"] = {
+            "reviewer_id": reviewer,
+            "decision": decision,
+            "note": str(command.get("note", "")),
+            "reviewed_at": utc_now(),
+            "authority": "proposal_review_only",
+        }
+        result = self._mutate("contribution.reviewed", idempotency_key, contribution_id, "contribution", state, actor_id=reviewer, idempotency_payload=command)
+        result["contribution"] = result.pop("state")
+        return result
+
+    def verify_events(self) -> Dict[str, Any]:
+        private = self.storage.verify_chains("private")
+        public = self.storage.verify_chains("public")
+        return {
+            "ok": private["ok"] and public["ok"],
+            "status": "verified" if private["ok"] and public["ok"] else "invalid",
+            "partitions": {"private": private, "public": public},
+        }
+
+    def export_jsonld(self, identifiers: Optional[List[str]] = None) -> Dict[str, Any]:
+        codes = sorted(self._cards) if not identifiers else sorted({self._code(item) for item in identifiers})
+        generated = utc_now()
+        bundle = build_jsonld_bundle(
+            bundle_id="urn:hapa:language:export:" + sha256_hex("|".join(codes)),
+            generated_at=generated,
+            cards=[self._cards[code] for code in codes],
+            graphs=[self._graphs[code] for code in codes],
+            claim_sets=[self._claims[code] for code in codes],
+            source_registry=self._source_registry,
+            provenance={
+                "custody": "read_only_projection",
+                "truth_state": "candidate_not_accepted_for_teaching",
+            },
+        )
+        return {"ok": True, "status": "exported_projection", "bundle": bundle}
+
+    def verify_jsonld_import(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        if command.get("dry_run") is not True:
+            raise ServiceError("dry_run_required", "import verification requires dry_run=true", 400)
+        try:
+            imported = import_jsonld_bundle(command.get("bundle"))
+        except (ContractError, TypeError, ValueError) as exc:
+            raise ServiceError("invalid_interchange", "JSON-LD bundle verification failed", 400) from exc
+        return {
+            "ok": True,
+            "dry_run": True,
+            "status": "verified_not_imported",
+            "counts": {key: len(imported[key]) for key in ("cards", "graphs", "claims", "sources")},
+            "truth_state": "no_mutation",
+        }
+
+    @staticmethod
+    def sync_status() -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "available": False,
+            "status": "unavailable",
+            "state": "local-unacknowledged",
+            "reason": "hypercore_adapter_unavailable",
+            "acknowledged": False,
+        }
+
+    @staticmethod
+    def backup_status() -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "available": False,
+            "status": "unavailable",
+            "reason": "backup_adapter_unavailable",
+            "last_backup": None,
+        }
