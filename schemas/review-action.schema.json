@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/review-action.schema.json",
+  "title": "Append-only local governance action",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "review_case_id", "action_id", "sequence",
+    "idempotency_key", "operation_digest", "occurred_at", "action",
+    "actor", "scope", "facet", "reason", "evidence_ids", "needed_evidence",
+    "dissent", "resolves_action_ids", "previous_action_id", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.review-action.v1"},
+    "review_case_id": {"$ref": "#/$defs/identifier"},
+    "action_id": {"$ref": "#/$defs/identifier"},
+    "sequence": {"type": "integer", "minimum": 1},
+    "idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,128}$"},
+    "operation_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "occurred_at": {"$ref": "#/$defs/timestamp"},
+    "action": {
+      "enum": ["attest", "challenge", "narrow", "defer", "deprecate", "retract", "accept_for_teaching"]
+    },
+    "actor": {"$ref": "#/$defs/actor"},
+    "scope": {"$ref": "#/$defs/scope"},
+    "facet": {
+      "type": ["string", "null"],
+      "enum": [null, "community_attested", "expert_reviewed", "corpus_supported", "disputed", "deprecated", "accepted_for_teaching"]
+    },
+    "reason": {"type": "string", "minLength": 1},
+    "evidence_ids": {"$ref": "#/$defs/evidenceIdentifierList"},
+    "needed_evidence": {"$ref": "#/$defs/stringList"},
+    "dissent": {"$ref": "#/$defs/dissent"},
+    "resolves_action_ids": {"$ref": "#/$defs/identifierList"},
+    "previous_action_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+    "extensions": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"action": {"const": "attest"}}},
+      "then": {
+        "properties": {
+          "facet": {"enum": ["community_attested", "expert_reviewed", "corpus_supported"]},
+          "evidence_ids": {"minItems": 1}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"action": {"const": "challenge"}}},
+      "then": {
+        "properties": {
+          "facet": {"const": "disputed"},
+          "dissent": {
+            "properties": {
+              "statement": {"type": "string", "minLength": 1},
+              "competing_claim_ids": {"minItems": 1}
+            }
+          },
+          "evidence_ids": {"minItems": 1},
+          "needed_evidence": {"minItems": 1}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"action": {"enum": ["narrow", "defer", "retract"]}}},
+      "then": {"properties": {"facet": {"type": "null"}}}
+    },
+    {
+      "if": {"properties": {"action": {"const": "deprecate"}}},
+      "then": {"properties": {"facet": {"const": "deprecated"}, "evidence_ids": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"action": {"const": "accept_for_teaching"}}},
+      "then": {
+        "properties": {
+          "facet": {"const": "accepted_for_teaching"},
+          "actor": {"properties": {"declared_roles": {"contains": {"const": "teaching_curator"}}}},
+          "scope": {"properties": {"languages": {"minItems": 1}, "communities": {"minItems": 1}}},
+          "evidence_ids": {
+            "allOf": [
+              {"minItems": 2},
+              {"contains": {"type": "string", "pattern": "^(?:rights:|license:|hapa://hapa\\.language/(?:rights|license)/)"}},
+              {"contains": {"type": "string", "not": {"pattern": "^(?:rights:|license:|hapa://hapa\\.language/(?:rights|license)/)"}}}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"facet": {"const": "community_attested"}}},
+      "then": {"properties": {"actor": {"properties": {"declared_roles": {"contains": {"const": "community_reviewer"}}}}}}
+    },
+    {
+      "if": {"properties": {"facet": {"const": "expert_reviewed"}}},
+      "then": {"properties": {"actor": {"properties": {"declared_roles": {"contains": {"const": "domain_expert"}}}}}}
+    },
+    {
+      "if": {"properties": {"facet": {"const": "corpus_supported"}}},
+      "then": {"properties": {"actor": {"properties": {"declared_roles": {"contains": {"const": "corpus_reviewer"}}}}}}
+    },
+    {
+      "if": {"properties": {"action": {"const": "narrow"}}},
+      "then": {"properties": {"evidence_ids": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"action": {"const": "defer"}}},
+      "then": {"properties": {"needed_evidence": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"action": {"not": {"enum": ["challenge", "defer"]}}}},
+      "then": {"properties": {"needed_evidence": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"action": {"not": {"const": "narrow"}}}},
+      "then": {"properties": {"resolves_action_ids": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"action": {"not": {"const": "challenge"}}}},
+      "then": {
+        "properties": {
+          "dissent": {
+            "properties": {
+              "statement": {"type": "null"},
+              "competing_claim_ids": {"maxItems": 0}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,512}$"},
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z$"
+    },
+    "identifierList": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "evidenceIdentifierList": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(?:evidence:|source:|rights:|license:|hapa://hapa\\.language/(?:evidence|source|rights|license)/)[A-Za-z0-9._:/-]+$"
+      }
+    },
+    "stringList": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["languages", "regions", "communities", "age_groups", "registers", "interaction_contexts", "media", "time"],
+      "properties": {
+        "languages": {"$ref": "#/$defs/stringList"},
+        "regions": {"$ref": "#/$defs/stringList"},
+        "communities": {"$ref": "#/$defs/stringList"},
+        "age_groups": {"$ref": "#/$defs/stringList"},
+        "registers": {"$ref": "#/$defs/stringList"},
+        "interaction_contexts": {"$ref": "#/$defs/stringList"},
+        "media": {"$ref": "#/$defs/stringList"},
+        "time": {
+          "type": "object", "maxProperties": 16,
+          "additionalProperties": {"type": ["string", "number", "integer", "boolean", "null"]}
+        }
+      }
+    },
+    "authority": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "review_domain", "scope"],
+      "properties": {
+        "status": {"const": "declared_not_verified"},
+        "review_domain": {"type": "string", "minLength": 1},
+        "scope": {"$ref": "#/$defs/scope"}
+      }
+    },
+    "actor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["actor_id", "declared_roles", "declared_authority", "conflict_disclosures"],
+      "properties": {
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "declared_roles": {"allOf": [{"$ref": "#/$defs/stringList"}, {"minItems": 1}]},
+        "declared_authority": {"$ref": "#/$defs/authority"},
+        "conflict_disclosures": {"$ref": "#/$defs/stringList"}
+      }
+    },
+    "dissent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["statement", "competing_claim_ids"],
+      "properties": {
+        "statement": {"type": ["string", "null"]},
+        "competing_claim_ids": {"$ref": "#/$defs/identifierList"}
+      }
+    }
+  }
+}

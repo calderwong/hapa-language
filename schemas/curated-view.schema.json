@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/curated-view.schema.json",
+  "title": "Local plural curated claim view",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "view_id", "card_id", "labels", "scope", "curator",
+    "generated_at", "view_authority", "privacy_class", "export_class",
+    "included_claim_ids", "dissent_claim_ids", "excluded_claims",
+    "claim_entries", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.curated-view.v1"},
+    "view_id": {"$ref": "#/$defs/identifier"},
+    "card_id": {"$ref": "#/$defs/identifier"},
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["language", "text"],
+        "properties": {"language": {"type": "string", "minLength": 1}, "text": {"type": "string", "minLength": 1}}
+      }
+    },
+    "scope": {"$ref": "#/$defs/scope"},
+    "curator": {"$ref": "review-action.schema.json#/$defs/actor"},
+    "generated_at": {"$ref": "#/$defs/timestamp"},
+    "view_authority": {"const": "local_curated_projection_not_consensus"},
+    "privacy_class": {"const": "local_private"},
+    "export_class": {"const": "never"},
+    "included_claim_ids": {"$ref": "#/$defs/identifierList"},
+    "dissent_claim_ids": {"$ref": "#/$defs/identifierList"},
+    "excluded_claims": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["claim_id", "reason", "review_case_id", "action_ids"],
+        "properties": {
+          "claim_id": {"$ref": "#/$defs/identifier"},
+          "reason": {"enum": ["outside_view_scope", "deprecated_in_scope", "retracted"]},
+          "review_case_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+          "action_ids": {"$ref": "#/$defs/identifierList"}
+        }
+      }
+    },
+    "claim_entries": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": [
+          "claim_id", "target_version", "selection", "base_claim_digest",
+          "effective_scope", "status", "teaching_accepted", "validation_facets",
+          "dissent", "unresolved_decisions", "resolved_decisions",
+          "teaching_acceptance_scopes", "review_case_id", "action_ids", "authority_status"
+        ],
+        "properties": {
+          "claim_id": {"$ref": "#/$defs/identifier"},
+          "target_version": {"$ref": "#/$defs/identifier"},
+          "selection": {"enum": ["included", "dissent", "excluded"]},
+          "base_claim_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "effective_scope": {"$ref": "#/$defs/scope"},
+          "status": {"type": "string", "minLength": 1},
+          "teaching_accepted": {"type": "boolean"},
+          "validation_facets": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/baseFacet"}, {"$ref": "#/$defs/reviewFacet"}]}},
+          "dissent": {"type": "array", "items": {"$ref": "#/$defs/dissent"}},
+          "unresolved_decisions": {"type": "array", "items": {"$ref": "#/$defs/unresolvedDecision"}},
+          "resolved_decisions": {"type": "array", "items": {"$ref": "#/$defs/resolvedDecision"}},
+          "teaching_acceptance_scopes": {"type": "array", "items": {"$ref": "#/$defs/teachingScope"}},
+          "review_case_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+          "action_ids": {"$ref": "#/$defs/identifierList"},
+          "authority_status": {"const": "declared_not_verified"}
+        }
+      }
+    },
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,512}$"},
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z$"
+    },
+    "identifierList": {
+      "type": "array", "maxItems": 4096, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "stringList": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["languages", "regions", "communities", "age_groups", "registers", "interaction_contexts", "media", "time"],
+      "properties": {
+        "languages": {"$ref": "#/$defs/stringList"},
+        "regions": {"$ref": "#/$defs/stringList"},
+        "communities": {"$ref": "#/$defs/stringList"},
+        "age_groups": {"$ref": "#/$defs/stringList"},
+        "registers": {"$ref": "#/$defs/stringList"},
+        "interaction_contexts": {"$ref": "#/$defs/stringList"},
+        "media": {"$ref": "#/$defs/stringList"},
+        "time": {
+          "type": "object", "maxProperties": 16,
+          "additionalProperties": {"type": ["string", "number", "integer", "boolean", "null"]}
+        }
+      }
+    },
+    "baseFacet": {
+      "type": "object", "additionalProperties": false,
+      "required": ["facet", "actor_id", "authority_role", "event_id", "evidence_ids", "scope"],
+      "properties": {
+        "facet": {"$ref": "#/$defs/facetName"},
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "authority_role": {"type": "string", "minLength": 1},
+        "event_id": {"$ref": "#/$defs/identifier"},
+        "evidence_ids": {"$ref": "#/$defs/identifierList"},
+        "scope": {"$ref": "#/$defs/scope"}
+      }
+    },
+    "reviewFacet": {
+      "type": "object", "additionalProperties": false,
+      "required": ["facet", "actor_id", "authority_role", "authority_status", "event_id", "evidence_ids", "scope"],
+      "properties": {
+        "facet": {"$ref": "#/$defs/facetName"},
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "authority_role": {"type": "string", "minLength": 1},
+        "authority_status": {"const": "declared_not_verified"},
+        "event_id": {"$ref": "#/$defs/identifier"},
+        "evidence_ids": {"$ref": "#/$defs/identifierList"},
+        "scope": {"$ref": "#/$defs/scope"}
+      }
+    },
+    "facetName": {
+      "enum": ["candidate", "machine_inferred", "community_attested", "expert_reviewed", "corpus_supported", "disputed", "deprecated", "accepted_for_teaching"]
+    },
+    "dissent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "actor_id", "authority_status", "scope", "statement", "competing_claim_ids", "needed_evidence", "resolved_by_action_id"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/identifier"},
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "authority_status": {"const": "declared_not_verified"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "statement": {"type": "string", "minLength": 1},
+        "competing_claim_ids": {"$ref": "#/$defs/identifierList"},
+        "needed_evidence": {
+          "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "resolved_by_action_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]}
+      }
+    },
+    "unresolvedDecision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "action", "actor_id", "scope", "reason", "needed_evidence", "sequence"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/identifier"},
+        "action": {"enum": ["challenge", "defer", "deprecate"]},
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "reason": {"type": "string", "minLength": 1},
+        "needed_evidence": {"$ref": "#/$defs/stringList"},
+        "sequence": {"type": "integer", "minimum": 1}
+      }
+    },
+    "resolvedDecision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "action", "actor_id", "scope", "reason", "needed_evidence", "sequence", "resolved_by_action_id"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/identifier"},
+        "action": {"enum": ["challenge", "defer", "deprecate"]},
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "reason": {"type": "string", "minLength": 1},
+        "needed_evidence": {"$ref": "#/$defs/stringList"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "resolved_by_action_id": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "teachingScope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["action_id", "scope", "active", "suspended_by_action_ids"],
+      "properties": {
+        "action_id": {"$ref": "#/$defs/identifier"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "active": {"type": "boolean"},
+        "suspended_by_action_ids": {"$ref": "#/$defs/identifierList"}
+      }
+    }
+  }
+}

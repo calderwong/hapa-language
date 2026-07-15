@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/review-case.schema.json",
+  "title": "Local-private review case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "review_case_id", "target", "opened_by", "opened_at",
+    "privacy_class", "export_class", "actions", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.review-case.v1"},
+    "review_case_id": {"$ref": "#/$defs/identifier"},
+    "target": {"$ref": "#/$defs/target"},
+    "opened_by": {"$ref": "#/$defs/identifier"},
+    "opened_at": {"$ref": "#/$defs/timestamp"},
+    "privacy_class": {"const": "local_private"},
+    "export_class": {"const": "never"},
+    "actions": {"type": "array", "items": {"$ref": "review-action.schema.json"}},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,512}$"},
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z$"
+    },
+    "stringList": {
+      "type": "array", "maxItems": 64, "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["languages", "regions", "communities", "age_groups", "registers", "interaction_contexts", "media", "time"],
+      "properties": {
+        "languages": {"$ref": "#/$defs/stringList"},
+        "regions": {"$ref": "#/$defs/stringList"},
+        "communities": {"$ref": "#/$defs/stringList"},
+        "age_groups": {"$ref": "#/$defs/stringList"},
+        "registers": {"$ref": "#/$defs/stringList"},
+        "interaction_contexts": {"$ref": "#/$defs/stringList"},
+        "media": {"$ref": "#/$defs/stringList"},
+        "time": {
+          "type": "object", "maxProperties": 16,
+          "additionalProperties": {"type": ["string", "number", "integer", "boolean", "null"]}
+        }
+      }
+    },
+    "baseFacet": {
+      "type": "object", "additionalProperties": false,
+      "required": ["facet", "actor_id", "authority_role", "event_id", "evidence_ids", "scope"],
+      "properties": {
+        "facet": {
+          "enum": ["candidate", "machine_inferred", "community_attested", "expert_reviewed", "corpus_supported", "disputed", "deprecated", "accepted_for_teaching"]
+        },
+        "actor_id": {"$ref": "#/$defs/identifier"},
+        "authority_role": {"type": "string", "minLength": 1},
+        "event_id": {"$ref": "#/$defs/identifier"},
+        "evidence_ids": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "scope": {"$ref": "#/$defs/scope"}
+      }
+    },
+    "target": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "kind", "target_id", "target_version", "card_id", "origin_actor_id",
+        "snapshot_digest", "commit_status", "base_status", "base_scope", "base_validation_facets",
+        "competing_claim_ids"
+      ],
+      "properties": {
+        "kind": {"enum": ["claim", "contribution"]},
+        "target_id": {"$ref": "#/$defs/identifier"},
+        "target_version": {"$ref": "#/$defs/identifier"},
+        "card_id": {"$ref": "#/$defs/identifier"},
+        "origin_actor_id": {"$ref": "#/$defs/identifier"},
+        "snapshot_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "commit_status": {"type": "string", "minLength": 1},
+        "base_status": {"type": "string", "minLength": 1},
+        "base_scope": {"$ref": "#/$defs/scope"},
+        "base_validation_facets": {"type": "array", "items": {"$ref": "#/$defs/baseFacet"}},
+        "competing_claim_ids": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "claim"}}},
+          "then": {"properties": {"base_validation_facets": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "contribution"}}},
+          "then": {"properties": {"base_validation_facets": {"maxItems": 0}}}
+        }
+      ]
+    }
+  }
+}
