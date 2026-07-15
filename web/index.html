@@ -379,12 +379,131 @@
       </section>
 
       <section class="view" id="contribute" data-view="contribute" aria-labelledby="contribute-title" hidden>
-        <div class="view-heading"><div><p class="eyebrow">Contribution Studio</p><h2 id="contribute-title">Propose with scope and evidence</h2><p class="lede">A proposal cannot promote itself into teaching knowledge. Independent review remains a separate authority.</p></div><span class="status-badge warning"><span aria-hidden="true">△</span> Proposal only</span></div>
-        <div class="split-grid contribution-layout">
-          <form class="hapa-panel contribution-form" id="contribution-form" data-endpoint="/v1/contributions/propose" aria-labelledby="proposal-title">
-            <fieldset disabled id="contribution-fields"><legend id="proposal-title">Draft a scoped proposal</legend><label><span>Contribution kind</span><select name="kind"><option value="example">Scoped example</option><option value="correction">Correction</option><option value="disagreement">Disagreement</option><option value="evidence">Evidence link</option></select></label><label><span>Language, region, or community scope</span><input name="scope" type="text" autocomplete="off"></label><label><span>Proposal</span><textarea name="body" rows="6"></textarea></label><label><span>Evidence or source note</span><textarea name="evidence" rows="3"></textarea></label><label class="checkbox-label"><input name="private_ack" type="checkbox" required><span>I understand this remains a private draft until a separate publish review shows audience, license, identity mode, and withdrawal limits.</span></label><button class="hapa-button primary" type="submit">Save private draft</button></fieldset>
+        <div class="view-heading"><div><p class="eyebrow">Contribution Studio / Candidate workbench</p><h2 id="contribute-title">Propose a claim. Keep its limits attached.</h2><p class="lede">Build a minimized, attributable proposal around the selected Card. Saving records a private candidate for independent review; it never edits the Card, publishes knowledge, or grants teaching authority.</p></div><span class="status-badge warning"><span aria-hidden="true">△</span> Proposal only</span></div>
+        <div class="contribution-console">
+          <aside class="hapa-panel contribution-context" id="contribution-context" aria-labelledby="contribution-context-title" tabindex="-1">
+            <div class="contribution-resident">
+              <p class="micro-label">01 / Selected Card context</p>
+              <h3 id="contribution-context-title">No Card selected</h3>
+              <p class="contribution-card-code" id="contribution-card-code">SESSION REQUIRED</p>
+              <span class="status-badge warning" id="contribution-card-truth"><span aria-hidden="true">◐</span> Candidate</span>
+            </div>
+            <dl class="contribution-context-facts">
+              <div><dt>Global subject</dt><dd id="contribution-card-id">—</dd></div>
+              <div><dt>Languages</dt><dd id="contribution-card-languages">—</dd></div>
+              <div><dt>Version</dt><dd id="contribution-card-version">—</dd></div>
+              <div><dt>Claims</dt><dd id="contribution-card-claims">—</dd></div>
+              <div><dt>Sources</dt><dd id="contribution-card-sources">—</dd></div>
+              <div><dt>Evidence gaps</dt><dd id="contribution-card-gaps">—</dd></div>
+            </dl>
+            <div class="context-reference-list" id="contribution-context-references" aria-label="Selected Card source references"></div>
+            <p class="operator-note"><span aria-hidden="true">◆</span> Card metadata may prefill public context. Lesson answers, learner records, transcripts, recordings, and private IDs are never copied into this form.</p>
+            <a class="hapa-button secondary" href="#atlas" data-view-link="atlas">Choose another Card</a>
+          </aside>
+
+          <form class="hapa-panel contribution-form" id="contribution-form" data-endpoint="/v1/contributions/propose" aria-labelledby="proposal-title" novalidate>
+            <div class="contribution-form-resident">
+              <div><p class="micro-label">02 / Candidate proposal</p><h3 id="proposal-title">Describe the contribution</h3></div>
+              <span class="status-badge warning"><span aria-hidden="true">△</span> Candidate status</span>
+            </div>
+            <div class="contribution-availability" id="contribution-availability" role="status" aria-live="polite"><span aria-hidden="true">◌</span><span>Checking protected contribution capabilities.</span></div>
+            <fieldset disabled id="contribution-fields">
+              <section class="proposal-section" aria-labelledby="proposal-origin-title">
+                <div class="proposal-section-heading"><span>01</span><div><h4 id="proposal-origin-title">Origin & attribution</h4><p>Say what kind of candidate this is and who should receive public credit.</p></div></div>
+                <div class="proposal-grid two-up">
+                  <label><span>Proposal kind</span><select id="contribution-kind" name="kind" required><option value="example">Scoped example</option><option value="correction">Correction</option><option value="disagreement">Disagreement</option><option value="source">Source record</option><option value="evidence">Evidence link</option><option value="graph">Graph relationship</option><option value="card_mechanic">Card mechanic</option></select></label>
+                  <label><span>Public attribution ID</span><input id="contribution-author" name="author_id" type="text" autocomplete="off" spellcheck="false" placeholder="contributor:river" required aria-describedby="contribution-author-hint"><small id="contribution-author-hint">Use a public name or pseudonym, never a learner, lesson, or session identifier.</small></label>
+                </div>
+                <label><span>Candidate statement</span><textarea id="contribution-statement" name="statement" rows="4" required placeholder="State the proposed meaning, correction, relationship, or mechanic with its limits visible."></textarea></label>
+              </section>
+
+              <section class="proposal-section" aria-labelledby="proposal-claim-title">
+                <div class="proposal-section-heading"><span>02</span><div><h4 id="proposal-claim-title">Claim triple</h4><p>Anchor the subject, relation, and object so reviewers can inspect the exact assertion.</p></div></div>
+                <label><span>Subject ID</span><input id="contribution-subject" name="subject_id" type="text" autocomplete="off" spellcheck="false" required></label>
+                <div class="proposal-grid claim-grid">
+                  <label><span>Relation</span><select id="contribution-relation" name="relation" required><option value="candidate_statement">Candidate statement</option><option value="corrects">Corrects</option><option value="disagrees_with">Disagrees with</option><option value="supports">Supports</option><option value="exemplifies">Exemplifies</option><option value="competes_with">Competes with</option><option value="has_mechanic">Has mechanic</option></select></label>
+                  <label><span>Object kind</span><select id="contribution-object-kind" name="object_kind"><option value="statement">Statement</option><option value="claim_ref">Claim reference</option><option value="source_ref">Source reference</option><option value="card_ref">Card reference</option><option value="mechanic">Mechanic</option></select></label>
+                  <label><span>Object ID <em>optional</em></span><input id="contribution-object-id" name="object_id" type="text" autocomplete="off" spellcheck="false" placeholder="claim:… / source:…"></label>
+                  <label><span>Object value <em>optional</em></span><input id="contribution-object-value" name="object_value" type="text" autocomplete="off" placeholder="Short public value"></label>
+                </div>
+              </section>
+
+              <section class="proposal-section" aria-labelledby="proposal-scope-title">
+                <div class="proposal-section-heading"><span>03</span><div><h4 id="proposal-scope-title">Complete scope</h4><p>Comma-separated values stay separate. Blank facets remain visibly unspecified.</p></div></div>
+                <div class="proposal-grid scope-grid">
+                  <label><span>Languages</span><input id="contribution-languages" name="languages" type="text" autocomplete="off" placeholder="English, Korean"></label>
+                  <label><span>Communities</span><input id="contribution-communities" name="communities" type="text" autocomplete="off" placeholder="community names"></label>
+                  <label><span>Regions</span><input id="contribution-regions" name="regions" type="text" autocomplete="off" placeholder="regions"></label>
+                  <label><span>Age groups</span><input id="contribution-age-groups" name="age_groups" type="text" autocomplete="off" placeholder="adult, youth"></label>
+                  <label><span>Registers</span><input id="contribution-registers" name="registers" type="text" autocomplete="off" placeholder="casual, ceremonial"></label>
+                  <label><span>Interaction contexts</span><input id="contribution-interaction-contexts" name="interaction_contexts" type="text" autocomplete="off" placeholder="family, classroom"></label>
+                  <label><span>Media</span><input id="contribution-media" name="media" type="text" autocomplete="off" placeholder="spoken, written, signed"></label>
+                  <label><span>Valid from <em>optional</em></span><input id="contribution-time-from" name="time_from" type="date"></label>
+                  <label><span>Valid to <em>optional</em></span><input id="contribution-time-to" name="time_to" type="date"></label>
+                </div>
+              </section>
+
+              <section class="proposal-section" aria-labelledby="proposal-evidence-title">
+                <div class="proposal-section-heading"><span>04</span><div><h4 id="proposal-evidence-title">Evidence & provenance</h4><p>References support review; they do not make the proposal true by themselves.</p></div></div>
+                <label><span>Evidence references</span><input id="contribution-evidence-refs" name="evidence_refs" type="text" autocomplete="off" spellcheck="false" placeholder="claim:…, archive:…"></label>
+                <label><span>Source IDs</span><input id="contribution-source-ids" name="source_ids" type="text" autocomplete="off" spellcheck="false" placeholder="source:…"></label>
+                <label><span>Evidence note</span><textarea id="contribution-evidence-note" name="evidence_note" rows="3" placeholder="Explain relevance, quality, conflicts, and remaining gaps without pasting private raw material."></textarea></label>
+              </section>
+
+              <section class="proposal-section" aria-labelledby="proposal-rights-title">
+                <div class="proposal-section-heading"><span>05</span><div><h4 id="proposal-rights-title">Rights, license & consent</h4><p>Rights are explicit and separately acknowledged before the candidate can be saved.</p></div></div>
+                <div class="proposal-grid two-up">
+                  <label><span>Proposed license</span><select id="contribution-license" name="license" required><option value="unspecified_review_required">Unspecified — review required</option><option value="CC0-1.0">CC0 1.0</option><option value="CC-BY-4.0">CC BY 4.0</option><option value="CC-BY-SA-4.0">CC BY-SA 4.0</option><option value="community-terms-review-required">Community terms — review required</option><option value="permission-review-required">Direct permission — review required</option></select></label>
+                  <label><span>Rights note</span><input id="contribution-rights-note" name="rights_note" type="text" autocomplete="off" placeholder="Your basis for contributing this material"></label>
+                </div>
+                <label><span>Consent note</span><textarea id="contribution-consent-note" name="consent_note" rows="2" placeholder="Record relevant community or speaker consent limits; do not include private identities."></textarea></label>
+              </section>
+
+              <section class="proposal-section" aria-labelledby="proposal-confidence-title">
+                <div class="proposal-section-heading"><span>06</span><div><h4 id="proposal-confidence-title">Confidence, uncertainty & dissent</h4><p>Confidence is a claim about your evidence, not a promotion decision.</p></div></div>
+                <div class="confidence-control"><label for="contribution-confidence"><span>Confidence</span><output id="contribution-confidence-output" for="contribution-confidence">0.50</output></label><input id="contribution-confidence" name="confidence" type="range" min="0" max="1" step="0.05" value="0.5"></div>
+                <div class="proposal-grid two-up">
+                  <label><span>Confidence basis</span><textarea id="contribution-confidence-basis" name="confidence_basis" rows="3" placeholder="Why this confidence level?"></textarea></label>
+                  <label><span>Uncertainty</span><textarea id="contribution-uncertainty" name="uncertainty" rows="3" placeholder="What remains unknown or undersampled?"></textarea></label>
+                  <label><span>Dissent note</span><textarea id="contribution-dissent" name="dissent_note" rows="3" placeholder="Preserve competing interpretations or disagreement."></textarea></label>
+                  <label><span>Competing claim IDs</span><textarea id="contribution-competes-with" name="competes_with" rows="3" spellcheck="false" placeholder="claim:…, claim:…"></textarea></label>
+                </div>
+              </section>
+
+              <details class="proposal-extensions">
+                <summary>Advanced extensions <span>Optional JSON object</span></summary>
+                <label for="contribution-extensions"><span>Extensions JSON</span><textarea id="contribution-extensions" name="extensions" rows="5" spellcheck="false" placeholder='{"community_review":{"requested":true}}' aria-describedby="contribution-extensions-hint"></textarea><small id="contribution-extensions-hint">Unknown public fields are preserved. Private keys and private-material patterns are blocked recursively.</small></label>
+              </details>
+
+              <section class="privacy-gate" aria-labelledby="contribution-privacy-title">
+                <div class="proposal-section-heading"><span aria-hidden="true">◆</span><div><h4 id="contribution-privacy-title">Privacy & authority gate</h4><p>All three acknowledgements are required. This browser sends no files.</p></div></div>
+                <div class="privacy-warning" id="contribution-privacy-warning" role="alert" aria-live="polite" tabindex="-1" hidden><strong>Private material detected</strong><p id="contribution-privacy-copy">Remove the flagged material before saving.</p></div>
+                <label class="checkbox-label"><input id="contribution-rights-ack" name="rights_ack" type="checkbox" required><span>I have the right or permission to propose this minimized material under the selected license and notes.</span></label>
+                <label class="checkbox-label"><input id="contribution-privacy-ack" name="privacy_ack" type="checkbox" required><span>I removed lesson answers, learner/session IDs, transcripts, recordings, biometrics, private notes, and private canaries.</span></label>
+                <label class="checkbox-label"><input id="contribution-candidate-ack" name="candidate_ack" type="checkbox" required><span>I understand this remains a private candidate until independent review; saving does not edit a Card, publish knowledge, or grant teaching authority.</span></label>
+              </section>
+
+              <div class="contribution-submit-bar">
+                <p id="contribution-submit-state" role="status" aria-live="polite">Complete the proposal and pass the privacy gate.</p>
+                <button class="hapa-button primary" id="contribution-submit" type="submit">Save candidate proposal</button>
+              </div>
+            </fieldset>
           </form>
-          <aside class="hapa-panel" aria-labelledby="review-studio-title"><p class="micro-label">Governance gate</p><h3 id="review-studio-title">Evidence Review Studio</h3><ol class="gate-list"><li><strong>Origin</strong><span>Contributor authors a scoped proposal.</span></li><li><strong>Verification</strong><span>Independent evidence and authority are recorded.</span></li><li><strong>Settlement</strong><span>A curator decision appends; history is not rewritten.</span></li></ol><div class="collection-state"><span class="state-symbol" aria-hidden="true">◇</span><div><strong>Unauthorized</strong><p>Review actions require a session and declared review scope.</p></div></div></aside>
+
+          <section class="hapa-panel contribution-ledger" aria-labelledby="contribution-ledger-title">
+            <div class="contribution-resident ledger-resident">
+              <div><p class="micro-label">03 / Private proposal ledger</p><h3 id="contribution-ledger-title">Receipts & inspection</h3></div>
+              <button class="hapa-button quiet" id="contribution-refresh" type="button">Refresh</button>
+            </div>
+            <div class="collection-state contribution-ledger-state" id="contribution-ledger-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading proposals</strong><p>Requesting the protected contribution ledger.</p></div></div>
+            <div class="contribution-list" id="contribution-list" role="listbox" aria-label="Private candidate proposals" aria-busy="true"></div>
+            <article class="contribution-receipt" id="contribution-receipt" aria-labelledby="contribution-receipt-title" tabindex="-1">
+              <p class="micro-label">Selected receipt</p><h4 id="contribution-receipt-title">No proposal selected</h4>
+              <p id="contribution-receipt-copy">Save or select a candidate to inspect its private status and receipt. A list record without a current-page receipt is labeled honestly.</p>
+              <dl id="contribution-receipt-facts"></dl>
+            </article>
+            <div class="authority-boundary"><span aria-hidden="true">△</span><p><strong>Evidence Review Studio is a separate authority</strong><br>Contribution Studio proposes and inspects only. Review, publication, withdrawal, and teaching acceptance are separate governed actions.</p></div>
+          </section>
         </div>
       </section>
 

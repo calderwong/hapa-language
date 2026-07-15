@@ -17,7 +17,9 @@
     lessons: "/v1/lessons/",
     practice: "/v1/practice",
     progress: "/v1/progress",
-    reviews: "/v1/reviews"
+    reviews: "/v1/reviews",
+    contributions: "/v1/contributions",
+    contributionPropose: "/v1/contributions/propose"
   });
   const LESSON_PHASES = Object.freeze([
     { key: "scene_elicitation", label: "Scene elicitation" },
@@ -56,6 +58,22 @@
     { key: "contrast", label: "Contrast", terms: ["contrast", "opposition"] },
     { key: "disagreement", label: "Disagreement", terms: ["disagree", "dispute", "compete", "retract"] }
   ]);
+  const CONTRIBUTION_PRIVATE_KEYS = new Set([
+    "biometric_template", "camera_recording", "hesitation_pattern", "learner_email", "learner_id",
+    "learner_profile", "lesson_answer", "lesson_answers", "lesson_id", "mastery_evidence", "microphone_recording",
+    "private_id", "private_note", "private_notes", "session_id", "transcript", "audio_recording", "video_recording",
+    "raw_attempt", "raw_audio", "raw_transcript", "raw_video", "recording_bytes", "sensitive_attribute",
+    "voiceprint", "authorization", "bearer_token", "access_token", "csrf"
+  ]);
+  const CONTRIBUTION_PRIVATE_PATTERNS = Object.freeze([
+    { pattern: /HAPA_PRIVATE_CANARY_/i, label: "private canary" },
+    { pattern: /\b(?:learner|lesson|session):[a-z0-9._:-]+/i, label: "learner, lesson, or session identifier" },
+    { pattern: /\b(?:raw\s+)?transcript\b/i, label: "transcript" },
+    { pattern: /\b(?:audio|video|camera|microphone)\s+(?:file|recording|capture)\b/i, label: "recording or media capture" },
+    { pattern: /\b(?:biometric|voiceprint|hesitation\s+pattern|mastery\s+evidence|private\s+notes?)\b/i, label: "private learner evidence" },
+    { pattern: /accepted_for_teaching/i, label: "self-promotion marker" },
+    { pattern: /\b(?:csrf|bearer)\s*[:=_-]\s*[a-z0-9._-]{6,}/i, label: "credential-like token" }
+  ]);
   const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "sources", "sync", "privacy", "docs", "settings"]);
   const state = {
     csrf: null,
@@ -80,7 +98,11 @@
     lesson: null,
     lessonStartKey: null,
     progress: null,
-    reviews: []
+    reviews: [],
+    contributions: [],
+    contributionSelectedId: null,
+    contributionReceipt: null,
+    contributionAttempt: null
   };
   const idempotencyKeys = new WeakMap();
   const byId = (id) => document.getElementById(id);
@@ -524,6 +546,457 @@
       const relation = String(claim && claim.relation || "").toLocaleLowerCase();
       return facets.includes("disputed") || ["competes_with", "retracts"].some((key) => Array.isArray(claim && claim[key]) && claim[key].length) || /disagree|dispute|compete|retract/.test(relation);
     });
+  }
+
+  function normalizeContributions(payload) {
+    if (Array.isArray(payload)) return payload;
+    return payload && Array.isArray(payload.contributions) ? payload.contributions : [];
+  }
+
+  function contributionId(contribution) {
+    return contribution && contribution.contribution_id ? String(contribution.contribution_id) : "";
+  }
+
+  function splitContributionList(value) {
+    const seen = new Set();
+    return String(value || "").split(/[\n,]+/).map((item) => item.trim()).filter((item) => {
+      const key = item.toLocaleLowerCase();
+      if (!item || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function contributionValue(id) {
+    const control = byId(id);
+    return control ? String(control.value || "").trim() : "";
+  }
+
+  function contributionScope() {
+    return {
+      languages: splitContributionList(contributionValue("contribution-languages")),
+      regions: splitContributionList(contributionValue("contribution-regions")),
+      communities: splitContributionList(contributionValue("contribution-communities")),
+      age_groups: splitContributionList(contributionValue("contribution-age-groups")),
+      registers: splitContributionList(contributionValue("contribution-registers")),
+      interaction_contexts: splitContributionList(contributionValue("contribution-interaction-contexts")),
+      media: splitContributionList(contributionValue("contribution-media")),
+      time: {
+        from: contributionValue("contribution-time-from") || null,
+        to: contributionValue("contribution-time-to") || null
+      }
+    };
+  }
+
+  function contributionExtensions() {
+    const raw = contributionValue("contribution-extensions");
+    if (!raw) return {};
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch (_error) {
+      const error = new Error("extensions_invalid_json");
+      error.userMessage = "Extensions must be valid JSON.";
+      throw error;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      const error = new Error("extensions_not_object");
+      error.userMessage = "Extensions must be a JSON object, not a list or scalar.";
+      throw error;
+    }
+    return parsed;
+  }
+
+  function contributionCommand() {
+    const card = state.selectedBundle && state.selectedBundle.card || state.cards[state.selectedIndex];
+    if (!card) {
+      const error = new Error("card_required");
+      error.userMessage = "Choose a Card before building a contribution.";
+      throw error;
+    }
+    const statement = contributionValue("contribution-statement");
+    const objectId = contributionValue("contribution-object-id");
+    const objectValue = contributionValue("contribution-object-value") || statement;
+    const scope = contributionScope();
+    const sourceIds = splitContributionList(contributionValue("contribution-source-ids"));
+    const license = contributionValue("contribution-license") || "unspecified_review_required";
+    const claimObject = {
+      kind: contributionValue("contribution-object-kind") || "statement",
+      id: objectId || null,
+      value: objectValue || null
+    };
+    return {
+      card_id: cardCode(card),
+      author_id: contributionValue("contribution-author"),
+      proposal: {
+        schema_version: "hapa.language.contribution-proposal.v1",
+        kind: contributionValue("contribution-kind") || "example",
+        status: "candidate_proposal",
+        statement,
+        author: {
+          actor_id: contributionValue("contribution-author"),
+          attribution_mode: "named_or_public_pseudonym"
+        },
+        claim: {
+          subject_id: contributionValue("contribution-subject"),
+          relation: contributionValue("contribution-relation") || "candidate_statement",
+          object: claimObject
+        },
+        scope,
+        evidence: {
+          references: splitContributionList(contributionValue("contribution-evidence-refs")),
+          source_ids: sourceIds,
+          note: contributionValue("contribution-evidence-note")
+        },
+        rights: {
+          license,
+          rights_note: contributionValue("contribution-rights-note"),
+          consent_note: contributionValue("contribution-consent-note")
+        },
+        confidence: {
+          value: Number(contributionValue("contribution-confidence") || 0),
+          basis: contributionValue("contribution-confidence-basis"),
+          uncertainty: contributionValue("contribution-uncertainty")
+        },
+        dissent: {
+          note: contributionValue("contribution-dissent"),
+          competes_with: splitContributionList(contributionValue("contribution-competes-with"))
+        },
+        authority_boundary: "independent_review_required",
+        extensions: contributionExtensions()
+      },
+      scope,
+      source_ids: sourceIds,
+      license
+    };
+  }
+
+  function contributionPrivacyIssues(value, path, issues) {
+    const found = issues || [];
+    const location = path || "proposal";
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => contributionPrivacyIssues(item, location + "[" + index + "]", found));
+      return found;
+    }
+    if (value && typeof value === "object") {
+      Object.entries(value).forEach(([key, child]) => {
+        const normalized = key.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[\s-]+/g, "_").toLocaleLowerCase();
+        const readableKey = normalized.replace(/_/g, " ");
+        const keyMatchesPrivatePattern = CONTRIBUTION_PRIVATE_PATTERNS.some((rule) => {
+          rule.pattern.lastIndex = 0;
+          if (rule.pattern.test(normalized)) return true;
+          rule.pattern.lastIndex = 0;
+          return rule.pattern.test(readableKey);
+        });
+        if (CONTRIBUTION_PRIVATE_KEYS.has(normalized) || keyMatchesPrivatePattern) found.push(location + "." + key + " uses a prohibited private field");
+        contributionPrivacyIssues(child, location + "." + key, found);
+      });
+      return found;
+    }
+    if (typeof value === "string") CONTRIBUTION_PRIVATE_PATTERNS.forEach((rule) => {
+      rule.pattern.lastIndex = 0;
+      if (rule.pattern.test(value)) found.push(location + " contains " + rule.label);
+    });
+    return found;
+  }
+
+  function canonicalContributionJson(value) {
+    if (Array.isArray(value)) return "[" + value.map(canonicalContributionJson).join(",") + "]";
+    if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalContributionJson(value[key])).join(",") + "}";
+    return JSON.stringify(value);
+  }
+
+  async function contributionIdempotencyKey(serialized) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized));
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return "contribution-propose:" + hex;
+  }
+
+  function contributionStudioReady() {
+    return Boolean(
+      state.authorized && state.csrf && state.capabilityPaths.has(ROUTES.contributionPropose) &&
+      advertisedRoute("GET", ROUTES.contributions) &&
+      (state.selectedBundle && state.selectedBundle.card || state.cards[state.selectedIndex])
+    );
+  }
+
+  function setContributionSubmitState(message, kind) {
+    const node = byId("contribution-submit-state");
+    node.textContent = message;
+    node.dataset.state = kind || "idle";
+  }
+
+  function updateContributionFormState() {
+    const form = byId("contribution-form");
+    const submit = byId("contribution-submit");
+    const warning = byId("contribution-privacy-warning");
+    let issues = [];
+    let parseMessage = "";
+    if (!byId("contribution-fields").disabled) {
+      try { issues = contributionPrivacyIssues(contributionCommand()); }
+      catch (error) { parseMessage = error.userMessage || "Complete the proposal before saving."; }
+    }
+    if (issues.length || parseMessage) {
+      warning.hidden = false;
+      setText("contribution-privacy-copy", parseMessage || issues.slice(0, 3).join(" · "));
+    } else {
+      warning.hidden = true;
+    }
+    const ready = contributionStudioReady();
+    const complete = ready && form.checkValidity() && !issues.length && !parseMessage;
+    submit.disabled = !complete;
+    if (!ready) return;
+    if (parseMessage) setContributionSubmitState(parseMessage, "error");
+    else if (issues.length) setContributionSubmitState("Privacy gate blocked the candidate. Remove the flagged material.", "error");
+    else if (!form.checkValidity()) setContributionSubmitState("Complete the required attribution, claim, and acknowledgements.", "idle");
+    else setContributionSubmitState("Ready to save. Repeating this exact proposal safely reuses its deterministic key.", "ready");
+  }
+
+  function updateContributionAvailability() {
+    const canRead = state.authorized && advertisedRoute("GET", ROUTES.contributions);
+    const canWrite = contributionStudioReady();
+    byId("contribution-fields").disabled = !canWrite;
+    byId("contribution-refresh").disabled = !canRead;
+    const node = byId("contribution-availability");
+    node.dataset.state = canWrite ? "ready" : canRead ? "read-only" : state.authorized ? "unavailable" : "unauthorized";
+    node.replaceChildren();
+    const symbol = element("span", "", canWrite ? "◆" : canRead ? "◐" : "×");
+    symbol.setAttribute("aria-hidden", "true");
+    let copy = "Contribution routes are unavailable; no draft is treated as saved.";
+    if (!state.authorized) copy = "Reconnect to inspect or save private candidate proposals.";
+    else if (canWrite) copy = "Protected read and propose routes are ready. CSRF and capability checks passed.";
+    else if (canRead && !state.csrf) copy = "Read-only ledger available. Relaunch or reconnect for page-scoped mutation authority.";
+    else if (canRead) copy = "Read-only ledger available. The service did not advertise the complete propose capability.";
+    node.append(symbol, element("span", "", copy));
+    updateContributionFormState();
+  }
+
+  function prefillContributionField(id, nextValue) {
+    const control = byId(id);
+    if (!control) return;
+    const previousPrefill = control.dataset.cardPrefill || "";
+    if (!control.value || control.value === previousPrefill) control.value = nextValue;
+    control.dataset.cardPrefill = nextValue;
+  }
+
+  function populateContributionContext(card) {
+    if (!card) {
+      setText("contribution-context-title", "No Card selected");
+      setText("contribution-card-code", "SESSION REQUIRED");
+      ["contribution-card-id", "contribution-card-languages", "contribution-card-version", "contribution-card-claims", "contribution-card-sources", "contribution-card-gaps"].forEach((id) => setText(id, "—"));
+      byId("contribution-context-references").replaceChildren();
+      updateContributionAvailability();
+      return;
+    }
+    const claims = claimsForCard(card);
+    const sources = sourcesForCard(card);
+    const gaps = evidenceGaps(card);
+    const sourceRefs = new Set(sources.map(sourceId).filter(Boolean));
+    const graphSourceRefs = card.graph_refs && Array.isArray(card.graph_refs.source) ? card.graph_refs.source : [];
+    graphSourceRefs.forEach((ref) => sourceRefs.add(String(ref)));
+    const claimRefs = card.graph_refs && Array.isArray(card.graph_refs.claim) ? card.graph_refs.claim.map(String) : [];
+    setText("contribution-context-title", cardTitle(card));
+    setText("contribution-card-code", cardCode(card));
+    setText("contribution-card-id", cardId(card));
+    setText("contribution-card-languages", cardLanguages(card));
+    setText("contribution-card-version", card.version || card.content_version || card.identity && card.identity.version || "Not supplied");
+    setText("contribution-card-claims", claims.length + (state.selectedBundle && state.selectedBundle.claimsResolved ? " inspectable" : " known"));
+    setText("contribution-card-sources", sourceRefs.size + " referenced");
+    setText("contribution-card-gaps", gaps.length ? gaps.length + " visible" : "None returned; not proof of completeness");
+    byId("contribution-card-truth").textContent = "◐ " + humanize(availability(card));
+    const referenceRoot = byId("contribution-context-references");
+    referenceRoot.replaceChildren();
+    if (sourceRefs.size) [...sourceRefs].sort().forEach((ref) => referenceRoot.append(element("span", "context-reference", ref)));
+    else referenceRoot.append(element("p", "", "No source references returned for this Card."));
+    const languages = Array.isArray(card.languages) ? card.languages.map(words).filter(Boolean).join(", ") : "";
+    prefillContributionField("contribution-subject", cardId(card));
+    prefillContributionField("contribution-languages", languages);
+    prefillContributionField("contribution-source-ids", [...sourceRefs].join(", "));
+    prefillContributionField("contribution-evidence-refs", claimRefs.join(", "));
+    updateContributionAvailability();
+  }
+
+  function contributionDate(value) {
+    if (!value) return "Not supplied";
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
+  }
+
+  function setContributionLedgerState(kind, title, copy) {
+    const panel = byId("contribution-ledger-state");
+    panel.hidden = false;
+    panel.dataset.state = kind;
+    panel.replaceChildren();
+    const symbol = element("span", "state-symbol", kind === "loading" ? "◌" : kind === "empty" ? "○" : kind === "unauthorized" ? "×" : "!");
+    symbol.setAttribute("aria-hidden", "true");
+    const text = element("div");
+    text.append(element("strong", "", title), element("p", "", copy));
+    panel.append(symbol, text);
+  }
+
+  function renderContributionReceipt(contribution) {
+    const root = byId("contribution-receipt-facts");
+    root.replaceChildren();
+    if (!contribution) {
+      setText("contribution-receipt-title", "No proposal selected");
+      setText("contribution-receipt-copy", "Save or select a candidate to inspect its private status and receipt. A list record without a current-page receipt is labeled honestly.");
+      return;
+    }
+    const proposal = contribution.proposal && typeof contribution.proposal === "object" ? contribution.proposal : {};
+    const receiptState = state.contributionReceipt && state.contributionReceipt.contributionId === contributionId(contribution) ? state.contributionReceipt.receipt : null;
+    setText("contribution-receipt-title", (proposal.kind ? humanize(proposal.kind) : "Candidate proposal") + " · " + (contribution.candidate_code || "Card"));
+    setText("contribution-receipt-copy", proposal.statement || "No candidate statement was returned. The interface does not infer one.");
+    const facts = [
+      ["Contribution ID", contributionId(contribution)],
+      ["Status", humanize(contribution.status || "proposed")],
+      ["Candidate marker", humanize(proposal.status || "proposed")],
+      ["Teaching authority", contribution.accepted_for_teaching === true ? "Reported granted" : "No — independent review required"],
+      ["Version", contribution.version == null ? "Not supplied" : contribution.version],
+      ["Attribution", contribution.author_id || proposal.author && proposal.author.actor_id || "Not supplied"],
+      ["License", contribution.license || proposal.rights && proposal.rights.license || "Not supplied"],
+      ["Created", contributionDate(contribution.created_at)],
+      ["Receipt", receiptState ? (receiptState.idempotent ? "Replay confirmed" : "First write acknowledged") : "Not retained after page reload"],
+      ["Event ID", receiptState && receiptState.event_id || "Not available in list response"],
+      ["Digest", receiptState && receiptState.digest || "Not available in list response"],
+      ["Operation", receiptState && receiptState.operation || "Not available in list response"],
+      ["Partition", receiptState && receiptState.partition || "Private list record"]
+    ];
+    facts.forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value || "—"));
+      root.append(row);
+    });
+  }
+
+  function selectContribution(id, focusReceipt) {
+    const contribution = state.contributions.find((item) => contributionId(item) === id) || null;
+    state.contributionSelectedId = contribution ? id : null;
+    all(".contribution-list-item", byId("contribution-list")).forEach((button) => {
+      const selected = button.dataset.contributionId === state.contributionSelectedId;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    });
+    renderContributionReceipt(contribution);
+    if (contribution && focusReceipt && matchMedia("(max-width: 860px)").matches) {
+      const receipt = byId("contribution-receipt");
+      receipt.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      receipt.focus({ preventScroll: true });
+    }
+  }
+
+  function renderContributionLedger(payload, error) {
+    const root = byId("contribution-list");
+    root.replaceChildren();
+    root.setAttribute("aria-busy", "false");
+    if (error) {
+      state.contributions = [];
+      setContributionLedgerState(error.status === 401 || error.status === 403 ? "unauthorized" : navigator.onLine ? "error" : "offline", error.status === 401 || error.status === 403 ? "Contribution ledger unauthorized" : navigator.onLine ? "Proposal ledger unavailable" : "Offline", "Retry the protected read route. No proposal state is inferred from an unavailable response.");
+      renderContributionReceipt(null);
+      return;
+    }
+    state.contributions = normalizeContributions(payload).slice().sort((left, right) => String(right.created_at || "").localeCompare(String(left.created_at || "")));
+    if (!state.contributions.length) {
+      setContributionLedgerState("empty", "No candidate proposals", "The protected ledger returned an empty list. Saving a candidate will create a private, review-pending record.");
+      state.contributionSelectedId = null;
+      renderContributionReceipt(null);
+      return;
+    }
+    byId("contribution-ledger-state").hidden = true;
+    state.contributions.forEach((contribution, index) => {
+      const proposal = contribution.proposal && typeof contribution.proposal === "object" ? contribution.proposal : {};
+      const button = element("button", "contribution-list-item");
+      button.type = "button";
+      button.id = "contribution-option-" + index;
+      button.dataset.contributionId = contributionId(contribution);
+      button.setAttribute("role", "option");
+      button.append(
+        element("span", "proposal-kind", humanize(proposal.kind || "candidate")),
+        element("strong", "", proposal.statement || contribution.candidate_code || "Candidate proposal"),
+        element("span", "proposal-meta", (contribution.candidate_code || "Card") + " · " + humanize(contribution.status || "proposed") + " · " + contributionDate(contribution.created_at))
+      );
+      root.append(button);
+    });
+    const selectedExists = state.contributions.some((item) => contributionId(item) === state.contributionSelectedId);
+    selectContribution(selectedExists ? state.contributionSelectedId : contributionId(state.contributions[0]), false);
+  }
+
+  async function refreshContributions(silent) {
+    if (!state.authorized || !advertisedRoute("GET", ROUTES.contributions)) {
+      renderContributionLedger(null, { status: state.authorized ? 404 : 401 });
+      return;
+    }
+    byId("contribution-list").setAttribute("aria-busy", "true");
+    setContributionLedgerState("loading", "Loading proposals", "Requesting the protected private candidate ledger.");
+    try { renderContributionLedger(await requestJson(ROUTES.contributions), null); }
+    catch (error) {
+      renderContributionLedger(null, error);
+      if (!silent) toast("The proposal ledger is unavailable; no contribution state was inferred.", false);
+    }
+  }
+
+  async function submitContribution() {
+    const form = byId("contribution-form");
+    if (!contributionStudioReady()) {
+      setContributionSubmitState("Protected read, propose, session, and CSRF authority are all required.", "error");
+      toast("Contribution proposal authority is unavailable.", false);
+      return;
+    }
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      setContributionSubmitState("Complete the required attribution, claim, and acknowledgements.", "error");
+      return;
+    }
+    let command;
+    try { command = contributionCommand(); }
+    catch (error) {
+      setContributionSubmitState(error.userMessage || "The proposal could not be constructed.", "error");
+      updateContributionFormState();
+      return;
+    }
+    const issues = contributionPrivacyIssues(command);
+    if (issues.length) {
+      updateContributionFormState();
+      byId("contribution-privacy-warning").focus({ preventScroll: false });
+      return;
+    }
+    const serialized = canonicalContributionJson(command);
+    const button = byId("contribution-submit");
+    button.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    setContributionSubmitState("Saving the exact minimized candidate…", "working");
+    let outcome = null;
+    try {
+      const key = await contributionIdempotencyKey(serialized);
+      state.contributionAttempt = { serialized, key };
+      const payload = await requestJson(ROUTES.contributionPropose, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-Hapa-CSRF": state.csrf,
+          "Idempotency-Key": key
+        },
+        body: serialized
+      });
+      const contribution = payload && payload.contribution;
+      if (!contribution) throw new Error("contribution_missing");
+      const existing = state.contributions.filter((item) => contributionId(item) !== contributionId(contribution));
+      state.contributions = [contribution].concat(existing);
+      state.contributionSelectedId = contributionId(contribution);
+      state.contributionReceipt = { contributionId: contributionId(contribution), receipt: payload.receipt || null };
+      renderContributionLedger({ contributions: state.contributions }, null);
+      const replayed = Boolean(payload.receipt && payload.receipt.idempotent);
+      outcome = { message: replayed ? "Replay confirmed. The stable key returned the original candidate receipt without duplication." : "Private candidate saved. Independent review remains required.", kind: "success" };
+      toast(replayed ? "Candidate replay confirmed without duplication." : "Private candidate proposal saved.", true);
+      byId("contribution-receipt").focus({ preventScroll: true });
+    } catch (error) {
+      const privacy = error.code === "private_field_forbidden" || error.code === "promotion_forbidden";
+      outcome = { message: privacy ? "The service rejected prohibited private or promotion material. Remove it and retry." : error.status === 409 ? "The candidate conflicts with current service state. Inspect and retry without changing the original attempt." : "Candidate not acknowledged. Your visible form remains available for a safe retry.", kind: "error" };
+      toast("Candidate proposal was not acknowledged; no saved state is claimed.", false);
+    } finally {
+      form.removeAttribute("aria-busy");
+      updateContributionFormState();
+      if (outcome) setContributionSubmitState(outcome.message, outcome.kind);
+    }
   }
 
   function truthFlags(card) {
@@ -994,6 +1467,7 @@
     byId("mission-truth").textContent = "◐ Candidate only";
     byId("mission-card").dataset.state = "idle";
     populateLessonLaunch(card);
+    populateContributionContext(card);
   }
 
   function navigateToView(name, focusMain) {
@@ -1907,8 +2381,7 @@
       if (item && item.status === "available" && item.method === "POST" && typeof item.path === "string") state.capabilityPaths.add(item.path);
     });
     all("[data-endpoint]").forEach((control) => { control.disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(control.dataset.endpoint); });
-    const form = byId("contribution-form");
-    byId("contribution-fields").disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(form.dataset.endpoint);
+    updateContributionAvailability();
     const resumable = advertisedRoute("GET", ROUTES.lessons + "{lesson}");
     byId("lesson-resume-form").hidden = !resumable;
     let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
@@ -1956,6 +2429,9 @@
     state.selectedBundle = null;
     state.lesson = null;
     state.routeInventory = [];
+    state.contributions = [];
+    state.contributionSelectedId = null;
+    state.contributionReceipt = null;
     runtime("unauthorized", "Session required");
     showLibraryState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session.", true);
     byId("card-grid").replaceChildren();
@@ -1971,6 +2447,8 @@
     renderLearningProgress(null);
     renderReviewQueue(null, true);
     capabilityPaths({});
+    populateContributionContext(null);
+    renderContributionLedger(null, { status: 401 });
     showOnboardingState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session. No profile choices can be saved without authority.", true);
   }
 
@@ -1988,7 +2466,8 @@
         requestJson(ROUTES.profile),
         requestJson(ROUTES.sources).catch(() => ({ status: "unavailable", sources: [] })),
         requestJson(ROUTES.progress).catch(() => null),
-        requestJson(ROUTES.reviews).catch(() => null)
+        requestJson(ROUTES.reviews).catch(() => null),
+        requestJson(ROUTES.contributions).then((payload) => ({ payload })).catch((error) => ({ error }))
       ]);
       state.authorized = true;
       updateStatus(results[0]);
@@ -2004,6 +2483,7 @@
       state.profile = results[3] && results[3].profile ? results[3].profile : null;
       renderLearningProgress(results[5]);
       renderReviewQueue(results[6], !results[6]);
+      renderContributionLedger(results[7].payload || null, results[7].error || null);
       populateCardFilterOptions();
       renderSourceRegistry();
       renderCards();
@@ -2110,8 +2590,30 @@
     byId("review-refresh-button").addEventListener("click", () => refreshLearningStatus(false));
     byId("contribution-form").addEventListener("submit", (event) => {
       event.preventDefault();
-      const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-      performAction(event.currentTarget.dataset.endpoint, values, event.currentTarget);
+      submitContribution();
+    });
+    byId("contribution-form").addEventListener("input", () => {
+      setText("contribution-confidence-output", Number(contributionValue("contribution-confidence") || 0).toFixed(2));
+      updateContributionFormState();
+    });
+    byId("contribution-form").addEventListener("change", updateContributionFormState);
+    byId("contribution-refresh").addEventListener("click", () => refreshContributions(false));
+    byId("contribution-list").addEventListener("click", (event) => {
+      const button = event.target.closest(".contribution-list-item");
+      if (button) selectContribution(button.dataset.contributionId, true);
+    });
+    byId("contribution-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const buttons = all(".contribution-list-item", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest(".contribution-list-item");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      selectContribution(buttons[index].dataset.contributionId, false);
+      buttons[index].focus();
+      event.preventDefault();
     });
     byId("refresh-button").addEventListener("click", load);
     byId("reconnect-button").addEventListener("click", () => location.reload());
@@ -2140,6 +2642,8 @@
     document.addEventListener("keydown", (event) => {
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
       const lessonVisible = !byId("practice").hidden && state.lesson && !state.lesson.completed;
+      const contributionVisible = !byId("contribute").hidden;
+      if (contributionVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("contribution-form").requestSubmit(); return; }
       if (lessonVisible && event.altKey && event.key === "ArrowLeft") { event.preventDefault(); previousLessonPhase(); return; }
       if (lessonVisible && event.altKey && event.key === "ArrowRight") { event.preventDefault(); advanceLesson(); return; }
       if (lessonVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); advanceLesson(); return; }
@@ -2152,6 +2656,11 @@
       }
       if (event.key === "Escape" && !byId("practice").hidden && state.lesson) {
         byId("lesson-stage").focus();
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Escape" && contributionVisible) {
+        byId("contribution-context").focus();
         event.preventDefault();
         return;
       }
