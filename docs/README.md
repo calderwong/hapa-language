@@ -26,9 +26,11 @@
 - [Conceptual transfer and learning trajectories](TRANSFER_TRAJECTORIES.md)
 - [Hypercore adapter integration](HYPERCORE_ADAPTER.md)
 - [Peer sync protocol and selective bundles](PEER_SYNC.md)
+- [Offline peer-snapshot recovery center](OFFLINE_RECOVERY.md)
 - [Artifact conflicts, lineage, and resident workbench](CONFLICTS_AND_LINEAGE.md)
 - [Golden cross-surface fixtures](GOLDEN_FIXTURES.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
+- [Prototype 0.1 performance contract](PERFORMANCE.md)
 - [Neoblade design audit](DESIGN_AUDIT.md)
 
 Feature-parity, security, governance, peer-sync, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.
