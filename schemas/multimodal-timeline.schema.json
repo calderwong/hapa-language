@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/multimodal-timeline.schema.json",
+  "title": "Hapa Language independently versioned multimodal timeline",
+  "description": "Video-first record set for raw media, time-aligned annotations, derived pose, and claims. Signed languages are language records and cannot be annotation tiers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "identity",
+    "candidate_code",
+    "record_kind",
+    "truth_state",
+    "duration_ms",
+    "languages",
+    "raw_media",
+    "annotations",
+    "derived_pose",
+    "claims",
+    "captions",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.multimodal-timeline.v1"},
+    "identity": {"$ref": "identity.schema.json"},
+    "candidate_code": {"type": "string", "pattern": "^C[0-9]{2}$"},
+    "record_kind": {"enum": ["production_candidate", "synthetic_protocol_fixture"]},
+    "truth_state": {"enum": ["candidate_media_unavailable", "synthetic_protocol_non_evidence"]},
+    "duration_ms": {"type": ["integer", "null"], "minimum": 1, "maximum": 86400000},
+    "languages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/language"}
+    },
+    "raw_media": {"$ref": "#/$defs/rawMedia"},
+    "annotations": {"$ref": "#/$defs/annotations"},
+    "derived_pose": {"$ref": "#/$defs/derivedPose"},
+    "claims": {"$ref": "#/$defs/claims"},
+    "captions": {"$ref": "#/$defs/captions"},
+    "extensions": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"record_kind": {"const": "production_candidate"}}, "required": ["record_kind"]},
+      "then": {
+        "properties": {
+          "truth_state": {"const": "candidate_media_unavailable"},
+          "duration_ms": {"type": "null"},
+          "raw_media": {
+            "properties": {
+              "artifact_id": {"type": "null"},
+              "availability": {"enum": ["missing", "unavailable"]},
+              "playable": {"const": false},
+              "media_type": {"type": "null"},
+              "license_id": {"type": "null"},
+              "source_id": {"type": "null"},
+              "truth_state": {"const": "licensed_natural_video_missing"}
+            }
+          },
+          "annotations": {
+            "properties": {
+              "truth_state": {"const": "annotation_skeleton_no_evidence"},
+              "tiers": {
+                "not": {
+                  "contains": {
+                    "properties": {"segments": {"minItems": 1}},
+                    "required": ["segments"]
+                  }
+                }
+              }
+            }
+          },
+          "derived_pose": {
+            "properties": {
+              "artifact_id": {"type": "null"},
+              "availability": {"const": "unavailable"},
+              "truth_state": {"const": "no_raw_media_no_pose_derived"}
+            }
+          },
+          "claims": {"properties": {"truth_state": {"const": "candidate_text_claims_not_time_aligned"}}},
+          "captions": {
+            "properties": {
+              "status": {"const": "unavailable"},
+              "cues": {"maxItems": 0}
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "truth_state": {"const": "synthetic_protocol_non_evidence"},
+          "raw_media": {
+            "properties": {
+              "artifact_id": {"type": "null"},
+              "availability": {"const": "synthetic_placeholder"},
+              "playable": {"const": false},
+              "truth_state": {"const": "no_media_bytes_protocol_geometry_only"}
+            }
+          },
+          "claims": {"properties": {"claim_ids": {"maxItems": 0}, "truth_state": {"const": "no_claims_fixture"}}},
+          "derived_pose": {
+            "properties": {
+              "artifact_id": {"type": "null"},
+              "availability": {"const": "synthetic_placeholder"},
+              "truth_state": {"const": "synthetic_geometry_not_pose_extraction"}
+            }
+          },
+          "annotations": {
+            "properties": {
+              "truth_state": {"const": "synthetic_protocol_non_evidence"},
+              "tiers": {
+                "not": {
+                  "contains": {
+                    "allOf": [
+                      {"properties": {"kind": {"enum": ["function", "interpretation"]}}, "required": ["kind"]},
+                      {"properties": {"segments": {"minItems": 1}}, "required": ["segments"]}
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "captions": {"properties": {"status": {"const": "synthetic_non_evidence"}}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "versionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["global_id", "version"],
+      "properties": {
+        "global_id": {"type": "string", "pattern": "^hapa://hapa\\.language/[a-z][a-z0-9_]{1,63}/[0-9a-f-]{36}$"},
+        "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:[-+][0-9A-Za-z.-]+)?$"}
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "label", "modality", "role"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"},
+        "label": {"type": "string", "minLength": 1},
+        "modality": {"enum": ["spoken", "signed", "written", "multimodal"]},
+        "role": {"type": "string", "minLength": 1}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source_id", "actor_id", "method", "truth_state", "confidence"],
+      "properties": {
+        "kind": {"enum": ["missing", "synthetic_protocol", "source_annotation", "derived", "candidate_claim"]},
+        "source_id": {"type": ["string", "null"], "minLength": 1},
+        "actor_id": {"type": ["string", "null"], "minLength": 1},
+        "method": {"type": "string", "minLength": 1},
+        "truth_state": {"type": "string", "minLength": 1},
+        "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segment_id", "start_ms", "end_ms", "value", "provenance", "extensions"],
+      "properties": {
+        "segment_id": {"type": "string", "minLength": 1},
+        "start_ms": {"type": "integer", "minimum": 0},
+        "end_ms": {"type": "integer", "minimum": 1},
+        "value": {"type": "string", "minLength": 1},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "extensions": {"type": "object"}
+      }
+    },
+    "tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tier_id", "kind", "label", "provenance", "segments", "extensions"],
+      "properties": {
+        "tier_id": {"enum": ["speech", "prosody", "hands", "head", "gaze", "face", "posture", "phase", "function", "interpretation"]},
+        "kind": {"enum": ["speech", "prosody", "hands", "head", "gaze", "face", "posture", "phase", "function", "interpretation"]},
+        "label": {"type": "string", "minLength": 1},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
+        "extensions": {"type": "object"}
+      }
+    },
+    "rawMedia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "artifact_id", "availability", "playable", "media_type", "license_id", "source_id", "truth_state", "extensions"],
+      "properties": {
+        "identity": {"$ref": "identity.schema.json"},
+        "artifact_id": {"type": ["string", "null"], "pattern": "^urn:hapa:language:artifact:(raw|derived):sha256:[0-9a-f]{64}$"},
+        "availability": {"enum": ["available", "missing", "unavailable", "synthetic_placeholder"]},
+        "playable": {"type": "boolean"},
+        "media_type": {"type": ["string", "null"], "minLength": 1},
+        "license_id": {"type": ["string", "null"], "minLength": 1},
+        "source_id": {"type": ["string", "null"], "minLength": 1},
+        "truth_state": {"type": "string", "minLength": 1},
+        "extensions": {"type": "object"}
+      }
+    },
+    "annotations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "raw_media_ref", "truth_state", "tiers", "extensions"],
+      "properties": {
+        "identity": {"$ref": "identity.schema.json"},
+        "raw_media_ref": {"$ref": "#/$defs/versionRef"},
+        "truth_state": {"type": "string", "minLength": 1},
+        "tiers": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "prefixItems": [
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "speech"}, "kind": {"const": "speech"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "prosody"}, "kind": {"const": "prosody"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "hands"}, "kind": {"const": "hands"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "head"}, "kind": {"const": "head"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "gaze"}, "kind": {"const": "gaze"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "face"}, "kind": {"const": "face"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "posture"}, "kind": {"const": "posture"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "phase"}, "kind": {"const": "phase"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "function"}, "kind": {"const": "function"}, "segments": {"type": "array"}}}]},
+            {"allOf": [{"$ref": "#/$defs/tier"}, {"properties": {"tier_id": {"const": "interpretation"}, "kind": {"const": "interpretation"}, "segments": {"type": "array"}}}]}
+          ]
+        },
+        "extensions": {"type": "object"}
+      }
+    },
+    "derivedPose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "raw_media_ref", "annotation_ref", "artifact_id", "availability", "truth_state", "provenance", "extensions"],
+      "properties": {
+        "identity": {"$ref": "identity.schema.json"},
+        "raw_media_ref": {"$ref": "#/$defs/versionRef"},
+        "annotation_ref": {"$ref": "#/$defs/versionRef"},
+        "artifact_id": {"type": ["string", "null"], "pattern": "^urn:hapa:language:artifact:derived:sha256:[0-9a-f]{64}$"},
+        "availability": {"enum": ["available", "unavailable", "synthetic_placeholder"]},
+        "truth_state": {"type": "string", "minLength": 1},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "extensions": {"type": "object"}
+      }
+    },
+    "claims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "annotation_ref", "claim_ids", "truth_state", "provenance", "extensions"],
+      "properties": {
+        "identity": {"$ref": "identity.schema.json"},
+        "annotation_ref": {"$ref": "#/$defs/versionRef"},
+        "claim_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "truth_state": {"type": "string", "minLength": 1},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "extensions": {"type": "object"}
+      }
+    },
+    "captionCue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cue_id", "start_ms", "end_ms", "text", "truth_state", "extensions"],
+      "properties": {
+        "cue_id": {"type": "string", "minLength": 1},
+        "start_ms": {"type": "integer", "minimum": 0},
+        "end_ms": {"type": "integer", "minimum": 1},
+        "text": {"type": "string", "minLength": 1},
+        "truth_state": {"type": "string", "minLength": 1},
+        "extensions": {"type": "object"}
+      }
+    },
+    "captions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "language_code", "cues"],
+      "properties": {
+        "status": {"enum": ["unavailable", "synthetic_non_evidence", "available"]},
+        "language_code": {"type": ["string", "null"], "minLength": 2},
+        "cues": {"type": "array", "items": {"$ref": "#/$defs/captionCue"}}
+      }
+    }
+  },
+  "x-hapa-boundaries": {
+    "raw_media_annotations_pose_claims": "independently_versioned",
+    "video_first": true,
+    "signed_languages": "language_records_never_gesture_tiers",
+    "synthetic_fixture": "protocol_geometry_only_non_evidence",
+    "production_c08": "candidate_media_unavailable_no_invented_timing"
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": "hapa.language.multimodal-timeline.v1",
+  "identity": {
+    "native_id": "8fbf1d91-7076-5237-88a5-75fee241daf8",
+    "global_id": "hapa://hapa.language/multimodal_timeline/8fbf1d91-7076-5237-88a5-75fee241daf8",
+    "entity_kind": "multimodal_timeline",
+    "version": "1.0.0",
+    "ancestry": {"parents": [], "forked_from": null, "supersedes": null, "deprecated_by": null},
+    "lifecycle": "active",
+    "extensions": {}
+  },
+  "candidate_code": "C08",
+  "record_kind": "production_candidate",
+  "truth_state": "candidate_media_unavailable",
+  "duration_ms": null,
+  "languages": [
+    {"code": "it", "label": "Italian", "modality": "spoken", "role": "candidate co-speech context"}
+  ],
+  "raw_media": {
+    "identity": {
+      "native_id": "1da260b2-f4a0-50ba-9a3f-f8f79d4715c8",
+      "global_id": "hapa://hapa.language/raw_media_slot/1da260b2-f4a0-50ba-9a3f-f8f79d4715c8",
+      "entity_kind": "raw_media_slot",
+      "version": "1.0.0",
+      "ancestry": {"parents": [], "forked_from": null, "supersedes": null, "deprecated_by": null},
+      "lifecycle": "active",
+      "extensions": {}
+    },
+    "artifact_id": null,
+    "availability": "unavailable",
+    "playable": false,
+    "media_type": null,
+    "license_id": null,
+    "source_id": null,
+    "truth_state": "licensed_natural_video_missing",
+    "extensions": {}
+  },
+  "annotations": {
+    "identity": {
+      "native_id": "c0ce61a8-83a2-5c30-b1ca-c8c2ab73cac5",
+      "global_id": "hapa://hapa.language/annotation_set/c0ce61a8-83a2-5c30-b1ca-c8c2ab73cac5",
+      "entity_kind": "annotation_set",
+      "version": "1.0.0",
+      "ancestry": {"parents": [], "forked_from": null, "supersedes": null, "deprecated_by": null},
+      "lifecycle": "active",
+      "extensions": {}
+    },
+    "raw_media_ref": {"global_id": "hapa://hapa.language/raw_media_slot/1da260b2-f4a0-50ba-9a3f-f8f79d4715c8", "version": "1.0.0"},
+    "truth_state": "annotation_skeleton_no_evidence",
+    "tiers": [
+      {"tier_id": "speech", "kind": "speech", "label": "Speech", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "prosody", "kind": "prosody", "label": "Prosody", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "hands", "kind": "hands", "label": "Hands", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "head", "kind": "head", "label": "Head", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "gaze", "kind": "gaze", "label": "Gaze", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "face", "kind": "face", "label": "Face", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "posture", "kind": "posture", "label": "Posture", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no licensed synchronized media; no timing inferred", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "phase", "kind": "phase", "label": "Gesture phase", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "preparation, stroke, hold, and retraction await source timing", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "function", "kind": "function", "label": "Hypothesized function", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "no function is inferred without a time-bound observation", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}},
+      {"tier_id": "interpretation", "kind": "interpretation", "label": "Cultural interpretation", "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "community-scoped interpretation awaits reviewable evidence", "truth_state": "unavailable_no_assertion", "confidence": null}, "segments": [], "extensions": {}}
+    ],
+    "extensions": {}
+  },
+  "derived_pose": {
+    "identity": {
+      "native_id": "b18f778a-0b77-528c-95aa-ac4289ccb046",
+      "global_id": "hapa://hapa.language/derived_pose/b18f778a-0b77-528c-95aa-ac4289ccb046",
+      "entity_kind": "derived_pose",
+      "version": "1.0.0",
+      "ancestry": {"parents": [], "forked_from": null, "supersedes": null, "deprecated_by": null},
+      "lifecycle": "active",
+      "extensions": {}
+    },
+    "raw_media_ref": {"global_id": "hapa://hapa.language/raw_media_slot/1da260b2-f4a0-50ba-9a3f-f8f79d4715c8", "version": "1.0.0"},
+    "annotation_ref": {"global_id": "hapa://hapa.language/annotation_set/c0ce61a8-83a2-5c30-b1ca-c8c2ab73cac5", "version": "1.0.0"},
+    "artifact_id": null,
+    "availability": "unavailable",
+    "truth_state": "no_raw_media_no_pose_derived",
+    "provenance": {"kind": "missing", "source_id": null, "actor_id": null, "method": "pose extraction has not run because raw media is unavailable", "truth_state": "unavailable_no_assertion", "confidence": null},
+    "extensions": {}
+  },
+  "claims": {
+    "identity": {
+      "native_id": "8417c6b6-6eac-5af3-b561-b8e8eb727da0",
+      "global_id": "hapa://hapa.language/timeline_claim_set/8417c6b6-6eac-5af3-b561-b8e8eb727da0",
+      "entity_kind": "timeline_claim_set",
+      "version": "1.0.0",
+      "ancestry": {"parents": [], "forked_from": null, "supersedes": null, "deprecated_by": null},
+      "lifecycle": "active",
+      "extensions": {}
+    },
+    "annotation_ref": {"global_id": "hapa://hapa.language/annotation_set/c0ce61a8-83a2-5c30-b1ca-c8c2ab73cac5", "version": "1.0.0"},
+    "claim_ids": [
+      "hapa://hapa.language/claim/2c3e67e4-84a5-511e-b059-db6c51c85ac2",
+      "hapa://hapa.language/claim/695cf725-4627-5313-bfd4-262a2f45f9b2",
+      "hapa://hapa.language/claim/83c7b869-b333-508f-b45b-842568bb85d4"
+    ],
+    "truth_state": "candidate_text_claims_not_time_aligned",
+    "provenance": {"kind": "candidate_claim", "source_id": "data/claims/c08.json", "actor_id": "hapa.language.actor.content-research", "method": "existing scoped text claims remain separate from unavailable timeline evidence", "truth_state": "candidate_not_accepted_for_teaching", "confidence": null},
+    "extensions": {}
+  },
+  "captions": {"status": "unavailable", "language_code": "it", "cues": []},
+  "extensions": {
+    "hapa.language.boundary": "production C08 has no licensed playable media and no invented cultural timing"
+  }
+}

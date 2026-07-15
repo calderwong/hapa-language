@@ -278,6 +278,138 @@
   });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  const TIERS = Object.freeze([
+    { key: "speech", label: "Speech" },
+    { key: "prosody", label: "Prosody" },
+    { key: "hands", label: "Hands" },
+    { key: "head", label: "Head" },
+    { key: "gaze", label: "Gaze" },
+    { key: "face", label: "Face" },
+    { key: "posture", label: "Posture" },
+    { key: "phase", label: "Gesture phase" },
+    { key: "function", label: "Hypothesized function" },
+    { key: "interpretation", label: "Cultural interpretation" }
+  ]);
+  const RECORDS = Object.freeze({
+    production: Object.freeze([
+      { kind: "Raw media slot", id: "hapa://hapa.language/raw_media_slot/1da260b2-f4a0-50ba-9a3f-f8f79d4715c8", version: "1.0.0", state: "Licensed media missing" },
+      { kind: "Annotation set", id: "hapa://hapa.language/annotation_set/c0ce61a8-83a2-5c30-b1ca-c8c2ab73cac5", version: "1.0.0", state: "Skeleton · no timed assertions" },
+      { kind: "Derived pose", id: "hapa://hapa.language/derived_pose/b18f778a-0b77-528c-95aa-ac4289ccb046", version: "1.0.0", state: "Unavailable · no raw media" },
+      { kind: "Timeline claim set", id: "hapa://hapa.language/timeline_claim_set/8417c6b6-6eac-5af3-b561-b8e8eb727da0", version: "1.0.0", state: "Candidate text claims · not time-aligned" }
+    ]),
+    synthetic: Object.freeze([
+      { kind: "Raw media slot", id: "hapa://hapa.language/raw_media_slot/38f69876-8f1c-517a-8cef-a6ea3f7983cd", version: "0.1.0-synthetic", state: "No media bytes · geometry only" },
+      { kind: "Annotation set", id: "hapa://hapa.language/annotation_set/ef636b6e-79c4-50f5-8340-ae2168999165", version: "0.2.0-synthetic", state: "Synthetic protocol · non-evidence" },
+      { kind: "Derived pose", id: "hapa://hapa.language/derived_pose/ebb0db80-4fc0-5b00-ae23-a8b02cf60b65", version: "0.3.0-synthetic", state: "Placeholder · no pose extraction" },
+      { kind: "Timeline claim set", id: "hapa://hapa.language/timeline_claim_set/ef09dd54-a0dc-5e9a-9225-e93bc33cda5a", version: "0.4.0-synthetic", state: "Empty by design · no claims" }
+    ])
+  });
+  const SYNTHETIC_SEGMENTS = Object.freeze({
+    speech: Object.freeze([
+      { id: "syn-speech-a", start: 250, end: 1400, value: "Synthetic speech block A" },
+      { id: "syn-speech-b", start: 1650, end: 3100, value: "Synthetic speech block B" }
+    ]),
+    prosody: Object.freeze([{ id: "syn-prosody-a", start: 800, end: 1800, value: "Synthetic contour marker" }]),
+    hands: Object.freeze([{ id: "syn-hands-a", start: 600, end: 2300, value: "Synthetic hand track A" }]),
+    head: Object.freeze([{ id: "syn-head-a", start: 1000, end: 1700, value: "Synthetic head track A" }]),
+    gaze: Object.freeze([{ id: "syn-gaze-a", start: 500, end: 1250, value: "Synthetic gaze track A" }]),
+    face: Object.freeze([{ id: "syn-face-a", start: 900, end: 1900, value: "Synthetic face track A" }]),
+    posture: Object.freeze([{ id: "syn-posture-a", start: 0, end: 3000, value: "Synthetic posture track A" }]),
+    phase: Object.freeze([
+      { id: "syn-phase-preparation", start: 300, end: 800, value: "Preparation" },
+      { id: "syn-phase-stroke", start: 800, end: 1600, value: "Stroke" },
+      { id: "syn-phase-hold", start: 1600, end: 2100, value: "Hold" },
+      { id: "syn-phase-retraction", start: 2100, end: 2700, value: "Retraction" }
+    ]),
+    function: Object.freeze([]),
+    interpretation: Object.freeze([])
+  });
+
+  function cardCode(card) {
+    const value = card && (card.candidate_code || card.scope && card.scope.candidate_code);
+    return /^C[0-9]{2}$/.test(String(value || "")) ? String(value) : "CARD";
+  }
+
+  function production(card) {
+    const gaps = card && card.availability && card.availability.gaps || {};
+    const reason = typeof gaps.licensed_audio_video === "string"
+      ? gaps.licensed_audio_video.slice(0, 300)
+      : "No licensed synchronized video was returned; no timing is inferred.";
+    return {
+      mode: "production",
+      candidateCode: cardCode(card),
+      title: "Production record · video unavailable",
+      truthState: "candidate_media_unavailable",
+      duration: null,
+      playable: false,
+      mediaReason: reason,
+      languages: [{ code: "it", label: "Italian", modality: "spoken", role: "Candidate co-speech context" }],
+      records: RECORDS.production.map((record) => ({ ...record })),
+      tiers: TIERS.map((tier) => ({ ...tier, segments: [], provenance: "Unavailable · no licensed synchronized source · no assertion" })),
+      captions: [],
+      captionState: "Captions unavailable because no licensed media or transcript exists.",
+      claimsState: "Existing scoped text claims remain candidate and are not aligned to invented time bounds.",
+      boundary: "No playable source, pose, cultural timing, function, or interpretation is inferred."
+    };
+  }
+
+  function synthetic() {
+    return {
+      mode: "synthetic",
+      candidateCode: "C08",
+      title: "Synthetic protocol fixture · non-evidence",
+      truthState: "synthetic_protocol_non_evidence",
+      duration: 4000,
+      playable: false,
+      mediaReason: "There are no media bytes. The bars below are arbitrary UI geometry for testing overlap and keyboard navigation.",
+      languages: [
+        { code: "it", label: "Italian", modality: "spoken", role: "UI geometry label only · no observed content" },
+        { code: "ase", label: "American Sign Language", modality: "signed", role: "Language-record type example only · no language content or tier" }
+      ],
+      records: RECORDS.synthetic.map((record) => ({ ...record })),
+      tiers: TIERS.map((tier) => ({
+        ...tier,
+        segments: (SYNTHETIC_SEGMENTS[tier.key] || []).map((segment) => ({
+          ...segment,
+          provenance: "Synthetic protocol · arbitrary geometry · non-evidence"
+        })),
+        provenance: tier.key === "function" || tier.key === "interpretation"
+          ? "Empty on purpose · synthetic fixture makes no assertion"
+          : "Synthetic protocol · arbitrary geometry · non-evidence"
+      })),
+      captions: [
+        { id: "syn-caption-a", start: 250, end: 1400, text: "Synthetic protocol marker A — not speech evidence." },
+        { id: "syn-caption-b", start: 1650, end: 3100, text: "Synthetic protocol marker B — arbitrary UI geometry." }
+      ],
+      captionState: "Synthetic captions describe protocol markers, not speech or cultural evidence.",
+      claimsState: "Claim layer intentionally empty. Function and cultural interpretation lanes make no assertion.",
+      boundary: "Arbitrary UI geometry only · no media, cultural timing, function, interpretation, or pedagogical evidence."
+    };
+  }
+
+  function allSegments(model) {
+    return (model && Array.isArray(model.tiers) ? model.tiers : []).flatMap((tier) =>
+      (tier.segments || []).map((segment) => ({ ...segment, tier: tier.key, tierLabel: tier.label }))
+    ).sort((left, right) => left.start - right.start || left.end - right.end || left.id.localeCompare(right.id));
+  }
+
+  function captionAt(model, time) {
+    const value = Math.max(0, Number(time) || 0);
+    return (model && model.captions || []).find((cue) => cue.start <= value && value < cue.end) || null;
+  }
+
+  function formatTime(milliseconds) {
+    if (!Number.isFinite(Number(milliseconds))) return "time unavailable";
+    const seconds = Math.max(0, Number(milliseconds)) / 1000;
+    return Math.floor(seconds / 60).toString().padStart(2, "0") + ":" + (seconds % 60).toFixed(2).padStart(5, "0");
+  }
+
+  global.HapaMultimodal = Object.freeze({ TIERS, allSegments, captionAt, formatTime, production, synthetic });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -391,6 +523,8 @@
     detailByCard: new Map(),
     selectedBundle: null,
     inspectorTab: "overview",
+    multimodalMode: "production",
+    multimodalSegmentId: null,
     graphIndexing: false,
     routeInventory: [],
     lesson: null,
@@ -1641,10 +1775,229 @@
     root.append(dissentBlock);
   }
 
+  function multimodalApi() {
+    return window.HapaMultimodal && typeof window.HapaMultimodal.production === "function" ? window.HapaMultimodal : null;
+  }
+
+  function multimodalSegmentLabel(api, segment) {
+    return segment.tierLabel + " · " + api.formatTime(segment.start) + "–" + api.formatTime(segment.end) + " · " + segment.value + " · " + segment.provenance;
+  }
+
+  function updateMultimodalSelection(api, model, segmentId, focus) {
+    const segments = api.allSegments(model);
+    const segment = segments.find((item) => item.id === segmentId) || segments[0] || null;
+    state.multimodalSegmentId = segment && segment.id || null;
+    all("[data-timeline-segment]").forEach((button) => {
+      const selected = segment && button.dataset.timelineSegment === segment.id;
+      button.setAttribute("aria-pressed", selected ? "true" : "false");
+      button.dataset.state = selected ? "selected" : "idle";
+      if (selected && focus) button.focus();
+    });
+    const detail = byId("multimodal-selection-detail");
+    const caption = byId("multimodal-caption-copy");
+    if (!detail || !caption) return;
+    if (!segment) {
+      detail.textContent = "No timed segment returned. Every lane remains an explicit no-assertion state.";
+      caption.textContent = model.captionState;
+      return;
+    }
+    detail.textContent = multimodalSegmentLabel(api, segment);
+    const cue = api.captionAt(model, segment.start);
+    caption.textContent = cue
+      ? api.formatTime(cue.start) + "–" + api.formatTime(cue.end) + " · " + cue.text + " · Non-evidence"
+      : model.captionState;
+  }
+
+  function renderMultimodalTimeline(api, model) {
+    const section = element("section", "multimodal-timeline");
+    section.setAttribute("aria-labelledby", "multimodal-timeline-title");
+    const heading = element("div", "multimodal-section-head");
+    const headingCopy = element("div");
+    headingCopy.append(element("p", "micro-label", "Parallel annotation tiers"), element("h4", "", "Time stays attached to provenance"));
+    headingCopy.querySelector("h4").id = "multimodal-timeline-title";
+    heading.append(headingCopy, element("span", "count-chip", model.duration == null ? "NO TIME BOUNDS" : api.formatTime(model.duration)));
+    section.append(heading);
+    const help = element("p", "timeline-keyboard-help", model.duration == null
+      ? "No licensed source duration exists, so the annotation skeleton does not draw pretend bars."
+      : "Tab to a segment. Use Left/Right to move by time and Home/End to jump to the first/last marker.");
+    section.append(help);
+    const scale = element("div", "multimodal-time-scale");
+    if (model.duration == null) scale.append(element("span", "", "Time bounds unavailable · no timing inferred"));
+    else [0, 1000, 2000, 3000, 4000].forEach((time) => scale.append(element("span", "", api.formatTime(time))));
+    section.append(scale);
+    const lanes = element("div", "multimodal-lanes");
+    lanes.setAttribute("role", "list");
+    lanes.setAttribute("aria-label", "Speech, embodiment, phase, function, and interpretation annotation tiers");
+    const sorted = api.allSegments(model);
+    model.tiers.forEach((tier) => {
+      const row = element("section", "multimodal-lane");
+      row.dataset.tier = tier.key;
+      row.setAttribute("role", "listitem");
+      const label = element("div", "multimodal-lane-label");
+      label.append(element("strong", "", tier.label), element("small", "", tier.provenance));
+      const track = element("div", "multimodal-lane-track");
+      track.setAttribute("aria-label", tier.label + " tier");
+      if (!tier.segments.length) {
+        const empty = element("span", "multimodal-empty-tier", model.mode === "synthetic" && ["function", "interpretation"].includes(tier.key)
+          ? "Empty on purpose · no synthetic assertion"
+          : "No time-bound observation returned");
+        track.append(empty);
+      } else {
+        tier.segments.forEach((segment) => {
+          const button = element("button", "multimodal-segment", segment.value);
+          button.type = "button";
+          button.dataset.timelineSegment = segment.id;
+          button.dataset.tier = tier.key;
+          button.style.setProperty("--segment-start", (segment.start / model.duration * 100) + "%");
+          button.style.setProperty("--segment-width", ((segment.end - segment.start) / model.duration * 100) + "%");
+          button.setAttribute("aria-label", multimodalSegmentLabel(api, { ...segment, tierLabel: tier.label }));
+          button.setAttribute("aria-pressed", "false");
+          button.addEventListener("click", () => updateMultimodalSelection(api, model, segment.id, false));
+          button.addEventListener("keydown", (event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            let index = sorted.findIndex((item) => item.id === segment.id);
+            if (event.key === "Home") index = 0;
+            else if (event.key === "End") index = sorted.length - 1;
+            else index = (index + (event.key === "ArrowRight" ? 1 : -1) + sorted.length) % sorted.length;
+            updateMultimodalSelection(api, model, sorted[index].id, true);
+            event.preventDefault();
+          });
+          track.append(button);
+        });
+      }
+      row.append(label, track);
+      lanes.append(row);
+    });
+    section.append(lanes);
+    const selected = element("p", "multimodal-selection-detail");
+    selected.id = "multimodal-selection-detail";
+    selected.setAttribute("role", "status");
+    selected.setAttribute("aria-live", "polite");
+    section.append(selected);
+    return section;
+  }
+
+  function renderMultimodal(bundle, root) {
+    const api = multimodalApi();
+    if (!api) {
+      addInspectorBlock(root, "Multimodal timeline unavailable", "The browser model did not load; no media or annotation state is inferred.");
+      return;
+    }
+    if (cardCode(bundle.card) !== "C08") {
+      const empty = element("section", "multimodal-not-applicable");
+      empty.append(element("div", "empty-sigil", "◫"), element("h4", "", "No multimodal timeline for this Card"), element("p", "", "This detail view is reserved for returned multimodal record sets. No gesture, sign, timing, or media is inferred for the selected Card."));
+      root.append(empty);
+      return;
+    }
+    const model = state.multimodalMode === "synthetic" ? api.synthetic() : api.production(bundle.card);
+    const shell = element("article", "multimodal-dossier hapa-card");
+    shell.dataset.cardType = "media";
+    shell.dataset.granularity = "detail";
+    shell.dataset.state = model.mode === "synthetic" ? "selected" : "blocked";
+    const controls = element("div", "multimodal-mode-switch");
+    controls.setAttribute("role", "radiogroup");
+    controls.setAttribute("aria-label", "Multimodal record view");
+    const modeOptions = [
+      { key: "production", label: "Production record" },
+      { key: "synthetic", label: "Synthetic protocol fixture" }
+    ];
+    modeOptions.forEach((option) => {
+      const button = element("button", "hapa-button quiet", option.label);
+      button.type = "button";
+      button.id = "multimodal-mode-" + option.key;
+      button.setAttribute("role", "radio");
+      button.setAttribute("aria-checked", model.mode === option.key ? "true" : "false");
+      button.tabIndex = model.mode === option.key ? 0 : -1;
+      button.dataset.state = model.mode === option.key ? "selected" : "idle";
+      const selectMode = (mode) => {
+        state.multimodalMode = mode;
+        state.multimodalSegmentId = null;
+        renderSelectedInspector();
+        const next = byId("multimodal-mode-" + mode);
+        if (next) next.focus();
+      };
+      button.addEventListener("click", () => selectMode(option.key));
+      button.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        const current = modeOptions.findIndex((candidate) => candidate.key === option.key);
+        let index = current;
+        if (event.key === "Home") index = 0;
+        else if (event.key === "End") index = modeOptions.length - 1;
+        else index = (current + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + modeOptions.length) % modeOptions.length;
+        selectMode(modeOptions[index].key);
+        event.preventDefault();
+      });
+      controls.append(button);
+    });
+    shell.append(controls);
+
+    const truth = element("section", "multimodal-truth-banner");
+    truth.dataset.state = model.mode === "synthetic" ? "synthetic" : "unavailable";
+    truth.append(
+      element("strong", "", model.mode === "synthetic" ? "◇ Synthetic protocol · non-evidence" : "! Candidate C08 · licensed video unavailable"),
+      element("p", "", model.mode === "synthetic"
+        ? "This optional fixture demonstrates independent tiers, overlap, captions, and keyboard movement. It contains no media bytes and makes no C08 timing, function, or cultural claim."
+        : "Production stays media-unavailable and not accepted for teaching. The interface creates no video element, play control, transcript, timing, pose, or derived cultural assertion.")
+    );
+    shell.append(truth);
+
+    const stage = element("section", "multimodal-stage");
+    stage.dataset.state = model.mode === "synthetic" ? "synthetic" : "unavailable";
+    stage.setAttribute("aria-labelledby", "multimodal-stage-title");
+    const visual = element("div", "multimodal-stage-visual");
+    visual.setAttribute("role", "img");
+    visual.setAttribute("aria-label", model.mode === "synthetic" ? "Synthetic empty video canvas; no media bytes" : "Video unavailable; no licensed playable source");
+    visual.append(element("span", "multimodal-frame-corner", ""), element("div", "multimodal-stage-sigil", model.mode === "synthetic" ? "◇" : "◫"));
+    const stageCopy = element("div", "multimodal-stage-copy");
+    stageCopy.append(element("p", "micro-label", "Video-first media record"), element("h4", "", model.title), element("p", "", model.mediaReason));
+    stageCopy.querySelector("h4").id = "multimodal-stage-title";
+    const chips = element("div", "multimodal-state-chips");
+    (model.mode === "synthetic"
+      ? ["No media bytes", "Never playable", "Arbitrary timing", "Non-evidence"]
+      : ["Video unavailable", "License absent", "No timing inferred", "Text + keyboard path"]
+    ).forEach((label) => chips.append(element("span", "", label)));
+    stageCopy.append(chips);
+    stage.append(visual, stageCopy);
+    shell.append(stage);
+
+    shell.append(renderMultimodalTimeline(api, model));
+
+    const caption = element("section", "multimodal-captions");
+    caption.setAttribute("aria-labelledby", "multimodal-caption-title");
+    caption.append(element("p", "micro-label", "Captions / textual equivalent"), element("h4", "", model.mode === "synthetic" ? "Synthetic marker captions" : "Captions unavailable"));
+    caption.querySelector("h4").id = "multimodal-caption-title";
+    const captionCopy = element("p", "", model.captionState);
+    captionCopy.id = "multimodal-caption-copy";
+    captionCopy.setAttribute("aria-live", "polite");
+    caption.append(captionCopy);
+    shell.append(caption);
+
+    const versions = element("section", "multimodal-versions");
+    versions.append(element("p", "micro-label", "Independent version ledger"), element("h4", "", "Media, annotations, pose, and claims do not collapse"));
+    const versionList = element("dl", "multimodal-version-list");
+    model.records.forEach((record) => {
+      const row = element("div", "");
+      row.append(element("dt", "", record.kind), element("dd", "", record.version), element("dd", "multimodal-record-state", record.state), element("dd", "multimodal-record-id", record.id));
+      versionList.append(row);
+    });
+    versions.append(versionList, element("p", "multimodal-claim-boundary", model.claimsState));
+    shell.append(versions);
+
+    const languageBoundary = element("section", "multimodal-language-boundary");
+    languageBoundary.append(element("strong", "", "Signed languages are languages, never gesture tiers"));
+    const languageList = element("ul");
+    model.languages.forEach((language) => languageList.append(element("li", "", language.label + " · " + language.code + " · " + humanize(language.modality) + " language record · " + language.role)));
+    languageBoundary.append(languageList, element("p", "", model.boundary));
+    shell.append(languageBoundary);
+    root.append(shell);
+    updateMultimodalSelection(api, model, state.multimodalSegmentId, false);
+  }
+
   function renderSelectedInspector() {
     const bundle = state.selectedBundle;
     if (!bundle || !bundle.card) return;
     const card = bundle.card;
+    byId("evidence-inspector").dataset.tab = state.inspectorTab;
     setText("inspector-title", cardTitle(card));
     byId("inspector-state").textContent = bundle.loading ? "◌ Loading protected detail" : bundle.partial ? "◐ Partial protected detail" : "◐ Scoped candidate detail";
     updateInspectorFacts(bundle);
@@ -1654,11 +2007,12 @@
     content.setAttribute("aria-labelledby", active.id);
     if (state.inspectorTab === "relations") renderRelations(bundle, content);
     else if (state.inspectorTab === "evidence") renderEvidence(bundle, content);
+    else if (state.inspectorTab === "multimodal") renderMultimodal(bundle, content);
     else renderOverview(bundle, content);
   }
 
   function setInspectorTab(name, focus) {
-    if (!["overview", "relations", "evidence"].includes(name)) return;
+    if (!["overview", "relations", "evidence", "multimodal"].includes(name)) return;
     state.inspectorTab = name;
     byId("inspector-content").setAttribute("aria-labelledby", "inspector-tab-" + name);
     all("[data-inspector-tab]").forEach((button) => {
@@ -1674,6 +2028,7 @@
     state.selectedBundle = null;
     state.selectedIndex = -1;
     state.inspectorTab = "overview";
+    byId("evidence-inspector").dataset.tab = "overview";
     setText("selected-count", "0");
     setText("inspector-title", "No Card selected");
     byId("inspector-state").textContent = stateLabel;
@@ -1713,6 +2068,8 @@
   }
 
   async function selectCard(card) {
+    state.multimodalMode = "production";
+    state.multimodalSegmentId = null;
     state.selectedIndex = state.cards.findIndex((candidate) => cardId(candidate) === cardId(card));
     renderCards();
     showSummary(card, true);
