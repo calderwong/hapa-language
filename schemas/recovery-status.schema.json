@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-status.schema.json",
+  "title": "Hapa Language deterministic recovery-center status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "context",
+    "external_retry_readiness",
+    "offline_claims",
+    "counts",
+    "records",
+    "projection_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recovery-status.v1"},
+    "context": {"$ref": "recovery-context.schema.json"},
+    "external_retry_readiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "network_available",
+        "resident_available",
+        "peer_reachable",
+        "all_supplied_ready"
+      ],
+      "properties": {
+        "network_available": {"type": "boolean"},
+        "resident_available": {"type": "boolean"},
+        "peer_reachable": {"type": "boolean"},
+        "all_supplied_ready": {"type": "boolean"}
+      }
+    },
+    "offline_claims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "pwa", "residentless", "navigator_online_used"],
+      "properties": {
+        "scope": {"const": "stored_snapshot_reads_only"},
+        "pwa": {"const": "not_claimed"},
+        "residentless": {"const": "not_claimed"},
+        "navigator_online_used": {"const": false}
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ready",
+        "unverified",
+        "quarantined",
+        "partial-gap",
+        "partial-media",
+        "conflict",
+        "discarded",
+        "materialized"
+      ],
+      "properties": {
+        "ready": {"type": "integer", "minimum": 0},
+        "unverified": {"type": "integer", "minimum": 0},
+        "quarantined": {"type": "integer", "minimum": 0},
+        "partial-gap": {"type": "integer", "minimum": 0},
+        "partial-media": {"type": "integer", "minimum": 0},
+        "conflict": {"type": "integer", "minimum": 0},
+        "discarded": {"type": "integer", "minimum": 0},
+        "materialized": {"type": "integer", "minimum": 0}
+      }
+    },
+    "records": {
+      "type": "array",
+      "items": {"$ref": "recovery-record.schema.json"}
+    },
+    "projection_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

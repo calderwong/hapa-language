@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-dispatch.schema.json",
+  "title": "Hapa Language local recovery dispatch receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "command", "result", "effects", "dispatch_digest"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recovery-dispatch.v1"},
+    "command": {"$ref": "recovery-command.schema.json"},
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "operation",
+        "replica_id",
+        "replica_version",
+        "snapshot_digest",
+        "target_snapshot_digest",
+        "idempotent"
+      ],
+      "properties": {
+        "operation_id": {"type": "string", "pattern": "^urn:hapa:language:peer-operation:[0-9a-f]{64}$"},
+        "operation": {"enum": ["verify", "materialize", "retry", "rebase", "discard"]},
+        "replica_id": {"type": "string", "minLength": 1, "maxLength": 512},
+        "replica_version": {"type": "integer", "minimum": 1},
+        "snapshot_digest": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            {"type": "null"}
+          ]
+        },
+        "target_snapshot_digest": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            {"type": "null"}
+          ]
+        },
+        "idempotent": {"type": "boolean"},
+        "prior_operation_id": {"type": "string", "pattern": "^urn:hapa:language:peer-operation:[0-9a-f]{64}$"},
+        "analysis": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "analysis_digest",
+            "competing_heads",
+            "custody_verification",
+            "gap_digests",
+            "head_digests",
+            "missing_media_digests",
+            "status"
+          ],
+          "properties": {
+            "analysis_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "competing_heads": {"type": "boolean"},
+            "custody_verification": {"enum": ["verified", "unverified", "quarantined"]},
+            "gap_digests": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+            "head_digests": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+            "missing_media_digests": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+            "status": {"enum": ["ready", "unverified", "quarantined", "partial", "conflict"]}
+          }
+        }
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "peer_snapshot_command_recorded",
+        "sync_started",
+        "network_attempted",
+        "recommendations_changed",
+        "learner_ledger_changed",
+        "publication_intent_changed",
+        "peer_acknowledgement_changed"
+      ],
+      "properties": {
+        "peer_snapshot_command_recorded": {"type": "boolean"},
+        "sync_started": {"const": false},
+        "network_attempted": {"const": false},
+        "recommendations_changed": {"const": false},
+        "learner_ledger_changed": {"const": false},
+        "publication_intent_changed": {"const": false},
+        "peer_acknowledgement_changed": {"const": false}
+      }
+    },
+    "dispatch_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

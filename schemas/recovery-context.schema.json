@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-context.schema.json",
+  "title": "Hapa Language caller-supplied recovery context",
+  "$comment": "Every fact is supplied independently. Network does not imply resident or peer availability, and acknowledgement is never inferred from connectivity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "network",
+    "resident",
+    "peer",
+    "publication_intent",
+    "peer_acknowledgement"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recovery-context.v1"},
+    "network": {"$ref": "#/$defs/network"},
+    "resident": {"$ref": "#/$defs/resident"},
+    "peer": {"$ref": "#/$defs/peer"},
+    "publication_intent": {"$ref": "#/$defs/publicationIntent"},
+    "peer_acknowledgement": {"$ref": "#/$defs/peerAcknowledgement"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "publication_intent": {
+            "properties": {"status": {"const": "none"}}
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "peer_acknowledgement": {
+            "properties": {"status": {"enum": ["none", "unknown"]}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "network": {
+      "type": "object", "additionalProperties": false, "required": ["status", "source"],
+      "properties": {"status": {"enum": ["available", "unavailable", "unknown"]}, "source": {"const": "caller_supplied"}}
+    },
+    "resident": {
+      "type": "object", "additionalProperties": false, "required": ["status", "source"],
+      "properties": {"status": {"enum": ["available", "unavailable", "unknown"]}, "source": {"const": "caller_supplied"}}
+    },
+    "peer": {
+      "type": "object", "additionalProperties": false, "required": ["status", "source"],
+      "properties": {"status": {"enum": ["reachable", "unreachable", "unknown"]}, "source": {"const": "caller_supplied"}}
+    },
+    "publicationIntent": {
+      "type": "object", "additionalProperties": false, "required": ["status", "source"],
+      "properties": {"status": {"enum": ["none", "recorded", "unknown"]}, "source": {"const": "caller_supplied"}}
+    },
+    "peerAcknowledgement": {
+      "type": "object", "additionalProperties": false, "required": ["status", "source"],
+      "properties": {"status": {"enum": ["none", "acknowledged", "unknown"]}, "source": {"const": "caller_supplied"}}
+    }
+  }
+}

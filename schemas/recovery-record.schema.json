@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-record.schema.json",
+  "title": "Hapa Language deterministic retained-snapshot recovery record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "snapshot_digest",
+    "replica_id",
+    "replica_version",
+    "source_peer_id",
+    "state",
+    "conditions",
+    "retained_local_record",
+    "inspectable",
+    "truth",
+    "labels",
+    "actions",
+    "record_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recovery-record.v1"},
+    "snapshot_digest": {"$ref": "#/$defs/sha256"},
+    "replica_id": {"$ref": "#/$defs/identifier"},
+    "replica_version": {"type": "integer", "minimum": 1},
+    "source_peer_id": {"$ref": "#/$defs/identifier"},
+    "state": {"$ref": "#/$defs/state"},
+    "conditions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/state"}
+    },
+    "retained_local_record": {"const": true},
+    "inspectable": {"const": true},
+    "truth": {"$ref": "#/$defs/truth"},
+    "labels": {"$ref": "#/$defs/labels"},
+    "actions": {"$ref": "#/$defs/actions"},
+    "record_digest": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "state": {
+      "enum": [
+        "ready",
+        "unverified",
+        "quarantined",
+        "partial-gap",
+        "partial-media",
+        "conflict",
+        "discarded",
+        "materialized"
+      ]
+    },
+    "truth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "local_committed_bytes",
+        "byte_integrity",
+        "custody_verification",
+        "local_verification",
+        "materialized_reconstruction",
+        "publication_intent",
+        "peer_acknowledgement"
+      ],
+      "properties": {
+        "local_committed_bytes": {"const": "present"},
+        "byte_integrity": {"const": "validated_on_this_read"},
+        "custody_verification": {"enum": ["verified", "unverified", "quarantined"]},
+        "local_verification": {"enum": ["verified", "not_verified"]},
+        "materialized_reconstruction": {"enum": ["present", "not_materialized"]},
+        "publication_intent": {"enum": ["none", "recorded", "unknown"]},
+        "peer_acknowledgement": {"enum": ["none", "acknowledged", "unknown"]}
+      }
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "label"],
+      "properties": {
+        "digest": {"$ref": "#/$defs/sha256"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 256}
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gaps", "missing_media", "heads"],
+      "properties": {
+        "gaps": {"type": "array", "items": {"$ref": "#/$defs/label"}},
+        "missing_media": {"type": "array", "items": {"$ref": "#/$defs/label"}},
+        "heads": {"type": "array", "items": {"$ref": "#/$defs/label"}}
+      }
+    },
+    "verifyAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligible", "effect"],
+      "properties": {
+        "eligible": {"type": "boolean"},
+        "effect": {"const": "local_trust_state_only"}
+      }
+    },
+    "materializeAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligible", "effect"],
+      "properties": {
+        "eligible": {"type": "boolean"},
+        "effect": {"const": "local_reconstruction_state_only"}
+      }
+    },
+    "discardAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligible", "effect"],
+      "properties": {
+        "eligible": {"type": "boolean"},
+        "effect": {"const": "local_workflow_state_only_bytes_retained"}
+      }
+    },
+    "rebaseTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["snapshot_digest", "replica_version", "label"],
+      "properties": {
+        "snapshot_digest": {"$ref": "#/$defs/sha256"},
+        "replica_version": {"type": "integer", "minimum": 1},
+        "label": {"type": "string", "minLength": 1, "maxLength": 256}
+      }
+    },
+    "retryAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligible", "requires_prior_operation", "effect"],
+      "properties": {
+        "eligible": {"const": false},
+        "requires_prior_operation": {"const": true},
+        "effect": {"const": "record_local_retry_only"}
+      }
+    },
+    "rebaseAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligible", "effect", "targets"],
+      "properties": {
+        "eligible": {"type": "boolean"},
+        "effect": {"const": "record_local_rebase_only"},
+        "targets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/rebaseTarget"}
+        }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verify", "materialize", "retry", "rebase", "discard"],
+      "properties": {
+        "verify": {"$ref": "#/$defs/verifyAction"},
+        "materialize": {"$ref": "#/$defs/materializeAction"},
+        "retry": {"$ref": "#/$defs/retryAction"},
+        "rebase": {"$ref": "#/$defs/rebaseAction"},
+        "discard": {"$ref": "#/$defs/discardAction"}
+      }
+    }
+  }
+}

@@ -14,6 +14,35 @@ from hapa_language.events import canonical_json
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_ROOT = ROOT / "schemas"
 SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_SCHEMAS = frozenset(
+    {
+        "artifact-conflict-projection.schema.json",
+        "artifact-lineage-action.schema.json",
+        "artifact-lineage-receipt.schema.json",
+        "artifact.schema.json",
+        "card-manifest.schema.json",
+        "claim.schema.json",
+        "construction.schema.json",
+        "curated-view.schema.json",
+        "export-bundle.schema.json",
+        "identity.schema.json",
+        "learner.schema.json",
+        "meaning-graph.schema.json",
+        "multimodal-timeline.schema.json",
+        "pronunciation-evidence.schema.json",
+        "recommendation-profile.schema.json",
+        "recommendation-projection.schema.json",
+        "recovery-command.schema.json",
+        "recovery-context.schema.json",
+        "recovery-dispatch.schema.json",
+        "recovery-error.schema.json",
+        "recovery-record.schema.json",
+        "recovery-status.schema.json",
+        "review-action.schema.json",
+        "review-case.schema.json",
+        "trajectory.schema.json",
+    }
+)
 
 
 def _schema_documents():
@@ -50,29 +79,58 @@ def _resolve_pointer(document, pointer):
 class VerificationSchemaTests(unittest.TestCase):
     def test_all_committed_schemas_are_closed_exact_draft_contracts(self):
         documents = _schema_documents()
-        self.assertEqual(len(documents), 19)
+        self.assertEqual(set(documents), set(EXPECTED_SCHEMAS))
         identifiers = []
         for name, schema in documents.items():
             with self.subTest(schema=name):
                 self.assertEqual(schema.get("$schema"), SCHEMA_DRAFT)
-                self.assertEqual(schema.get("type"), "object")
-                self.assertIs(schema.get("additionalProperties"), False)
                 self.assertIsInstance(schema.get("$id"), str)
                 self.assertTrue(schema["$id"].strip())
                 self.assertIsInstance(schema.get("title"), str)
                 self.assertTrue(schema["title"].strip())
-                properties = schema.get("properties")
-                required = schema.get("required")
-                self.assertIsInstance(properties, dict)
-                self.assertIsInstance(required, list)
-                self.assertEqual(
-                    set(required),
-                    set(properties),
-                    "%s top-level fields must be explicit and required" % name,
-                )
-                self.assertEqual(
-                    len(required), len(set(required)), "%s repeats required fields" % name
-                )
+                if "oneOf" in schema:
+                    variants = []
+                    self.assertIsInstance(schema["oneOf"], list)
+                    self.assertTrue(schema["oneOf"])
+                    for index, branch in enumerate(schema["oneOf"]):
+                        self.assertEqual(
+                            set(branch),
+                            {"$ref"},
+                            "%s oneOf[%d] must be one exact local reference"
+                            % (name, index),
+                        )
+                        reference = branch["$ref"]
+                        self.assertTrue(
+                            reference.startswith("#/"),
+                            "%s oneOf[%d] must resolve inside its committed schema"
+                            % (name, index),
+                        )
+                        variants.append(
+                            ("oneOf[%d]" % index, _resolve_pointer(schema, reference[1:]))
+                        )
+                else:
+                    variants = [("root", schema)]
+
+                for variant_path, variant in variants:
+                    self.assertEqual(variant.get("type"), "object", variant_path)
+                    self.assertIs(
+                        variant.get("additionalProperties"), False, variant_path
+                    )
+                    properties = variant.get("properties")
+                    required = variant.get("required")
+                    self.assertIsInstance(properties, dict, variant_path)
+                    self.assertIsInstance(required, list, variant_path)
+                    self.assertEqual(
+                        set(required),
+                        set(properties),
+                        "%s %s fields must be explicit and required"
+                        % (name, variant_path),
+                    )
+                    self.assertEqual(
+                        len(required),
+                        len(set(required)),
+                        "%s %s repeats required fields" % (name, variant_path),
+                    )
                 identifiers.append(schema["$id"])
         self.assertEqual(len(identifiers), len(set(identifiers)))
 

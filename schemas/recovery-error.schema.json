@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-error.schema.json",
+  "title": "Hapa Language minimized recovery error",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "error", "effects"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recovery-error.v1"},
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "category", "message", "retryable_after_refresh"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+        "category": {"enum": ["contract", "conflict", "storage", "internal"]},
+        "message": {"type": "string", "minLength": 1, "maxLength": 256},
+        "retryable_after_refresh": {"type": "boolean"}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sync_started",
+        "network_attempted",
+        "recommendations_changed",
+        "learner_ledger_changed",
+        "publication_intent_changed",
+        "peer_acknowledgement_changed"
+      ],
+      "properties": {
+        "sync_started": {"const": false},
+        "network_attempted": {"const": false},
+        "recommendations_changed": {"const": false},
+        "learner_ledger_changed": {"const": false},
+        "publication_intent_changed": {"const": false},
+        "peer_acknowledgement_changed": {"const": false}
+      }
+    }
+  }
+}

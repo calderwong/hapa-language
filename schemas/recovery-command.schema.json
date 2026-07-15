@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/recovery-command.schema.json",
+  "title": "Hapa Language local peer-snapshot recovery command",
+  "$comment": "These commands mutate only peer-snapshot workflow state. Retry records a local retry request; it does not initialize, select, or pull sync.",
+  "oneOf": [
+    {"$ref": "#/$defs/snapshotCommand"},
+    {"$ref": "#/$defs/rebaseCommand"},
+    {"$ref": "#/$defs/retryCommand"}
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "snapshotCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation",
+        "idempotency_key",
+        "replica_id",
+        "expected_replica_version",
+        "snapshot_digest"
+      ],
+      "properties": {
+        "schema_version": {"const": "hapa.language.peer-snapshot-command.v1"},
+        "operation": {"enum": ["verify", "materialize", "discard"]},
+        "idempotency_key": {
+          "allOf": [{"$ref": "#/$defs/identifier"}, {"maxLength": 128}]
+        },
+        "replica_id": {"$ref": "#/$defs/identifier"},
+        "expected_replica_version": {"type": "integer", "minimum": 0},
+        "snapshot_digest": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "rebaseCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation",
+        "idempotency_key",
+        "replica_id",
+        "expected_replica_version",
+        "snapshot_digest",
+        "target_snapshot_digest"
+      ],
+      "properties": {
+        "schema_version": {"const": "hapa.language.peer-snapshot-command.v1"},
+        "operation": {"const": "rebase"},
+        "idempotency_key": {
+          "allOf": [{"$ref": "#/$defs/identifier"}, {"maxLength": 128}]
+        },
+        "replica_id": {"$ref": "#/$defs/identifier"},
+        "expected_replica_version": {"type": "integer", "minimum": 0},
+        "snapshot_digest": {"$ref": "#/$defs/sha256"},
+        "target_snapshot_digest": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "retryCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation",
+        "idempotency_key",
+        "replica_id",
+        "expected_replica_version",
+        "prior_operation_id"
+      ],
+      "properties": {
+        "schema_version": {"const": "hapa.language.peer-snapshot-command.v1"},
+        "operation": {"const": "retry"},
+        "idempotency_key": {
+          "allOf": [{"$ref": "#/$defs/identifier"}, {"maxLength": 128}]
+        },
+        "replica_id": {"$ref": "#/$defs/identifier"},
+        "expected_replica_version": {"type": "integer", "minimum": 0},
+        "prior_operation_id": {
+          "type": "string",
+          "pattern": "^urn:hapa:language:peer-operation:[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}
