@@ -57,12 +57,44 @@ class ServiceTests(unittest.TestCase):
         capabilities = self.service.capabilities()["capabilities"]
         self.assertEqual(capabilities["health"]["auth"], "public")
         self.assertEqual(capabilities["cards"]["status"], "available")
-        self.assertEqual(capabilities["peer_sync"]["status"], "unavailable")
+        sync = self.service.sync_status()
+        self.assertEqual(
+            capabilities["peer_sync"]["available"], sync["available"]
+        )
+        self.assertEqual(
+            capabilities["peer_sync"]["status"],
+            "available"
+            if sync["available"]
+            else sync.get("runtime_status", sync["status"]),
+        )
+        self.assertEqual(
+            capabilities["peer_sync"]["surfaces"]["browser_ui"],
+            "unavailable",
+        )
         self.assertEqual(capabilities["backup"]["status"], "available")
         self.assertEqual(
             capabilities["backup"]["restore_mode"],
             "verified_dry_run_only_while_service_is_live",
         )
+
+    def test_explicitly_disabled_peer_runtime_keeps_local_readiness_truthful(self):
+        with tempfile.TemporaryDirectory() as state:
+            service = HapaLanguageService(
+                data_root=ROOT / "data", state_root=state, sync_runtime=None
+            )
+            self.assertEqual(service.readiness()["status"], "ready")
+            status = service.sync_status()
+            self.assertFalse(status["available"])
+            self.assertEqual(status["status"], "unavailable")
+            capabilities = service.capabilities()["capabilities"]["peer_sync"]
+            self.assertFalse(capabilities["available"])
+            self.assertEqual(capabilities["surfaces"]["browser_ui"], "unavailable")
+            routes = {
+                item["path"]: item["status"] for item in service.routes()["routes"]
+            }
+            self.assertEqual(routes["/v1/sync/status"], "available")
+            self.assertEqual(routes["/v1/sync/doctor"], "available")
+            self.assertEqual(routes["/v1/sync/init"], "unavailable")
 
     def test_backup_idempotency_normalizes_adapter_defaults(self):
         created = self.service.backup_create(

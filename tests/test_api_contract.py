@@ -43,6 +43,9 @@ class ApiContractTests(unittest.TestCase):
         paths = {(item["method"], item["path"]) for item in inventory["routes"]}
         self.assertIn(("POST", "/v1/lessons/start"), paths)
         self.assertIn(("GET", "/v1/sync/status"), paths)
+        self.assertIn(("GET", "/v1/sync/doctor"), paths)
+        for action in ("init", "select", "append", "verify", "inspect", "push", "pull"):
+            self.assertIn(("POST", "/v1/sync/%s" % action), paths)
         self.assertEqual(self.request("GET", "/v1/sources")[1]["count"], 23)
         graph = self.request("GET", "/v1/graph/C01")[1]
         self.assertEqual(graph["candidate_code"], "C01")
@@ -128,12 +131,56 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(verified[1]["status"], "verified_not_imported")
         self.assertEqual(self.request("GET", "/v1/events/verify")[1]["status"], "verified")
         sync = self.request("GET", "/v1/sync/status")[1]
-        self.assertFalse(sync["available"])
-        self.assertEqual(sync["status"], "unavailable")
+        doctor = self.request("GET", "/v1/sync/doctor")[1]
+        self.assertEqual(sync["available"], doctor["available"])
+        self.assertFalse(sync["acknowledged"])
+        self.assertIn(doctor["status"], {"available", "degraded", "unavailable"})
         backup = self.request("GET", "/v1/backup/status")[1]
         self.assertTrue(backup["available"])
         self.assertEqual(backup["status"], "available")
         self.assertEqual(backup["protection"], "plaintext-owner-selected-copy")
+
+    def test_sync_api_is_protected_idempotent_and_runtime_truthful(self):
+        doctor = self.request("GET", "/v1/sync/doctor")[1]
+        missing_key = self.request(
+            "POST",
+            "/v1/sync/init",
+            {"feed_id": "bundle:api-runtime", "feed_type": "bundle"},
+        )
+        self.assertEqual(missing_key[0], 400)
+        self.assertEqual(missing_key[1]["error"]["code"], "idempotency_key_required")
+        if doctor["available"]:
+            command = {"feed_id": "bundle:api-runtime", "feed_type": "bundle"}
+            first = self.request("POST", "/v1/sync/init", command, "api-sync-init")
+            replay = self.request("POST", "/v1/sync/init", command, "api-sync-init")
+            self.assertEqual(first[0], 200)
+            self.assertEqual(first[1]["feed_key"], replay[1]["feed_key"])
+            self.assertTrue(replay[1]["idempotent"])
+            conflict = self.request(
+                "POST",
+                "/v1/sync/init",
+                {"feed_id": "bundle:api-other", "feed_type": "bundle"},
+                "api-sync-init",
+            )
+            self.assertEqual(conflict[0], 409)
+            self.assertEqual(conflict[1]["error"]["code"], "idempotency_conflict")
+            inspected = self.request(
+                "POST", "/v1/sync/inspect", {"feed_id": "bundle:api-runtime"}
+            )
+            verified = self.request(
+                "POST", "/v1/sync/verify", {"feed_id": "bundle:api-runtime"}
+            )
+            self.assertEqual(inspected[1]["feed_length"], 1)
+            self.assertEqual(verified[1]["status"], "verified")
+        else:
+            unavailable = self.request(
+                "POST",
+                "/v1/sync/init",
+                {"feed_id": "bundle:api-runtime", "feed_type": "bundle"},
+                "api-sync-init",
+            )
+            self.assertEqual(unavailable[0], 503)
+            self.assertNotIn(self.temporary.name, json.dumps(unavailable[1]))
 
     def test_backup_api_matches_service_receipts_and_safe_restore_boundary(self):
         routes = self.request("GET", "/v1/routes")[1]["routes"]

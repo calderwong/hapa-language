@@ -128,6 +128,63 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
             )
         check("event_chains", service.verify_events)
         check("progress", lambda: service.progress("learner:smoke"))
+        sync_doctor = check("peer_sync_doctor", service.sync_doctor)
+        check("peer_sync_status", service.sync_status)
+        if sync_doctor.get("available") is True:
+            from .events import IdentitySidecar
+            from .sync import build_card_bundle
+
+            feed_id = "bundle:c01:isolated-smoke"
+            identity = IdentitySidecar(service.state_root)
+            card_bundle = service.card("C01")
+            event = build_card_bundle(
+                card=card_bundle["card"],
+                graph=card_bundle["graph"],
+                claim_set=card_bundle["claims"],
+                source_registry=service._source_registry,
+                signer=identity,
+                feed_id=feed_id,
+                actor_id="curator:isolated-smoke",
+                generated_at="2026-07-15T00:03:00.000Z",
+            )
+            initialized = check(
+                "peer_sync_init",
+                lambda: service.sync_init(
+                    {"feed_id": feed_id, "feed_type": "bundle"},
+                    "smoke.sync.init.v1",
+                ),
+            )
+            if initialized.get("ok") is True:
+                appended = check(
+                    "peer_sync_append",
+                    lambda: service.sync_append(
+                        {"feed_id": feed_id, "event": event},
+                        "smoke.sync.append.v1",
+                    ),
+                )
+                retry = check(
+                    "peer_sync_append_retry",
+                    lambda: service.sync_append(
+                        {"feed_id": feed_id, "event": event},
+                        "smoke.sync.append.v1",
+                    ),
+                )
+                if (
+                    appended.get("receipt") != retry.get("receipt")
+                    or retry.get("idempotent") is not True
+                ):
+                    checks["peer_sync_append_retry"] = {
+                        "ok": False,
+                        "status": "receipt_replay_mismatch",
+                    }
+                check(
+                    "peer_sync_inspect",
+                    lambda: service.sync_inspect({"feed_id": feed_id}),
+                )
+                check(
+                    "peer_sync_verify",
+                    lambda: service.sync_verify({"feed_id": feed_id}),
+                )
 
     ok = bool(checks) and all(item["ok"] for item in checks.values())
     return {

@@ -226,17 +226,34 @@ passed validation; it does not mean bytes, claims, or authority were adopted.
 
 ```sh
 hapa-language sync status
-hapa-language sync pull --json '{"card_ids":["C01"]}' --dry-run
-hapa-language sync push --dry-run
+hapa-language sync doctor
+hapa-language sync init --json '{"feed_id":"bundle:c01:origin","feed_type":"bundle"}' --idempotency-key sync-init-c01
+hapa-language sync inspect --json '{"feed_id":"bundle:c01:origin"}'
+hapa-language sync verify --json '{"feed_id":"bundle:c01:origin"}'
+hapa-language sync pull --input sparse-selection.json --idempotency-key sync-pull-c01
+hapa-language sync push --json '{"event_id":"urn:hapa:language:event:…"}' --idempotency-key sync-push-event
 ```
 
-Dry-runs are `no_replication` and return only direction/selection counts, never
-the supplied selection payload. Until push/pull orchestration is wired through
-the shared service, actual actions fail with `capability_unavailable`. Status
-can still return `ok: true` with `available: false`: that is a successful query
-about an unavailable adapter, not a successful sync. Only a Hypercore block
-receipt may support `acknowledged: true`; local SQLite intent remains
-`local-unacknowledged`.
+The parity action set is `status`, `doctor`, `init`, `catalog`, `select`,
+`append`, `verify`, `inspect`, `push`, and `pull`. Every action uses the same
+service method and result/error shape as the protected API. `init`, `select`,
+`append`, `push`, and `pull` require `--idempotency-key`; those actions also
+accept `--dry-run`, which invokes shared-core validation and returns
+`no_feed_replica_or_custody_mutation` without echoing the supplied payload.
+
+`status` may return `ok: true` with `available: false`: that is a successful
+query about an unavailable adapter, not a successful sync. `append` returns a
+real, re-verified Hypercore receipt but does not update SQLite publication
+custody. `push` accepts only an already stored, signed public event with a
+pending intent and reports `acknowledged: true` only after SQLite accepts the
+exact receipt. `select` and `pull` are literal-loopback sparse transfer actions
+and leave origin publication unchanged. Catalog selection does not grant peer
+trust or publish a catalog.
+
+The source checkout has the tested sidecar and locked Node dependencies. The
+current Python wheel does not package sibling `sidecar/`, so installed-wheel
+doctor may truthfully report `unavailable`. API/CLI support does not imply
+browser UI support; no browser peer-sync controls ship in 0.1.
 
 ## Backup and recovery
 
@@ -274,9 +291,12 @@ hapa-language serve
 ```
 
 `init` opens/migrates both ledgers and verifies readiness. `doctor` treats peer
-sync as optional for local operation while reporting its exact state. `smoke`
-runs reads, idempotent learning transitions, private practice, JSON-LD dry-run,
-and chain verification in an isolated temporary state root.
+sync as optional for local operation while embedding its sanitized dependency
+doctor. `smoke` runs reads, idempotent learning transitions, private practice,
+JSON-LD dry-run, and chain verification in an isolated temporary state root. If
+the pinned peer runtime is available, that same temporary root also exercises
+feed init, signed append, idempotent receipt replay, inspect, and verify without
+ambient state or network.
 
 `serve` and `bootstrap` both launch the loopback UI/API and emit their single
 startup JSON object before blocking. That object contains short-lived,

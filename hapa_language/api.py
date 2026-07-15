@@ -388,6 +388,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.export_jsonld())
         elif path in {"/v1/sync/status", "/v1/sync"}:
             self._write_json(200, self.app_server.service.sync_status())
+        elif path == "/v1/sync/doctor":
+            self._write_json(200, self.app_server.service.sync_doctor())
         elif path in {"/v1/backup/status", "/v1/backup"}:
             self._write_json(200, self.app_server.service.backup_status())
         else:
@@ -417,6 +419,31 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._authorize(method="POST", host=host, origin=origin)
             command = self._read_json(length)
             service = self.app_server.service
+            sync_actions = {
+                "/v1/sync/init": ("init", True),
+                "/v1/sync/catalog": ("catalog", False),
+                "/v1/sync/select": ("select", True),
+                "/v1/sync/append": ("append", True),
+                "/v1/sync/verify": ("verify", False),
+                "/v1/sync/inspect": ("inspect", False),
+                "/v1/sync/push": ("push", True),
+                "/v1/sync/pull": ("pull", True),
+            }
+            sync_action = sync_actions.get(path)
+            if sync_action is not None:
+                name, mutation = sync_action
+                method = getattr(service, "sync_%s" % name)
+                if mutation:
+                    key = (
+                        "api.sync.%s.dry-run" % name
+                        if command.get("dry_run") is True
+                        else self._idempotency_key()
+                    )
+                    result = method(command, key)
+                else:
+                    result = method(command)
+                self._write_json(200, result)
+                return
             if path in {
                 "/v1/interchange/import/verify",
                 "/v1/import/jsonld/verify",

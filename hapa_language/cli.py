@@ -189,10 +189,13 @@ def _parser() -> argparse.ArgumentParser:
     sync = commands.add_parser("sync", help="inspect or request selective peer sync")
     sync_actions = sync.add_subparsers(dest="sync_action", required=True)
     sync_actions.add_parser("status")
-    for name in ("push", "pull"):
+    sync_actions.add_parser("doctor")
+    for name in ("init", "select", "append", "push", "pull"):
+        action = sync_actions.add_parser(name)
+        _mutation_arguments(action)
+    for name in ("catalog", "verify", "inspect"):
         action = sync_actions.add_parser(name)
         _payload_arguments(action)
-        action.add_argument("--dry-run", action="store_true")
 
     backup = commands.add_parser("backup", help="create or verify recovery bundles")
     backup_actions = backup.add_subparsers(dest="backup_action", required=True)
@@ -530,10 +533,12 @@ def _doctor(service: Any) -> Dict[str, Any]:
         "status": event_check.get("status"),
     }
     sync = _sync_status(service)
+    sync_doctor = service.sync_doctor()
     checks["peer_sync"] = {
         "ok": sync.get("available") is True,
         "status": sync.get("status", "unavailable"),
         "required_for_local_use": False,
+        "doctor": sync_doctor,
     }
     backup = service.backup_status()
     checks["backup"] = {
@@ -719,31 +724,23 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "sync":
         if args.sync_action == "status":
             return _sync_status(service)
+        if args.sync_action == "doctor":
+            return service.sync_doctor()
         supplied = _payload(args, stdin)
-        if args.dry_run:
-            selections = supplied.get("selections", supplied.get("card_ids", []))
-            return {
-                "ok": True,
-                "dry_run": True,
-                "status": "validated_not_applied",
-                "action": "sync.%s" % args.sync_action,
-                "truth_state": "no_replication",
-                "plan": {
-                    "direction": args.sync_action,
-                    "selection_count": len(selections) if isinstance(selections, list) else 0,
-                    "adapter_required": True,
-                },
-                "adapter": _sync_status(service),
-            }
-        optional = getattr(service, "sync_%s" % args.sync_action, None)
-        if callable(optional):
-            return optional(supplied)
-        status = _sync_status(service)
-        return _unavailable(
-            "peer sync",
-            "sync.%s" % args.sync_action,
-            str(status.get("reason", "service adapter is not wired")),
-        )
+        method = getattr(service, "sync_%s" % args.sync_action)
+        if args.sync_action in {"init", "select", "append", "push", "pull"}:
+            dry_run = bool(getattr(args, "dry_run", False))
+            if dry_run:
+                supplied = dict(supplied)
+                supplied["dry_run"] = True
+            key = _validate_idempotency_key(
+                getattr(args, "idempotency_key", None), required=not dry_run
+            )
+            return method(
+                supplied,
+                key or ("cli.sync.%s.dry-run" % args.sync_action),
+            )
+        return method(supplied)
     if command == "backup":
         if args.backup_action == "status":
             return service.backup_status()

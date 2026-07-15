@@ -517,23 +517,54 @@ class CliTests(unittest.TestCase):
         self.assertEqual(restore["status"], "verified_not_restored")
         self.assertEqual(restore["truth_state"], "live_databases_unchanged")
 
-    def test_sync_status_dry_run_and_unavailable_action_are_truthful(self):
+    def test_sync_status_actions_dry_run_and_idempotency_are_truthful(self):
         code, status, _, _ = self.invoke("sync", "status")
         self.assertEqual(code, 0)
-        self.assertFalse(status["available"])
         self.assertFalse(status["acknowledged"])
+        code, doctor, _, _ = self.invoke("sync", "doctor")
+        self.assertEqual(code, 0)
+        self.assertEqual(status["available"], doctor["available"])
         code, planned, _, _ = self.invoke(
-            "sync", "pull", "--json", '{"card_ids":["HAPA_SYNC_CANARY"]}', "--dry-run"
+            "sync",
+            "pull",
+            "--json",
+            '{"host":"127.0.0.1","port":8899,"selections":[{"feed_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blocks":[1]}]}',
+            "--dry-run",
         )
         self.assertEqual(code, 0)
-        self.assertEqual(planned["truth_state"], "no_replication")
-        self.assertNotIn("HAPA_SYNC_CANARY", json.dumps(planned))
-        self.assertNotIn("command", planned)
-        code, unavailable, stdout, stderr = self.invoke("sync", "push")
-        self.assertEqual(code, 1)
-        self.assertFalse(stdout)
-        self.assertTrue(stderr)
-        self.assertEqual(unavailable["error"]["code"], "capability_unavailable")
+        self.assertEqual(
+            planned["truth_state"], "no_feed_replica_or_custody_mutation"
+        )
+        self.assertFalse((self.state_root / "hypercore" / "replicas").exists())
+
+        if status["available"]:
+            command = '{"feed_id":"bundle:cli-runtime","feed_type":"bundle"}'
+            code, initialized, _, _ = self.invoke(
+                "sync", "init", "--json", command, "--idempotency-key", "sync-init-1"
+            )
+            self.assertEqual(code, 0)
+            code, replay, _, _ = self.invoke(
+                "sync", "init", "--json", command, "--idempotency-key", "sync-init-1"
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(initialized["feed_key"], replay["feed_key"])
+            self.assertTrue(replay["idempotent"])
+            code, conflict, _, _ = self.invoke(
+                "sync",
+                "init",
+                "--json",
+                '{"feed_id":"bundle:cli-other","feed_type":"bundle"}',
+                "--idempotency-key",
+                "sync-init-1",
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(conflict["error"]["code"], "idempotency_conflict")
+            for action in ("inspect", "verify"):
+                code, result, _, _ = self.invoke(
+                    "sync", action, "--json", '{"feed_id":"bundle:cli-runtime"}'
+                )
+                self.assertEqual(code, 0)
+                self.assertTrue(result["ok"])
 
     def test_doctor_init_and_smoke_are_structured(self):
         for command in (("init",), ("doctor",), ("smoke",)):
@@ -541,11 +572,15 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue(result["ok"])
         _, doctor, _, _ = self.invoke("doctor")
-        self.assertEqual(doctor["checks"]["peer_sync"]["status"], "unavailable")
+        self.assertIn(
+            doctor["checks"]["peer_sync"]["status"],
+            {"available", "degraded", "unavailable"},
+        )
         self.assertFalse(doctor["checks"]["peer_sync"]["required_for_local_use"])
         _, smoke, _, _ = self.invoke("smoke")
         self.assertTrue(smoke["isolated_state"])
         self.assertTrue(smoke["checks"]["lesson_idempotency"]["ok"])
+        self.assertTrue(smoke["checks"]["peer_sync_doctor"]["ok"])
 
     def test_serve_and_bootstrap_emit_authority_before_the_loop(self):
         class FakeServer:

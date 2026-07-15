@@ -51,6 +51,7 @@ from .domain.learning import (
 from .events import GENESIS_DIGEST, create_event, sha256_hex, utc_now
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
 from .storage import Storage, StorageError, scan_public_payload
+from .sync_runtime import AUTO_ADAPTER, PeerSyncRuntime, SyncRuntimeError
 
 
 PUBLIC_HEALTH: Mapping[str, Any] = {
@@ -90,7 +91,16 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/events/verify", "protected", False, "available"),
     ("GET", "/v1/interchange/export", "protected", False, "available"),
     ("POST", "/v1/interchange/import/verify", "protected", False, "available"),
-    ("GET", "/v1/sync/status", "protected", False, "unavailable"),
+    ("GET", "/v1/sync/status", "protected", False, "available"),
+    ("GET", "/v1/sync/doctor", "protected", False, "available"),
+    ("POST", "/v1/sync/init", "protected", True, "runtime"),
+    ("POST", "/v1/sync/catalog", "protected", False, "runtime"),
+    ("POST", "/v1/sync/select", "protected", True, "runtime"),
+    ("POST", "/v1/sync/append", "protected", True, "runtime"),
+    ("POST", "/v1/sync/verify", "protected", False, "runtime"),
+    ("POST", "/v1/sync/inspect", "protected", False, "runtime"),
+    ("POST", "/v1/sync/push", "protected", True, "runtime"),
+    ("POST", "/v1/sync/pull", "protected", True, "runtime"),
     ("GET", "/v1/backup/status", "protected", False, "available"),
     ("POST", "/v1/backup/create", "protected", True, "available"),
     ("POST", "/v1/backup/verify", "protected", False, "available"),
@@ -152,6 +162,7 @@ class HapaLanguageService:
         data_root: Optional[Union[str, Path]] = None,
         state_root: Optional[Union[str, Path]] = None,
         storage: Optional[Storage] = None,
+        sync_runtime: Any = AUTO_ADAPTER,
     ) -> None:
         self.data_root = Path(data_root or (project_root() / "data")).expanduser().resolve()
         if not self.data_root.is_dir() or self.data_root.is_symlink():
@@ -169,6 +180,16 @@ class HapaLanguageService:
             self.storage = storage
         self.state_root = self.storage.state_root
         self.backup_manager = BackupManager(self.storage)
+        if sync_runtime is AUTO_ADAPTER:
+            self.sync_runtime = PeerSyncRuntime(
+                self.state_root, storage=self.storage
+            )
+        elif sync_runtime is None:
+            self.sync_runtime = PeerSyncRuntime(
+                self.state_root, storage=self.storage, adapter=None
+            )
+        else:
+            self.sync_runtime = sync_runtime
 
         self._index: Dict[str, Any] = {}
         self._cards: Dict[str, Dict[str, Any]] = {}
@@ -335,6 +356,7 @@ class HapaLanguageService:
 
     def status(self) -> Dict[str, Any]:
         readiness = self.readiness()
+        replication = self.sync_status()
         return {
             "ok": readiness["ok"],
             "node_id": NODE_ID,
@@ -350,11 +372,14 @@ class HapaLanguageService:
                 "private_learner_history": "local_non_exportable_ledger",
                 "public_history": "local-unacknowledged_until_hypercore_receipt",
             },
-            "replication": {"status": "unavailable", "acknowledged": False},
+            "replication": replication,
         }
 
     def capabilities(self) -> Dict[str, Any]:
         backup = self.backup_status()
+        sync = self.sync_status()
+        runtime_status = sync.get("runtime_status", sync.get("status", "unavailable"))
+        sync_action_status = "available" if sync.get("available") is True else runtime_status
         backup_capability = {
             "auth": "protected",
             "available": backup["available"],
@@ -379,8 +404,30 @@ class HapaLanguageService:
                 "learning": {"auth": "protected", "status": "available_local_private"},
                 "contributions": {"auth": "protected", "status": "available_proposal_only"},
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
-                "publication": {"auth": "protected", "status": "unavailable"},
-                "peer_sync": {"auth": "protected", "status": "unavailable"},
+                "publication": {
+                    "auth": "protected",
+                    "available": sync.get("available") is True,
+                    "status": (
+                        "available_pending_intent_only"
+                        if sync.get("available") is True
+                        else sync_action_status
+                    ),
+                    "acknowledged": sync.get("acknowledged") is True,
+                    "custody": "hypercore_receipt_then_sqlite_acknowledgement",
+                },
+                "peer_sync": {
+                    "auth": "protected",
+                    "available": sync.get("available") is True,
+                    "status": sync_action_status,
+                    "transport": "literal_loopback_hypercore_noise",
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "unavailable",
+                    },
+                    "browser_reason": "peer_sync_controls_not_implemented",
+                    "packaging_boundary": "source_checkout_sidecar_not_in_python_wheel",
+                },
                 "backup": backup_capability,
             },
             "routes": self.routes()["routes"],
@@ -388,6 +435,12 @@ class HapaLanguageService:
 
     def routes(self) -> Dict[str, Any]:
         backup_available = self.backup_status().get("available") is True
+        sync = self.sync_status()
+        sync_action_status = (
+            "available"
+            if sync.get("available") is True
+            else sync.get("runtime_status", sync.get("status", "unavailable"))
+        )
         return {
             "ok": True,
             "schema_version": "hapa.language.route-inventory.v1",
@@ -400,6 +453,9 @@ class HapaLanguageService:
                     "status": (
                         "unavailable"
                         if path.startswith("/v1/backup/") and not backup_available
+                        else sync_action_status
+                        if path.startswith("/v1/sync/")
+                        and path not in {"/v1/sync/status", "/v1/sync/doctor"}
                         else status
                     ),
                 }
@@ -1722,16 +1778,128 @@ class HapaLanguageService:
             "truth_state": "no_mutation",
         }
 
+    def _sync_call(
+        self, action: str, command: Optional[Mapping[str, Any]] = None
+    ) -> Dict[str, Any]:
+        try:
+            return self.sync_runtime.dispatch(action, command or {})
+        except SyncRuntimeError as exc:
+            raise ServiceError(exc.code, exc.message, exc.status) from exc
+        except ServiceError:
+            raise
+        except Exception as exc:
+            raise ServiceError(
+                "peer_sync_failed", "peer sync operation failed", 503
+            ) from exc
+
     @staticmethod
-    def sync_status() -> Dict[str, Any]:
-        return {
-            "ok": True,
-            "available": False,
-            "status": "unavailable",
-            "state": "local-unacknowledged",
-            "reason": "hypercore_adapter_unavailable",
-            "acknowledged": False,
-        }
+    def _sync_request(
+        command: Mapping[str, Any], *, allow_dry_run: bool
+    ) -> Tuple[Dict[str, Any], bool]:
+        if not isinstance(command, Mapping):
+            raise ServiceError("invalid_request", "sync command must be an object", 400)
+        request = copy.deepcopy(dict(command))
+        dry_run = request.pop("dry_run", False)
+        if not isinstance(dry_run, bool):
+            raise ServiceError("invalid_request", "dry_run must be a boolean", 400)
+        if dry_run and not allow_dry_run:
+            raise ServiceError(
+                "invalid_request", "dry_run is unsupported for this sync action", 400
+            )
+        return request, dry_run
+
+    def _sync_mutation(
+        self, action: str, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        request, dry_run = self._sync_request(command, allow_dry_run=True)
+        if action == "init":
+            request.setdefault("metadata", {})
+        if action in {"select", "pull"}:
+            request.setdefault("max_blocks", None)
+        if dry_run:
+            try:
+                return self.sync_runtime.plan(action, request)
+            except SyncRuntimeError as exc:
+                raise ServiceError(exc.code, exc.message, exc.status) from exc
+            except Exception as exc:
+                raise ServiceError(
+                    "peer_sync_failed", "peer sync operation failed", 503
+                ) from exc
+        key = self._validated_idempotency_key(idempotency_key)
+        operation = "sync.%s" % action
+        object_id = "sync-operation:" + str(
+            uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (operation, key))
+        )
+        with self._mutation_lock:
+            replay = self._replay(operation, key, request)
+            if replay is not None:
+                state = replay.get("state")
+                if not isinstance(state, Mapping) or not isinstance(
+                    state.get("result"), Mapping
+                ):
+                    raise ServiceError(
+                        "sync_receipt_unavailable",
+                        "stored sync operation receipt is unavailable",
+                        503,
+                    )
+                result = copy.deepcopy(dict(state["result"]))
+                result["idempotent"] = True
+                return result
+            result = self._sync_call(action, request)
+            self._mutate(
+                operation,
+                key,
+                object_id,
+                "sync_operation_receipt",
+                {"result": copy.deepcopy(result)},
+                actor_id="local-operator",
+                idempotency_payload=request,
+            )
+            return result
+
+    def sync_status(self, event_id: Optional[str] = None) -> Dict[str, Any]:
+        command = {} if event_id is None else {"event_id": event_id}
+        return self._sync_call("status", command)
+
+    def sync_doctor(self) -> Dict[str, Any]:
+        return self._sync_call("doctor")
+
+    def sync_init(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        return self._sync_mutation("init", command, idempotency_key)
+
+    def sync_catalog(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        request, _dry_run = self._sync_request(command, allow_dry_run=False)
+        return self._sync_call("catalog", request)
+
+    def sync_select(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        return self._sync_mutation("select", command, idempotency_key)
+
+    def sync_append(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        return self._sync_mutation("append", command, idempotency_key)
+
+    def sync_verify(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        request, _dry_run = self._sync_request(command, allow_dry_run=False)
+        return self._sync_call("verify", request)
+
+    def sync_inspect(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        request, _dry_run = self._sync_request(command, allow_dry_run=False)
+        return self._sync_call("inspect", request)
+
+    def sync_push(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        return self._sync_mutation("push", command, idempotency_key)
+
+    def sync_pull(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        return self._sync_mutation("pull", command, idempotency_key)
 
     def backup_status(self) -> Dict[str, Any]:
         root = self.backup_manager.backup_root

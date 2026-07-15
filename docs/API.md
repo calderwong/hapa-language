@@ -68,7 +68,16 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/events/verify` | bearer or session | no | available |
 | GET | `/v1/interchange/export` | bearer or session | no | available |
 | POST | `/v1/interchange/import/verify` | bearer or session + CSRF | no (`dry_run: true`) | available |
-| GET | `/v1/sync/status` | bearer or session | no | unavailable until Hypercore adapter |
+| GET | `/v1/sync/status` | bearer or session | no | diagnostic; dynamic runtime/custody truth |
+| GET | `/v1/sync/doctor` | bearer or session | no | diagnostic; dynamic dependency truth |
+| POST | `/v1/sync/init` | bearer or session + CSRF | yes | dynamic; origin declaration |
+| POST | `/v1/sync/catalog` | bearer or session + CSRF | no | filter selection metadata only |
+| POST | `/v1/sync/select` | bearer or session + CSRF | yes | dynamic; loopback sparse transfer |
+| POST | `/v1/sync/append` | bearer or session + CSRF | yes | verified feed receipt; no SQLite ack |
+| POST | `/v1/sync/verify` | bearer or session + CSRF | no | verify local feed blocks |
+| POST | `/v1/sync/inspect` | bearer or session + CSRF | no | inspect authenticated local blocks |
+| POST | `/v1/sync/push` | bearer or session + CSRF | yes | existing pending intent only |
+| POST | `/v1/sync/pull` | bearer or session + CSRF | yes | transfer receipt is not publication ack |
 | GET | `/v1/backup/status` | bearer or session | no | available |
 | POST | `/v1/backup/create` | bearer or session + CSRF | yes | available; explicit plaintext/private-data acknowledgement |
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
@@ -127,10 +136,29 @@ saved private projection plus a resume cursor. A step may include the bounded
 nine stages and schedules delayed review without claiming mastery.
 
 JSON-LD export is a read-only projection. Import currently supports verification
-only and requires `dry_run: true`; it never mutates storage. Sync reports
-`local-unacknowledged` and cannot report acknowledgement without a Hypercore
-receipt. The backup adapter is available through the same service used by the
-CLI. Creation requires `acknowledge_private_plaintext: true` and an
+only and requires `dry_run: true`; it never mutates storage. Sync runtime truth
+comes from the pinned Node/Hypercore doctor, not script presence alone. Origin
+`push` loads an exact signed public event and existing pending intent from
+SQLite, verifies the returned append block, and only then records the immutable
+acknowledgement. `append` does not record that SQLite acknowledgement, and
+`select`/`pull` transfer receipts never count as origin publication. The 0.1
+network boundary permits only literal loopback peers.
+
+Mutating sync routes use a persisted idempotency-key/request-digest rule:
+same-key/different-command is `409`, while retry preserves the feed key and
+receipt. `dry_run: true` on init/select/append/push/pull performs shared-core
+validation without feed, replica, or custody mutation. API and JSON CLI are
+wired, while the browser has no peer-sync controls. Capability output reports
+that browser UI limitation separately. Catalog filtering is implemented, but
+catalog publication remains unavailable pending typed signing/outbox/receipt
+orchestration.
+
+The source checkout contains the tested sidecar and locked Node dependencies.
+The current Python wheel config does not package the sibling `sidecar/` tree,
+so an installed wheel may truthfully report peer sync `unavailable`.
+
+The backup adapter is available through the same service used by the CLI.
+Creation requires `acknowledge_private_plaintext: true` and an
 `Idempotency-Key`; replaying the same command returns the original path and an
 idempotent receipt. Verify and restore-dry-run return the same verification
 shape in both adapters. A live HTTP process never replaces its own databases:
