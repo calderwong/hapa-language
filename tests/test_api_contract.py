@@ -53,6 +53,29 @@ class ApiContractTests(unittest.TestCase):
         card = self.request("GET", "/v1/cards/C01")[1]
         self.assertNotIn("accepted_for_teaching", card["card"]["validation_facets"])
 
+    def test_voice_capability_is_ui_only_and_runtime_truth_remains_unknown(self):
+        status, payload = self.request("GET", "/capabilities")
+        self.assertEqual(status, 200)
+        voice = payload["capabilities"]["voice_pronunciation"]
+        self.assertTrue(voice["available"])
+        self.assertEqual(voice["host"]["microphone_policy"], "available_same_origin")
+        self.assertEqual(
+            voice["browser_runtime"],
+            {
+                "media_recorder": "unknown_until_runtime",
+                "microphone_permission": "unknown_until_runtime",
+            },
+        )
+        self.assertEqual(voice["consent"], "explicit_per_attempt")
+        self.assertEqual(voice["raw_audio"]["custody"], "browser_page_memory_only")
+        self.assertEqual(voice["raw_audio"]["upload"], "unavailable")
+        self.assertEqual(voice["raw_audio"]["storage"], "unavailable")
+        self.assertEqual(voice["processing"]["cloud"], "none")
+        self.assertEqual(voice["capture_api_route"], "none")
+        self.assertFalse(
+            any(item["path"].startswith("/v1/voice") for item in payload["routes"])
+        )
+
     def test_lesson_practice_progress_and_receipts_are_idempotent(self):
         command = {"card_id": "C01", "learner_id": "learner:local"}
         missing = self.request("POST", "/v1/lessons/start", command)

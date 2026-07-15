@@ -50,6 +50,23 @@
     { key: "with_support", label: "With support", copy: "Possible with the Card in view", value: 0.5 },
     { key: "independent", label: "Independent", copy: "Possible in this attempt without prompts", value: 1 }
   ]);
+  const VOICE_MAX_MS = 30000;
+  const VOICE_STRENGTH_OPTIONS = Object.freeze([
+    { value: 0.25, label: "One self-observation", copy: "A single internal impression or attempt" },
+    { value: 0.5, label: "Repeated or replayed", copy: "Compared across attempts or listened back once" }
+  ]);
+  const VOICE_DEGRADED_CODES = Object.freeze({
+    offline: "offline",
+    insecure: "insecure_context",
+    unsupported: "unsupported",
+    host: "host_capability_unavailable",
+    policy: "permission_policy_blocked",
+    playback: "playback_policy_blocked",
+    permission: "permission_denied",
+    device: "no_device",
+    busy: "device_unavailable",
+    error: "capture_error"
+  });
   const RELATION_VOCABULARY = Object.freeze([
     { key: "overlap", label: "Overlap", terms: ["overlap"] },
     { key: "broader", label: "Broader", terms: ["broader", "superordinate"] },
@@ -81,6 +98,7 @@
     visibleCards: [],
     selectedIndex: -1,
     capabilityPaths: new Set(),
+    voiceCapability: null,
     authorized: false,
     profile: null,
     onboardingStep: 0,
@@ -105,6 +123,7 @@
     contributionAttempt: null
   };
   const idempotencyKeys = new WeakMap();
+  let voiceRuntime = blankVoiceRuntime(null);
   const byId = (id) => document.getElementById(id);
   const all = (selector, root) => Array.from((root || document).querySelectorAll(selector));
 
@@ -179,6 +198,7 @@
 
   function activateView(name, focusMain) {
     const next = VIEWS.has(name) ? name : "today";
+    if (next !== "practice" && voiceRuntime.lessonId) disposeVoiceMedia("view_exit", true);
     all("[data-view]").forEach((view) => {
       const active = view.dataset.view === next;
       view.hidden = !active;
@@ -1536,8 +1556,18 @@
       interpretation: "",
       production: "",
       teachBack: "",
-      ratings: { recognition: null, production: null, interpretation: null, confidence: null },
+      ratings: {
+        recognition: null,
+        production: null,
+        interpretation: null,
+        confidence: null,
+        pronunciation: null,
+        pronunciationConfidence: null
+      },
       productionMode: null,
+      pronunciationMode: null,
+      pronunciationStrength: null,
+      pronunciationReceipt: null,
       teachBackMode: null,
       contributionChoice: null
     };
@@ -1608,10 +1638,16 @@
 
   function updateLessonEvidenceReadouts() {
     const answers = state.lesson ? state.lesson.answers : blankLessonAnswers();
-    ["recognition", "production", "interpretation", "confidence"].forEach((dimension) => {
+    ["recognition", "production", "interpretation", "confidence", "pronunciation"].forEach((dimension) => {
       const node = byId("lesson-evidence-" + dimension);
-      node.textContent = lessonRatingLabel(answers.ratings[dimension]);
-      node.classList.toggle("is-recorded", Boolean(answers.ratings[dimension]));
+      if (!node) return;
+      let ratingKey = answers.ratings[dimension];
+      if (dimension === "pronunciation" && !ratingKey && answers.pronunciationReceipt && answers.pronunciationReceipt.observed) {
+        const value = Number(answers.pronunciationReceipt.value);
+        ratingKey = value <= 0.25 ? "not_yet" : value < 0.75 ? "with_support" : "independent";
+      }
+      node.textContent = lessonRatingLabel(ratingKey);
+      node.classList.toggle("is-recorded", Boolean(ratingKey));
     });
   }
 
@@ -1722,6 +1758,597 @@
     return label;
   }
 
+  function blankVoiceRuntime(lessonId) {
+    return {
+      lessonId,
+      state: "idle",
+      code: "not_requested",
+      consent: false,
+      recorder: null,
+      stream: null,
+      chunks: [],
+      blob: null,
+      objectUrl: null,
+      startedAt: 0,
+      elapsedMs: 0,
+      timerId: null,
+      discardOnStop: false,
+      captureCompleted: false,
+      replayed: false,
+      stopReason: null
+    };
+  }
+
+  function clearVoiceTimer(runtime) {
+    const target = runtime || voiceRuntime;
+    if (target.timerId != null) window.clearInterval(target.timerId);
+    target.timerId = null;
+  }
+
+  function stopVoiceTracks(stream) {
+    if (!stream || typeof stream.getTracks !== "function") return;
+    stream.getTracks().forEach((track) => {
+      try { track.stop(); } catch (_error) { /* a stopped local track is already safe */ }
+    });
+  }
+
+  function ensureVoiceRuntime(lesson) {
+    const lessonId = lesson && lesson.server && lesson.server.lesson_id || null;
+    if (voiceRuntime.lessonId !== lessonId) {
+      if (voiceRuntime.lessonId) disposeVoiceMedia("lesson_changed", true);
+      voiceRuntime = blankVoiceRuntime(lessonId);
+    }
+    return voiceRuntime;
+  }
+
+  function staticMediaPolicyAllowsBlob() {
+    const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    if (!meta) return null;
+    const directives = new Map();
+    String(meta.content || "").split(";").map((part) => part.trim()).filter(Boolean).forEach((part) => {
+      const tokens = part.split(/\s+/);
+      directives.set(tokens.shift(), tokens);
+    });
+    const sources = directives.get("media-src") || directives.get("default-src") || [];
+    return sources.includes("blob:") || sources.includes("*");
+  }
+
+  function microphonePolicyState() {
+    const policy = document.permissionsPolicy || document.featurePolicy;
+    if (!policy || typeof policy.allowsFeature !== "function") return null;
+    try { return policy.allowsFeature("microphone"); }
+    catch (_error) { return null; }
+  }
+
+  function hostVoiceCapabilityState() {
+    const capability = state.voiceCapability;
+    const host = capability && capability.host || {};
+    const rawAudio = capability && capability.raw_audio || {};
+    const processing = capability && capability.processing || {};
+    const available = Boolean(
+      state.authorized && capability && capability.available === true &&
+      capability.status === "available_browser_ui_only" && capability.surface === "browser_ui_only" &&
+      host.microphone_policy === "available_same_origin" && host.session_blob_playback === "available" &&
+      capability.consent === "explicit_per_attempt" && capability.capture_api_route === "none" &&
+      rawAudio.custody === "browser_page_memory_only" && rawAudio.upload === "unavailable" && rawAudio.storage === "unavailable" &&
+      processing.cloud === "none" && processing.transcription === "none" && processing.speech_scoring === "none"
+    );
+    return {
+      available,
+      label: available ? "UI-only · same-origin request and session playback advertised" : "Host voice boundary unavailable"
+    };
+  }
+
+  function voiceEnvironment() {
+    const secure = window.isSecureContext === true;
+    const media = Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
+    const recorder = typeof window.MediaRecorder === "function";
+    const hostCapability = hostVoiceCapabilityState();
+    const microphonePolicy = microphonePolicyState();
+    const playbackPolicy = staticMediaPolicyAllowsBlob();
+    let browserPermission = "permission unknown until Start";
+    if (voiceRuntime.state === "requesting") browserPermission = "permission decision pending";
+    else if (["recording", "stopping", "ready"].includes(voiceRuntime.state)) browserPermission = "permission granted for this attempt";
+    else if (voiceRuntime.code === VOICE_DEGRADED_CODES.permission) browserPermission = "permission denied for this attempt";
+    let code = "ready";
+    if (!navigator.onLine) code = VOICE_DEGRADED_CODES.offline;
+    else if (!hostCapability.available) code = VOICE_DEGRADED_CODES.host;
+    else if (!secure) code = VOICE_DEGRADED_CODES.insecure;
+    else if (!media || !recorder) code = VOICE_DEGRADED_CODES.unsupported;
+    else if (microphonePolicy === false) code = VOICE_DEGRADED_CODES.policy;
+    else if (playbackPolicy !== true) code = VOICE_DEGRADED_CODES.playback;
+    return {
+      code,
+      browser: secure && media && recorder ? "MediaRecorder available · " + browserPermission : !secure ? "Secure context required" : "MediaRecorder unavailable",
+      hostCapability: hostCapability.label,
+      microphonePolicy: microphonePolicy === true ? "Browser feature policy permits a request" : microphonePolicy === false ? "Browser feature policy blocks microphone access" : "Browser feature policy cannot be confirmed",
+      playbackPolicy: playbackPolicy === true ? "Session blob playback permitted" : playbackPolicy === false ? "Session blob playback blocked" : "Playback policy cannot be confirmed",
+      service: state.authorized && state.capabilityPaths.has(ROUTES.practice) ? "Coded row route advertised · no audio API" : "Coded practice route unavailable"
+    };
+  }
+
+  function voiceEnvironmentMessage(code) {
+    const messages = {
+      ready: "Host policy and browser APIs are ready for one explicitly consented attempt. Device permission remains unknown until Start; capture is UI-only.",
+      offline: "Offline: microphone capture is paused. Spoken-without-transcript and text/sign paths remain available; the coded checkpoint waits for the local service.",
+      host_capability_unavailable: "The protected service does not advertise the complete UI-only voice boundary. Capture stays disabled without inventing host support.",
+      insecure_context: "This browser requires a secure or loopback context before it can request a microphone. No permission was requested.",
+      unsupported: "This browser does not expose both getUserMedia and MediaRecorder. Use the no-transcript or text/sign path.",
+      permission_policy_blocked: "The browser feature policy currently blocks microphone access. MediaRecorder support does not override that document boundary.",
+      playback_policy_blocked: "The current static media policy does not permit session blob playback. Capture stays disabled before any bytes are created.",
+      permission_denied: "Microphone permission was denied for this attempt. Nothing was recorded; consent reset for any retry.",
+      no_device: "No microphone device is available. Nothing was recorded; use a complete no-transcript or text/sign path.",
+      device_unavailable: "The microphone is busy or unreadable. Nothing was retained; you may retry with fresh consent.",
+      capture_error: "The browser could not complete this local recording. Nothing was retained or submitted."
+    };
+    return messages[code] || "No microphone request has been made. Choose a complete path below.";
+  }
+
+  function voiceErrorCode(error) {
+    const name = error && error.name || "";
+    if (name === "NotAllowedError" || name === "SecurityError") return microphonePolicyState() === false ? VOICE_DEGRADED_CODES.policy : VOICE_DEGRADED_CODES.permission;
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") return VOICE_DEGRADED_CODES.device;
+    if (name === "NotReadableError" || name === "TrackStartError") return VOICE_DEGRADED_CODES.busy;
+    return VOICE_DEGRADED_CODES.error;
+  }
+
+  function preferredVoiceMimeType() {
+    if (typeof window.MediaRecorder !== "function" || typeof window.MediaRecorder.isTypeSupported !== "function") return "";
+    return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => window.MediaRecorder.isTypeSupported(type)) || "";
+  }
+
+  function formatVoiceTimer(milliseconds) {
+    const total = Math.max(0, Math.min(VOICE_MAX_MS, Math.floor(Number(milliseconds || 0))));
+    const seconds = Math.floor(total / 1000);
+    return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+  }
+
+  function clearPronunciationAttemptState(clearReceipt) {
+    if (!state.lesson || state.lesson.server.lesson_id !== voiceRuntime.lessonId) return;
+    const answers = state.lesson.answers;
+    answers.pronunciationMode = null;
+    answers.pronunciationStrength = null;
+    answers.ratings.pronunciation = null;
+    answers.ratings.pronunciationConfidence = null;
+    if (clearReceipt) answers.pronunciationReceipt = null;
+    all("[data-voice-evidence-group] input", byId("lesson-stage-content")).forEach((input) => { input.checked = false; });
+    updateLessonEvidenceReadouts();
+  }
+
+  function disposeVoiceMedia(reason, resetConsent) {
+    const runtime = voiceRuntime;
+    runtime.discardOnStop = true;
+    clearVoiceTimer(runtime);
+    if (runtime.recorder && runtime.recorder.state !== "inactive") {
+      try { runtime.recorder.stop(); } catch (_error) { /* tracks are stopped below */ }
+    }
+    stopVoiceTracks(runtime.stream);
+    runtime.stream = null;
+    runtime.recorder = null;
+    runtime.chunks = [];
+    runtime.blob = null;
+    if (runtime.objectUrl) {
+      URL.revokeObjectURL(runtime.objectUrl);
+      runtime.objectUrl = null;
+    }
+    runtime.elapsedMs = 0;
+    runtime.startedAt = 0;
+    runtime.captureCompleted = false;
+    runtime.replayed = false;
+    runtime.state = reason === "explicit_delete" ? "deleted" : "cleared";
+    runtime.code = reason;
+    runtime.stopReason = reason;
+    if (resetConsent) runtime.consent = false;
+    clearPronunciationAttemptState(["explicit_delete", "new_attempt", "lesson_changed", "unauthorized"].includes(reason));
+    syncVoiceUi();
+  }
+
+  function finalizeVoiceRecording(runtime) {
+    clearVoiceTimer(runtime);
+    stopVoiceTracks(runtime.stream);
+    runtime.stream = null;
+    runtime.recorder = null;
+    if (runtime.discardOnStop) {
+      runtime.chunks = [];
+      return;
+    }
+    let blob = null;
+    try {
+      const mime = runtime.chunks.find((chunk) => chunk && chunk.type) || null;
+      blob = new Blob(runtime.chunks, mime && mime.type ? { type: mime.type } : undefined);
+    } catch (_error) { blob = null; }
+    runtime.chunks = [];
+    if (!blob || blob.size === 0) {
+      runtime.state = "error";
+      runtime.code = VOICE_DEGRADED_CODES.error;
+      runtime.consent = false;
+      syncVoiceUi();
+      return;
+    }
+    runtime.blob = blob;
+    try { runtime.objectUrl = URL.createObjectURL(blob); }
+    catch (_error) {
+      runtime.blob = null;
+      runtime.state = "error";
+      runtime.code = VOICE_DEGRADED_CODES.playback;
+      runtime.consent = false;
+      syncVoiceUi();
+      return;
+    }
+    runtime.state = "ready";
+    runtime.code = "captured_session_only";
+    runtime.captureCompleted = true;
+    runtime.consent = false;
+    if (state.lesson && state.lesson.server.lesson_id === runtime.lessonId) state.lesson.answers.pronunciationMode = "session_audio";
+    syncVoiceUi();
+  }
+
+  async function startVoiceRecording() {
+    if (!state.lesson) return;
+    const runtime = ensureVoiceRuntime(state.lesson);
+    if (["requesting", "recording", "stopping"].includes(runtime.state)) return;
+    const environment = voiceEnvironment();
+    if (environment.code !== "ready") {
+      runtime.state = "blocked";
+      runtime.code = environment.code;
+      syncVoiceUi();
+      return;
+    }
+    if (!runtime.consent) {
+      addLessonValidation("Consent to this one microphone attempt before requesting browser permission. No broad voice preference is used here.");
+      const consent = byId("voice-attempt-consent");
+      if (consent) consent.focus();
+      return;
+    }
+    if (runtime.blob || runtime.objectUrl) {
+      addLessonValidation("Delete the current session-only audio before starting another attempt.");
+      return;
+    }
+    clearPronunciationAttemptState(true);
+    runtime.state = "requesting";
+    runtime.code = "permission_request_pending";
+    runtime.captureCompleted = false;
+    runtime.replayed = false;
+    runtime.discardOnStop = false;
+    syncVoiceUi();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (runtime !== voiceRuntime || runtime.discardOnStop || runtime.state !== "requesting" || !state.lesson || state.lesson.server.lesson_id !== runtime.lessonId) {
+        stopVoiceTracks(stream);
+        return;
+      }
+      const mimeType = preferredVoiceMimeType();
+      const recorder = new window.MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      runtime.stream = stream;
+      runtime.recorder = recorder;
+      runtime.chunks = [];
+      runtime.elapsedMs = 0;
+      recorder.addEventListener("dataavailable", (event) => {
+        if (!runtime.discardOnStop && event.data && event.data.size > 0) runtime.chunks.push(event.data);
+      });
+      recorder.addEventListener("error", (event) => {
+        runtime.code = voiceErrorCode(event.error || event);
+        runtime.discardOnStop = true;
+        disposeVoiceMedia(runtime.code, true);
+      });
+      recorder.addEventListener("stop", () => finalizeVoiceRecording(runtime), { once: true });
+      recorder.start(250);
+      runtime.state = "recording";
+      runtime.code = "recording_session_only";
+      runtime.startedAt = performance.now();
+      runtime.timerId = window.setInterval(() => {
+        runtime.elapsedMs = performance.now() - runtime.startedAt;
+        if (runtime.elapsedMs >= VOICE_MAX_MS) stopVoiceRecording("time_limit");
+        else syncVoiceUi();
+      }, 250);
+      syncVoiceUi();
+    } catch (error) {
+      stopVoiceTracks(runtime.stream);
+      runtime.stream = null;
+      runtime.recorder = null;
+      runtime.chunks = [];
+      if (runtime.discardOnStop) return;
+      runtime.state = "error";
+      runtime.code = voiceErrorCode(error);
+      runtime.consent = false;
+      syncVoiceUi();
+    }
+  }
+
+  function stopVoiceRecording(reason) {
+    const runtime = voiceRuntime;
+    if (!runtime.recorder || runtime.recorder.state === "inactive") return;
+    runtime.stopReason = reason || "user_stop";
+    runtime.elapsedMs = Math.min(VOICE_MAX_MS, performance.now() - runtime.startedAt);
+    runtime.state = "stopping";
+    runtime.code = runtime.stopReason === "time_limit" ? "time_limit_reached" : "stop_requested";
+    clearVoiceTimer(runtime);
+    try { runtime.recorder.stop(); }
+    catch (_error) {
+      runtime.discardOnStop = true;
+      disposeVoiceMedia(VOICE_DEGRADED_CODES.error, true);
+      return;
+    }
+    stopVoiceTracks(runtime.stream);
+    syncVoiceUi();
+  }
+
+  function deleteVoiceAudio() {
+    const runtime = voiceRuntime;
+    disposeVoiceMedia("explicit_delete", true);
+  }
+
+  function voiceCapabilityRow(label, value) {
+    const row = element("div", "voice-capability-row");
+    row.append(element("span", "", label), element("strong", "", value));
+    return row;
+  }
+
+  function voicePathChoice(value, title, copy, checked, disabled) {
+    const label = lessonModeChoice("pronunciation", value, title, copy, checked);
+    label.classList.add("voice-path-choice");
+    const input = label.querySelector("input");
+    input.disabled = Boolean(disabled);
+    if (value === "session_audio") input.id = "voice-session-path";
+    return label;
+  }
+
+  function voiceStrengthField(lesson) {
+    const fieldset = element("fieldset", "lesson-rating voice-strength");
+    fieldset.dataset.voiceEvidenceGroup = "strength";
+    fieldset.append(
+      element("legend", "", "Pronunciation evidence strength"),
+      element("p", "", "How much self-observation informed this one row? This never upgrades self-report to independent evidence.")
+    );
+    const options = element("div", "lesson-rating-options");
+    VOICE_STRENGTH_OPTIONS.forEach((option) => {
+      const label = element("label");
+      const input = element("input");
+      input.type = "radio";
+      input.name = "voice-evidence-strength";
+      input.value = String(option.value);
+      input.dataset.voiceStrength = "true";
+      input.checked = Number(lesson.answers.pronunciationStrength) === option.value;
+      const copy = element("span");
+      copy.append(element("strong", "", option.label), element("small", "", option.copy));
+      label.append(input, copy);
+      options.append(label);
+    });
+    fieldset.append(options);
+    return fieldset;
+  }
+
+  function voiceStatusMessage() {
+    const runtime = voiceRuntime;
+    if (runtime.state === "requesting") return "Waiting for this attempt’s browser permission decision. The recording has not started.";
+    if (runtime.state === "recording") return "Recording now in page memory only. No network request, transcription, speech scoring, or cloud processing is running.";
+    if (runtime.state === "stopping") return "Stopping the local recorder and preparing session-only playback.";
+    if (runtime.state === "ready") return "Session-only playback is ready. Delete it explicitly, or it will be cleared when you leave this phase or page.";
+    if (runtime.state === "deleted") return "Raw audio deleted. No session-audio mode or pronunciation row remains; consent reset before another attempt.";
+    if (runtime.state === "cleared") return "Raw audio was cleared when the practice surface changed. No audio was submitted or retained.";
+    if (runtime.state === "error" || runtime.state === "blocked") return voiceEnvironmentMessage(runtime.code);
+    return voiceEnvironmentMessage(voiceEnvironment().code);
+  }
+
+  function updateVoiceReceiptPreview() {
+    const root = byId("voice-coded-receipt");
+    if (!root || !state.lesson) return;
+    root.replaceChildren();
+    const row = codedPronunciationMastery();
+    if (!row) {
+      root.append(element("p", "voice-receipt-empty", "No pronunciation row will be added. Text, sign, gesture, and omitted paths remain complete without inventing evidence."));
+      return;
+    }
+    const list = element("dl", "voice-receipt-list");
+    const rows = [
+      ["Self-observation", lessonRatingLabel(state.lesson.answers.ratings.pronunciation)],
+      ["Pronunciation confidence", lessonRatingLabel(state.lesson.answers.ratings.pronunciationConfidence)],
+      ["Evidence strength", row.evidence_strength.toFixed(2)],
+      ["Evidence source", "Self-report · zero-credit source"],
+      ["Uncertainty", row.uncertainty.toFixed(2)],
+      ["Raw audio / transcript", "Excluded from request"]
+    ];
+    rows.forEach(([label, value]) => {
+      const item = element("div");
+      item.append(element("dt", "", label), element("dd", "", value));
+      list.append(item);
+    });
+    root.append(list, element("p", "voice-receipt-truth", "Deterministic coded row only · self-observation, not pronunciation assessment, independent verification, or mastery."));
+  }
+
+  function syncVoiceObservationControls() {
+    if (!state.lesson) return;
+    const observedPath = ["session_audio", "no_transcript"].includes(state.lesson.answers.pronunciationMode);
+    all("[data-voice-evidence-group]", byId("lesson-stage-content")).forEach((fieldset) => {
+      fieldset.setAttribute("aria-disabled", observedPath ? "false" : "true");
+      all("input", fieldset).forEach((input) => { input.disabled = !observedPath; });
+    });
+    const sessionPath = byId("voice-session-path");
+    if (sessionPath) {
+      sessionPath.disabled = !voiceRuntime.captureCompleted;
+      sessionPath.checked = state.lesson.answers.pronunciationMode === "session_audio";
+    }
+    updateVoiceReceiptPreview();
+  }
+
+  function syncVoiceUi() {
+    const consent = byId("voice-attempt-consent");
+    if (!consent) return;
+    const runtime = voiceRuntime;
+    const environment = voiceEnvironment();
+    const active = ["requesting", "recording", "stopping"].includes(runtime.state);
+    consent.checked = runtime.consent;
+    consent.disabled = environment.code !== "ready" || active || Boolean(runtime.blob);
+    const start = byId("voice-start-button");
+    const stop = byId("voice-stop-button");
+    const remove = byId("voice-delete-button");
+    start.disabled = environment.code !== "ready" || !runtime.consent || active || Boolean(runtime.blob);
+    start.textContent = runtime.captureCompleted && !runtime.blob ? "Record another attempt" : "Start local recording";
+    stop.disabled = runtime.state !== "recording";
+    remove.disabled = !runtime.blob && !active;
+    const timer = byId("voice-timer");
+    timer.value = formatVoiceTimer(runtime.elapsedMs);
+    timer.textContent = formatVoiceTimer(runtime.elapsedMs) + " / 00:30";
+    const status = byId("voice-live-state");
+    status.textContent = voiceStatusMessage();
+    status.dataset.state = runtime.state;
+    const badge = byId("voice-state-badge");
+    const badgeStates = {
+      requesting: ["◐ Permission", "warning"],
+      recording: ["● Recording", "warning"],
+      stopping: ["◐ Stopping", "warning"],
+      ready: ["◆ Session playback", "success"],
+      deleted: ["◇ Audio deleted", "success"],
+      cleared: ["◇ Audio cleared", "success"],
+      error: ["× Degraded", "warning"],
+      blocked: ["× Degraded", "warning"]
+    };
+    const badgeState = badgeStates[runtime.state] || (environment.code === "ready" ? ["○ Not requested", ""] : ["× Degraded", "warning"]);
+    badge.textContent = badgeState[0];
+    badge.className = "status-badge " + badgeState[1];
+    const audio = byId("voice-playback");
+    if (runtime.objectUrl) {
+      audio.hidden = false;
+      if (audio.src !== runtime.objectUrl) audio.src = runtime.objectUrl;
+    } else {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.hidden = true;
+    }
+    const environmentCopy = byId("voice-environment-copy");
+    if (environmentCopy) environmentCopy.textContent = voiceEnvironmentMessage(environment.code);
+    const browser = byId("voice-browser-capability");
+    const host = byId("voice-host-capability");
+    const policy = byId("voice-host-policy");
+    const playback = byId("voice-playback-policy");
+    const service = byId("voice-service-capability");
+    if (browser) browser.textContent = environment.browser;
+    if (host) host.textContent = environment.hostCapability;
+    if (policy) policy.textContent = environment.microphonePolicy;
+    if (playback) playback.textContent = environment.playbackPolicy;
+    if (service) service.textContent = environment.service;
+    syncVoiceObservationControls();
+  }
+
+  function voicePronunciationLab(lesson) {
+    ensureVoiceRuntime(lesson);
+    const environment = voiceEnvironment();
+    const lab = element("section", "voice-lab");
+    lab.setAttribute("aria-labelledby", "voice-lab-title");
+    const header = element("header", "voice-lab-header");
+    const heading = element("div");
+    heading.append(element("p", "micro-label", "Optional private dimension / session audio"));
+    const title = element("h4", "", "Voice Pronunciation Lab");
+    title.id = "voice-lab-title";
+    heading.append(title);
+    const badge = element("span", "status-badge warning", environment.code === "ready" ? "○ Not requested" : "× Degraded");
+    badge.id = "voice-state-badge";
+    header.append(heading, badge);
+
+    const boundary = element("p", "voice-boundary", "Listen to yourself if useful. Hapa does not transcribe, score, compare, infer a language, send audio to a cloud, or treat a browser recording as proof. Code-switch naturally; no pivot language or language label is required.");
+    const capabilities = element("div", "voice-capability-grid");
+    const browserRow = voiceCapabilityRow("Browser capture", environment.browser);
+    browserRow.querySelector("strong").id = "voice-browser-capability";
+    const hostRow = voiceCapabilityRow("Host voice capability", environment.hostCapability);
+    hostRow.querySelector("strong").id = "voice-host-capability";
+    const policyRow = voiceCapabilityRow("Browser permission policy", environment.microphonePolicy);
+    policyRow.querySelector("strong").id = "voice-host-policy";
+    const playbackRow = voiceCapabilityRow("Session playback policy", environment.playbackPolicy);
+    playbackRow.querySelector("strong").id = "voice-playback-policy";
+    const serviceRow = voiceCapabilityRow("Coded receipt service", environment.service);
+    serviceRow.querySelector("strong").id = "voice-service-capability";
+    capabilities.append(browserRow, hostRow, policyRow, playbackRow, serviceRow);
+    const degraded = element("p", "voice-environment-copy", voiceEnvironmentMessage(environment.code));
+    degraded.id = "voice-environment-copy";
+
+    const consentLabel = element("label", "voice-consent");
+    const consent = element("input");
+    consent.type = "checkbox";
+    consent.id = "voice-attempt-consent";
+    consent.dataset.voiceConsent = "attempt";
+    consent.checked = voiceRuntime.consent;
+    const consentCopy = element("span");
+    consentCopy.append(
+      element("strong", "", "Consent to this one microphone attempt"),
+      element("small", "", "Unchecked by default. Permission is requested only after Start; consent expires when recording stops or is deleted.")
+    );
+    consentLabel.append(consent, consentCopy);
+
+    const recorder = element("div", "voice-recorder");
+    const controls = element("div", "voice-recorder-controls");
+    const start = element("button", "hapa-button primary", "Start local recording");
+    start.type = "button";
+    start.id = "voice-start-button";
+    start.dataset.voiceAction = "start";
+    const stop = element("button", "hapa-button secondary", "Stop");
+    stop.type = "button";
+    stop.id = "voice-stop-button";
+    stop.dataset.voiceAction = "stop";
+    const remove = element("button", "hapa-button quiet", "Delete audio");
+    remove.type = "button";
+    remove.id = "voice-delete-button";
+    remove.dataset.voiceAction = "delete";
+    const timer = element("output", "voice-timer", "00:00 / 00:30");
+    timer.id = "voice-timer";
+    timer.value = "00:00";
+    timer.setAttribute("aria-label", "Recording timer, maximum thirty seconds");
+    controls.append(start, stop, remove, timer);
+    const liveState = element("p", "voice-live-state", "No microphone request has been made.");
+    liveState.id = "voice-live-state";
+    liveState.setAttribute("role", "status");
+    liveState.setAttribute("aria-live", "polite");
+    const audio = element("audio", "voice-playback");
+    audio.id = "voice-playback";
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.disableRemotePlayback = true;
+    audio.hidden = true;
+    audio.setAttribute("controlslist", "nodownload noremoteplayback");
+    audio.setAttribute("aria-label", "Session-only pronunciation playback");
+    audio.addEventListener("play", () => {
+      voiceRuntime.replayed = true;
+      const stateNode = byId("voice-live-state");
+      if (stateNode) stateNode.textContent = "Playing session-only audio locally. Playback does not score, transcribe, upload, or persist it.";
+    });
+    audio.addEventListener("error", () => {
+      voiceRuntime.state = "error";
+      voiceRuntime.code = VOICE_DEGRADED_CODES.playback;
+      syncVoiceUi();
+    });
+    recorder.append(controls, liveState, audio);
+
+    const paths = element("fieldset", "voice-paths");
+    paths.append(
+      element("legend", "", "Choose a complete pronunciation path"),
+      element("p", "", "Mic availability never blocks the lesson. Only the first two paths can create a coded pronunciation self-observation.")
+    );
+    paths.append(
+      voicePathChoice("session_audio", "Session audio used", "Recording completed locally; raw audio still never enters the request", lesson.answers.pronunciationMode === "session_audio", !voiceRuntime.captureCompleted),
+      voicePathChoice("no_transcript", "Spoken without transcript", "Attempt aloud with no browser recording, transcript, or language requirement", lesson.answers.pronunciationMode === "no_transcript", false),
+      voicePathChoice("text_or_visual", "Text, sign, or visual path", "Continue production without creating a pronunciation observation", lesson.answers.pronunciationMode === "text_or_visual", false),
+      voicePathChoice("omitted", "Not today", "Record no pronunciation dimension; this is a valid evidence gap", lesson.answers.pronunciationMode === "omitted", false)
+    );
+
+    const observation = lessonRatingField("pronunciation", "Pronunciation self-observation", "What did you notice in this attempt? This is not automated correctness or accent scoring.");
+    observation.dataset.voiceEvidenceGroup = "observation";
+    const confidence = lessonRatingField("pronunciationConfidence", "Pronunciation confidence", "How confident are you in that self-observation? Confidence maps to uncertainty; it does not change the pronunciation value.");
+    confidence.dataset.voiceEvidenceGroup = "confidence";
+    const strength = voiceStrengthField(lesson);
+    const receipt = element("section", "voice-coded-receipt");
+    receipt.setAttribute("aria-labelledby", "voice-receipt-title");
+    receipt.append(element("p", "micro-label", "Request preview"));
+    const receiptTitle = element("h5", "", "Coded pronunciation row only");
+    receiptTitle.id = "voice-receipt-title";
+    receipt.append(receiptTitle);
+    const receiptBody = element("div");
+    receiptBody.id = "voice-coded-receipt";
+    receipt.append(receiptBody);
+
+    lab.append(header, boundary, capabilities, degraded, consentLabel, recorder, paths, observation, confidence, strength, receipt);
+    window.setTimeout(syncVoiceUi, 0);
+    return lab;
+  }
+
   function lessonFormPanel(title, copy, objects) {
     const panel = element("section", "lesson-form-panel");
     panel.append(element("h4", "", title), element("p", "", copy));
@@ -1798,13 +2425,14 @@
     const mechanics = lesson.bundle.card.mechanics || {};
     root.append(
       lessonCopyBlock("Novel context protocol", mechanics.practice_protocol || mechanics.effect || "No production protocol was returned."),
-      lessonPrompt("Produce without a pivot language", "Respond to the changed scene using a relevant form, construction, sign, gesture, or description. English is not required and audio capture is not active."),
+      lessonPrompt("Produce without a pivot language", "Respond to the changed scene using a relevant form, construction, sign, gesture, or description. English is not required. Optional session audio appears only when browser and host policies both allow it."),
       lessonTextarea("production", "Private production (optional when another mode is chosen)", "Type only if useful. A spoken, signed, gestured, or skipped attempt can be recorded without a transcript.", 5),
       lessonModeChoice("production", "private_text", "Private text entered", "Use the text above as this attempt", lesson.answers.productionMode === "private_text"),
       lessonModeChoice("production", "without_transcript", "Attempted without transcript", "Record the attempt mode without storing raw content", lesson.answers.productionMode === "without_transcript"),
       lessonModeChoice("production", "omitted", "Not today", "Record a transparent production evidence gap", lesson.answers.productionMode === "omitted"),
       lessonRatingField("production", "Production", "How independently could you produce a defensible response in this attempt?"),
-      lessonRatingField("confidence", "Confidence", "Confidence is recorded separately from recognition, production, and interpretation; it is not correctness.")
+      lessonRatingField("confidence", "Confidence", "Confidence is recorded separately from recognition, production, and interpretation; it is not correctness."),
+      voicePronunciationLab(lesson)
     );
   }
 
@@ -1852,7 +2480,7 @@
     if (lesson.completed && due) {
       const time = element("time", "", formatReviewDate(due));
       time.dateTime = due;
-      handoff.append(time, element("p", "", "Recognition, production, interpretation, and confidence return as separate review dimensions. Completion does not claim mastery."));
+      handoff.append(time, element("p", "", "Recognition, production, interpretation, confidence, and any optional pronunciation self-report remain separate. Completion does not claim mastery."));
     } else {
       handoff.append(element("p", "", "This Card requests delayed review after " + (policy.after_days == null ? "a returned interval" : policy.after_days + " day" + (Number(policy.after_days) === 1 ? "" : "s")) + ". The exact due time appears only after the protected completion receipt."));
     }
@@ -1887,7 +2515,7 @@
       atlasButton.addEventListener("click", () => navigateToView("atlas", true));
       actions.append(atlasButton);
       root.append(actions);
-    } else root.append(handoff, lessonPrompt("One final private checkpoint", "Finishing records the coded handoff, saves four self-observation dimensions privately, and requests the exact review schedule. It does not publish or claim learning effectiveness."));
+    } else root.append(handoff, lessonPrompt("One final private checkpoint", "Finishing records the coded handoff, saves four core self-observations plus any optional coded pronunciation row, and requests the exact review schedule. It does not publish or claim learning effectiveness."));
   }
 
   function renderLessonStage(focus) {
@@ -1896,6 +2524,9 @@
     byId("lesson-launch-state").hidden = true;
     byId("lesson-stage").hidden = false;
     const phase = LESSON_PHASES[lesson.phaseIndex];
+    if (phase.key !== "production" && voiceRuntime.lessonId === lesson.server.lesson_id && (lesson.answers.pronunciationMode || voiceRuntime.captureCompleted || voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state))) {
+      disposeVoiceMedia("phase_exit", true);
+    }
     setText("lesson-stage-kicker", "Phase " + (lesson.phaseIndex + 1) + " / " + LESSON_PHASES.length);
     setText("lesson-stage-title", phase.label);
     setText("lesson-context-title", cardTitle(lesson.bundle.card));
@@ -1940,7 +2571,7 @@
     save.dataset.state = lesson.completed ? "saved" : lesson.busy ? "working" : "";
     if (lesson.completed) save.textContent = "Private completion receipt returned";
     else if (!lessonMutationBundleReady()) save.textContent = "Read-only checkpoint · relaunch or reconnect before continuing";
-    else if (lesson.recovered) save.textContent = "Recovered at server checkpoint · page-only text was not recovered";
+    else if (lesson.recovered) save.textContent = "Recovered at server checkpoint · page-only entries and session audio were not recovered";
     else if (!lesson.busy) save.textContent = "Page-only entries are not saved until a protected checkpoint";
     updateLessonStartControls();
     if (focus) byId("lesson-stage").focus({ preventScroll: true });
@@ -1980,6 +2611,22 @@
       }
       if (!answers.ratings.production || !answers.ratings.confidence) {
         addLessonValidation("Record production and confidence separately. ‘Not yet’ is valid for either dimension.");
+        return false;
+      }
+      if (!answers.pronunciationMode) {
+        addLessonValidation("Choose a pronunciation path. Session audio, spoken without transcript, text/sign, and ‘Not today’ are all complete choices.");
+        return false;
+      }
+      if (["requesting", "recording", "stopping"].includes(voiceRuntime.state)) {
+        addLessonValidation("Stop or delete the session-only recording before continuing. Raw audio never crosses the checkpoint.");
+        return false;
+      }
+      if (answers.pronunciationMode === "session_audio" && !voiceRuntime.captureCompleted) {
+        addLessonValidation("Complete one explicitly consented local recording, or choose the no-transcript, text/sign, or not-today pronunciation path.");
+        return false;
+      }
+      if (["session_audio", "no_transcript"].includes(answers.pronunciationMode) && (!answers.ratings.pronunciation || !answers.ratings.pronunciationConfidence || !answers.pronunciationStrength)) {
+        addLessonValidation("Record pronunciation self-observation, pronunciation confidence, and evidence strength separately. These remain self-report only.");
         return false;
       }
     }
@@ -2039,6 +2686,46 @@
     return observation;
   }
 
+  function currentPronunciationMastery() {
+    const lesson = state.lesson;
+    if (!lesson || !["session_audio", "no_transcript"].includes(lesson.answers.pronunciationMode)) return null;
+    const observation = lessonRating(lesson.answers.ratings.pronunciation);
+    const confidence = lessonRating(lesson.answers.ratings.pronunciationConfidence);
+    const strength = Number(lesson.answers.pronunciationStrength);
+    if (!observation || !confidence || !Number.isFinite(strength) || strength <= 0 || strength > 1) return null;
+    return {
+      value: observation.value,
+      evidence_strength: strength,
+      evidence_source: "self_report",
+      uncertainty: Number((1 - confidence.value).toFixed(4)),
+      source_stage: "attempt",
+      observed: true,
+      mastery_claimed: false
+    };
+  }
+
+  function codedPronunciationMastery() {
+    const current = currentPronunciationMastery();
+    if (current) return current;
+    const sealed = state.lesson && state.lesson.answers.pronunciationReceipt;
+    if (!sealed) return null;
+    return {
+      value: sealed.value,
+      evidence_strength: sealed.evidence_strength,
+      evidence_source: sealed.evidence_source,
+      uncertainty: sealed.uncertainty,
+      source_stage: sealed.source_stage,
+      observed: sealed.observed,
+      mastery_claimed: false
+    };
+  }
+
+  function sealPronunciationObservation() {
+    if (!state.lesson) return;
+    const row = currentPronunciationMastery();
+    state.lesson.answers.pronunciationReceipt = row ? Object.freeze({ ...row }) : null;
+  }
+
   function setLessonBusy(busy, message) {
     if (!state.lesson) return;
     state.lesson.busy = busy;
@@ -2052,7 +2739,7 @@
 
   function lessonErrorMessage(error) {
     if (!navigator.onLine) return "Connection is offline. Your visible entries remain only in this open page; retry after the local service returns.";
-    if (error && ["stale_version", "lesson_step_mismatch", "lesson_not_active"].includes(error.code)) return "The stored lesson changed. Recover its protected checkpoint before continuing; page-only text is not overwritten automatically.";
+    if (error && ["stale_version", "lesson_step_mismatch", "lesson_not_active"].includes(error.code)) return "The stored lesson changed. Recover its protected checkpoint before continuing; page-only entries are not overwritten automatically and session audio is cleared.";
     if (error && error.code === "capability_unavailable") return "The local service has not advertised every mutation required for this lesson. No unsupported action was attempted.";
     if (error && error.code === "invalid_lesson_observation") return "The local service rejected the coded observation boundary. Raw lesson text was not sent with this checkpoint.";
     return error && error.detail ? String(error.detail) : "The action was not acknowledged. Your visible entries remain in this open page for retry.";
@@ -2124,6 +2811,8 @@
         mastery_claimed: false
       };
     });
+    const pronunciation = codedPronunciationMastery();
+    if (pronunciation) mastery.pronunciation = pronunciation;
     return mastery;
   }
 
@@ -2152,7 +2841,7 @@
     if (!lesson.practiceKey) lesson.practiceKey = await deterministicLessonKey("lesson-practice", lesson.server.lesson_id);
     if (!lesson.completeKey) lesson.completeKey = await deterministicLessonKey("lesson-complete", lesson.server.lesson_id);
     if (!lesson.practiceSaved) {
-      setLessonBusy(true, "Saving four separate private observations…");
+      setLessonBusy(true, "Saving separate coded private observations…");
       await mutateJson(ROUTES.practice, {
         card_id: cardCode(lesson.bundle.card),
         learner_id: "learner:local",
@@ -2174,6 +2863,7 @@
     lesson.completed = true;
     lesson.maxPhaseSeen = LESSON_PHASES.length;
     lesson.recovered = false;
+    if (voiceRuntime.lessonId === lesson.server.lesson_id) disposeVoiceMedia("completion", true);
     setLessonBusy(false, "Private completion receipt returned");
     renderLessonStage(false);
     await refreshLearningStatus(true);
@@ -2189,7 +2879,12 @@
     if (!lessonPhaseValid()) return;
     byId("lesson-error").hidden = true;
     try {
+      const leavingPhase = LESSON_PHASES[lesson.phaseIndex].key;
       await recordLessonCheckpoint();
+      if (leavingPhase === "production") {
+        sealPronunciationObservation();
+        disposeVoiceMedia("phase_exit", true);
+      }
       if (lesson.phaseIndex === LESSON_PHASES.length - 1) {
         await completeLesson();
         toast("Lesson completed privately; delayed review is scheduled.", true);
@@ -2249,6 +2944,7 @@
       const code = cardCode(bundle.card);
       if (!state.lessonStartKey || state.lessonStartKey.card !== code) state.lessonStartKey = { card: code, key: newIdempotencyKey("lesson-start") };
       const result = await mutateJson(ROUTES.lessonStart, { card_id: code, learner_id: "learner:local" }, state.lessonStartKey.key);
+      if (voiceRuntime.lessonId) disposeVoiceMedia("lesson_changed", true);
       state.lesson = createLessonSession(result.lesson, bundle, null);
       state.lessonStartKey = null;
       renderLessonStage(true);
@@ -2278,6 +2974,7 @@
     const serverLesson = payload.lesson;
     const card = state.cards.find((item) => cardCode(item) === serverLesson.candidate_code) || { candidate_code: serverLesson.candidate_code };
     const bundle = await resolvedLessonBundle(card);
+    if (voiceRuntime.lessonId) disposeVoiceMedia("recovery", true);
     const priorAnswers = preserveAnswers && state.lesson ? state.lesson.answers : blankLessonAnswers();
     state.lesson = createLessonSession(serverLesson, bundle, payload.resume);
     state.lesson.answers = ratingsFromServer(serverLesson, priorAnswers);
@@ -2292,7 +2989,7 @@
     if (!state.lesson) return;
     try {
       await resumeLessonById(state.lesson.server.lesson_id, true);
-      toast("Protected checkpoint recovered; page-only entries were preserved in this open page.", true);
+      toast("Protected checkpoint recovered; coded page-only entries were preserved and session audio was cleared.", true);
     } catch (error) {
       showLessonError(error);
     }
@@ -2308,7 +3005,7 @@
   function renderLearningProgress(payload) {
     state.progress = payload && payload.progress || null;
     const mastery = state.progress && state.progress.latest_mastery || {};
-    ["recognition", "production", "interpretation", "confidence"].forEach((dimension) => setText("progress-" + dimension, showLearningDimension(dimension, mastery[dimension])));
+    ["recognition", "production", "interpretation", "confidence", "pronunciation"].forEach((dimension) => setText("progress-" + dimension, showLearningDimension(dimension, mastery[dimension])));
     setText("progress-truth", state.progress ? "Private observation only · " + humanize(state.progress.truth_state || "not pedagogical proof") : "Progress is unavailable; no mastery is inferred.");
   }
 
@@ -2372,6 +3069,7 @@
   function capabilityPaths(payload) {
     state.capabilityPaths.clear();
     const capabilities = payload && payload.capabilities;
+    state.voiceCapability = capabilities && capabilities.voice_pronunciation || null;
     if (capabilities && typeof capabilities === "object") Object.values(capabilities).forEach((item) => {
       if (item && item.status === "available" && item.method === "POST" && typeof item.path === "string") state.capabilityPaths.add(item.path);
     });
@@ -2385,8 +3083,8 @@
     const resumable = advertisedRoute("GET", ROUTES.lessons + "{lesson}");
     byId("lesson-resume-form").hidden = !resumable;
     let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
-    if (resumable && lessonMutationBundleReady()) recoveryNote = "Active recovery is available by private lesson ID. The browser does not persist that ID or page-only text.";
-    else if (resumable && !state.csrf) recoveryNote = "Private checkpoints can be recovered read-only. Relaunch or reconnect with a fresh one-time local session before continuing; the browser does not persist the lesson ID or page-only text.";
+    if (resumable && lessonMutationBundleReady()) recoveryNote = "Active recovery is available by private lesson ID. The browser does not persist that ID, page-only entries, or session audio.";
+    else if (resumable && !state.csrf) recoveryNote = "Private checkpoints can be recovered read-only. Relaunch or reconnect with a fresh one-time local session before continuing; the browser does not persist the lesson ID, page-only entries, or session audio.";
     else if (resumable) recoveryNote = "Private checkpoints can be inspected read-only, but lesson launch and continuation are paused because the complete protected mutation bundle is unavailable.";
     setText("lesson-resume-note", recoveryNote);
     byId("review-refresh-button").disabled = !state.authorized;
@@ -2397,7 +3095,7 @@
     const consents = profile && profile.consents ? profile.consents : {};
     const voice = consents.voice_capture || {};
     const sync = consents.peer_sync || {};
-    setText("voice-consent-status", voice.allowed ? "Granted · independently revocable" : (voice.status === "revoked" ? "Revoked · capability unavailable" : "Not granted · capability unavailable"));
+    setText("voice-consent-status", voice.allowed ? "Standing grant recorded · independently revocable" : (voice.status === "revoked" ? "Standing grant revoked · Voice Lab remains per-attempt" : "No standing grant · Voice Lab is per-attempt only"));
     setText("sync-consent-status", sync.allowed ? "Granted · independently revocable" : (sync.status === "revoked" ? "Revoked · capability unavailable" : "Not granted · capability unavailable"));
     byId("revoke-voice").disabled = !voice.allowed || !state.csrf || !state.capabilityPaths.has(ROUTES.consent);
     byId("revoke-sync").disabled = !sync.allowed || !state.csrf || !state.capabilityPaths.has(ROUTES.consent);
@@ -2419,6 +3117,7 @@
   }
 
   function unauthorized() {
+    if (voiceRuntime.lessonId) disposeVoiceMedia("unauthorized", true);
     state.authorized = false;
     state.cards = [];
     state.sources = [];
@@ -2573,15 +3272,48 @@
         event.currentTarget.removeAttribute("aria-busy");
       }
     });
+    byId("lesson-stage-content").addEventListener("click", (event) => {
+      const control = event.target.closest("[data-voice-action]");
+      if (!control) return;
+      event.preventDefault();
+      if (control.dataset.voiceAction === "start") startVoiceRecording();
+      else if (control.dataset.voiceAction === "stop") stopVoiceRecording("user_stop");
+      else if (control.dataset.voiceAction === "delete") deleteVoiceAudio();
+    });
     byId("lesson-stage-content").addEventListener("input", (event) => {
       if (!state.lesson) return;
       const control = event.target;
       if (control.dataset.lessonAnswer) state.lesson.answers[control.dataset.lessonAnswer] = control.value;
       if (control.dataset.lessonRating) {
         state.lesson.answers.ratings[control.dataset.lessonRating] = control.value;
+        if (["pronunciation", "pronunciationConfidence"].includes(control.dataset.lessonRating)) {
+          state.lesson.answers.pronunciationReceipt = null;
+          updateVoiceReceiptPreview();
+        }
         updateLessonEvidenceReadouts();
       }
       if (control.dataset.lessonMode === "production") state.lesson.answers.productionMode = control.value;
+      if (control.dataset.lessonMode === "pronunciation") {
+        state.lesson.answers.pronunciationMode = control.value;
+        state.lesson.answers.pronunciationReceipt = null;
+        if (!["session_audio", "no_transcript"].includes(control.value)) {
+          state.lesson.answers.ratings.pronunciation = null;
+          state.lesson.answers.ratings.pronunciationConfidence = null;
+          state.lesson.answers.pronunciationStrength = null;
+          updateLessonEvidenceReadouts();
+        }
+        syncVoiceObservationControls();
+      }
+      if (control.dataset.voiceStrength) {
+        state.lesson.answers.pronunciationStrength = Number(control.value);
+        state.lesson.answers.pronunciationReceipt = null;
+        updateVoiceReceiptPreview();
+      }
+      if (control.dataset.voiceConsent) {
+        voiceRuntime.consent = control.checked;
+        voiceRuntime.code = control.checked ? "attempt_consent_granted" : "not_requested";
+        syncVoiceUi();
+      }
       if (control.dataset.lessonMode === "teach-back") state.lesson.answers.teachBackMode = control.value;
       if (control.dataset.lessonMode === "contribution") state.lesson.answers.contributionChoice = control.value;
       const validation = byId("lesson-validation");
@@ -2681,10 +3413,16 @@
     const update = () => {
       byId("network-banner").hidden = navigator.onLine;
       document.body.classList.toggle("is-offline", !navigator.onLine);
-      if (!navigator.onLine) runtime("offline", "Offline · local only");
+      if (!navigator.onLine) {
+        runtime("offline", "Offline · local only");
+        if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
+      } else syncVoiceUi();
     };
     window.addEventListener("online", () => { update(); load(); });
     window.addEventListener("offline", update);
+    window.addEventListener("pagehide", () => {
+      if (voiceRuntime.lessonId) disposeVoiceMedia("page_exit", true);
+    });
     update();
   }
 

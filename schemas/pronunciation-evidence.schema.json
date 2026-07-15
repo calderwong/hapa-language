@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/pronunciation-evidence.schema.json",
+  "title": "Coded pronunciation self-observation",
+  "description": "An exact optional mastery.pronunciation row. Browser media, transcripts, language labels, device details, and permission history are excluded; this row is self-report and never an independent observation or mastery claim.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "value",
+    "evidence_strength",
+    "evidence_source",
+    "uncertainty",
+    "source_stage",
+    "observed",
+    "mastery_claimed"
+  ],
+  "properties": {
+    "value": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "evidence_strength": {"type": "number", "minimum": 0, "maximum": 1},
+    "evidence_source": {"enum": ["self_report", "unobserved"]},
+    "uncertainty": {"type": "number", "minimum": 0, "maximum": 1},
+    "source_stage": {"const": "attempt"},
+    "observed": {"type": "boolean"},
+    "mastery_claimed": {"const": false}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"observed": {"const": true}}, "required": ["observed"]},
+      "then": {
+        "properties": {
+          "value": {"type": "number", "minimum": 0, "maximum": 1},
+          "evidence_strength": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+          "evidence_source": {"const": "self_report"}
+        }
+      },
+      "else": {
+        "properties": {
+          "value": {"type": "null"},
+          "evidence_strength": {"const": 0},
+          "evidence_source": {"const": "unobserved"},
+          "uncertainty": {"const": 1}
+        }
+      }
+    }
+  ],
+  "x-hapa-boundaries": {
+    "dimension": "pronunciation",
+    "custody": "coded_private_practice_only",
+    "browser_media": "session_memory_only_never_submitted",
+    "transcription": "none",
+    "speech_scoring": "none",
+    "cloud_processing": false,
+    "independent_verification": false,
+    "mastery_claim": false
+  }
+}

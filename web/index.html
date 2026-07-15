@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#02040a">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <title>Hapa Language · Meaning Cards</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
@@ -116,13 +116,13 @@
 
           <fieldset class="onboarding-step" data-onboarding-step="3" hidden>
             <legend tabindex="-1">Optional channels stay off until they are real</legend>
-            <p class="step-copy">A preference is not device permission or sync consent. Both capabilities are unavailable in this build.</p>
+            <p class="step-copy">A preference is not device permission or sync consent. Microphone practice, when the browser supports it, asks again for each attempt; standing voice and sync grants remain unavailable.</p>
             <div class="option-stack">
               <section class="option-panel" aria-labelledby="voice-option-title">
-                <div class="option-heading"><div><p class="micro-label">Voice</p><h3 id="voice-option-title">Microphone practice</h3></div><span class="status-badge warning"><span aria-hidden="true">×</span> Unavailable</span></div>
+                <div class="option-heading"><div><p class="micro-label">Voice</p><h3 id="voice-option-title">Microphone practice</h3></div><span class="status-badge"><span aria-hidden="true">○</span> Per-attempt only</span></div>
                 <label><input type="radio" name="voice_preference" value="not_now" checked><span><strong>Keep voice off</strong><small>Text and keyboard remain the complete learning path.</small></span></label>
                 <label><input type="radio" name="voice_preference" value="ask_if_available"><span><strong>Ask me if voice becomes available</strong><small>This records a reminder preference, not capture consent.</small></span></label>
-                <label class="choice-disabled"><input type="radio" name="voice_grant" disabled><span><strong>Enable microphone now</strong><small>Unavailable; browser capture cannot be granted here.</small></span></label>
+                <label class="choice-disabled"><input type="radio" name="voice_grant" disabled><span><strong>Enable microphone now</strong><small>No standing grant is available here; the Voice Lab asks explicitly for each attempt.</small></span></label>
               </section>
               <section class="option-panel" aria-labelledby="sync-option-title">
                 <div class="option-heading"><div><p class="micro-label">Sync</p><h3 id="sync-option-title">Peer bundles</h3></div><span class="status-badge warning"><span aria-hidden="true">×</span> Unavailable</span></div>
@@ -315,18 +315,19 @@
             </div>
 
             <section class="lesson-evidence" aria-labelledby="lesson-evidence-title">
-              <div class="panel-heading"><div><p class="micro-label">Private observations</p><h3 id="lesson-evidence-title">Four separate dimensions</h3></div></div>
+              <div class="panel-heading"><div><p class="micro-label">Private observations</p><h3 id="lesson-evidence-title">Core dimensions + optional pronunciation</h3></div></div>
               <dl>
                 <div><dt>Recognition</dt><dd id="lesson-evidence-recognition">Not recorded</dd></div>
                 <div><dt>Production</dt><dd id="lesson-evidence-production">Not recorded</dd></div>
                 <div><dt>Interpretation</dt><dd id="lesson-evidence-interpretation">Not recorded</dd></div>
                 <div><dt>Confidence</dt><dd id="lesson-evidence-confidence">Not recorded</dd></div>
+                <div><dt>Pronunciation</dt><dd id="lesson-evidence-pronunciation">Not recorded</dd></div>
               </dl>
-              <p class="lesson-custody"><span aria-hidden="true">◆</span> Raw typed entries stay only in this open page and are never sent. Four coded self-observations can enter a private, non-exportable receipt; nothing becomes a contribution automatically.</p>
+              <p class="lesson-custody"><span aria-hidden="true">◆</span> Raw typed entries stay only in this open page and are never sent. Four core observations and an optional coded pronunciation self-report can enter a private, non-exportable receipt; nothing becomes a contribution automatically.</p>
             </section>
             <section class="lesson-channel" aria-labelledby="lesson-channel-title">
               <p class="micro-label">Optional channel</p><h3 id="lesson-channel-title">Conversation &amp; Voice controls</h3>
-              <p>Text, keyboard, sign, and gesture remain complete paths. Microphone capture is unavailable and never implied by this lesson.</p>
+              <p>Text, keyboard, sign, gesture, and no-transcript practice remain complete paths. Browser media support and host permission are reported separately; neither is implied by lesson service availability.</p>
             </section>
           </aside>
 
@@ -373,7 +374,7 @@
       <section class="view" id="character" data-view="character" aria-labelledby="character-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Evidence, not decorative levels</h2><p class="lede">Recognition, production, interpretation, and confidence are tracked independently; delayed review tests retention without claiming mastery.</p></div><span class="status-badge"><span aria-hidden="true">◆</span> Private local</span></div>
         <div class="character-layout">
-          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong id="progress-recognition">—</strong></div><div class="hapa-readout"><span>Production</span><strong id="progress-production">—</strong></div><div class="hapa-readout"><span>Interpretation</span><strong id="progress-interpretation">—</strong></div><div class="hapa-readout"><span>Confidence</span><strong id="progress-confidence">—</strong></div></div><p class="operator-note" id="progress-truth">Readouts stay blank until linked private learner events are available.</p></article>
+          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong id="progress-recognition">—</strong></div><div class="hapa-readout"><span>Production</span><strong id="progress-production">—</strong></div><div class="hapa-readout"><span>Interpretation</span><strong id="progress-interpretation">—</strong></div><div class="hapa-readout"><span>Confidence</span><strong id="progress-confidence">—</strong></div><div class="hapa-readout"><span>Pronunciation</span><strong id="progress-pronunciation">—</strong></div></div><p class="operator-note" id="progress-truth">Readouts stay blank until linked private learner events are available.</p></article>
           <section class="hapa-panel" aria-labelledby="review-title"><div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Review queue</h3></div><span class="count-chip" id="review-count">0 scheduled</span></div><div class="collection-state" id="review-queue-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review queue</strong><p>Requesting the authenticated private schedule.</p></div></div><div class="review-queue-list" id="review-queue-list"></div><button class="hapa-button secondary" id="review-refresh-button" type="button">Refresh queue</button></section>
         </div>
       </section>
@@ -520,7 +521,7 @@
       <section class="view" id="privacy" data-view="privacy" aria-labelledby="privacy-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Privacy</p><h2 id="privacy-title">Your struggle is not public content</h2><p class="lede">Attempts, recordings, hesitation, mastery, and notes remain local and private by default.</p></div><span class="status-badge success"><span aria-hidden="true">◆</span> Deny by default</span></div>
         <div class="policy-grid"><article class="hapa-panel"><p class="micro-label">Private by default</p><h3>Learner evidence</h3><p>Raw attempts, transcripts, media, confidence, and review schedules do not enter public feeds or exports.</p></article><article class="hapa-panel"><p class="micro-label">Explicit boundary</p><h3>Contributions</h3><p>A public contribution is a new minimized object with audience, license, attribution, consent, and withdrawal limits shown first.</p></article><article class="hapa-panel"><p class="micro-label">Honest withdrawal</p><h3>Append-only custody</h3><p>Published knowledge can be retracted or tombstoned; previously replicated bytes may remain with prior peers.</p></article></div>
-        <section class="hapa-panel consent-console" aria-labelledby="consent-console-title"><div class="panel-heading"><div><p class="micro-label">Independent controls</p><h3 id="consent-console-title">Optional consent</h3></div><span class="status-badge success"><span aria-hidden="true">◆</span> Default deny</span></div><div class="consent-row"><div><strong>Voice capture</strong><p id="voice-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-voice" type="button" data-consent-purpose="voice_capture" disabled>Revoke voice consent</button></div><div class="consent-row"><div><strong>Peer sync</strong><p id="sync-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-sync" type="button" data-consent-purpose="peer_sync" disabled>Revoke sync consent</button></div><p class="operator-note">Each revocation creates its own private append-only event. One choice never changes the other.</p></section>
+        <section class="hapa-panel consent-console" aria-labelledby="consent-console-title"><div class="panel-heading"><div><p class="micro-label">Independent controls</p><h3 id="consent-console-title">Optional consent</h3></div><span class="status-badge success"><span aria-hidden="true">◆</span> Default deny</span></div><div class="consent-row"><div><strong>Voice capture</strong><p id="voice-consent-status">No standing grant · per-attempt only</p></div><button class="hapa-button secondary" id="revoke-voice" type="button" data-consent-purpose="voice_capture" disabled>Revoke voice consent</button></div><div class="consent-row"><div><strong>Peer sync</strong><p id="sync-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-sync" type="button" data-consent-purpose="peer_sync" disabled>Revoke sync consent</button></div><p class="operator-note">Voice Lab consent expires after one attempt and is never stored as a profile grant. Each profile revocation creates its own private append-only event; one choice never changes the other.</p></section>
         <a class="hapa-button secondary" href="/docs/PRIVACY.md">Open full privacy contract</a>
       </section>
 

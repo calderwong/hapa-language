@@ -314,6 +314,44 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .lesson-choice { display: flex; align-items: flex-start; gap: .55rem; padding: .75rem; color: var(--hapa-muted); border: 1px solid var(--hapa-line); border-radius: 8px; background: rgba(2,4,10,.4); cursor: pointer; }
 .lesson-choice:has(input:checked) { color: var(--hapa-ink); border-color: var(--hapa-neon-cyan); background: rgba(0,243,255,.06); }
 .lesson-choice input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: .12rem; accent-color: var(--hapa-neon-cyan); }
+.voice-lab { position: relative; min-height: max-content; display: grid; gap: .8rem; padding: clamp(.85rem,2vw,1.2rem); overflow: hidden; border: 1px solid rgba(157,116,255,.42); border-radius: 11px; background: radial-gradient(circle at 90% 4%, rgba(157,116,255,.13), transparent 15rem), rgba(3,7,16,.7); }
+.voice-lab::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--hapa-neon-violet); box-shadow: 0 0 14px rgba(157,116,255,.5); }
+.voice-lab-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
+.voice-lab-header .micro-label { color: var(--hapa-neon-violet); }
+.voice-lab-header h4 { margin: 0; color: var(--hapa-ink); font-size: 1.05rem; }
+.voice-boundary { margin: 0; padding: .7rem .8rem; color: var(--hapa-muted); border-left: 2px solid var(--hapa-neon-cyan); background: rgba(0,243,255,.04); font-size: .76rem; }
+.voice-capability-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem; }
+.voice-capability-row { min-width: 0; display: grid; gap: .18rem; padding: .58rem .65rem; border: 1px solid var(--hapa-line); border-radius: 7px; background: rgba(2,4,10,.45); }
+.voice-capability-row span { color: var(--hapa-faint); font: 700 .56rem var(--hapa-mono); letter-spacing: .06em; text-transform: uppercase; }
+.voice-capability-row strong { color: var(--hapa-ink); font: 650 .66rem/1.35 var(--hapa-mono); overflow-wrap: anywhere; }
+.voice-environment-copy { margin: 0; padding: .62rem .72rem; color: var(--hapa-neon-gold); border: 1px solid rgba(246,201,109,.25); border-radius: 7px; background: rgba(246,201,109,.045); font: 650 .67rem/1.45 var(--hapa-mono); }
+.voice-consent { display: flex; align-items: flex-start; gap: .6rem; padding: .75rem; border: 1px solid var(--hapa-line); border-radius: 8px; background: rgba(2,4,10,.5); cursor: pointer; }
+.voice-consent:has(input:checked) { border-color: var(--hapa-neon-violet); background: rgba(157,116,255,.07); }
+.voice-consent input { flex: 0 0 auto; width: 19px; height: 19px; margin-top: .1rem; accent-color: var(--hapa-neon-violet); }
+.voice-consent span { display: grid; gap: .18rem; }
+.voice-consent strong { color: var(--hapa-ink); font-size: .77rem; }
+.voice-consent small { color: var(--hapa-faint); font-size: .66rem; line-height: 1.4; }
+.voice-recorder { display: grid; gap: .55rem; padding: .75rem; border: 1px solid rgba(0,243,255,.28); border-radius: 8px; background: rgba(0,243,255,.025); }
+.voice-recorder-controls { display: grid; grid-template-columns: auto auto auto minmax(105px,1fr); align-items: center; gap: .45rem; }
+.voice-timer { justify-self: end; min-width: 105px; color: var(--hapa-neon-cyan); font: 750 .78rem var(--hapa-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.voice-live-state { margin: 0; color: var(--hapa-muted); font: .68rem/1.45 var(--hapa-mono); }
+.voice-live-state[data-state="recording"] { color: var(--hapa-neon-red); }
+.voice-live-state[data-state="ready"], .voice-live-state[data-state="deleted"], .voice-live-state[data-state="cleared"] { color: var(--hapa-neon-green); }
+.voice-playback { width: 100%; min-height: 42px; color-scheme: dark; }
+.voice-paths { display: grid; gap: .45rem; min-width: 0; margin: 0; padding: .8rem; border: 1px solid var(--hapa-line); border-radius: 8px; }
+.voice-paths legend { padding: 0 .25rem; color: var(--hapa-ink); font-size: .82rem; font-weight: 700; }
+.voice-paths > p { margin: 0 0 .2rem; color: var(--hapa-faint); font-size: .69rem; }
+.voice-path-choice:has(input:disabled) { cursor: not-allowed; opacity: .58; }
+[data-voice-evidence-group][aria-disabled="true"] { opacity: .56; }
+.voice-coded-receipt { display: grid; gap: .5rem; padding: .8rem; border: 1px solid rgba(57,255,20,.26); border-radius: 8px; background: rgba(57,255,20,.025); }
+.voice-coded-receipt .micro-label { margin: 0; color: var(--hapa-neon-green); }
+.voice-coded-receipt h5 { margin: 0; color: var(--hapa-ink); font-size: .84rem; }
+.voice-receipt-empty { margin: 0; color: var(--hapa-faint); font-size: .7rem; }
+.voice-receipt-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem; margin: 0; }
+.voice-receipt-list div { min-width: 0; padding: .5rem; border: 1px solid var(--hapa-line); border-radius: 6px; background: rgba(2,4,10,.42); }
+.voice-receipt-list dt { color: var(--hapa-faint); font: 700 .54rem var(--hapa-mono); text-transform: uppercase; }
+.voice-receipt-list dd { margin: .15rem 0 0; color: var(--hapa-ink); font: 650 .64rem/1.35 var(--hapa-mono); overflow-wrap: anywhere; }
+.voice-receipt-truth { margin: 0; color: var(--hapa-neon-green); font: 650 .62rem/1.45 var(--hapa-mono); }
 .lesson-validation { margin: 0 !important; padding: .65rem .75rem; color: var(--hapa-neon-red); border-left: 2px solid currentColor; background: rgba(255,77,109,.055); font: 700 .7rem var(--hapa-mono); }
 .lesson-summary-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
 .lesson-summary-grid div { padding: .72rem; border: 1px solid var(--hapa-line); border-radius: 8px; background: rgba(2,4,10,.42); }
@@ -605,6 +643,10 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .lesson-stage-actions p { grid-column: 1 / -1; grid-row: 1; }
   .lesson-stage-actions .hapa-button { width: 100%; }
   .lesson-shortcuts { display: none; }
+  .voice-capability-grid, .voice-receipt-list { grid-template-columns: 1fr; }
+  .voice-recorder-controls { grid-template-columns: 1fr 1fr; }
+  .voice-recorder-controls .hapa-button { width: 100%; }
+  .voice-timer { justify-self: stretch; grid-column: 1 / -1; text-align: center; }
   .state-list div { display: grid; }
   .state-key li { grid-template-columns: 1rem 5.4rem 1fr; }
   .network-banner { text-align: left; }
@@ -634,9 +676,9 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 
 @media (forced-colors: active) {
   * { scrollbar-color: auto; }
-  body, .topbar, .sidebar, .hapa-card, .hapa-panel, .library-master, .runtime-status, .relation-row, .source-record, .claim-record, .lesson-stage-actions, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-handoff, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-resident, .contribution-form-resident, .contribution-submit-bar, .contribution-list-item, .contribution-receipt { background: Canvas; color: CanvasText; }
-  .hapa-card, .hapa-panel, .library-master, .nav-link, .hapa-button, .inspector-tabs button, .relation-row, .source-record, .claim-record, .lesson-route li, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-rating-options label, .lesson-handoff, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-list-item, .contribution-receipt, input, select, textarea { border: 1px solid CanvasText; }
-  .nav-link.is-current, .hapa-card[aria-pressed="true"], .inspector-tabs button[aria-selected="true"], .relation-row[data-asserted="true"], .lesson-route li[aria-current="step"], .lesson-rating-options label:has(input:checked), .contribution-list-item[aria-selected="true"], .contribution-form .checkbox-label:has(input:checked) { border: 3px solid Highlight; }
+  body, .topbar, .sidebar, .hapa-card, .hapa-panel, .library-master, .runtime-status, .relation-row, .source-record, .claim-record, .lesson-stage-actions, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-resident, .contribution-form-resident, .contribution-submit-bar, .contribution-list-item, .contribution-receipt { background: Canvas; color: CanvasText; }
+  .hapa-card, .hapa-panel, .library-master, .nav-link, .hapa-button, .inspector-tabs button, .relation-row, .source-record, .claim-record, .lesson-route li, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-rating-options label, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-list-item, .contribution-receipt, input, select, textarea { border: 1px solid CanvasText; }
+  .nav-link.is-current, .hapa-card[aria-pressed="true"], .inspector-tabs button[aria-selected="true"], .relation-row[data-asserted="true"], .lesson-route li[aria-current="step"], .lesson-rating-options label:has(input:checked), .voice-consent:has(input:checked), .contribution-list-item[aria-selected="true"], .contribution-form .checkbox-label:has(input:checked) { border: 3px solid Highlight; }
   .state-light { background: currentColor; }
   .brand-sigil, .eyebrow, .text-link { color: LinkText; }
   .choice-card:has(input:checked), .option-panel > label:has(input:checked), .onboarding-progress li[aria-current="step"] span { border: 3px solid Highlight; color: HighlightText; background: Highlight; }

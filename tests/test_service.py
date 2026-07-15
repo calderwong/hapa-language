@@ -57,6 +57,27 @@ class ServiceTests(unittest.TestCase):
         capabilities = self.service.capabilities()["capabilities"]
         self.assertEqual(capabilities["health"]["auth"], "public")
         self.assertEqual(capabilities["cards"]["status"], "available")
+        voice = capabilities["voice_pronunciation"]
+        self.assertTrue(voice["available"])
+        self.assertEqual(voice["status"], "available_browser_ui_only")
+        self.assertEqual(voice["surface"], "browser_ui_only")
+        self.assertEqual(voice["host"]["microphone_policy"], "available_same_origin")
+        self.assertEqual(voice["host"]["session_blob_playback"], "available")
+        self.assertEqual(
+            voice["browser_runtime"]["media_recorder"], "unknown_until_runtime"
+        )
+        self.assertEqual(
+            voice["browser_runtime"]["microphone_permission"],
+            "unknown_until_runtime",
+        )
+        self.assertEqual(voice["consent"], "explicit_per_attempt")
+        self.assertEqual(voice["raw_audio"]["upload"], "unavailable")
+        self.assertEqual(voice["raw_audio"]["storage"], "unavailable")
+        self.assertEqual(voice["processing"]["cloud"], "none")
+        self.assertEqual(voice["processing"]["transcription"], "none")
+        self.assertEqual(voice["processing"]["speech_scoring"], "none")
+        self.assertEqual(voice["capture_api_route"], "none")
+        self.assertEqual(voice["coded_receipt_route"], "/v1/practice")
         sync = self.service.sync_status()
         self.assertEqual(
             capabilities["peer_sync"]["available"], sync["available"]

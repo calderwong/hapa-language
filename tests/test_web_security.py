@@ -63,6 +63,11 @@ class WebSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"Hapa Language", body)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("media-src 'self' blob:", headers["Content-Security-Policy"])
+        self.assertEqual(
+            headers["Permissions-Policy"],
+            "camera=(), microphone=(self), geolocation=()",
+        )
         self.assertFalse(any(name.lower().startswith("access-control-") for name in headers))
         self.assertEqual(self.request_raw("/styles.css")[0], 200)
         self.assertEqual(self.request_raw("/app.js")[0], 200)
@@ -76,6 +81,10 @@ class WebSecurityTests(unittest.TestCase):
         self.assertEqual(headers["Referrer-Policy"], "no-referrer")
         self.assertEqual(headers["Cross-Origin-Opener-Policy"], "same-origin")
         self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
+        self.assertEqual(
+            headers["Permissions-Policy"],
+            "camera=(), microphone=(self), geolocation=()",
+        )
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
         self.assertFalse(any(name.lower().startswith("access-control-") for name in headers))
         self.assertEqual(self.request("GET", "/capabilities")[0], 401)

@@ -402,6 +402,33 @@ class HapaLanguageService:
                 "cards": {"auth": "protected", "method": "GET", "path": "/v1/cards", "status": "available"},
                 "graph": {"auth": "protected", "status": "available"},
                 "learning": {"auth": "protected", "status": "available_local_private"},
+                "voice_pronunciation": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_browser_ui_only",
+                    "surface": "browser_ui_only",
+                    "host": {
+                        "microphone_policy": "available_same_origin",
+                        "session_blob_playback": "available",
+                    },
+                    "browser_runtime": {
+                        "media_recorder": "unknown_until_runtime",
+                        "microphone_permission": "unknown_until_runtime",
+                    },
+                    "consent": "explicit_per_attempt",
+                    "raw_audio": {
+                        "custody": "browser_page_memory_only",
+                        "upload": "unavailable",
+                        "storage": "unavailable",
+                    },
+                    "processing": {
+                        "cloud": "none",
+                        "transcription": "none",
+                        "speech_scoring": "none",
+                    },
+                    "capture_api_route": "none",
+                    "coded_receipt_route": "/v1/practice",
+                },
                 "contributions": {"auth": "protected", "status": "available_proposal_only"},
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
                 "publication": {

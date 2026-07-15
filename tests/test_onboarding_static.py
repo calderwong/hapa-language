@@ -33,13 +33,15 @@ class OnboardingStaticTests(unittest.TestCase):
         self.assertNotIn('name="primary_language"', self.html)
         self.assertNotIn('name="pivot_language"', self.html)
 
-    def test_defaults_are_private_and_unavailable_grants_cannot_be_selected(self):
+    def test_defaults_are_private_and_standing_grants_cannot_be_selected(self):
         self.assertIn("Private learning is the fixed default", self.html)
         self.assertIn("No raw-attempt export", self.html)
         self.assertNotRegex(self.html, r'id="privacy-acknowledged"[^>]*checked')
         self.assertRegex(self.html, r'name="voice_grant" disabled')
         self.assertRegex(self.html, r'name="sync_grant" disabled')
-        self.assertIn("Both capabilities are unavailable", self.html)
+        self.assertIn("standing voice and sync grants remain unavailable", self.html)
+        self.assertIn("Per-attempt only", self.html)
+        self.assertIn("No standing grant is available here", self.html)
         self.assertIn("Voice: not granted · Peer sync: not granted", self.html)
 
     def test_profile_and_consent_use_real_protected_idempotent_routes(self):
