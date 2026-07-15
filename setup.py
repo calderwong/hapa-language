@@ -22,6 +22,7 @@ ASSET_ROOTS = {
     "docs",
     "hapa-node.json",
     "outbox",
+    "release",
     "schemas",
     "sidecar",
     "web",

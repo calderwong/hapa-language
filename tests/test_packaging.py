@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -69,9 +70,25 @@ class CleanWheelTests(unittest.TestCase):
                 entry_points = archive.read(
                     next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
                 ).decode("utf-8")
+                release_bytes = archive.read(
+                    "hapa_language/_assets/release/manifest.json"
+                )
+                release_digest = archive.read(
+                    "hapa_language/_assets/release/manifest.sha256"
+                ).decode("ascii").split()[0]
             self.assertIn("Name: hapa-language", metadata)
             self.assertIn("Version: 0.1.0", metadata)
             self.assertIn("hapa-language = hapa_language.cli:main", entry_points)
+            self.assertEqual(hashlib.sha256(release_bytes).hexdigest(), release_digest)
+            release_manifest = json.loads(release_bytes)
+            self.assertEqual(
+                release_manifest["schema_version"],
+                "hapa.language.release-manifest.v1",
+            )
+            self.assertEqual(
+                release_manifest["verification"]["final_full_suite"]["status"],
+                "passed",
+            )
             manifest_rows = (ROOT / "package-assets.txt").read_text(
                 encoding="utf-8"
             ).splitlines()
@@ -97,6 +114,9 @@ class CleanWheelTests(unittest.TestCase):
                 "hapa_language/_assets/docs/HAPA_CONNECTIVITY.md",
                 "hapa_language/_assets/docs/PUBLICATION_BOUNDARY.md",
                 "hapa_language/_assets/docs/CARD_PLANE.md",
+                "hapa_language/_assets/docs/RELEASE_EVIDENCE.md",
+                "hapa_language/_assets/release/manifest.json",
+                "hapa_language/_assets/release/manifest.sha256",
                 "hapa_language/_assets/hapa-node.json",
                 "hapa_language/_assets/sidecar/package-lock.json",
                 "hapa_language/_assets/sidecar/identity.mjs",

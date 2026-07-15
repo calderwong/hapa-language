@@ -177,7 +177,7 @@
     "document": "docs/HAPA_CONNECTIVITY.md",
     "status": "verified_local_core_with_optional_integrations",
     "runtime_owner": "hapa-language-node",
-    "registry_status": "registration_pending",
+    "registry_status": "registered_static_inventory_no_live_health_claim",
     "overwind_status": "offline_event_export_and_strict_operator_attested_receipt_import_no_live_delivery",
     "anvil_status": "offline_validation_only_no_forge_no_apply"
   },

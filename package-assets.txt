@@ -54,6 +54,8 @@ data/research/cards/C10-it-regional-now.json
 data/research/source-registry.draft.json
 data/source-registry.json
 outbox/second-brain/hapa-language-prototype-0.1.json
+release/manifest.json
+release/manifest.sha256
 web/app.js
 web/index.html
 web/styles.css
@@ -129,6 +131,7 @@ docs/PRODUCT_REQUIREMENTS.md
 docs/README.md
 docs/RECOMMENDATIONS.md
 docs/REQUIREMENTS_TRACEABILITY.md
+docs/RELEASE_EVIDENCE.md
 docs/SECURITY.md
 docs/SECOND_BRAIN_WRITEBACK.md
 docs/SOURCE_REVIEW.md

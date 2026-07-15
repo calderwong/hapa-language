@@ -45,8 +45,10 @@ Use Second Brain's own interface from its repository root:
 ```text
 python3 second_brain.py refresh-ecosystem-map
 python3 second_brain.py register-creation hapa-language-node --target-type hapa_node --actor-name Codex --relation released_sanitized_application_summary --summary "Hapa Language Prototype 0.1 release packet; candidate content and offline integration boundaries preserved."
-python3 second_brain.py register-creation hapa-app-hapa-language --target-type kanban_board --actor-name Overwatch --relation drained_release_board --summary "Canonical Hapa Language build board and release evidence index."
+python3 second_brain.py register-creation hapa-app-hapa-language --target-type kanban_board --actor-name Overwatch --relation canonical_delivery_board --summary "Canonical Hapa Language build board and release evidence index; read live closure state from Overwatch."
 python3 second_brain.py register-node-telemetry hapa-language-node --target-type hapa_node --target-label "Hapa Language" --agent-name Codex --event-type creation --relation-type released_verified_local_prototype --source-system hapa-language --intensity 0.9
+python3 second_brain.py register-node-telemetry hapa-app-hapa-language --target-type hapa_project --target-label "Hapa Language Overwatch Kanban" --agent-name Codex --event-type creation --relation-type canonical_delivery_board --source-system hapa-overwatch-kanban --intensity 0.9
+python3 second_brain.py node-space --limit 400 --activity-limit 400
 ```
 
 Those commands append owned attribution/telemetry records and refresh derived
@@ -56,13 +58,15 @@ runtime, Git history, board events, or delivery receipts.
 
 ## Retrieval acceptance
 
-The writeback is complete only when Second Brain's `search` and `context`
-commands retrieve both exact keys:
+The writeback is complete only when Second Brain's owned `node-space` graph
+retrieves both exact keys as nodes, edges, and activity records:
 
 - `hapa-language-node`
 - `hapa-app-hapa-language`
 
-The evidence must distinguish a successful local index lookup from live
+Generic keyword search can return broader linguistic material and is not the
+acceptance oracle for project handles. The evidence must distinguish a
+successful local node-space lookup from live
 Overwind delivery, public publication, or external production availability.
 
 ## Truth boundaries carried forward

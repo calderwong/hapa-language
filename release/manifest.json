@@ -1,0 +1,268 @@
+{
+  "artifacts": [
+    {
+      "evidence_class": "release_evidence",
+      "path": "docs/RELEASE_EVIDENCE.md",
+      "repository": "application",
+      "sha256": "2ec02f24bba940d238b252bc800505c476914984fc8f30aa30d11d4e965f8126",
+      "truth_status": "verified_local"
+    },
+    {
+      "evidence_class": "closed_documentation_registry",
+      "path": "docs/documentation-manifest.json",
+      "repository": "application",
+      "sha256": "d876905d64bdcb75236f5bd440356febbd8a3ccd464ef62a10cbb3daa829c7ed",
+      "truth_status": "verified_local"
+    },
+    {
+      "evidence_class": "node_contract",
+      "path": "hapa-node.json",
+      "repository": "application",
+      "sha256": "2ea3f7df4942d54e59988b8af28929240e5f676eab89b762664b6e37b791faca",
+      "truth_status": "verified_local"
+    },
+    {
+      "evidence_class": "sanitized_outbound_packet",
+      "path": "outbox/second-brain/hapa-language-prototype-0.1.json",
+      "repository": "application",
+      "sha256": "91ab1b312ecd0bd7a26853866f6e20ab60206d07151f1ef125ed4fd6632b821e",
+      "truth_status": "verified_redacted"
+    },
+    {
+      "evidence_class": "dated_cross_repository_audit",
+      "path": "docs/audits/2026-07-15-card-plane-release.md",
+      "repository": "application",
+      "sha256": "8af13326dcc154b8244075cfa876573880ce378837eb5d2e2cdec8d0cf82a3d6",
+      "truth_status": "verified_local_cross_repository_contract"
+    },
+    {
+      "evidence_class": "static_registry",
+      "path": "docs/NODE_MAP.md",
+      "repository": "front_door",
+      "sha256": "2b27339c396512207661f5412e62f4de82f6d9668e0d02ad6031eb5c79d94fbe",
+      "truth_status": "registered_static_inventory"
+    },
+    {
+      "evidence_class": "flow_registry",
+      "path": "site/generated/protocol-flows/hapa-language-meaning-card-learning-loop.json",
+      "repository": "front_door",
+      "sha256": "f806d70f36f54fe43d38a4f2f0d8a2d5c4ab16ef28e899be7d0415501c55ed9d",
+      "truth_status": "verified_generated_flow"
+    },
+    {
+      "evidence_class": "wiki_node_page",
+      "path": "Nodes/Existing/hapa-language-node.md",
+      "repository": "wiki",
+      "sha256": "98ec63a055419780de36ffad13579256701e3731c8aa487a4bfbba92ce3b0ced",
+      "truth_status": "derived_navigation"
+    },
+    {
+      "evidence_class": "wiki_flow_explainer",
+      "path": "Operations/Flow Explainers/Hapa Language Meaning Card Learning Loop.md",
+      "repository": "wiki",
+      "sha256": "6c01cff4de360654c51933e932bc25a8ce316a202f107fa2ab8b800ace83b9ec",
+      "truth_status": "derived_navigation"
+    }
+  ],
+  "board": {
+    "id": "hapa-app-hapa-language",
+    "pre_closure_snapshot": {
+      "as_of_sequence": 329,
+      "backlog": 1,
+      "done": 62,
+      "event_count": 329,
+      "graph_edges": 126,
+      "in_progress": 1,
+      "progress_percent": 97,
+      "smoke_passed": 7,
+      "smoke_total": 7,
+      "total": 64,
+      "violations": 0
+    },
+    "repository_commit": "a5117b4eb045c150673bac5827345b9f3cd0ae74",
+    "tracked_config_sha256": "5316bbfe77bd23e0d1dcb06cde43b18b7c8672f8cc48b3df69c6ac6209d1e28b",
+    "tracked_seed_sha256": "28f6a619a916d0196d894195bd47fa1345a39466231cd1d4a9d1bdaf3c08cff6",
+    "truth": "overwatch_event_log_is_coordination_source_of_record"
+  },
+  "card_catalog": {
+    "accepted_for_teaching": 0,
+    "candidate_cards": 10,
+    "deferred_production_cards": 30,
+    "truth": "candidate_not_accepted_for_teaching"
+  },
+  "ecosystem": {
+    "anvil": {
+      "commit": "8b4478754c65f6807cfe304fc8632bf9ce8343be",
+      "evidence": "pinned_local_required_path_evaluator_no_gaps",
+      "truth": "offline_validation_only_no_forge_no_apply"
+    },
+    "front_door": {
+      "commit": "116586ec85b98240a1993d96784928e0442c2199",
+      "evidence": "static_inventory_and_flow_registered",
+      "truth": "registered_static_inventory_no_live_health_claim"
+    },
+    "overwind": {
+      "commit": "bb757bbd50bf67203bc6916483e5473bba55612e",
+      "evidence": "pinned_local_validator_accepted_exact_ten_event_export",
+      "truth": "no_live_delivery_or_postgres_proof"
+    },
+    "second_brain": {
+      "app_event": "node_space_event:1794a4a6c6dd5d82",
+      "board_event": "node_space_event:c1894c90a1f010a0",
+      "commit": "1da750102f8e26a066cd559c791b3987d754df92",
+      "evidence": "owner_cli_refresh_registration_telemetry_and_exact_node_space_retrieval",
+      "preserved_pre_existing_worktree_change": "hapa_avatar_agents/avatar-agent-contract.json",
+      "truth": "sanitized_retrieval_memory_not_runtime_or_learner_source_truth"
+    },
+    "wiki": {
+      "commit": "8a30d1cd6db3cd5eabed56662128c05000c9f611",
+      "evidence": "node_five_capability_routes_indexes_and_flow",
+      "truth": "derived_canon_navigation_not_runtime_health"
+    }
+  },
+  "generated_at": "2026-07-15T22:23:32Z",
+  "implementation": {
+    "branch": "main",
+    "commit": "602d2ac0f6a860c59cd53b57a20dcbf256703cee",
+    "git_repository": true,
+    "remote_configured": false,
+    "repository": "/Users/calderwong/Desktop/hapa-language",
+    "worktree_clean_at_implementation_baseline": true
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "sidecar": "release/manifest.sha256",
+    "scope": "exact release/manifest.json bytes; sidecar is not self-covered"
+  },
+  "limitations": [
+    "ten_candidate_cards_are_not_accepted_for_teaching",
+    "thirty_production_cards_are_deferred",
+    "community_educator_native_speaker_and_rights_review_are_deferred",
+    "card_plane_has_no_live_transport_or_external_durability_proof",
+    "anvil_is_validation_only",
+    "no_production_deployment_network_scale_slo_or_blanket_accessibility_claim"
+  ],
+  "product": {
+    "name": "Hapa Language",
+    "release_id": "hapa-language-0.1.0-local",
+    "status": "verified_local_prototype_0_1",
+    "version": "0.1.0"
+  },
+  "repositories": {
+    "application": {
+      "branch": "main",
+      "head_before_release_packet": "602d2ac0f6a860c59cd53b57a20dcbf256703cee",
+      "owner": "hapa-language-node",
+      "path": "/Users/calderwong/Desktop/hapa-language",
+      "publication_status": "local_git_repository_no_remote_selected"
+    },
+    "board": {
+      "ahead_of_upstream": 1,
+      "branch": "main",
+      "clean": true,
+      "head": "a5117b4eb045c150673bac5827345b9f3cd0ae74",
+      "owner": "hapa-overwatch-kanban",
+      "path": "/Users/calderwong/Documents/Codex/2026-05-27/can-you-generate-me-some-concept/hapa-overwatch-kanban",
+      "upstream": "gitlab/main"
+    },
+    "front_door": {
+      "ahead_of_upstream": 3,
+      "branch": "gitlab-main",
+      "clean": true,
+      "head": "116586ec85b98240a1993d96784928e0442c2199",
+      "owner": "hapa-front-door",
+      "path": "/Users/calderwong/Desktop/hapa",
+      "upstream": "gitlab/main"
+    },
+    "second_brain": {
+      "branch": "main",
+      "head": "1da750102f8e26a066cd559c791b3987d754df92",
+      "owner": "hapa-second-brain",
+      "path": "/Users/calderwong/Documents/Codex/2026-05-25/can-you-grab-my-1-amazon/hapa_second_brain",
+      "preserved_pre_existing_unstaged_change": "hapa_avatar_agents/avatar-agent-contract.json",
+      "upstream": "gitlab/main"
+    },
+    "wiki": {
+      "ahead_of_upstream": 2,
+      "branch": "gitlab-main",
+      "clean": true,
+      "head": "8a30d1cd6db3cd5eabed56662128c05000c9f611",
+      "owner": "hapa-worldbuilding-wiki",
+      "path": "/Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki",
+      "upstream": "gitlab/main"
+    }
+  },
+  "schema_version": "hapa.language.release-manifest.v1",
+  "surfaces": {
+    "api": "verified_loopback_v1",
+    "cli": "verified_deterministic_json",
+    "docs": "verified_digest_allowlisted_in_app_reader_and_packaged_sources",
+    "launch": "python3 -m hapa_language launch --open",
+    "status": "python3 -m hapa_language server status",
+    "stop": "python3 -m hapa_language server stop",
+    "ui": "verified_neoblade_responsive_local"
+  },
+  "verification": {
+    "browser": {
+      "console_errors": 0,
+      "desktop_viewport": "1280x720",
+      "phone_viewport": "390x844",
+      "staged_events": 10,
+      "truth": "local_unacknowledged"
+    },
+    "card_plane_focused_tests": {
+      "passed": 94,
+      "resource_warnings_as_errors": true,
+      "total": 94
+    },
+    "content_digest_lock": {
+      "coherent_candidate_mutations_rejected": 10,
+      "total_cards": 10
+    },
+    "documentation_node_and_package_gate": {
+      "command": "python3 -m unittest tests.test_documentation_suite tests.test_documentation_ui tests.test_hapa_manifest tests.test_packaging",
+      "duration_seconds": 8.878,
+      "passed": 13,
+      "status": "passed",
+      "total": 13
+    },
+    "environment": {
+      "machine": "arm64",
+      "platform": "macOS-26.2-arm64-arm-64bit",
+      "python": "3.9.6",
+      "python_executable": "/Library/Developer/CommandLineTools/usr/bin/python3"
+    },
+    "final_full_suite": {
+      "command": "python3 -W error::ResourceWarning -m unittest discover -s tests",
+      "duration_seconds": 152.994,
+      "errors": 0,
+      "failures": 0,
+      "passed": 565,
+      "resource_warnings_as_errors": true,
+      "status": "passed",
+      "total": 565
+    },
+    "final_smoke": {
+      "check_count": 79,
+      "command": "python3 -m hapa_language --state-root /Users/calderwong/Documents/Codex/2026-07-14/re/work/hapa-language-release-smoke-v2 smoke",
+      "duration_seconds": 2.952743,
+      "failed_checks": 0,
+      "isolated_state": true,
+      "ok": true,
+      "run_id": "sha256:23b920a78f9c2f8fc405489c2885fdc84f466cb5f2b141bf9914235b3c7d4307",
+      "status": "passed"
+    },
+    "privacy_redaction": {
+      "direct_second_brain_database_write": false,
+      "private_learner_or_credential_fields_found": 0,
+      "status": "passed"
+    },
+    "upstream_contracts": {
+      "anvil_required_path_gaps": 0,
+      "events_checked": 10,
+      "live_calls": 0,
+      "overwind_validator_rejections": 0,
+      "status": "verified_local_cross_repository_contract"
+    }
+  }
+}

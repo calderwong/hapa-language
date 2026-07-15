@@ -2,7 +2,10 @@
 
 Hapa Language is a local-first multilingual learning world where living Cards reveal how languages and communities divide, construe, embody, and teach human meaning. The prototype keeps difference, ambiguity, provenance, learner privacy, and disagreement visible instead of routing every comparison through English.
 
-Status: Prototype 0.1 implementation in progress. All ten bundled Cards are candidate/inference and **not accepted for teaching** until their scoped evidence and review gaps are resolved.
+Status: Prototype 0.1 is a verified local release across the web UI, JSON CLI,
+and loopback API. All ten bundled Cards remain candidate/inference and **not
+accepted for teaching** until their scoped evidence and review gaps are
+resolved.
 
 ## Product surfaces
 
@@ -81,6 +84,7 @@ form. It never places that authority in a URL or exchanges it automatically.
 - [Deterministic recommendations](docs/RECOMMENDATIONS.md)
 - [Artifact conflicts and lineage](docs/CONFLICTS_AND_LINEAGE.md)
 - [Documentation index](docs/README.md)
+- [Release evidence and limitations](docs/RELEASE_EVIDENCE.md)
 - [Current limitations](docs/LIMITATIONS.md)
 
 ## Hapa custody
