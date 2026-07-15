@@ -136,13 +136,7 @@ def _language(value: Any, path: str) -> str:
 
 def _timestamp(value: Any, path: str) -> str:
     result = require_string(value, path)
-    match = _UTC_TIMESTAMP.fullmatch(result)
-    if match is None:
-        fail("timestamp", path, "must be a canonical UTC RFC 3339 timestamp ending in Z")
-    try:
-        parsed = datetime.fromisoformat(result[:-1] + "+00:00")
-    except ValueError:
-        fail("timestamp", path, "must contain a valid calendar date and time")
+    parsed = _timestamp_value(result, path=path)
     if parsed.utcoffset() != timezone.utc.utcoffset(parsed):
         fail("timestamp", path, "must use UTC")
     parsed = parsed.astimezone(timezone.utc)
@@ -152,8 +146,28 @@ def _timestamp(value: Any, path: str) -> str:
     return rendered + "Z"
 
 
-def _timestamp_value(value: str) -> datetime:
-    return datetime.fromisoformat(value[:-1] + "+00:00")
+def _timestamp_value(value: str, *, path: str = "$") -> datetime:
+    # Python 3.9 accepts only three- or six-digit fractional seconds in
+    # ``fromisoformat``.  Canonical contract timestamps intentionally trim
+    # trailing zeroes, so restore a six-digit parse representation here.
+    match = _UTC_TIMESTAMP.fullmatch(value)
+    if match is None:
+        fail(
+            "timestamp",
+            path,
+            "must be a canonical UTC RFC 3339 timestamp ending in Z",
+        )
+    fraction = match.group("fraction")
+    padded = ""
+    if fraction is not None:
+        padded = "." + fraction[1:].ljust(6, "0")
+    try:
+        return datetime.fromisoformat(
+            "%sT%s%s+00:00"
+            % (match.group("date"), match.group("time"), padded)
+        )
+    except ValueError:
+        fail("timestamp", path, "must contain a valid calendar date and time")
 
 
 def _boolean(value: Any, path: str) -> bool:

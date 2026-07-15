@@ -181,6 +181,53 @@ Private practice, profile, progress, and review history stay in the private
 ledger with export class `never`. The CLI does not provide a flag that changes
 that custody boundary.
 
+## Transfer trajectories
+
+Projection reads strict practice across sessions for the same learner and Card:
+
+```sh
+hapa-language trajectory project \
+  --card-id C05 \
+  --learner-id learner:local
+```
+
+If the Card declares more than one concrete language, add
+`--target-language CODE`. `und` is never selectable. The single concrete C05
+target defaults to `it`; C02 and C09 require an explicit target. An optional
+repeated `--known-language` list must exactly match the completed learner
+profile and cannot establish a primary or pivot language.
+
+Propose a coded, revisable hypothesis with JSON so the evidence boundary is
+visible:
+
+```sh
+hapa-language trajectory propose \
+  --json '{"card_id":"C05","learner_id":"learner:local","lesson_id":null,"concept_domain":"participant_perspective","statement_code":"possible_agent_frame_import","known_language_patterns":[{"language":"English","pattern_code":"agent_subject_frame","relation":"possible_interference"}],"learner_position":"unreviewed","confidence":0.45,"evidence_ids":["practice:…"],"counterevidence_ids":[]}' \
+  --idempotency-key trajectory-propose-001
+```
+
+Revise only the current head using the returned chain version:
+
+```sh
+hapa-language trajectory revise \
+  --revision-of 'hypothesis:…' \
+  --expected-version 1 \
+  --status revised \
+  --learner-position confirmed \
+  --confidence 0.7 \
+  --idempotency-key trajectory-revise-001
+```
+
+Revision JSON may replace coded statement, known-language patterns, evidence,
+or counterevidence while immutable learner/Card/lesson/target/concept scope is
+inherited from the prior head. Status is `revised`, `rejected`, or `withdrawn`;
+rejected and withdrawn heads are terminal. `--dry-run` on propose or revise
+uses copied ledgers, requires no idempotency key, and returns only a redacted
+plan. Applied operations are private, append-only, and replay safe. Projection
+and receipts never echo raw transcript, audio, video, hesitation trace, or
+other `private_evidence`. The browser capability remains unavailable. See
+[TRANSFER_TRAJECTORIES.md](TRANSFER_TRAJECTORIES.md).
+
 ## Contribution workflow
 
 ```sh
@@ -292,11 +339,12 @@ hapa-language serve
 
 `init` opens/migrates both ledgers and verifies readiness. `doctor` treats peer
 sync as optional for local operation while embedding its sanitized dependency
-doctor. `smoke` runs reads, idempotent learning transitions, private practice,
-JSON-LD dry-run, and chain verification in an isolated temporary state root. If
-the pinned peer runtime is available, that same temporary root also exercises
-feed init, signed append, idempotent receipt replay, inspect, and verify without
-ambient state or network.
+doctor. `smoke` runs reads, onboarding, idempotent learning transitions, private
+practice, a cross-session C05 trajectory proposal/revision/projection and
+projection rebuild, JSON-LD dry-run, and chain verification in an isolated
+temporary state root. If the pinned peer runtime is available, that same
+temporary root also exercises feed init, signed append, idempotent receipt
+replay, inspect, and verify without ambient state or network.
 
 `serve` and `bootstrap` both launch the loopback UI/API and emit their single
 startup JSON object before blocking. That object contains short-lived,

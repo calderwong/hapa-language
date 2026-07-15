@@ -155,6 +155,50 @@ def _parser() -> argparse.ArgumentParser:
     practice.add_argument("--reason-code")
     practice.add_argument("--expected-credit-version", type=int)
 
+    trajectory = commands.add_parser(
+        "trajectory", help="project or revise private transfer trajectories"
+    )
+    trajectory_actions = trajectory.add_subparsers(
+        dest="trajectory_action", required=True
+    )
+    trajectory_project = trajectory_actions.add_parser(
+        "project", help="project accountable practice and hypothesis lineage"
+    )
+    _payload_arguments(trajectory_project)
+    trajectory_project.add_argument("--card-id")
+    trajectory_project.add_argument("--learner-id")
+    trajectory_project.add_argument("--target-language")
+    trajectory_project.add_argument(
+        "--known-language", action="append", dest="known_languages"
+    )
+    trajectory_propose = trajectory_actions.add_parser(
+        "propose", help="propose a private transfer hypothesis"
+    )
+    _mutation_arguments(trajectory_propose)
+    trajectory_propose.add_argument("--card-id")
+    trajectory_propose.add_argument("--learner-id")
+    trajectory_propose.add_argument("--target-language")
+    trajectory_propose.add_argument(
+        "--known-language", action="append", dest="known_languages"
+    )
+    trajectory_revise = trajectory_actions.add_parser(
+        "revise", help="revise the current head of a hypothesis chain"
+    )
+    _mutation_arguments(trajectory_revise)
+    trajectory_revise.add_argument("--revision-of")
+    trajectory_revise.add_argument("--expected-version", type=int)
+    trajectory_revise.add_argument(
+        "--status", choices=("revised", "rejected", "withdrawn")
+    )
+    trajectory_revise.add_argument(
+        "--learner-position",
+        choices=("unreviewed", "confirmed", "disputed", "rejected"),
+    )
+    trajectory_revise.add_argument("--confidence", type=float)
+    trajectory_revise.add_argument(
+        "--known-language", action="append", dest="known_languages"
+    )
+
     reviews = commands.add_parser("reviews", help="list the delayed review queue")
     reviews.add_argument("--learner-id", default="learner:local")
 
@@ -686,6 +730,46 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             expected_credit_version=args.expected_credit_version,
         )
         return _mutation(service, args, "practice.record", value)
+    if command == "trajectory":
+        supplied = _payload(args, stdin)
+        if args.trajectory_action == "project":
+            value = _merge_payload(
+                supplied,
+                card_id=args.card_id,
+                learner_id=args.learner_id,
+                target_language=args.target_language,
+                known_languages=args.known_languages,
+            )
+            return service.trajectory_project(value)
+        if args.trajectory_action == "propose":
+            value = _merge_payload(
+                supplied,
+                card_id=args.card_id,
+                learner_id=args.learner_id,
+                target_language=args.target_language,
+                known_languages=args.known_languages,
+            )
+        else:
+            value = _merge_payload(
+                supplied,
+                revision_of=args.revision_of,
+                expected_version=args.expected_version,
+                status=args.status,
+                learner_position=args.learner_position,
+                confidence=args.confidence,
+                known_languages=args.known_languages,
+            )
+        if args.dry_run:
+            supplied_key = _validate_idempotency_key(
+                args.idempotency_key, required=False
+            )
+            return service.trajectory_dry_run(
+                args.trajectory_action, value, supplied_key
+            )
+        key = _idempotency_key(args)
+        if args.trajectory_action == "propose":
+            return service.trajectory_hypothesis_propose(value, key)
+        return service.trajectory_hypothesis_revise(value, key)
     if command == "reviews":
         return service.reviews(args.learner_id)
     if command == "contributions":

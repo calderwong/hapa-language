@@ -15,7 +15,9 @@ import math
 import os
 import re
 import sqlite3
+import tempfile
 import threading
+import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -37,11 +39,15 @@ from .domain import (
     completion_summary,
     initial_dimension_state,
     normalize_lesson_observation,
+    project_learning_trajectory,
+    revise_transfer_hypothesis,
     validate_card_manifest,
     validate_claim,
     validate_meaning_graph,
     validate_learner_event,
+    validate_transfer_hypothesis,
 )
+from .domain.trajectories import TRANSFER_HYPOTHESIS_SCHEMA, TRANSFER_TRUTH_STATUS
 from .domain.learning import (
     CORE_MASTERY_DIMENSIONS,
     CREDIT_ELIGIBLE_ATTESTATION_SOURCES,
@@ -63,6 +69,27 @@ PUBLIC_HEALTH: Mapping[str, Any] = {
 
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 LESSON_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
+TRANSFER_CHAIN_SCHEMA = "hapa.language.transfer-hypothesis-chain.v1"
+TRANSFER_CHAIN_OBJECT_TYPE = "transfer_hypothesis_chain"
+LEARNER_EVENT_FIELDS = (
+    "schema_version",
+    "event_id",
+    "learner_id",
+    "card_id",
+    "lesson_id",
+    "lesson_version",
+    "stage",
+    "observed_at",
+    "attempt",
+    "feedback",
+    "mastery",
+    "private_evidence",
+    "consent",
+    "retention",
+    "privacy_class",
+    "export_class",
+    "extensions",
+)
 
 ROUTE_INVENTORY = (
     ("GET", "/health", "public", False, "available"),
@@ -84,6 +111,9 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/lessons/step", "protected", True, "available"),
     ("POST", "/v1/lessons/complete", "protected", True, "available"),
     ("POST", "/v1/practice", "protected", True, "available"),
+    ("POST", "/v1/trajectories/project", "protected", False, "available"),
+    ("POST", "/v1/trajectories/hypotheses/propose", "protected", True, "available"),
+    ("POST", "/v1/trajectories/hypotheses/revise", "protected", True, "available"),
     ("GET", "/v1/reviews", "protected", False, "available"),
     ("GET", "/v1/contributions", "protected", False, "available"),
     ("POST", "/v1/contributions/propose", "protected", True, "available"),
@@ -402,6 +432,23 @@ class HapaLanguageService:
                 "cards": {"auth": "protected", "method": "GET", "path": "/v1/cards", "status": "available"},
                 "graph": {"auth": "protected", "status": "available"},
                 "learning": {"auth": "protected", "status": "available_local_private"},
+                "transfer_trajectories": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_local_private",
+                    "hypotheses": "append_only_revisable",
+                    "practice_scope": "same_learner_card_cross_session",
+                    "known_languages": "profile_bound_plural",
+                    "target_language": "card_scoped_no_pivot",
+                    "raw_practice_return": "never",
+                    "export_class": "never",
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "unavailable",
+                    },
+                    "browser_reason": "trajectory_controls_not_implemented",
+                },
                 "voice_pronunciation": {
                     "auth": "protected",
                     "available": True,
@@ -754,7 +801,14 @@ class HapaLanguageService:
         return {"ok": True, "profile": profile}
 
     @staticmethod
-    def _profile_values(value: Any, field: str, *, maximum: int) -> List[str]:
+    def _profile_values(
+        value: Any,
+        field: str,
+        *,
+        maximum: int,
+        maximum_length: int = 80,
+        normalize_nfc: bool = False,
+    ) -> List[str]:
         if not isinstance(value, list) or not value or len(value) > maximum:
             raise ServiceError(
                 "invalid_request",
@@ -764,9 +818,16 @@ class HapaLanguageService:
         result: List[str] = []
         seen = set()
         for item in value:
-            if not isinstance(item, str) or not item.strip() or len(item.strip()) > 80:
+            if not isinstance(item, str) or not item.strip():
                 raise ServiceError("invalid_request", "%s contains an invalid value" % field, 400)
             normalized = item.strip()
+            if normalize_nfc:
+                normalized = unicodedata.normalize("NFC", normalized)
+            if (
+                len(normalized) > maximum_length
+                or any(ord(character) < 32 or ord(character) == 127 for character in normalized)
+            ):
+                raise ServiceError("invalid_request", "%s contains an invalid value" % field, 400)
             key = normalized.casefold()
             if key in seen:
                 raise ServiceError("invalid_request", "%s must not repeat values" % field, 400)
@@ -791,7 +852,13 @@ class HapaLanguageService:
             return replay
         if self.storage.projection("private", self._profile_id(learner)) is not None:
             raise ServiceError("profile_exists", "onboarding is already complete", 409)
-        languages = self._profile_values(command.get("known_languages"), "known_languages", maximum=12)
+        languages = self._profile_values(
+            command.get("known_languages"),
+            "known_languages",
+            maximum=12,
+            maximum_length=64,
+            normalize_nfc=True,
+        )
         goals = self._profile_values(command.get("goals"), "goals", maximum=8)
         supported_goals = {
             "notice_meaning_differences", "conversation", "reading_writing",
@@ -1678,6 +1745,734 @@ class HapaLanguageService:
         if action == "reverse_credit":
             return self._reverse_practice_credit(command, idempotency_key)
         raise ServiceError("invalid_practice_action", "practice action is unsupported", 400)
+
+    @staticmethod
+    def _trajectory_request(
+        command: Mapping[str, Any], allowed: set, *, operation: str
+    ) -> Dict[str, Any]:
+        if not isinstance(command, Mapping) or set(command) - allowed:
+            raise ServiceError(
+                "invalid_transfer_hypothesis",
+                "%s request is invalid" % operation,
+                400,
+            )
+        return copy.deepcopy(dict(command))
+
+    def _trajectory_profile(self, learner_id: str) -> Dict[str, Any]:
+        row = self.storage.projection("private", self._profile_id(learner_id))
+        if row is None or row.get("state", {}).get("onboarding_complete") is not True:
+            raise ServiceError(
+                "profile_required",
+                "complete onboarding before using transfer trajectories",
+                409,
+            )
+        state = copy.deepcopy(dict(row["state"]))
+        try:
+            languages = self._profile_values(
+                state.get("known_languages"),
+                "known_languages",
+                maximum=12,
+                maximum_length=64,
+                normalize_nfc=True,
+            )
+        except ServiceError as exc:
+            raise ServiceError(
+                "profile_contract_mismatch",
+                "saved profile languages do not match the trajectory contract",
+                409,
+            ) from exc
+        return {
+            "state": state,
+            "known_languages": languages,
+            "object_version": int(row["object_version"]),
+            "state_digest": str(row["state_digest"]),
+        }
+
+    @staticmethod
+    def _trajectory_target(card: Mapping[str, Any], supplied: Any) -> str:
+        raw_languages = card.get("languages")
+        if not isinstance(raw_languages, list):
+            raise ServiceError(
+                "trajectory_history_invalid",
+                "Card target-language history is invalid",
+                500,
+            )
+        languages = [value for value in raw_languages if isinstance(value, str)]
+        concrete = [value for value in languages if value.casefold() != "und"]
+        if supplied is None:
+            if len(concrete) != 1:
+                raise ServiceError(
+                    "target_language_required",
+                    "an explicit Card target language is required",
+                    400,
+                )
+            return concrete[0]
+        if not isinstance(supplied, str) or not supplied.strip():
+            raise ServiceError(
+                "target_language_not_in_card",
+                "target language must be a language declared by the Card",
+                400,
+            )
+        selected = unicodedata.normalize("NFC", supplied.strip())
+        if selected.casefold() == "und":
+            raise ServiceError(
+                "undefined_target_language",
+                "undefined language cannot be selected as a trajectory target",
+                400,
+            )
+        by_key = {value.casefold(): value for value in concrete}
+        if selected.casefold() not in by_key:
+            raise ServiceError(
+                "target_language_not_in_card",
+                "target language must be a language declared by the Card",
+                400,
+            )
+        return by_key[selected.casefold()]
+
+    def _trajectory_scope(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        code = self._code(command.get("card_id"))
+        card = self._cards[code]
+        profile = self._trajectory_profile(learner)
+        target = self._trajectory_target(card, command.get("target_language"))
+        supplied_languages = command.get("known_languages")
+        if supplied_languages is not None:
+            try:
+                explicit = self._profile_values(
+                    supplied_languages,
+                    "known_languages",
+                    maximum=12,
+                    maximum_length=64,
+                    normalize_nfc=True,
+                )
+            except ServiceError as exc:
+                raise ServiceError(
+                    "known_language_profile_mismatch",
+                    "requested known languages do not match the learner profile",
+                    409,
+                ) from exc
+            if {value.casefold() for value in explicit} != {
+                value.casefold() for value in profile["known_languages"]
+            }:
+                raise ServiceError(
+                    "known_language_profile_mismatch",
+                    "requested known languages do not match the learner profile",
+                    409,
+                )
+        return {
+            "learner_id": learner,
+            "candidate_code": code,
+            "card": card,
+            "card_id": str(card["identity"]["global_id"]),
+            "target_language": target,
+            "profile": profile,
+        }
+
+    def _trajectory_practice_events(
+        self, learner_id: str, card_id: str
+    ) -> Tuple[List[Dict[str, Any]], set]:
+        events: List[Dict[str, Any]] = []
+        excluded_ids: set = set()
+        for state in self._latest_states("practice"):
+            if state.get("learner_id") != learner_id or state.get("card_id") != card_id:
+                continue
+            event_id = state.get("event_id") or state.get("practice_id")
+            if state.get("schema_version") != LEARNER_EVENT_SCHEMA:
+                if isinstance(event_id, str):
+                    excluded_ids.add(event_id)
+                continue
+            retention = state.get("retention")
+            withdrawal = retention.get("withdrawal_state") if isinstance(retention, Mapping) else None
+            if withdrawal in {"withdrawn", "deleted"}:
+                if isinstance(event_id, str):
+                    excluded_ids.add(event_id)
+                continue
+            event = {field: copy.deepcopy(state.get(field)) for field in LEARNER_EVENT_FIELDS}
+            events.append(event)
+        return events, excluded_ids
+
+    def _trajectory_chain_states(self) -> List[Dict[str, Any]]:
+        normalized: List[Dict[str, Any]] = []
+        try:
+            for state in self._latest_states(TRANSFER_CHAIN_OBJECT_TYPE):
+                history = state.get("history")
+                version = state.get("version")
+                if (
+                    state.get("schema_version") != TRANSFER_CHAIN_SCHEMA
+                    or not isinstance(history, list)
+                    or not history
+                    or isinstance(version, bool)
+                    or not isinstance(version, int)
+                    or version != len(history)
+                ):
+                    raise ValueError("invalid chain projection")
+                validated = [validate_transfer_hypothesis(item) for item in history]
+                root = validated[0]
+                head = validated[-1]
+                if (
+                    root["revision_of"] is not None
+                    or state.get("root_hypothesis_id") != root["hypothesis_id"]
+                    or state.get("head_hypothesis_id") != head["hypothesis_id"]
+                ):
+                    raise ValueError("invalid chain identity")
+                row = copy.deepcopy(dict(state))
+                row["history"] = validated
+                normalized.append(row)
+        except (ContractError, TypeError, ValueError) as exc:
+            raise ServiceError(
+                "trajectory_history_invalid",
+                "stored transfer-trajectory history is invalid",
+                500,
+            ) from exc
+        normalized.sort(key=lambda row: str(row["root_hypothesis_id"]))
+        return normalized
+
+    @staticmethod
+    def _matching_trajectory_chains(
+        chains: List[Dict[str, Any]], learner_id: str, card_id: str, target_language: str
+    ) -> List[Dict[str, Any]]:
+        return [
+            chain
+            for chain in chains
+            if chain["history"][0]["learner_id"] == learner_id
+            and chain["history"][0]["card_id"] == card_id
+            and chain["history"][0]["target_language"].casefold()
+            == target_language.casefold()
+        ]
+
+    @staticmethod
+    def _chain_hypotheses(chains: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            copy.deepcopy(hypothesis)
+            for chain in chains
+            for hypothesis in chain["history"]
+        ]
+
+    @staticmethod
+    def _ensure_evidence_available(
+        hypothesis: Mapping[str, Any], events: List[Mapping[str, Any]], excluded_ids: set
+    ) -> None:
+        available = {str(event.get("event_id")) for event in events}
+        referenced = set(hypothesis.get("evidence_ids", [])) | set(
+            hypothesis.get("counterevidence_ids", [])
+        )
+        if referenced & excluded_ids:
+            raise ServiceError(
+                "trajectory_evidence_unavailable",
+                "referenced practice evidence is no longer available",
+                409,
+            )
+        if referenced - available:
+            raise ServiceError(
+                "trajectory_evidence_unavailable",
+                "referenced practice evidence is outside this learner and Card trajectory",
+                409,
+            )
+
+    @staticmethod
+    def _raise_trajectory_contract(
+        exc: ContractError, *, stored: bool = False
+    ) -> None:
+        if stored:
+            raise ServiceError(
+                "trajectory_history_invalid",
+                "stored transfer-trajectory history is invalid",
+                500,
+            ) from exc
+        if exc.code == "duplicate_hypothesis_root":
+            raise ServiceError(
+                "duplicate_hypothesis",
+                "an equivalent hypothesis root already exists",
+                409,
+            ) from exc
+        if exc.code == "terminal_hypothesis":
+            raise ServiceError(
+                "hypothesis_terminal",
+                "a rejected or withdrawn hypothesis cannot be revised",
+                409,
+            ) from exc
+        raise ServiceError(
+            "invalid_transfer_hypothesis",
+            "transfer hypothesis does not match the bounded trajectory contract",
+            400,
+        ) from exc
+
+    @staticmethod
+    def _trajectory_timestamp(previous: Optional[str] = None) -> str:
+        selected = datetime.now(timezone.utc)
+        if previous is not None:
+            pattern = (
+                "%Y-%m-%dT%H:%M:%S.%fZ"
+                if "." in previous
+                else "%Y-%m-%dT%H:%M:%SZ"
+            )
+            prior = datetime.strptime(previous, pattern).replace(tzinfo=timezone.utc)
+            if selected <= prior:
+                selected = prior + timedelta(microseconds=1)
+        rendered = selected.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        if selected.microsecond:
+            rendered += "." + ("%06d" % selected.microsecond).rstrip("0")
+        return rendered + "Z"
+
+    @staticmethod
+    def _trajectory_mutation_result(result: Mapping[str, Any]) -> Dict[str, Any]:
+        state = result.get("state")
+        if not isinstance(state, Mapping):
+            raise ServiceError(
+                "trajectory_history_invalid",
+                "stored transfer-trajectory history is invalid",
+                500,
+            )
+        history = state.get("history")
+        if not isinstance(history, list) or not history:
+            raise ServiceError(
+                "trajectory_history_invalid",
+                "stored transfer-trajectory history is invalid",
+                500,
+            )
+        return {
+            "ok": True,
+            "receipt": copy.deepcopy(dict(result.get("receipt", {}))),
+            "hypothesis": copy.deepcopy(history[-1]),
+            "chain_receipt": {
+                "root_hypothesis_id": state.get("root_hypothesis_id"),
+                "recorded_head_hypothesis_id": state.get("head_hypothesis_id"),
+                "recorded_version": state.get("version"),
+            },
+        }
+
+    def _validate_stored_trajectory(
+        self,
+        events: List[Dict[str, Any]],
+        hypotheses: List[Dict[str, Any]],
+        known_languages: List[str],
+        target_language: str,
+        excluded_ids: set,
+    ) -> None:
+        for hypothesis in hypotheses:
+            self._ensure_evidence_available(hypothesis, events, excluded_ids)
+        try:
+            project_learning_trajectory(
+                events,
+                hypotheses,
+                known_languages=known_languages,
+                target_language=target_language,
+            )
+        except ContractError as exc:
+            self._raise_trajectory_contract(exc, stored=True)
+
+    def trajectory_hypothesis_propose(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {
+            "card_id",
+            "learner_id",
+            "lesson_id",
+            "target_language",
+            "known_languages",
+            "concept_domain",
+            "statement_code",
+            "known_language_patterns",
+            "learner_position",
+            "confidence",
+            "evidence_ids",
+            "counterevidence_ids",
+        }
+        normalized = self._trajectory_request(command, allowed, operation="proposal")
+        if "lesson_id" not in normalized:
+            raise ServiceError(
+                "invalid_transfer_hypothesis",
+                "proposal must explicitly declare lesson scope",
+                400,
+            )
+        normalized.setdefault("learner_id", "learner:local")
+        normalized.setdefault("learner_position", "unreviewed")
+        normalized.setdefault("counterevidence_ids", [])
+        replay = self._replay("transfer_hypothesis.proposed", idempotency_key, normalized)
+        if replay is not None:
+            return self._trajectory_mutation_result(replay)
+        key = self._validated_idempotency_key(idempotency_key)
+        with self._mutation_lock:
+            scope = self._trajectory_scope(normalized)
+            events, excluded_ids = self._trajectory_practice_events(
+                scope["learner_id"], scope["card_id"]
+            )
+            if not events:
+                raise ServiceError(
+                    "trajectory_not_found",
+                    "no accountable practice trajectory was found",
+                    404,
+                )
+            chains = self._matching_trajectory_chains(
+                self._trajectory_chain_states(),
+                scope["learner_id"],
+                scope["card_id"],
+                scope["target_language"],
+            )
+            existing = self._chain_hypotheses(chains)
+            if existing:
+                self._validate_stored_trajectory(
+                    events,
+                    existing,
+                    scope["profile"]["known_languages"],
+                    scope["target_language"],
+                    excluded_ids,
+                )
+            hypothesis_id = "hypothesis:" + str(
+                uuid.uuid5(
+                    uuid.NAMESPACE_URL,
+                    "hapa-language:transfer_hypothesis.proposed:%s" % key,
+                )
+            )
+            candidate_value = {
+                "schema_version": TRANSFER_HYPOTHESIS_SCHEMA,
+                "hypothesis_id": hypothesis_id,
+                "learner_id": scope["learner_id"],
+                "card_id": scope["card_id"],
+                "lesson_id": normalized.get("lesson_id"),
+                "target_language": scope["target_language"],
+                "concept_domain": normalized.get("concept_domain"),
+                "statement_code": normalized.get("statement_code"),
+                "known_language_patterns": normalized.get("known_language_patterns"),
+                "status": "candidate",
+                "learner_position": normalized.get("learner_position"),
+                "confidence": normalized.get("confidence"),
+                "evidence_ids": normalized.get("evidence_ids"),
+                "counterevidence_ids": normalized.get("counterevidence_ids"),
+                "revision_of": None,
+                "recorded_at": self._trajectory_timestamp(),
+                "truth_status": TRANSFER_TRUTH_STATUS,
+                "privacy_class": "private_learner",
+                "export_class": "never",
+                "extensions": {},
+            }
+            try:
+                candidate = validate_transfer_hypothesis(candidate_value)
+            except ContractError as exc:
+                self._raise_trajectory_contract(exc)
+            self._ensure_evidence_available(candidate, events, excluded_ids)
+            try:
+                projection = project_learning_trajectory(
+                    events,
+                    existing + [candidate],
+                    known_languages=scope["profile"]["known_languages"],
+                    target_language=scope["target_language"],
+                )
+            except ContractError as exc:
+                self._raise_trajectory_contract(exc)
+            state = {
+                "schema_version": TRANSFER_CHAIN_SCHEMA,
+                "record_type": "transfer_hypothesis_chain",
+                "candidate_code": scope["candidate_code"],
+                "root_hypothesis_id": candidate["hypothesis_id"],
+                "head_hypothesis_id": candidate["hypothesis_id"],
+                "history": [candidate],
+                "known_languages_snapshot": projection["known_languages"],
+                "profile_object_version": scope["profile"]["object_version"],
+                "profile_state_digest": scope["profile"]["state_digest"],
+                "card_version": scope["card"]["identity"]["version"],
+                "privacy_class": "private_learner",
+                "export_class": "never",
+            }
+            result = self._mutate(
+                "transfer_hypothesis.proposed",
+                key,
+                candidate["hypothesis_id"],
+                TRANSFER_CHAIN_OBJECT_TYPE,
+                state,
+                actor_id=scope["learner_id"],
+                idempotency_payload=normalized,
+                expected_object_version=0,
+            )
+            return self._trajectory_mutation_result(result)
+
+    def trajectory_hypothesis_revise(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        allowed = {
+            "revision_of",
+            "expected_version",
+            "status",
+            "learner_position",
+            "confidence",
+            "statement_code",
+            "known_language_patterns",
+            "evidence_ids",
+            "counterevidence_ids",
+            "known_languages",
+        }
+        normalized = self._trajectory_request(command, allowed, operation="revision")
+        replay = self._replay("transfer_hypothesis.revised", idempotency_key, normalized)
+        if replay is not None:
+            return self._trajectory_mutation_result(replay)
+        key = self._validated_idempotency_key(idempotency_key)
+        parent_id = normalized.get("revision_of")
+        if not isinstance(parent_id, str) or not parent_id:
+            raise ServiceError(
+                "invalid_transfer_hypothesis",
+                "revision must name its immediate prior hypothesis",
+                400,
+            )
+        expected = normalized.get("expected_version")
+        if isinstance(expected, bool) or not isinstance(expected, int) or expected < 1:
+            raise ServiceError(
+                "invalid_transfer_hypothesis",
+                "revision must include a positive expected version",
+                400,
+            )
+        with self._mutation_lock:
+            chains = self._trajectory_chain_states()
+            chain = next(
+                (
+                    item
+                    for item in chains
+                    if any(row["hypothesis_id"] == parent_id for row in item["history"])
+                ),
+                None,
+            )
+            if chain is None:
+                raise ServiceError("hypothesis_not_found", "hypothesis was not found", 404)
+            if chain["head_hypothesis_id"] != parent_id:
+                raise ServiceError(
+                    "hypothesis_not_current",
+                    "revision must name the current hypothesis head",
+                    409,
+                )
+            if chain["version"] != expected:
+                raise ServiceError("stale_version", "stored version has changed", 409)
+            parent = chain["history"][-1]
+            scope_command: Dict[str, Any] = {
+                "learner_id": parent["learner_id"],
+                "card_id": parent["card_id"],
+                "target_language": parent["target_language"],
+            }
+            if "known_languages" in normalized:
+                scope_command["known_languages"] = normalized["known_languages"]
+            scope = self._trajectory_scope(scope_command)
+            events, excluded_ids = self._trajectory_practice_events(
+                scope["learner_id"], scope["card_id"]
+            )
+            if not events:
+                raise ServiceError(
+                    "trajectory_not_found",
+                    "no accountable practice trajectory was found",
+                    404,
+                )
+            matching = self._matching_trajectory_chains(
+                chains,
+                scope["learner_id"],
+                scope["card_id"],
+                scope["target_language"],
+            )
+            existing = self._chain_hypotheses(matching)
+            self._validate_stored_trajectory(
+                events,
+                existing,
+                scope["profile"]["known_languages"],
+                scope["target_language"],
+                excluded_ids,
+            )
+            revision_value = copy.deepcopy(parent)
+            for field in (
+                "statement_code",
+                "known_language_patterns",
+                "evidence_ids",
+                "counterevidence_ids",
+            ):
+                if field in normalized:
+                    revision_value[field] = copy.deepcopy(normalized[field])
+            revision_value.update(
+                {
+                    "hypothesis_id": "hypothesis:"
+                    + str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            "hapa-language:transfer_hypothesis.revised:%s" % key,
+                        )
+                    ),
+                    "status": normalized.get("status"),
+                    "learner_position": normalized.get("learner_position"),
+                    "confidence": normalized.get("confidence"),
+                    "revision_of": parent["hypothesis_id"],
+                    "recorded_at": self._trajectory_timestamp(parent["recorded_at"]),
+                    "privacy_class": "private_learner",
+                    "export_class": "never",
+                    "extensions": {},
+                }
+            )
+            try:
+                revision = revise_transfer_hypothesis(parent, revision_value)
+            except ContractError as exc:
+                self._raise_trajectory_contract(exc)
+            self._ensure_evidence_available(revision, events, excluded_ids)
+            try:
+                projection = project_learning_trajectory(
+                    events,
+                    existing + [revision],
+                    known_languages=scope["profile"]["known_languages"],
+                    target_language=scope["target_language"],
+                )
+            except ContractError as exc:
+                self._raise_trajectory_contract(exc)
+            state = {
+                "schema_version": TRANSFER_CHAIN_SCHEMA,
+                "record_type": "transfer_hypothesis_chain",
+                "candidate_code": chain["candidate_code"],
+                "root_hypothesis_id": chain["root_hypothesis_id"],
+                "head_hypothesis_id": revision["hypothesis_id"],
+                "history": chain["history"] + [revision],
+                "known_languages_snapshot": projection["known_languages"],
+                "profile_object_version": scope["profile"]["object_version"],
+                "profile_state_digest": scope["profile"]["state_digest"],
+                "card_version": scope["card"]["identity"]["version"],
+                "privacy_class": "private_learner",
+                "export_class": "never",
+            }
+            result = self._mutate(
+                "transfer_hypothesis.revised",
+                key,
+                str(chain["root_hypothesis_id"]),
+                TRANSFER_CHAIN_OBJECT_TYPE,
+                state,
+                actor_id=scope["learner_id"],
+                idempotency_payload=normalized,
+                expected_object_version=expected,
+            )
+            return self._trajectory_mutation_result(result)
+
+    def trajectory_project(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        normalized = self._trajectory_request(
+            command,
+            {"card_id", "learner_id", "target_language", "known_languages"},
+            operation="projection",
+        )
+        with self._mutation_lock:
+            scope = self._trajectory_scope(normalized)
+            events, excluded_ids = self._trajectory_practice_events(
+                scope["learner_id"], scope["card_id"]
+            )
+            if not events:
+                raise ServiceError(
+                    "trajectory_not_found",
+                    "no accountable practice trajectory was found",
+                    404,
+                )
+            chains = self._matching_trajectory_chains(
+                self._trajectory_chain_states(),
+                scope["learner_id"],
+                scope["card_id"],
+                scope["target_language"],
+            )
+            hypotheses = self._chain_hypotheses(chains)
+            for hypothesis in hypotheses:
+                self._ensure_evidence_available(hypothesis, events, excluded_ids)
+            try:
+                projection = project_learning_trajectory(
+                    events,
+                    hypotheses,
+                    known_languages=scope["profile"]["known_languages"],
+                    target_language=scope["target_language"],
+                )
+            except ContractError as exc:
+                self._raise_trajectory_contract(exc, stored=True)
+            by_root = {str(chain["root_hypothesis_id"]): chain for chain in chains}
+            heads = []
+            for root_id in projection["hypothesis_lineage"]["independent_root_ids"]:
+                chain = by_root[root_id]
+                heads.append(
+                    {
+                        "root_hypothesis_id": root_id,
+                        "head_hypothesis_id": chain["head_hypothesis_id"],
+                        "expected_version": chain["version"],
+                    }
+                )
+            return {"ok": True, "trajectory": projection, "hypothesis_heads": heads}
+
+    def trajectory_dry_run(
+        self,
+        action: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if action not in {"propose", "revise"}:
+            raise ServiceError(
+                "invalid_transfer_hypothesis",
+                "trajectory dry-run action is unsupported",
+                400,
+            )
+        key = (
+            self._validated_idempotency_key(idempotency_key)
+            if idempotency_key is not None
+            else "trajectory.dry-run." + uuid.uuid4().hex
+        )
+        original_before = {
+            partition: len(self.storage.events(partition))
+            for partition in ("private", "public")
+        }
+        with tempfile.TemporaryDirectory(prefix="hapa-language-trajectory-plan-") as temporary:
+            clone_storage = Storage(temporary)
+            for partition in ("private", "public"):
+                source = self.storage.connect(partition)
+                target = clone_storage.connect(partition)
+                try:
+                    source.backup(target)
+                    target.commit()
+                finally:
+                    target.close()
+                    source.close()
+            clone = HapaLanguageService(
+                data_root=self.data_root,
+                storage=clone_storage,
+                sync_runtime=None,
+            )
+            clone_before = {
+                partition: len(clone.storage.events(partition))
+                for partition in ("private", "public")
+            }
+            method = (
+                clone.trajectory_hypothesis_propose
+                if action == "propose"
+                else clone.trajectory_hypothesis_revise
+            )
+            result = method(command, key)
+            clone_after = {
+                partition: len(clone.storage.events(partition))
+                for partition in ("private", "public")
+            }
+        original_after = {
+            partition: len(self.storage.events(partition))
+            for partition in ("private", "public")
+        }
+        if original_after != original_before:
+            raise ServiceError(
+                "dry_run_isolation_failed",
+                "dry-run could not prove that live history was unchanged",
+                500,
+            )
+        hypothesis = result["hypothesis"]
+        receipt = result.get("receipt", {})
+        chain_receipt = result["chain_receipt"]
+        return {
+            "ok": True,
+            "dry_run": True,
+            "status": "validated_not_applied",
+            "operation": "trajectory.%s" % action,
+            "truth_state": "live_history_unchanged",
+            "plan": {
+                "target_type": TRANSFER_CHAIN_OBJECT_TYPE,
+                "would_append_events": {
+                    partition: clone_after[partition] - clone_before[partition]
+                    for partition in clone_before
+                },
+                "idempotent_replay": receipt.get("idempotent") is True,
+                "next_version": chain_receipt["recorded_version"],
+                "candidate_code": self._code(hypothesis["card_id"]),
+                "target_language": hypothesis["target_language"],
+                "status": hypothesis["status"],
+                "privacy_class": hypothesis["privacy_class"],
+                "export_class": hypothesis["export_class"],
+            },
+        }
 
     def reviews(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")

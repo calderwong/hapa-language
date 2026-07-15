@@ -208,6 +208,28 @@ class TrajectoryContractTests(unittest.TestCase):
         self.assertTrue(all("private_evidence" not in event for event in projection["events"]))
         self.assertTrue(all("source_stage" in row for event in projection["events"] for row in event["dimensions"].values()))
 
+    def test_canonical_timestamps_accept_every_permitted_fraction_width(self):
+        for fraction in ("1", "12", "1234", "12345"):
+            value = hypothesis(
+                self.c05_id,
+                "practice:03",
+                hypothesis_id="hypothesis:fraction:%s" % fraction,
+                recorded_at="2026-07-14T12:04:00.%sZ" % fraction,
+            )
+            self.assertEqual(
+                validate_transfer_hypothesis(value)["recorded_at"],
+                "2026-07-14T12:04:00.%sZ" % fraction,
+            )
+        invalid = hypothesis(
+            self.c05_id,
+            "practice:03",
+            hypothesis_id="hypothesis:fraction:invalid-calendar",
+            recorded_at="2026-02-30T12:04:00.12Z",
+        )
+        with self.assertRaises(ContractError) as caught:
+            validate_transfer_hypothesis(invalid)
+        self.assertIn("$.recorded_at", str(caught.exception))
+
     def test_all_nine_stage_names_out_of_order_are_not_called_complete(self):
         events = [
             practice_event(

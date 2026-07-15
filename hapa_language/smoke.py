@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional
@@ -47,6 +48,18 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
         if cards.get("count") != 10:
             checks["cards"] = {"ok": False, "status": "unexpected_card_count"}
         check("card_graph_evidence", lambda: service.card("C01"))
+        check(
+            "profile_onboarding",
+            lambda: service.profile_onboard(
+                {
+                    "learner_id": "learner:smoke",
+                    "known_languages": ["English"],
+                    "goals": ["conversation"],
+                    "privacy_acknowledged": True,
+                },
+                "smoke.profile.onboard.v1",
+            ),
+        )
         lesson = check(
             "lesson_start",
             lambda: service.lesson_start(
@@ -119,6 +132,186 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 "smoke.practice.v1",
             ),
         )
+
+        def record_trajectory_practice(
+            lesson_state: Mapping[str, Any], stage: str, index: int
+        ) -> Mapping[str, Any]:
+            return service.practice(
+                {
+                    "card_id": "C05",
+                    "learner_id": "learner:smoke",
+                    "lesson_id": lesson_state["lesson_id"],
+                    "expected_lesson_version": lesson_state["version"],
+                    "stage": stage,
+                    "attempt": {
+                        "cue_id": "smoke.trajectory.%s" % stage,
+                        "response_mode": "typed",
+                        "response_present": True,
+                        "intervention": {"kind": "none", "applied": False},
+                        "outcome": (
+                            "partial"
+                            if stage == "error_or_hesitation"
+                            else "successful"
+                        ),
+                    },
+                    "feedback": {
+                        "codes": ["feedback.coded"],
+                        "form_errors": (
+                            ["form.clitic_role"]
+                            if stage == "error_or_hesitation"
+                            else []
+                        ),
+                        "concept_errors": (
+                            ["concept.agent_frame_import"]
+                            if stage == "error_or_hesitation"
+                            else []
+                        ),
+                    },
+                    "mastery": {
+                        name: {
+                            "value": 0.7,
+                            "evidence_strength": 0.7,
+                            "evidence_source": "learner_action",
+                            "uncertainty": 0.3,
+                            "source_stage": stage,
+                            "observed": True,
+                            "mastery_claimed": False,
+                        }
+                        for name in (
+                            "recognition",
+                            "production",
+                            "conceptual_interpretation",
+                            "confidence",
+                        )
+                    },
+                    "private_evidence": {
+                        "raw_transcript": "HAPA_SMOKE_PRIVATE_TRAJECTORY_CANARY"
+                    },
+                },
+                "smoke.trajectory.practice.%d.v1" % index,
+            )
+
+        trajectory_practices = []
+        for index, stage in enumerate(
+            ("error_or_hesitation", "delayed_recall"), start=1
+        ):
+            trajectory_lesson = check(
+                "trajectory_lesson_%d" % index,
+                lambda index=index: service.lesson_start(
+                    {
+                        "card_id": "C05",
+                        "learner_id": "learner:smoke",
+                        "lesson_id": "lesson:smoke:trajectory:%d" % index,
+                    },
+                    "smoke.trajectory.lesson.%d.v1" % index,
+                ),
+            )
+            lesson_state = trajectory_lesson.get("lesson", {})
+            if lesson_state:
+                trajectory_practice = check(
+                    "trajectory_practice_%d" % index,
+                    lambda lesson_state=lesson_state, stage=stage, index=index: record_trajectory_practice(
+                        lesson_state, stage, index
+                    ),
+                )
+                if trajectory_practice.get("practice"):
+                    trajectory_practices.append(trajectory_practice["practice"])
+
+        if len(trajectory_practices) == 2:
+            hypothesis_command = {
+                "card_id": "C05",
+                "learner_id": "learner:smoke",
+                "lesson_id": None,
+                "concept_domain": "participant_perspective",
+                "statement_code": "possible_agent_frame_import",
+                "known_language_patterns": [
+                    {
+                        "language": "English",
+                        "pattern_code": "agent_subject_frame",
+                        "relation": "possible_interference",
+                    }
+                ],
+                "learner_position": "unreviewed",
+                "confidence": 0.45,
+                "evidence_ids": [trajectory_practices[0]["event_id"]],
+                "counterevidence_ids": [],
+            }
+            proposed = check(
+                "trajectory_hypothesis_propose",
+                lambda: service.trajectory_hypothesis_propose(
+                    hypothesis_command, "smoke.trajectory.hypothesis.propose.v1"
+                ),
+            )
+            replay = check(
+                "trajectory_hypothesis_replay",
+                lambda: service.trajectory_hypothesis_propose(
+                    hypothesis_command, "smoke.trajectory.hypothesis.propose.v1"
+                ),
+            )
+            if replay.get("receipt", {}).get("idempotent") is not True:
+                checks["trajectory_hypothesis_replay"] = {
+                    "ok": False,
+                    "status": "receipt_replay_mismatch",
+                }
+            hypothesis = proposed.get("hypothesis", {})
+            if hypothesis:
+                revised = check(
+                    "trajectory_hypothesis_revise",
+                    lambda: service.trajectory_hypothesis_revise(
+                        {
+                            "revision_of": hypothesis["hypothesis_id"],
+                            "expected_version": 1,
+                            "status": "revised",
+                            "learner_position": "confirmed",
+                            "confidence": 0.7,
+                            "counterevidence_ids": [
+                                trajectory_practices[1]["event_id"]
+                            ],
+                        },
+                        "smoke.trajectory.hypothesis.revise.v1",
+                    ),
+                )
+                projected = check(
+                    "trajectory_projection",
+                    lambda: service.trajectory_project(
+                        {"card_id": "C05", "learner_id": "learner:smoke"}
+                    ),
+                )
+                heads = projected.get("hypothesis_heads", [])
+                private_ok = (
+                    "HAPA_SMOKE_PRIVATE_TRAJECTORY_CANARY"
+                    not in json.dumps(projected, ensure_ascii=False)
+                    and service.storage.events("public") == []
+                    and len(heads) == 1
+                    and heads[0].get("head_hypothesis_id")
+                    == revised.get("hypothesis", {}).get("hypothesis_id")
+                    and heads[0].get("expected_version") == 2
+                )
+                checks["trajectory_private_custody"] = {
+                    "ok": private_ok,
+                    "status": "passed" if private_ok else "failed",
+                }
+                check(
+                    "trajectory_projection_rebuild",
+                    lambda: {
+                        "ok": service.storage.rebuild_projections(
+                            "private"
+                        ).event_count
+                        > 0,
+                        "status": "rebuilt",
+                    },
+                )
+                rebuilt_projection = check(
+                    "trajectory_projection_after_rebuild",
+                    lambda: service.trajectory_project(
+                        {"card_id": "C05", "learner_id": "learner:smoke"}
+                    ),
+                )
+                if projected != rebuilt_projection:
+                    checks["trajectory_projection_after_rebuild"] = {
+                        "ok": False,
+                        "status": "projection_rebuild_mismatch",
+                    }
         exported = check("jsonld_export", lambda: service.export_jsonld(["C01"]))
         bundle = exported.get("bundle")
         if bundle:

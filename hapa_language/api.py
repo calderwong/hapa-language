@@ -313,6 +313,24 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             )
         return value
 
+    def _optional_idempotency_key(self) -> Optional[str]:
+        value = self._single_header("Idempotency-Key")
+        if value is None:
+            return None
+        if not value.strip():
+            raise RequestError(
+                "invalid_idempotency_key",
+                "Idempotency-Key must use 1-128 safe characters",
+                400,
+            )
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value):
+            raise RequestError(
+                "invalid_idempotency_key",
+                "Idempotency-Key must use 1-128 safe characters",
+                400,
+            )
+        return value
+
     def _handle(self, method: str) -> None:
         try:
             path, host, origin, length = self._metadata()
@@ -466,6 +484,33 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             if path == "/v1/backup/restore":
                 result = service.backup_restore(command)
                 self._write_json(200 if result.get("ok") else 409, result)
+                return
+            if path == "/v1/trajectories/project":
+                self._write_json(200, service.trajectory_project(command))
+                return
+            if path in {
+                "/v1/trajectories/hypotheses/propose",
+                "/v1/trajectories/hypotheses/revise",
+            }:
+                dry_run = command.pop("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    raise RequestError(
+                        "invalid_request", "dry_run must be a boolean", 400
+                    )
+                action = "propose" if path.endswith("/propose") else "revise"
+                if dry_run:
+                    result = service.trajectory_dry_run(
+                        action, command, self._optional_idempotency_key()
+                    )
+                elif action == "propose":
+                    result = service.trajectory_hypothesis_propose(
+                        command, self._idempotency_key()
+                    )
+                else:
+                    result = service.trajectory_hypothesis_revise(
+                        command, self._idempotency_key()
+                    )
+                self._write_json(200, result)
                 return
             mutation_paths = {
                 "/v1/profile/onboarding",

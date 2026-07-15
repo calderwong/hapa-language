@@ -1,7 +1,7 @@
 # Conceptual transfer and learning trajectories
 
-Status: domain and schema contract implemented; service/API/CLI integration is
-sequenced after the shared peer-sync adapter merge.
+Status: domain, schema, private service custody, loopback API, and JSON CLI are
+implemented. Browser trajectory controls remain explicitly unavailable.
 
 ## Evidence boundary
 
@@ -25,9 +25,11 @@ even when repeated, and can be disputed, revised, rejected, or withdrawn.
 ## Known-language set and no pivot
 
 Known languages and varieties are an unranked set of zero through twelve
-learner-declared labels. A learner does not need to name a “primary language,”
-and English receives no special role. The projection always exposes a null
-pivot language.
+learner-declared labels at the reusable domain boundary. The integrated local
+profile onboarding flow currently requires one through twelve labels. A learner
+does not need to name a “primary language,” and English receives no special
+role. Labels are normalized to Unicode NFC, bounded to 64 characters, and the
+projection always exposes a null pivot language.
 
 A hypothesis can name multiple possible patterns across the declared set. This
 supports multilingual backgrounds without reducing an observed error to one
@@ -107,6 +109,43 @@ equivalent collections produce the same projection.
 strict source-hypothesis object and the exact private projection shape under
 $defs.learningTrajectoryProjection. Tests compare required and allowed fields
 against the runtime constants so field drift fails the focused gate.
+
+## Integrated private service and surfaces
+
+Trajectory operations require a completed learner profile. Practice projection
+collects current strict learner-event records across lessons when learner and
+global Card identity match. Records whose retention state is `withdrawn` or
+`deleted` are excluded; `deletion_requested` remains present until the requested
+deletion is actually applied. Legacy practice records are not silently relabeled
+as strict trajectory evidence.
+
+The target is a canonical language code declared by the Card. If exactly one
+non-`und` language is declared, it is the default. Cards with multiple concrete
+languages require an explicit target. `und` can never be selected, and no
+request can introduce a target outside the Card. Optional request-level known
+languages must equal the saved profile set; they cannot override it.
+
+Each independent root is stored as one private aggregate containing the full
+linear coded history, current head, and version. Proposal and revision events
+remain append-only. Revision requires the immediate head plus its
+`expected_version`; a competing or stale write cannot create a fork. Replay is
+checked before current-head validation, so a successful response remains safely
+retryable after later revisions. Projection rebuilds recreate the same chain
+heads from the immutable private event ledger.
+
+The protected surfaces are:
+
+- `POST /v1/trajectories/project` for a non-storing projection;
+- `POST /v1/trajectories/hypotheses/propose` for a root candidate;
+- `POST /v1/trajectories/hypotheses/revise` for a new chain head;
+- `hapa-language trajectory project|propose|revise` for the JSON CLI.
+
+Proposal and revision require an idempotency key when applied. Their API and CLI
+dry-runs execute the exact transition against copied ledgers and return a
+redacted plan without changing live history. No trajectory response returns raw
+practice, transcripts, audio, learner pattern prose, or private media. The
+capability inventory reports API and CLI available and browser UI unavailable;
+there is no hidden or implied browser control.
 
 ## Seed acceptance fixtures
 

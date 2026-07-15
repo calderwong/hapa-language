@@ -61,6 +61,9 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/lessons/step` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/complete` | bearer or session + CSRF | yes | available |
 | POST | `/v1/practice` | bearer or session + CSRF | yes | available |
+| POST | `/v1/trajectories/project` | bearer or session + CSRF | no | available, local-private |
+| POST | `/v1/trajectories/hypotheses/propose` | bearer or session + CSRF | yes | available, local-private |
+| POST | `/v1/trajectories/hypotheses/revise` | bearer or session + CSRF | yes | available, local-private |
 | GET | `/v1/reviews` | bearer or session | no | available |
 | GET | `/v1/contributions` | bearer or session | no | available, proposal-only |
 | POST | `/v1/contributions/propose` | bearer or session + CSRF | yes | available |
@@ -128,6 +131,26 @@ reversible learning totals. See [PRACTICE_EVIDENCE.md](PRACTICE_EVIDENCE.md) for
 the request, receipt, reversal, and custody contracts.
 Receipt truth labels explicitly state `independent_verification: false` and
 `pedagogical_proof: false`; a source enum is not an authenticated observer.
+
+Transfer trajectories are profile-bound private projections over strict
+practice records sharing learner and global Card identity, including evidence
+from later lessons. `POST /v1/trajectories/project` does not store state and does
+not require an idempotency key. Proposal and revision do store append-only
+private chain events and require one. Send `dry_run: true` to either mutation to
+validate the exact transition against copied ledgers without requiring a key or
+changing live history; a supplied key is still validated and makes the planned
+hypothesis ID deterministic.
+
+A proposal explicitly includes `lesson_id`, using `null` for cross-session
+scope, plus coded concept, statement, known-language pattern, confidence, and
+evidence IDs. A revision names the immediate `revision_of` head and a positive
+`expected_version`; stale or competing revisions fail closed. Target language
+must be a concrete language code declared by the Card. It may be omitted only
+when the Card has exactly one non-`und` language. Saved profile languages are
+the authority, no pivot language is inferred, and raw practice/private evidence
+never appears in a trajectory response. See
+[TRANSFER_TRAJECTORIES.md](TRANSFER_TRAJECTORIES.md) for the full epistemic,
+retention, and lineage contract.
 
 New lessons use the canonical nine-stage scene-first sequence documented in
 [LESSON_ENGINE.md](LESSON_ENGINE.md). `GET /v1/lessons/{lesson}` returns the
