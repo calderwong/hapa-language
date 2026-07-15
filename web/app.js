@@ -1514,6 +1514,9 @@
     recoveryRetry: "/v1/sync/recovery/retry",
     recoveryRebase: "/v1/sync/recovery/rebase",
     recoveryDiscard: "/v1/sync/recovery/discard",
+    cardPlaneStatus: "/v1/card-plane/status",
+    cardPlaneExport: "/v1/card-plane/export",
+    cardPlaneStage: "/v1/card-plane/stage",
     recommendationPolicy: "/v1/recommendations/policy",
     recommendationPreview: "/v1/recommendations/preview"
   });
@@ -1615,7 +1618,7 @@
     { pattern: /accepted_for_teaching/i, label: "self-promotion marker" },
     { pattern: /\b(?:csrf|bearer)\s*[:=_-]\s*[a-z0-9._-]{6,}/i, label: "credential-like token" }
   ]);
-  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "conflicts", "sources", "sync", "privacy", "docs", "settings"]);
+  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "conflicts", "sources", "card-plane", "sync", "privacy", "docs", "settings"]);
   const state = {
     csrf: null,
     cards: [],
@@ -1680,6 +1683,8 @@
     recoveryDetailSerial: 0,
     recoveryBusy: false,
     recoveryPriorOperations: new Map(),
+    cardPlaneStatus: null,
+    cardPlaneBusy: false,
     recommendationPolicy: null,
     recommendationProjection: null,
     recommendationWeights: {},
@@ -2011,6 +2016,7 @@
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
+    if (next === "card-plane" && state.authorized) refreshCardPlane(true);
     if (focusMain) byId("main-content").focus({ preventScroll: true });
   }
 
@@ -2048,6 +2054,117 @@
       throw error;
     }
     return payload || {};
+  }
+
+  function renderCardPlane(status, failed) {
+    state.cardPlaneStatus = status && status.ok === true ? status : null;
+    const truth = state.cardPlaneStatus ? state.cardPlaneStatus.truth_state : "unavailable";
+    const labels = {
+      local_unacknowledged: ["○", "Local unacknowledged", "warning"],
+      local_stale: ["!", "Local stale", "danger"],
+      acknowledged: ["◆", "Acknowledged", "success"],
+      unavailable: ["×", "Unavailable", "danger"]
+    };
+    const label = labels[truth] || labels.unavailable;
+    const badge = byId("card-plane-truth");
+    badge.className = "status-badge " + label[2];
+    badge.replaceChildren();
+    const icon = element("span", "", label[0]);
+    icon.setAttribute("aria-hidden", "true");
+    badge.append(icon, document.createTextNode(" " + label[1]));
+    const headings = {
+      local_unacknowledged: "Waiting for strict imported receipts",
+      local_stale: "Committed Card content changed after staging",
+      acknowledged: "Every current Card revision has an operator-attested receipt",
+      unavailable: failed ? "Local Card-plane status unavailable" : "No status returned"
+    };
+    const copy = {
+      local_unacknowledged: "Events may be absent or staged locally. Nothing is described as delivered.",
+      local_stale: "Export and stage a new revision before considering the current catalog deliverable.",
+      acknowledged: "Acknowledgement means an exact operator-attested import declaring durable Postgres acceptance; producer and durability authenticity are not independently verified.",
+      unavailable: "No delivery state is inferred while the protected local status route is unavailable."
+    };
+    setText("card-plane-state", headings[truth] || headings.unavailable);
+    setText("card-plane-state-copy", copy[truth] || copy.unavailable);
+    setText("card-plane-events", state.cardPlaneStatus && state.cardPlaneStatus.event_count);
+    setText("card-plane-receipts", state.cardPlaneStatus && state.cardPlaneStatus.receipt_count);
+    setText("card-plane-quarantine", state.cardPlaneStatus && state.cardPlaneStatus.quarantine_count);
+    byId("card-plane-stage").disabled = state.cardPlaneBusy || !state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.cardPlaneStage);
+    byId("card-plane-download").disabled = state.cardPlaneBusy || !state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneExport);
+    byId("card-plane-refresh").disabled = state.cardPlaneBusy || !state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneStatus);
+  }
+
+  async function refreshCardPlane(silent) {
+    if (!state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneStatus)) {
+      renderCardPlane(null, true);
+      return;
+    }
+    try {
+      renderCardPlane(await requestJson(ROUTES.cardPlaneStatus), false);
+    } catch (_error) {
+      renderCardPlane(null, true);
+      if (!silent) toast("Local Card-plane truth could not be refreshed.", false);
+    }
+  }
+
+  async function stageCardPlane() {
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.cardPlaneStage)) {
+      toast("Local Card-plane staging is not advertised for this session.", false);
+      return;
+    }
+    state.cardPlaneBusy = true;
+    renderCardPlane(state.cardPlaneStatus, false);
+    setText("card-plane-action-state", "Staging immutable events in the dedicated local outbox. No network or sync path is invoked.");
+    try {
+      const result = await requestJson(ROUTES.cardPlaneStage, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-Hapa-CSRF": state.csrf,
+          "Idempotency-Key": newIdempotencyKey("card-plane-stage")
+        },
+        body: "{}"
+      });
+      setText("card-plane-action-state", String(result.staged || 0) + " new and " + String(result.reused || 0) + " existing events staged locally. Nothing was sent or synced.");
+      toast("Card events staged locally; no delivery was attempted.", true);
+    } catch (_error) {
+      setText("card-plane-action-state", "Local staging failed closed. No delivery was attempted.");
+      toast("Card-plane staging failed without a network effect.", false);
+    } finally {
+      state.cardPlaneBusy = false;
+      await refreshCardPlane(true);
+    }
+  }
+
+  async function downloadCardPlane() {
+    if (!state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneExport)) {
+      toast("Offline Card-plane export is not advertised for this session.", false);
+      return;
+    }
+    state.cardPlaneBusy = true;
+    renderCardPlane(state.cardPlaneStatus, false);
+    setText("card-plane-action-state", "Building deterministic offline bytes. No destination service is contacted.");
+    try {
+      const result = await requestJson(ROUTES.cardPlaneExport);
+      const packet = result && result.export;
+      if (!packet || typeof packet.package_id !== "string") throw new Error("invalid_export");
+      const encoded = JSON.stringify(packet, null, 2) + "\n";
+      const url = URL.createObjectURL(new Blob([encoded], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "hapa-language-card-plane-" + packet.package_id.slice(-12) + ".json";
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setText("card-plane-action-state", "Offline package prepared. Download is not delivery, sync, or acknowledgement.");
+      toast("Offline Card-plane package prepared.", true);
+    } catch (_error) {
+      setText("card-plane-action-state", "Offline package was not prepared. No delivery was attempted.");
+      toast("Card-plane export failed without a network effect.", false);
+    } finally {
+      state.cardPlaneBusy = false;
+      renderCardPlane(state.cardPlaneStatus, false);
+    }
   }
 
   async function exchange(secret) {
@@ -8337,6 +8454,7 @@
     renderConflictDetail(null);
     renderConflictTrustRegistry();
     updateConflictAvailability();
+    renderCardPlane(null, true);
     beginSessionClaim(
       "× No active browser session. Paste a fresh one-time value; expired or replayed values fail closed.",
       false
@@ -8387,6 +8505,7 @@
       state.missionRecommendation = null;
       state.missionPinned = false;
       capabilityPaths(results[2]);
+      await refreshCardPlane(true);
       state.profile = results[3] && results[3].profile ? results[3].profile : null;
       state.recommendationPolicy = normalizeRecommendationPolicy(results[9]);
       if (state.recommendationPolicy) RECOMMENDATION_FACTORS.forEach((factor) => {
@@ -8480,6 +8599,9 @@
 
   function bindActions() {
     all("button[data-endpoint]:not([data-lesson-start])").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
+    byId("card-plane-refresh").addEventListener("click", () => refreshCardPlane(false));
+    byId("card-plane-stage").addEventListener("click", stageCardPlane);
+    byId("card-plane-download").addEventListener("click", downloadCardPlane);
     byId("recovery-refresh").addEventListener("click", () => refreshRecovery(false, true));
     byId("recovery-list").addEventListener("click", (event) => {
       const button = event.target.closest("[data-recovery-digest]");

@@ -62,6 +62,10 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/readiness` | bearer or session | no | available |
 | GET | `/v1/cards` | bearer or session | no | available |
 | GET | `/v1/cards/{card}` | bearer or session | no | available |
+| GET | `/v1/card-plane/status` | bearer or session | no | available; outer local delivery truth |
+| GET | `/v1/card-plane/export` | bearer or session | no | available; deterministic offline package, no delivery |
+| POST | `/v1/card-plane/stage` | bearer or session + CSRF | yes, except `dry_run` | available; dedicated local outbox, never sends |
+| POST | `/v1/card-plane/acknowledge` | bearer or session + CSRF | yes, except `dry_run` | available; exact operator-attested receipt import only |
 | GET | `/v1/sources` | bearer or session | no | available |
 | GET | `/v1/graph/{card}` | bearer or session | no | available |
 | GET | `/v1/profile` | bearer or session | no | available, local-private |
@@ -133,6 +137,29 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
 and singular `/v1/lesson/*` resolve to the same service operations; the table
 above is the canonical contract.
+
+## Universal Card-plane adapter
+
+The Card-plane routes have no live Anvil or Overwind client. `export` returns
+`{"ok":true,"truth_state":...,"export":<package>}`. `stage` accepts only an
+optional boolean `dry_run`; a real stage requires `Idempotency-Key`. The result
+embeds the same validated offline package and explicitly reports
+`live_mutation: false`. `acknowledge` accepts exactly:
+
+```json
+{"receipt":{"schema":"hapa.card.ingress-response.v1","ok":true,"outcome":"accepted","event_id":"…","card_id":"…","revision":1,"origin_ack":{"node":"hapa-language-node","sequence":1},"overwind_watermark":1,"ledger_position":1,"receipt_id":"receipt:…","event_digest":"sha256:…","durable":true,"authoritative_backend":"postgres","http_status":201}}
+```
+
+The compact canonical `idempotent_duplicate` result is also accepted with its
+exact outcome field set and `http_status: 200`. Unknown/missing fields,
+`durable` other than JSON `true`, a non-Postgres backend, or any event/Card/
+revision/receipt/ledger/digest/origin/watermark/status mismatch is quarantined
+and cannot acknowledge. Inner envelope `timestamps.acknowledged_at` is schema
+normalization only; only the separate stored receipt advances outer truth.
+The offline importer does not verify a signature, trusted transport, or live
+Postgres commit. `acknowledged` means the operator imported an exact object
+declaring durable Postgres acceptance; producer authenticity remains unverified.
+See [CARD_PLANE.md](CARD_PLANE.md).
 
 ## Offline recovery center
 

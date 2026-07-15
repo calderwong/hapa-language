@@ -72,6 +72,66 @@ class CliTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual(result, expected)
 
+    def test_card_plane_rejected_receipt_replays_once_across_cli_invocations(self):
+        code, staged, _, _ = self.invoke(
+            "card-plane",
+            "stage",
+            "--json",
+            "{}",
+            "--idempotency-key",
+            "cli-card-plane-stage",
+        )
+        self.assertEqual(code, 0)
+        event = staged["export"]["cards"][0]["event"]
+        receipt = {
+            "schema": "hapa.card.ingress-response.v1",
+            "ok": True,
+            "outcome": "accepted",
+            "event_id": event["event_id"],
+            "card_id": event["card_id"],
+            "revision": event["revision"]["resulting"],
+            "origin_ack": {
+                "node": "hapa-language-node",
+                "sequence": event["origin"]["sequence"],
+            },
+            "overwind_watermark": 1,
+            "ledger_position": 1,
+            "receipt_id": "receipt:" + event["event_id"],
+            "event_digest": event["digests"]["event"],
+            "durable": False,
+            "authoritative_backend": "postgres",
+            "http_status": 201,
+        }
+        arguments = (
+            "card-plane",
+            "acknowledge",
+            "--json",
+            json.dumps({"receipt": receipt}),
+            "--idempotency-key",
+            "cli-card-plane-rejection",
+        )
+        for _attempt in range(2):
+            code, error, _, _ = self.invoke(*arguments)
+            self.assertEqual(code, 1)
+            self.assertEqual(error["error"]["code"], "card_plane_contract_rejected")
+        self.assertEqual(
+            self.invoke("card-plane", "status")[1]["quarantine_count"], 1
+        )
+        different = dict(receipt)
+        different["authoritative_backend"] = "sqlite"
+        code, _error, _, _ = self.invoke(
+            "card-plane",
+            "acknowledge",
+            "--json",
+            json.dumps({"receipt": different}),
+            "--idempotency-key",
+            "cli-card-plane-rejection",
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            self.invoke("card-plane", "status")[1]["quarantine_count"], 1
+        )
+
     def test_usage_and_json_failures_are_single_stable_json_errors(self):
         code, error, stdout, stderr = self.invoke("card")
         self.assertEqual(code, 2)

@@ -82,6 +82,39 @@ and `doctor` expose local operational detail. All ten bundled Cards remain
 `candidate_not_accepted_for_teaching`; reading or signing them does not promote
 their epistemic state.
 
+## Universal Card-plane offline handoff
+
+The four Card-plane commands call the same service methods as the API and
+browser. None contains a network, subprocess, Anvil-store, or Overwind-delivery
+path.
+
+```sh
+hapa-language card-plane status
+hapa-language card-plane export
+hapa-language card-plane export --output ./hapa-language-card-plane.json
+hapa-language card-plane stage --dry-run
+hapa-language card-plane stage --idempotency-key card-plane-stage-001
+hapa-language card-plane acknowledge \
+  --input ./receipt-wrapper.json \
+  --idempotency-key card-plane-ack-001
+hapa-language card-plane acknowledge --input ./receipt-wrapper.json --dry-run
+```
+
+Status, export, and stage dry-run create no Card-plane directory or database.
+A real stage creates or reuses immutable events in the dedicated local spool
+and remains `local_unacknowledged`; it never sends or syncs. `--output` is
+create-only and atomically writes just the deterministic offline package.
+
+`receipt-wrapper.json` must contain exactly `{"receipt": <one Overwind ingress
+result>}`. Only the exact `accepted` or compact `idempotent_duplicate` shape,
+with JSON `durable: true`, Postgres backend, and every outcome-specific binding,
+can acknowledge as an operator-attested import. The CLI does not authenticate
+the producer or independently prove a Postgres commit; a same-account process
+can fabricate otherwise valid bytes. Rejections are quarantined. The required inner envelope
+`timestamps.acknowledged_at` is origin-normalization metadata, not receipt
+truth. Acknowledgement `--dry-run` validates against staged history without
+importing or quarantining. See [CARD_PLANE.md](CARD_PLANE.md).
+
 ## Deterministic recommendation preview
 
 The policy disclosure and non-storing Today preview are available without an

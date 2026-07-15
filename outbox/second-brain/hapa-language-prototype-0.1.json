@@ -1,0 +1,86 @@
+{
+  "schema_version": "hapa.language.second-brain-writeback.v1",
+  "packet_id": "hapa-language-prototype-0.1",
+  "generated_at": "2026-07-15T00:00:00Z",
+  "source_node": "hapa-language-node",
+  "record_owner": "hapa-language-node",
+  "intended_consumer": "hapa-second-brain",
+  "board": {
+    "project_id": "hapa-app-hapa-language",
+    "record_owner": "hapa-overwatch-kanban",
+    "path": "/Users/calderwong/Documents/Codex/2026-05-27/can-you-generate-me-some-concept/hapa-overwatch-kanban"
+  },
+  "release_review": {
+    "application": "Hapa Language Prototype 0.1",
+    "status": "verified_local_prototype",
+    "surfaces": [
+      "ui",
+      "cli",
+      "api"
+    ],
+    "evidence_classes": [
+      "verified_runtime",
+      "verified_local_cross_repo_contract",
+      "candidate_content_fixture",
+      "deferred_human_review",
+      "deferred_production_evidence"
+    ],
+    "summary": "A local-first multilingual Meaning Card learning application with private practice, accountable evidence, governed contribution, lineage, recovery, documentation, and an offline universal Card handoff."
+  },
+  "knowledge_gain": [
+    "Meaning Cards can preserve plural conceptual structure without an English pivot while keeping every claim source-scoped and challengeable.",
+    "Private learner evidence, candidate knowledge, governed public proposals, and acknowledged subscriber truth require separate custody and state vocabularies.",
+    "The ten-card stress slice exercises spatial deixis, containment/support, lexical partitions, emotional gradients, participant perspective, open-slot construction, request framing, gesture, loanword stress, and regional scope.",
+    "A deterministic offline Card package can be locally validated against pinned Hapa Anvil and Hapa Overwind contracts without claiming live delivery or custody transfer.",
+    "An imported Card-plane receipt is an operator attestation; this offline application does not cryptographically authenticate its producer or actual Postgres durability."
+  ],
+  "next_actions": [
+    {
+      "id": "production-card-expansion",
+      "status": "deferred",
+      "action": "Expand from ten candidate fixtures to the planned thirty production Cards only after source, rights, linguistic, educator, and community review."
+    },
+    {
+      "id": "human-validation",
+      "status": "deferred",
+      "action": "Run native-speaker, linguist, educator, accessibility, and learner studies; preserve dissent and scoped validation facets."
+    },
+    {
+      "id": "live-card-plane",
+      "status": "deferred",
+      "action": "Design and authorize a live Overwind transport separately; do not infer it from the offline package or imported receipt."
+    },
+    {
+      "id": "production-operations",
+      "status": "deferred",
+      "action": "Collect production deployment, multi-device, physical-device, screen-reader, network-scale, and operational SLO evidence."
+    }
+  ],
+  "paths": {
+    "application": "/Users/calderwong/Desktop/hapa-language",
+    "documentation": "/Users/calderwong/Desktop/hapa-language/docs",
+    "front_door": "/Users/calderwong/Desktop/hapa",
+    "wiki": "/Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki",
+    "second_brain": "/Users/calderwong/Documents/Codex/2026-05-25/can-you-grab-my-1-amazon/hapa_second_brain"
+  },
+  "truth_boundaries": {
+    "bundled_content": "candidate_not_accepted_for_teaching",
+    "private_learner_data_exported": false,
+    "anvil": "offline_validation_only_no_custody",
+    "overwind": "offline_handoff_no_live_transport",
+    "receipt_authenticity": "operator_attested_not_cryptographically_verified",
+    "second_brain": "sanitized_retrieval_projection_not_runtime_source"
+  },
+  "privacy": {
+    "classification": "sanitized_ecosystem_metadata",
+    "contains_private_learner_data": false,
+    "contains_credentials": false,
+    "contains_receipts": false,
+    "contains_raw_contributions": false
+  },
+  "retrieval_keys": [
+    "hapa-language-node",
+    "hapa-app-hapa-language",
+    "Hapa Language Meaning Card Learning Loop"
+  ]
+}

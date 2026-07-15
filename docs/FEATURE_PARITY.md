@@ -5,8 +5,8 @@ Reviewed: 2026-07-15
 Owner: `hapa-language-node`
 
 Hapa Language has one application core. The loopback API and JSON CLI expose
-the same 74 advertised HTTP operations through an exhaustive route-to-command
-map. The CLI has 78 leaf commands because it also owns lifecycle and diagnostic
+the same 78 advertised HTTP operations through an exhaustive route-to-command
+map. The CLI has 82 leaf commands because it also owns lifecycle and diagnostic
 wrappers. Browser parity is scoped to the learner, curator, lineage, recovery,
 and documentation workbenches actually shipped; this matrix does not turn an
 absent browser control into a hidden promise.
@@ -29,6 +29,7 @@ absent browser control into a hidden promise.
 | Identity, health, readiness, capabilities, routes | service | `verified` | `verified` | `verified_bounded` status and capability gate; no route dump | public health; protected diagnostics | readiness can be degraded while optional peer sync remains unavailable | `tests/test_service.py`, `tests/test_verification_surfaces.py` |
 | Session and request authority | auth/API | `verified` cookie exchange, bearer, CSRF | `adapter_specific` bootstrap or bearer | `verified` one-time manual claim | owner-only local secret; HTTP-only cookie | unauthorized, expired bootstrap, or CSRF denial stays visible | `tests/test_auth.py`, `tests/test_web_security.py` |
 | Cards, graph, Claims, and sources | service/domain | `verified` | `verified` | `verified` Meaning Atlas and inspectors | committed candidate assets | missing media or evidence remains partial; no teaching acceptance is inferred | `tests/test_api_contract.py`, `tests/test_library_graph_ui.py` |
+| Universal Card plane | Card-plane contract and dedicated outbox | `verified` status/export/stage/operator-attested receipt import | `verified` same four operations | `verified_bounded` status, local stage, offline download; no receipt import | Hapa Language origin; strict receipt is operator-attested | no live Anvil/Overwind/network/process path; receipt producer/durability authenticity is unverified; staging stays `local_unacknowledged`; stale content stays `local_stale` | `tests/test_card_plane.py`, `docs/audits/2026-07-15-card-plane-release.md` |
 | Profile, onboarding, and purpose consent | private service | `verified` | `verified` | `verified` | private learner ledger, export `never` | unavailable capability cannot receive a standing grant | `tests/test_onboarding_api.py`, `tests/test_onboarding_static.py` |
 | Lessons, practice, progress, and reviews | learning service | `verified` | `verified` | `verified` | private learner ledger, export `never` | offline local use remains available; observations are not pedagogical proof | `tests/test_lesson_api.py`, `tests/test_lesson_cli.py`, `tests/test_lesson_player_ui.py` |
 | Deterministic recommendations | recommendation projection | `verified` | `verified` | `verified` Today controls | non-storing projection over private state | unknown evidence remains neutral; no client-side fallback rank | `tests/test_recommendation_surfaces.py`, `tests/test_recommendation_ui.py` |
@@ -53,4 +54,3 @@ dry-run/idempotency controls for stored mutations. `tests/test_hapa_manifest.py`
 binds this declared scope to the node manifest, constants, service capability
 keys, documentation paths, and packaged assets. Feature-specific tests then
 prove the transitions and the denial/degraded states named above.
-

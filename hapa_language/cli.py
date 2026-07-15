@@ -88,6 +88,30 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("routes", help="list the operation contract")
     commands.add_parser("cards", help="list candidate Meaning Cards")
 
+    card_plane = commands.add_parser(
+        "card-plane", help="stage offline Universal Card events and import receipts"
+    )
+    card_plane_actions = card_plane.add_subparsers(
+        dest="card_plane_action", required=True
+    )
+    card_plane_actions.add_parser(
+        "status", help="show local Card-plane delivery truth"
+    )
+    card_plane_export = card_plane_actions.add_parser(
+        "export", help="build a deterministic offline handoff package"
+    )
+    card_plane_export.add_argument(
+        "--output", metavar="PATH", help="atomically write only the package to PATH"
+    )
+    card_plane_stage = card_plane_actions.add_parser(
+        "stage", help="persist immutable events in the dedicated local outbox"
+    )
+    _mutation_arguments(card_plane_stage)
+    card_plane_ack = card_plane_actions.add_parser(
+        "acknowledge", help="import one strict operator-attested receipt object"
+    )
+    _mutation_arguments(card_plane_ack)
+
     card = commands.add_parser("card", help="read one complete Card bundle")
     card.add_argument("identifier")
     graph = commands.add_parser("graph", help="read one Card's meaning graph")
@@ -868,6 +892,36 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
         return service.routes()
     if command == "cards":
         return service.cards()
+    if command == "card-plane":
+        if args.card_plane_action == "status":
+            return service.card_plane_status()
+        if args.card_plane_action == "export":
+            result = service.card_plane_export()
+            if args.output is None:
+                return result
+            written = _atomic_json(args.output, result["export"])
+            written.update(
+                {
+                    "status": "card_plane_export_written",
+                    "truth_state": result["truth_state"],
+                    "package_id": result["export"]["package_id"],
+                }
+            )
+            return written
+        supplied = _payload(args, stdin)
+        if args.card_plane_action == "stage":
+            if args.dry_run:
+                supplied["dry_run"] = True
+            key = _validate_idempotency_key(
+                args.idempotency_key, required=not args.dry_run
+            ) or "cli.card-plane.stage.dry-run"
+            return service.card_plane_stage(supplied, key)
+        if args.dry_run:
+            supplied["dry_run"] = True
+        key = _validate_idempotency_key(
+            args.idempotency_key, required=not args.dry_run
+        ) or "cli.card-plane.acknowledge.dry-run"
+        return service.card_plane_acknowledge(supplied, key)
     if command == "card":
         return service.card(args.identifier)
     if command == "graph":

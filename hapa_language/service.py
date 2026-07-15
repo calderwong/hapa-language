@@ -26,6 +26,12 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
 from . import __version__
 from .backup import BackupError, BackupManager
+from .card_plane import (
+    CardPlaneError,
+    build_export_package,
+    validate_export_package,
+)
+from .card_plane_outbox import CardPlaneOutbox, CardPlaneOutboxError
 from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, asset_root
 from .contracts import ContractError
 from .domain import (
@@ -210,6 +216,10 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/readiness", "protected", False, "available"),
     ("GET", "/v1/cards", "protected", False, "available"),
     ("GET", "/v1/cards/{card}", "protected", False, "available"),
+    ("GET", "/v1/card-plane/status", "protected", False, "available"),
+    ("GET", "/v1/card-plane/export", "protected", False, "available"),
+    ("POST", "/v1/card-plane/stage", "protected", True, "available"),
+    ("POST", "/v1/card-plane/acknowledge", "protected", True, "available"),
     ("GET", "/v1/sources", "protected", False, "available"),
     ("GET", "/v1/graph/{card}", "protected", False, "available"),
     ("GET", "/v1/profile", "protected", False, "available"),
@@ -677,6 +687,36 @@ class HapaLanguageService:
                 "status": {"auth": "protected", "method": "GET", "path": "/v1/status", "status": "available"},
                 "readiness": {"auth": "protected", "method": "GET", "path": "/v1/readiness", "status": "available"},
                 "cards": {"auth": "protected", "method": "GET", "path": "/v1/cards", "status": "available"},
+                "card_plane": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_offline_operator_handoff",
+                    "origin_custody": NODE_ID,
+                    "delivery_truth_states": [
+                        "local_unacknowledged",
+                        "local_stale",
+                        "acknowledged",
+                    ],
+                    "anvil": "validation_only_no_apply_no_forge",
+                    "overwind": "offline_export_and_strict_receipt_import_only",
+                    "receipt_authenticity": "operator_attested_not_cryptographically_verified",
+                    "live_network_or_process": False,
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "bounded_status_stage_export_only",
+                    },
+                    "operations": {
+                        "status": {"api": True, "cli": True, "browser_ui": True},
+                        "export": {"api": True, "cli": True, "browser_ui": True},
+                        "stage": {"api": True, "cli": True, "browser_ui": True},
+                        "receipt_import": {
+                            "api": True,
+                            "cli": True,
+                            "browser_ui": False,
+                        },
+                    },
+                },
                 "graph": {"auth": "protected", "status": "available"},
                 "learning": {"auth": "protected", "status": "available_local_private"},
                 "recommendations": {
@@ -861,6 +901,152 @@ class HapaLanguageService:
         """Return just the Card summaries for in-process callers."""
 
         return copy.deepcopy(self._summaries)
+
+    def _card_plane_records(self) -> List[Dict[str, Any]]:
+        records: List[Dict[str, Any]] = []
+        for code in sorted(self._cards):
+            source_ids = self._cards[code].get("graph_refs", {}).get("source", [])
+            records.append(
+                {
+                    "candidate_code": code,
+                    "card": copy.deepcopy(self._cards[code]),
+                    "graph": copy.deepcopy(self._graphs[code]),
+                    "claims": copy.deepcopy(self._claims[code]),
+                    "sources": [
+                        copy.deepcopy(self._sources[source_id])
+                        for source_id in source_ids
+                    ],
+                    "inspectable_dimensions": self._inspectable_card_dimensions(code),
+                }
+            )
+        return records
+
+    def _card_plane_outbox(self) -> CardPlaneOutbox:
+        try:
+            return CardPlaneOutbox(self.state_root)
+        except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
+            raise ServiceError(
+                "card_plane_unavailable",
+                "Card-plane local state is unavailable",
+                503,
+            ) from exc
+
+    @staticmethod
+    def _card_plane_failure(exc: Exception) -> ServiceError:
+        return ServiceError(
+            "card_plane_contract_rejected",
+            "Card-plane operation was rejected by the local contract",
+            409,
+        )
+
+    def card_plane_status(self) -> Dict[str, Any]:
+        try:
+            return self._card_plane_outbox().status(self._card_plane_records())
+        except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
+            raise self._card_plane_failure(exc) from exc
+
+    def card_plane_export(self) -> Dict[str, Any]:
+        try:
+            records = self._card_plane_records()
+            outbox = self._card_plane_outbox()
+            status = outbox.status(records)
+            package = build_export_package(
+                outbox.plan(records),
+                truth_state=status["truth_state"],
+                expected_candidate_codes=[
+                    record["candidate_code"] for record in records
+                ],
+            )
+            validate_export_package(package)
+            return {
+                "ok": True,
+                "truth_state": status["truth_state"],
+                "export": package,
+            }
+        except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
+            raise self._card_plane_failure(exc) from exc
+
+    def card_plane_stage(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        value = copy.deepcopy(dict(command))
+        if set(value) - {"dry_run"} or not isinstance(
+            value.get("dry_run", False), bool
+        ):
+            raise ServiceError(
+                "invalid_request",
+                "Card-plane stage accepts only an optional boolean dry_run",
+                400,
+            )
+        key = self._validated_idempotency_key(idempotency_key)
+        if value.get("dry_run") is True:
+            preview = self.card_plane_export()
+            return {
+                "ok": True,
+                "status": "validated_offline_only",
+                "truth_state": preview["truth_state"],
+                "staged": 0,
+                "live_mutation": False,
+                "dry_run": True,
+                "export": preview["export"],
+            }
+        try:
+            with self._mutation_operation_lock():
+                records = self._card_plane_records()
+                outbox = self._card_plane_outbox()
+                result = outbox.stage(records, idempotency_key=key)
+                status = outbox.status(records)
+                package = build_export_package(
+                    outbox.plan(records),
+                    truth_state=status["truth_state"],
+                    expected_candidate_codes=[
+                        record["candidate_code"] for record in records
+                    ],
+                )
+                validate_export_package(package)
+                result.update(
+                    {
+                        "truth_state": status["truth_state"],
+                        "dry_run": False,
+                        "export": package,
+                    }
+                )
+                return result
+        except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
+            raise self._card_plane_failure(exc) from exc
+
+    def card_plane_acknowledge(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        value = copy.deepcopy(dict(command))
+        if (
+            set(value) not in ({"receipt"}, {"receipt", "dry_run"})
+            or not isinstance(value.get("receipt"), Mapping)
+            or not isinstance(value.get("dry_run", False), bool)
+        ):
+            raise ServiceError(
+                "invalid_request",
+                "Card-plane acknowledgement requires one receipt and optional boolean dry_run",
+                400,
+            )
+        key = self._validated_idempotency_key(idempotency_key)
+        try:
+            if value.get("dry_run") is True:
+                result = self._card_plane_outbox().validate_acknowledgement(
+                    value["receipt"]
+                )
+                result["catalog_truth_state"] = self.card_plane_status()[
+                    "truth_state"
+                ]
+                return result
+            with self._mutation_operation_lock():
+                result = self._card_plane_outbox().acknowledge(
+                    value["receipt"], idempotency_key=key
+                )
+                result["catalog_truth_state"] = self.card_plane_status()["truth_state"]
+                return result
+        except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
+            raise self._card_plane_failure(exc) from exc
 
     def recommendation_policy(self) -> Dict[str, Any]:
         return {"ok": True, "policy": recommendation_policy_projection()}
@@ -6762,7 +6948,7 @@ class HapaLanguageService:
         physical_destination = destination or str(
             self.backup_manager.backup_root / ("backup-" + str(event_uuid))
         )
-        with self._mutation_lock, self._backup_operation_lock():
+        with self._mutation_operation_lock(), self._backup_operation_lock():
             replay = self._replay("backup.created", key, request)
             if replay is not None:
                 return self._backup_result(replay)
@@ -6809,6 +6995,7 @@ class HapaLanguageService:
                 "backup_receipt",
                 state,
                 idempotency_payload=request,
+                _operation_lock_held=True,
             )
             return self._backup_result(mutation)
 

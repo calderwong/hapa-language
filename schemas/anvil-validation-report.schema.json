@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language-anvil-validation-report.v1.json",
+  "title": "Hapa Language validation-only Anvil report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "mode", "source_owner", "validator_contract", "standard", "forge", "apply", "live_call", "source_unchanged", "count", "passing", "results", "report_digest"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.anvil-validation-report.v1"},
+    "mode": {"const": "validation_only"},
+    "source_owner": {"const": "hapa-language-node"},
+    "validator_contract": {"const": "hapa-anvil-node-required-path-v0.1"},
+    "standard": {"type": "object"},
+    "forge": {"const": false},
+    "apply": {"const": false},
+    "live_call": {"const": false},
+    "source_unchanged": {"const": true},
+    "count": {"type": "integer", "minimum": 0},
+    "passing": {"type": "integer", "minimum": 0},
+    "results": {"type": "array"},
+    "report_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+  }
+}

@@ -1,15 +1,18 @@
 # Backup and recovery
 
-Status: implemented prototype custody contract  
-Applies to: the private and public SQLite ledgers under `HAPA_LANGUAGE_STATE_ROOT`
+Status: implemented backup v2 custody contract
+Applies to: the private/public event ledgers and dedicated Card-plane spool under
+`HAPA_LANGUAGE_STATE_ROOT`
 
 ## What a backup contains
 
-A backup is an owner-selected directory with exactly four files:
+A backup v2 bundle is an owner-selected directory with exactly five files:
 
 - `private.sqlite3`, containing private learner/local history;
 - `public.sqlite3`, containing local public history and publication receipts;
-- `manifest.json`, naming both partitions, their byte lengths and SHA-256 digests;
+- `card-plane.sqlite3`, containing immutable Universal Card events, imported
+  durable receipts, quarantine, and idempotency history;
+- `manifest.json`, naming all three databases, their byte lengths and SHA-256 digests;
 - `manifest.sha256`, covering the canonical manifest bytes.
 
 The bundle is a **plaintext owner-selected copy**. It contains private data and
@@ -17,7 +20,7 @@ must be stored with the same care as the live private database. This prototype
 does not claim that the bundle is encrypted. Use an independently verified
 encrypted volume or archive if protection at rest is required.
 
-Only the two databases are copied. Bearer tokens, bootstrap secrets, sessions,
+Only the three databases are copied. Bearer tokens, bootstrap secrets, sessions,
 identity private keys, and artifact bytes are excluded by default. The artifact
 store therefore needs its own retention and recovery plan; a restored Card can
 truthfully report linked media as missing until those content-addressed bytes
@@ -32,13 +35,19 @@ never overwrites an existing destination.
 
 `BackupManager.verify()` checks, before any restore:
 
-1. the manifest digest and required private/public scope;
+1. the manifest digest and required private/public/Card-plane scope;
 2. each database byte length and SHA-256 digest;
 3. SQLite integrity, application identity, and supported schema version;
 4. every event payload digest, event digest, feed sequence, previous digest,
    physical privacy partition, and export policy;
 5. every public-event signature when supplied the trusted identity verifier;
 6. that an event identifier does not cross the private/public boundary.
+
+Card-plane verification additionally closes the expected tables and append-only
+triggers, validates canonical event/receipt/quarantine/idempotency rows and
+their column bindings, checks source-head projections, foreign keys, and SQLite
+integrity. A legacy four-member backup v1 shape is detected and rejected by
+this runtime; no in-place v1 migration command is claimed.
 
 A backup with public events cannot be restored without their signature
 verifier. Technical verification proves custody of bytes and ancestry; it does
@@ -74,15 +83,17 @@ confirmed offline lifecycle operation.
 
 `BackupManager.restore()` follows this order:
 
-1. verify the source bundle and both event chains without touching live state;
-2. make a separate pre-restore rollback bundle of both current databases;
+1. verify the source bundle, both event chains, and Card-plane spool without touching live state;
+2. make a separate pre-restore rollback bundle of all three current databases;
 3. copy the verified source into a private staging root;
 4. run supported migrations only in staging;
 5. rebuild each projection twice from ordered history and require identical
    projection digests;
-6. integrity-check the migrated databases;
-7. replace the live database directory by rename, restoring the displaced
-   directory immediately if publication of the staged directory fails;
+6. integrity-check the migrated databases and compare live/backup immutable
+   Card-plane history; preserve the existing superset, install the backup
+   superset, and reject conflicts or divergent histories;
+7. replace the selected live database directories by rename, restoring the
+   displaced directories immediately if publication of staged state fails;
 8. write a recovery receipt naming the source manifest digest, rollback bundle,
    schema versions, replay counts, and deterministic projection digests.
 

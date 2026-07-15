@@ -1,0 +1,76 @@
+# Hapa Second Brain writeback
+
+Status: sanitized outbound packet implemented
+
+Reviewed: 2026-07-15
+
+Origin owner: `hapa-language-node`
+
+Retrieval owner after approved import: `hapa-second-brain`
+
+Board card: `hlang-second-brain-writeback`
+
+## Purpose
+
+Hapa Language publishes one small, reviewable packet so the completed product,
+its board, its ecosystem paths, and its remaining work can be found from Hapa
+Second Brain. The packet is an outbound summary, not a database replica and not
+a runtime dependency.
+
+The application owns the packet at
+`outbox/second-brain/hapa-language-prototype-0.1.json`. Second Brain owns any
+retrieval, attribution, telemetry, or index records created through its public
+CLI/API. Hapa Language never writes Second Brain's SQLite database directly.
+
+## Privacy closure
+
+The packet contains:
+
+- release review and evidence classes;
+- product and ecosystem knowledge gained;
+- explicit next actions and deferred work;
+- repository, documentation, Wiki, front-door, and board paths;
+- bounded Card-plane and content truth labels.
+
+It contains no learner profile, onboarding choice, attempt, mastery score,
+recommendation, voice sample, transcript, contribution draft, review identity,
+session credential, bootstrap secret, bearer token, CSRF value, private event,
+or Card-plane receipt. The ten bundled Cards are identified only as candidate
+fixtures; the packet does not promote them into teaching canon.
+
+## Approved write path
+
+Use Second Brain's own interface from its repository root:
+
+```text
+python3 second_brain.py refresh-ecosystem-map
+python3 second_brain.py register-creation hapa-language-node --target-type hapa_node --actor-name Codex --relation released_sanitized_application_summary --summary "Hapa Language Prototype 0.1 release packet; candidate content and offline integration boundaries preserved."
+python3 second_brain.py register-creation hapa-app-hapa-language --target-type kanban_board --actor-name Overwatch --relation drained_release_board --summary "Canonical Hapa Language build board and release evidence index."
+python3 second_brain.py register-node-telemetry hapa-language-node --target-type hapa_node --target-label "Hapa Language" --agent-name Codex --event-type creation --relation-type released_verified_local_prototype --source-system hapa-language --intensity 0.9
+```
+
+Those commands append owned attribution/telemetry records and refresh derived
+ecosystem projections through the Second Brain application. They do not make
+Second Brain the source of truth for native Cards, learner state, application
+runtime, Git history, board events, or delivery receipts.
+
+## Retrieval acceptance
+
+The writeback is complete only when Second Brain's `search` and `context`
+commands retrieve both exact keys:
+
+- `hapa-language-node`
+- `hapa-app-hapa-language`
+
+The evidence must distinguish a successful local index lookup from live
+Overwind delivery, public publication, or external production availability.
+
+## Truth boundaries carried forward
+
+- Bundled linguistic material: `candidate_not_accepted_for_teaching`.
+- Anvil: local reversible validation only; no forge, apply, or custody transfer.
+- Overwind: deterministic offline handoff only; no live transport in the app.
+- Imported Card-plane receipt: strict operator attestation whose producer and
+  actual Postgres durability are not cryptographically verified offline.
+- Second Brain record: sanitized retrieval/lineage memory, not runtime or
+  learner source truth.

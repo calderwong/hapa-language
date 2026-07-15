@@ -498,6 +498,10 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200 if result["ok"] else 503, result)
         elif path == "/v1/cards":
             self._write_json(200, self.app_server.service.cards())
+        elif path == "/v1/card-plane/status":
+            self._write_json(200, self.app_server.service.card_plane_status())
+        elif path == "/v1/card-plane/export":
+            self._write_json(200, self.app_server.service.card_plane_export())
         elif path.startswith("/v1/cards/") and path != "/v1/cards/":
             suffix = path[len("/v1/cards/") :]
             if suffix.endswith("/graph"):
@@ -593,6 +597,30 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._authorize(method="POST", host=host, origin=origin)
             command = self._read_json(length)
             service = self.app_server.service
+            if path == "/v1/card-plane/stage":
+                key = (
+                    "api.card-plane.stage.dry-run"
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                self._write_json(
+                    200,
+                    service.card_plane_stage(command, key),
+                )
+                return
+            if path == "/v1/card-plane/acknowledge":
+                key = (
+                    "api.card-plane.acknowledge.dry-run"
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                self._write_json(
+                    200,
+                    service.card_plane_acknowledge(
+                        command, key
+                    ),
+                )
+                return
             if path == "/v1/server/bootstrap":
                 if command:
                     raise RequestError("invalid_request", "server bootstrap command must be empty", 400)

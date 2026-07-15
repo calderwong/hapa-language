@@ -20,7 +20,11 @@ EXPECTED_SCHEMAS = frozenset(
         "artifact-lineage-action.schema.json",
         "artifact-lineage-receipt.schema.json",
         "artifact.schema.json",
+        "anvil-validation-report.schema.json",
         "card-manifest.schema.json",
+        "card-plane-export.schema.json",
+        "card-plane-receipt.schema.json",
+        "card-plane-status.schema.json",
         "claim.schema.json",
         "construction.schema.json",
         "curated-view.schema.json",
@@ -41,6 +45,8 @@ EXPECTED_SCHEMAS = frozenset(
         "review-action.schema.json",
         "review-case.schema.json",
         "trajectory.schema.json",
+        "hapa-card-envelope.schema.json",
+        "hapa-card-event.schema.json",
     }
 )
 

@@ -20,6 +20,13 @@ CLI_ROUTE_PARITY = {
     ("GET", "/v1/readiness"): ("readiness",),
     ("GET", "/v1/cards"): ("cards",),
     ("GET", "/v1/cards/{card}"): ("card", "C01"),
+    ("GET", "/v1/card-plane/status"): ("card-plane", "status"),
+    ("GET", "/v1/card-plane/export"): ("card-plane", "export"),
+    ("POST", "/v1/card-plane/stage"): ("card-plane", "stage"),
+    ("POST", "/v1/card-plane/acknowledge"): (
+        "card-plane",
+        "acknowledge",
+    ),
     ("GET", "/v1/sources"): ("sources",),
     ("GET", "/v1/graph/{card}"): ("graph", "C01"),
     ("GET", "/v1/profile"): ("profile",),
@@ -134,7 +141,7 @@ CLI_ROUTE_PARITY = {
 class VerificationSurfaceTests(unittest.TestCase):
     def test_every_advertised_route_has_one_parseable_cli_surface(self):
         inventory = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
-        self.assertEqual(len(ROUTE_INVENTORY), 74)
+        self.assertEqual(len(ROUTE_INVENTORY), 78)
         self.assertEqual(len(inventory), len(ROUTE_INVENTORY))
         self.assertEqual(set(CLI_ROUTE_PARITY), inventory)
 
@@ -152,7 +159,7 @@ class VerificationSurfaceTests(unittest.TestCase):
             for method, path, _auth, mutation, _status in ROUTE_INVENTORY
             if mutation
         ]
-        self.assertEqual(len(mutation_routes), 32)
+        self.assertEqual(len(mutation_routes), 34)
         for route in mutation_routes:
             if route == ("POST", "/session/exchange"):
                 continue

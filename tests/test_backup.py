@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from hapa_language.backup import BackupError, BackupManager
+from hapa_language.card_plane_outbox import CardPlaneOutbox
 from hapa_language.events import create_event
 from hapa_language.storage import Storage
 
@@ -160,7 +161,13 @@ class BackupTests(unittest.TestCase):
         bundle = Path(backup["path"])
         self.assertEqual(
             {path.name for path in bundle.iterdir()},
-            {"private.sqlite3", "public.sqlite3", "manifest.json", "manifest.sha256"},
+            {
+                "private.sqlite3",
+                "public.sqlite3",
+                "card-plane.sqlite3",
+                "manifest.json",
+                "manifest.sha256",
+            },
         )
         manifest_text = (bundle / "manifest.json").read_text().lower()
         self.assertIn("plaintext-owner-selected-copy", manifest_text)
@@ -259,6 +266,32 @@ class BackupTests(unittest.TestCase):
             Path(through_alias["path"]),
             (nested / "bundle").resolve(),
         )
+
+    def test_unsafe_live_card_plane_spool_cannot_publish_backup_or_restore_swap(self):
+        CardPlaneOutbox(self.root, create=True)
+        live = self.root / "card-plane" / "outbox.sqlite3"
+        safe_backup = self.manager.create()
+        published_before = sorted(
+            path.name for path in (self.root / "backups").glob("backup-*")
+        )
+        database_inode = self.store.database_root.stat().st_ino
+        before = (live.read_bytes(), live.stat().st_mode)
+        os.chmod(live, 0o640)
+        unsafe = (live.read_bytes(), live.stat().st_mode)
+
+        with self.assertRaisesRegex(BackupError, "failed preflight"):
+            self.manager.create()
+        self.assertEqual(
+            sorted(path.name for path in (self.root / "backups").glob("backup-*")),
+            published_before,
+        )
+        self.assertEqual((live.read_bytes(), live.stat().st_mode), unsafe)
+
+        with self.assertRaisesRegex(BackupError, "failed preflight"):
+            self.manager.restore(safe_backup["path"])
+        self.assertEqual(self.store.database_root.stat().st_ino, database_inode)
+        self.assertEqual((live.read_bytes(), live.stat().st_mode), unsafe)
+        self.assertNotEqual(before[1], unsafe[1])
 
 
 if __name__ == "__main__":

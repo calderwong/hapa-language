@@ -52,6 +52,7 @@ EXCEPTION_IDS = {
     "learning_intelligence_authoring_controls",
     "direct_contribution_review",
     "event_interchange_operator_controls",
+    "card_plane_receipt_import",
     "backup_restore_operator_controls",
     "managed_lifecycle_controls",
     "session_exchange_adapter",
@@ -205,6 +206,7 @@ class HapaNodeManifestTests(unittest.TestCase):
                 "feature_parity",
                 "connectivity",
                 "publication_boundary",
+                "card_plane",
                 "packaging",
                 "limitations",
                 "documentation_manifest",
@@ -225,7 +227,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         route_pairs = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
         self.assertEqual(value["parity"]["api_cli_route_count"], len(route_pairs))
-        self.assertEqual(value["parity"]["api_cli_route_count"], 74)
+        self.assertEqual(value["parity"]["api_cli_route_count"], 78)
         for key, route in {
             "health": ("GET", "/health"),
             "capabilities": ("GET", "/capabilities"),
@@ -238,7 +240,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         leaves = cli_leaf_commands()
         self.assertEqual(value["parity"]["cli_leaf_command_count"], len(leaves))
-        self.assertEqual(len(leaves), 78)
+        self.assertEqual(len(leaves), 82)
         for field in ("health", "capabilities", "smoke"):
             parsed = parse_documented_cli(value["cli"][field])
             self.assertEqual(parsed.command, field)
@@ -271,12 +273,21 @@ class HapaNodeManifestTests(unittest.TestCase):
             self.assertTrue(row["feature"].strip())
             self.assertTrue(row["reason"].strip())
 
-        self.assertEqual(value["connectivity"]["overwind_status"], "not_wired")
-        self.assertEqual(value["connectivity"]["anvil_status"], "not_wired_validation_only")
+        self.assertEqual(
+            value["connectivity"]["overwind_status"],
+            "offline_event_export_and_strict_operator_attested_receipt_import_no_live_delivery",
+        )
+        self.assertEqual(
+            value["connectivity"]["anvil_status"],
+            "offline_validation_only_no_forge_no_apply",
+        )
         boundary = value["publication_boundary"]
         self.assertEqual(boundary["queue_status"], "available")
         self.assertEqual(boundary["push_status"], "runtime_evidenced_dynamic")
-        self.assertEqual(boundary["overwind_integration_status"], "not_wired")
+        self.assertEqual(
+            boundary["overwind_integration_status"],
+            "offline_event_export_and_strict_operator_attested_postgres_receipt_import",
+        )
         self.assertEqual(
             boundary["local_public_intent"],
             "sqlite_signed_outbox_local_unacknowledged",

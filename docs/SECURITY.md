@@ -42,10 +42,11 @@ The release follows four security rules:
 | Session signing key | `STATE_ROOT/secrets/session-key`, mode `0600` | Python authority manager | Persistent local secret; replacing it invalidates existing session cookies |
 | Private learner history | `STATE_ROOT/database/private.sqlite3` | Shared application core | Local retention policy may append privacy/legal custody facts; protected payload is never moved to public custody by changing a flag |
 | Local public history/outbox | `STATE_ROOT/database/public.sqlite3` | Shared core until a matching origin-feed receipt exists | Retractions/tombstones are appended; an intent alone remains `local_unacknowledged` |
+| Universal Card outbox/receipts | `STATE_ROOT/card-plane/outbox.sqlite3` | Hapa Language owns origin events; receipt bytes are an operator-attested offline import | Local staging/export is never delivery; exact shape/bindings may advance truth, but producer identity and actual Postgres durability are not cryptographically verified |
 | Hapa identity/private feed keys | Owner-only sidecar state below `STATE_ROOT/identity` and origin Hypercore storage | Node sidecar/local operator | Never emitted through HTTP, logs, Git, status, or backup bundles; key loss cannot be hidden |
 | Peer snapshot/cache | Isolated snapshot store with immutable source/custody facts | Peer snapshot store and recovery center | An observation never becomes a locally originated public event; delete/forget actions are local annotations and do not erase a peer's copy |
 | Browser microphone bytes | Current page memory/Blob URL only | Browser page and operator | No default upload or persistence; stop/delete/navigation revokes the local object URL and clears retained page state |
-| Database backup | Owner-selected directory with two databases and two manifest files | Local operator | Plaintext private data; operator chooses independent storage, encryption, access, and retention |
+| Database backup v2 | Owner-selected directory with three databases and two manifest files | Local operator | Plaintext private data; operator chooses independent storage, encryption, access, and retention |
 | Static source/content | Git checkout | Repository maintainers | Must contain no mutable state, authority, learner content, private key, or recording |
 
 `HAPA_LANGUAGE_STATE_ROOT` selects mutable local state. The default is outside
@@ -61,6 +62,7 @@ operator/CLI bearer -----> exact loopback Host -----> shared application core
 same-origin page --------> session + Origin + CSRF -> shared application core
                                                     |-> private SQLite ledger
                                                     |-> public SQLite outbox
+                                                    |-> Card-plane SQLite spool
                                                     |-> plaintext backup (explicit)
                                                     `-> Node sidecar -> origin Hypercore receipt
 
@@ -203,16 +205,20 @@ facts rather than retained unsafe bodies.
 ## Backup, restore, migration, and crash behavior
 
 A backup is an explicitly acknowledged plaintext private-data operation. The
-published bundle has exactly `private.sqlite3`, `public.sqlite3`,
-`manifest.json`, and `manifest.sha256`. API/session/bootstrap secrets, identity
+backup v2 bundle has exactly `private.sqlite3`, `public.sqlite3`,
+`card-plane.sqlite3`, `manifest.json`, and `manifest.sha256`.
+API/session/bootstrap secrets, identity
 private keys, Hypercore signing material, peer caches, and artifact/media bytes
 are excluded. Creation uses SQLite online backup, private staging, fsync, and
 rename publication; retries use the deterministic operation identity.
 
 Verification checks manifest/member digests, SQLite integrity and application
 identity, supported migration history, event payload/digest/feed chains,
-partition/export policy, cross-partition identifiers, and public signatures
-when public history exists. Live API/CLI restore is dry-run only and must report
+Card-plane immutable event/receipt bindings, append-only triggers and source
+heads, partition/export policy, cross-partition identifiers, and public
+signatures when public history exists. The runtime detects and rejects legacy
+four-member backup v1 bundles; it does not claim an in-place v1 migration.
+Live API/CLI restore is dry-run only and must report
 that live databases remain unchanged. Offline replacement first creates a
 rollback bundle, migrates and replays in staging, requires deterministic rebuild
 digests, and then uses guarded directory replacement.
@@ -221,6 +227,14 @@ Future destructive migrations require a separately preserved pre-migration
 backup before version advancement. Device loss still requires an independently
 stored backup. Artifact bytes have an independent retention/recovery plan and
 must remain truthfully `missing` or `partial` after database-only recovery.
+
+Card-plane receipt import has no trusted live Overwind channel, Postgres
+connection, signature, or MAC. It validates an operator-supplied object's exact
+shape and binding to staged history only. A process controlling the same local
+account can therefore forge an otherwise valid `durable: true` receipt and
+advance the bounded `acknowledged` projection. Prototype 0.1 treats that state
+as operator-attested import truth, not independently authenticated subscriber
+custody.
 
 Append-only ledgers, outboxes, publication receipts, lineage records, and peer
 snapshot commands use deterministic IDs, idempotency, and/or compare-and-set
@@ -300,4 +314,3 @@ Before release or after a suspected incident:
 Exact commands, results, residual P1 items, and evidence hashes for this review
 are recorded in
 [the 2026-07-15 security/privacy release audit](audits/2026-07-15-security-privacy-release.md).
-

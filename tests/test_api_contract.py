@@ -76,6 +76,84 @@ class ApiContractTests(unittest.TestCase):
             any(item["path"].startswith("/v1/voice") for item in payload["routes"])
         )
 
+    def test_card_plane_http_dry_runs_need_no_idempotency_key_and_write_nothing(self):
+        stage_preview = self.request(
+            "POST", "/v1/card-plane/stage", {"dry_run": True}
+        )
+        self.assertEqual(stage_preview[0], 200)
+        self.assertTrue(stage_preview[1]["dry_run"])
+        self.assertEqual(
+            self.request("GET", "/v1/card-plane/status")[1]["event_count"], 0
+        )
+        self.assertEqual(
+            self.request("POST", "/v1/card-plane/stage", {})[1]["error"]["code"],
+            "idempotency_key_required",
+        )
+
+        staged = self.request(
+            "POST", "/v1/card-plane/stage", {}, "api-card-plane-stage"
+        )
+        self.assertEqual(staged[0], 200)
+        event = staged[1]["export"]["cards"][0]["event"]
+        receipt = {
+            "schema": "hapa.card.ingress-response.v1",
+            "ok": True,
+            "outcome": "accepted",
+            "event_id": event["event_id"],
+            "card_id": event["card_id"],
+            "revision": event["revision"]["resulting"],
+            "origin_ack": {
+                "node": "hapa-language-node",
+                "sequence": event["origin"]["sequence"],
+            },
+            "overwind_watermark": 1,
+            "ledger_position": 1,
+            "receipt_id": "receipt:" + event["event_id"],
+            "event_digest": event["digests"]["event"],
+            "durable": True,
+            "authoritative_backend": "postgres",
+            "http_status": 201,
+        }
+        acknowledge_preview = self.request(
+            "POST",
+            "/v1/card-plane/acknowledge",
+            {"receipt": receipt, "dry_run": True},
+        )
+        self.assertEqual(acknowledge_preview[0], 200)
+        self.assertTrue(acknowledge_preview[1]["dry_run"])
+        self.assertEqual(
+            self.request("GET", "/v1/card-plane/status")[1]["receipt_count"], 0
+        )
+        rejected = dict(receipt)
+        rejected["durable"] = False
+        for _attempt in range(2):
+            response = self.request(
+                "POST",
+                "/v1/card-plane/acknowledge",
+                {"receipt": rejected},
+                "api-card-plane-rejection",
+            )
+            self.assertEqual(response[0], 409)
+        self.assertEqual(
+            self.request("GET", "/v1/card-plane/status")[1]["quarantine_count"],
+            1,
+        )
+        different = dict(receipt)
+        different["authoritative_backend"] = "sqlite"
+        self.assertEqual(
+            self.request(
+                "POST",
+                "/v1/card-plane/acknowledge",
+                {"receipt": different},
+                "api-card-plane-rejection",
+            )[0],
+            409,
+        )
+        self.assertEqual(
+            self.request("GET", "/v1/card-plane/status")[1]["quarantine_count"],
+            1,
+        )
+
     def test_lesson_practice_progress_and_receipts_are_idempotent(self):
         command = {"card_id": "C01", "learner_id": "learner:local"}
         missing = self.request("POST", "/v1/lessons/start", command)

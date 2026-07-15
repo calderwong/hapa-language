@@ -189,6 +189,7 @@
 
         <p class="nav-group-label">System</p>
         <a class="nav-link" href="#sources" data-view-link="sources"><span aria-hidden="true">≡</span><span>Sources</span></a>
+        <a class="nav-link" href="#card-plane" data-view-link="card-plane"><span aria-hidden="true">▱</span><span>Card Plane</span></a>
         <a class="nav-link" href="#sync" data-view-link="sync"><span aria-hidden="true">⇄</span><span>Sync &amp; Recovery</span></a>
         <a class="nav-link" href="#privacy" data-view-link="privacy"><span aria-hidden="true">◇</span><span>Privacy</span></a>
         <a class="nav-link" href="#docs" data-view-link="docs"><span aria-hidden="true">▤</span><span>Docs</span></a>
@@ -973,6 +974,51 @@
         <div class="policy-grid"><article class="hapa-panel"><p class="micro-label">Private by default</p><h3>Learner evidence</h3><p>Raw attempts, transcripts, media, confidence, and review schedules do not enter public feeds or exports.</p></article><article class="hapa-panel"><p class="micro-label">Explicit boundary</p><h3>Contributions</h3><p>A public contribution is a new minimized object with audience, license, attribution, consent, and withdrawal limits shown first.</p></article><article class="hapa-panel"><p class="micro-label">Honest withdrawal</p><h3>Append-only custody</h3><p>Published knowledge can be retracted or tombstoned; previously replicated bytes may remain with prior peers.</p></article></div>
         <section class="hapa-panel consent-console" aria-labelledby="consent-console-title"><div class="panel-heading"><div><p class="micro-label">Independent controls</p><h3 id="consent-console-title">Optional consent</h3></div><span class="status-badge success"><span aria-hidden="true">◆</span> Default deny</span></div><div class="consent-row"><div><strong>Voice capture</strong><p id="voice-consent-status">No standing grant · per-attempt only</p></div><button class="hapa-button secondary" id="revoke-voice" type="button" data-consent-purpose="voice_capture" disabled>Revoke voice consent</button></div><div class="consent-row"><div><strong>Peer sync</strong><p id="sync-consent-status">Not granted · capability unavailable</p></div><button class="hapa-button secondary" id="revoke-sync" type="button" data-consent-purpose="peer_sync" disabled>Revoke sync consent</button></div><p class="operator-note">Voice Lab consent expires after one attempt and is never stored as a profile grant. Each profile revocation creates its own private append-only event; one choice never changes the other.</p></section>
         <a class="hapa-button secondary" href="/docs/PRIVACY.md">Open full privacy contract</a>
+      </section>
+
+      <section class="view" id="card-plane" data-view="card-plane" aria-labelledby="card-plane-title" hidden>
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow">Universal Cards / Offline handoff</p>
+            <h2 id="card-plane-title">Card Plane</h2>
+            <p class="lede">Prepare deterministic Universal Hapa Card events while Hapa Language keeps native authorship and custody.</p>
+          </div>
+          <span class="status-badge warning" id="card-plane-truth"><span aria-hidden="true">○</span> Local unacknowledged</span>
+        </div>
+        <div class="policy-grid">
+          <article class="hapa-panel">
+            <p class="micro-label">Delivery truth</p>
+            <h3 id="card-plane-state">Checking the dedicated local outbox</h3>
+            <p id="card-plane-state-copy">No subscriber acknowledgement is inferred from an envelope or export.</p>
+          </article>
+          <article class="hapa-panel">
+            <p class="micro-label">Outbox</p>
+            <h3><span id="card-plane-events">—</span> immutable events</h3>
+            <p><span id="card-plane-receipts">—</span> operator-attested receipts declaring durable Postgres acceptance · <span id="card-plane-quarantine">—</span> quarantined imports</p>
+          </article>
+          <article class="hapa-panel">
+            <p class="micro-label">Anvil boundary</p>
+            <h3>Validation only</h3>
+            <p>No forge, apply, network call, custody transfer, or teaching promotion is available here.</p>
+          </article>
+        </div>
+        <section class="hapa-panel" aria-labelledby="card-plane-actions-title">
+          <div class="panel-heading">
+            <div><p class="micro-label">Operator handoff</p><h3 id="card-plane-actions-title">Local stage and offline package</h3></div>
+            <button class="hapa-button secondary" id="card-plane-refresh" type="button">Refresh truth</button>
+          </div>
+          <p class="operator-note"><strong>Local staging never sends or syncs.</strong> Download creates an offline file in this browser. A separate operator must deliver it; only a later exact receipt declaring <code>durable: true</code> and Postgres, imported through the API or CLI, may change delivery truth. That import is operator-attested, not cryptographically authenticated.</p>
+          <div class="action-row">
+            <button class="hapa-button primary" id="card-plane-stage" type="button" disabled>Stage locally — never send</button>
+            <button class="hapa-button secondary" id="card-plane-download" type="button" disabled>Download offline package</button>
+          </div>
+          <p id="card-plane-action-state" class="operator-note" role="status" aria-live="polite">No local Card-plane action requested.</p>
+        </section>
+        <aside class="hapa-panel">
+          <p class="micro-label">Schema normalization limitation</p>
+          <h3>Envelope timestamp is not a receipt</h3>
+          <p>Universal envelope v1 requires inner <code>timestamps.acknowledged_at</code> before delivery. Hapa Language fills it with the origin-normalization time only. This screen, the API, and the CLI use the separate outer state—local unacknowledged, local stale, or acknowledged—and never treat that required timestamp as durable delivery evidence.</p>
+        </aside>
       </section>
 
       <section class="view" id="docs" data-view="docs" aria-labelledby="docs-title" hidden>

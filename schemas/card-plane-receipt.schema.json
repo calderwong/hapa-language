@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language-card-plane-receipt.v1.json",
+  "title": "Hapa Language imported durable Overwind receipt",
+  "oneOf": [
+    {"$ref": "#/$defs/accepted"},
+    {"$ref": "#/$defs/idempotentDuplicate"}
+  ],
+  "$defs": {
+    "originAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "sequence"],
+      "properties": {
+        "node": {"const": "hapa-language-node"},
+        "sequence": {"type": "integer", "minimum": 1}
+      }
+    },
+    "accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "ok", "outcome", "event_id", "card_id", "revision",
+        "origin_ack", "overwind_watermark", "ledger_position", "receipt_id",
+        "event_digest", "durable", "authoritative_backend", "http_status"
+      ],
+      "properties": {
+        "schema": {"const": "hapa.card.ingress-response.v1"},
+        "ok": {"const": true},
+        "outcome": {"const": "accepted"},
+        "event_id": {"type": "string", "minLength": 1},
+        "card_id": {"type": "string", "minLength": 1},
+        "revision": {"type": "integer", "minimum": 1},
+        "origin_ack": {"$ref": "#/$defs/originAck"},
+        "overwind_watermark": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "ledger_position": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "receipt_id": {"type": "string", "pattern": "^receipt:hapa-card-event:v1:"},
+        "event_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "durable": {"const": true},
+        "authoritative_backend": {"const": "postgres"},
+        "http_status": {"const": 201}
+      }
+    },
+    "idempotentDuplicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "ok", "outcome", "event_id", "card_id", "revision",
+        "ledger_position", "receipt_id", "durable", "authoritative_backend",
+        "http_status"
+      ],
+      "properties": {
+        "schema": {"const": "hapa.card.ingress-response.v1"},
+        "ok": {"const": true},
+        "outcome": {"const": "idempotent_duplicate"},
+        "event_id": {"type": "string", "minLength": 1},
+        "card_id": {"type": "string", "minLength": 1},
+        "revision": {"type": "integer", "minimum": 1},
+        "ledger_position": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "receipt_id": {"type": "string", "pattern": "^receipt:hapa-card-event:v1:"},
+        "durable": {"const": true},
+        "authoritative_backend": {"const": "postgres"},
+        "http_status": {"const": 200}
+      }
+    }
+  }
+}

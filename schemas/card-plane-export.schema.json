@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language-card-plane-export.v1.json",
+  "title": "Hapa Language deterministic offline Card-plane package",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "origin", "truth_state", "cards", "anvil_validation", "overwind_handoff", "package_digest", "package_id"],
+  "properties": {
+    "schema_version": {"const": "hapa.language.card-plane-export.v1"},
+    "origin": {"type": "object", "additionalProperties": false, "required": ["node", "custody", "content_truth"], "properties": {"node": {"const": "hapa-language-node"}, "custody": {"const": "native_authoring_retained"}, "content_truth": {"const": "candidate_not_accepted_for_teaching"}}},
+    "truth_state": {"enum": ["local_unacknowledged", "local_stale", "acknowledged"]},
+    "cards": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "anvil_validation": {"type": "object"},
+    "overwind_handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "live_mutation", "method", "path", "content_type", "idempotency", "required_headers", "origin_header", "body", "acknowledgement_required"],
+      "properties": {
+        "mode": {"const": "offline_operator_handoff"},
+        "live_mutation": {"const": false},
+        "method": {"const": "POST"},
+        "path": {"const": "/v1/cards/events/batch"},
+        "content_type": {"const": "application/json"},
+        "idempotency": {"const": "event_id_and_event_digest"},
+        "required_headers": {"const": ["Authorization", "Content-Type", "X-Hapa-Origin-Node"]},
+        "origin_header": {"const": "hapa-language-node"},
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["events"],
+          "properties": {"events": {"type": "array", "minItems": 1, "items": {"type": "object"}}}
+        },
+        "acknowledgement_required": {"const": "durable_postgres_receipt"}
+      }
+    },
+    "package_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "package_id": {"type": "string", "pattern": "^urn:hapa:language:card-plane-package:[a-f0-9]{64}$"}
+  }
+}

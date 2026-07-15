@@ -74,6 +74,7 @@
   },
   "capabilities": [
     "backup",
+    "card_plane",
     "cards",
     "contributions",
     "governance",
@@ -93,8 +94,8 @@
   "parity": {
     "status": "verified_with_declared_surface_exceptions",
     "api_cli": "verified",
-    "api_cli_route_count": 74,
-    "cli_leaf_command_count": 78,
+    "api_cli_route_count": 78,
+    "cli_leaf_command_count": 82,
     "browser": "verified_for_declared_scope",
     "matrix": "docs/FEATURE_PARITY.md",
     "exceptions": [
@@ -135,6 +136,12 @@
         "reason": "Machine interchange remains an explicit operator and agent boundary."
       },
       {
+        "id": "card_plane_receipt_import",
+        "feature": "Universal Card-plane receipt import",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "reason": "The learner browser is limited to status, local staging, and offline download; strict operator-attested receipt import remains API/CLI-only and is not cryptographically authenticated by this offline runtime."
+      },
+      {
         "id": "backup_restore_operator_controls",
         "feature": "Plaintext backup, verification, and live restore dry-run",
         "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
@@ -171,8 +178,8 @@
     "status": "verified_local_core_with_optional_integrations",
     "runtime_owner": "hapa-language-node",
     "registry_status": "registration_pending",
-    "overwind_status": "not_wired",
-    "anvil_status": "not_wired_validation_only"
+    "overwind_status": "offline_event_export_and_strict_operator_attested_receipt_import_no_live_delivery",
+    "anvil_status": "offline_validation_only_no_forge_no_apply"
   },
   "publication_boundary": {
     "document": "docs/PUBLICATION_BOUNDARY.md",
@@ -182,9 +189,9 @@
     "acknowledged_origin_source_of_record": "acknowledged_origin_hypercore_feed",
     "queue_status": "available",
     "push_status": "runtime_evidenced_dynamic",
-    "overwind_integration_status": "not_wired",
-    "overwind_subscriber_truth": "unavailable_until_explicit_adapter_acknowledgement",
-    "anvil_role": "not_wired_validation_only_no_custody"
+    "overwind_integration_status": "offline_event_export_and_strict_operator_attested_postgres_receipt_import",
+    "overwind_subscriber_truth": "acknowledged_only_after_exact_imported_operator_attested_receipt_not_cryptographically_verified",
+    "anvil_role": "offline_validation_only_no_custody_no_forge_no_apply"
   },
   "truth": {
     "product": "prototype_0_1",
@@ -200,6 +207,7 @@
     "feature_parity": "docs/FEATURE_PARITY.md",
     "connectivity": "docs/HAPA_CONNECTIVITY.md",
     "publication_boundary": "docs/PUBLICATION_BOUNDARY.md",
+    "card_plane": "docs/CARD_PLANE.md",
     "packaging": "docs/PACKAGING_AND_LIFECYCLE.md",
     "limitations": "docs/LIMITATIONS.md",
     "documentation_manifest": "docs/documentation-manifest.json"
@@ -210,7 +218,7 @@
     "manifest_test": "tests/test_hapa_manifest.py",
     "packaging_test": "tests/test_packaging.py",
     "commands": [
-      "python3 -m unittest tests.test_hapa_manifest tests.test_service tests.test_verification_surfaces",
+      "python3 -m unittest tests.test_hapa_manifest tests.test_service tests.test_verification_surfaces tests.test_card_plane",
       "python3 -m unittest tests.test_documentation_suite",
       "python3 -m unittest tests.test_packaging"
     ]
