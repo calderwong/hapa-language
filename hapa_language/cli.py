@@ -121,6 +121,8 @@ def _parser() -> argparse.ArgumentParser:
 
     lesson = commands.add_parser("lesson", help="run lesson transitions")
     lesson_actions = lesson.add_subparsers(dest="lesson_action", required=True)
+    lesson_show = lesson_actions.add_parser("show", help="read a saved lesson and resume cursor")
+    lesson_show.add_argument("--lesson-id", required=True)
     lesson_start = lesson_actions.add_parser("start")
     _mutation_arguments(lesson_start)
     lesson_start.add_argument("--card-id")
@@ -130,6 +132,7 @@ def _parser() -> argparse.ArgumentParser:
     _mutation_arguments(lesson_step)
     lesson_step.add_argument("--lesson-id")
     lesson_step.add_argument("--step")
+    lesson_step.add_argument("--observation", help="bounded JSON evidence object")
     lesson_step.add_argument("--expected-version", type=int)
     lesson_complete = lesson_actions.add_parser("complete")
     _mutation_arguments(lesson_complete)
@@ -337,9 +340,9 @@ _MUTATION_RESULTS = {
 _PLAN_FIELDS = {
     "profile.onboard": ("onboarding_complete", "status", "custody", "export_class"),
     "profile.consent": ("purpose", "allowed", "status", "capability"),
-    "lesson.start": ("candidate_code", "status", "step_index", "truth_state"),
-    "lesson.step": ("candidate_code", "status", "step_index", "truth_state"),
-    "lesson.complete": ("candidate_code", "status", "step_index", "truth_state"),
+    "lesson.start": ("candidate_code", "status", "step_index", "current_stage_id", "evidence_status", "truth_state"),
+    "lesson.step": ("candidate_code", "status", "step_index", "current_stage_id", "evidence_status", "truth_state"),
+    "lesson.complete": ("candidate_code", "status", "step_index", "completion_quality", "evidence_status", "truth_state"),
     "practice.record": ("candidate_code", "privacy_class", "export_class"),
     "contribution.propose": ("candidate_code", "status", "accepted_for_teaching"),
     "contribution.review": ("candidate_code", "status", "accepted_for_teaching"),
@@ -622,6 +625,8 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "progress":
         return service.progress(args.learner_id)
     if command == "lesson":
+        if args.lesson_action == "show":
+            return service.lesson(args.lesson_id)
         supplied = _payload(args, stdin)
         if args.lesson_action == "start":
             value = _merge_payload(
@@ -636,6 +641,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
                 supplied,
                 lesson_id=args.lesson_id,
                 step=args.step,
+                observation=_json_field(args.observation, "--observation"),
                 expected_version=args.expected_version,
             )
             return _mutation(service, args, "lesson.step", value)

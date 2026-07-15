@@ -372,6 +372,11 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.profile())
         elif path in {"/v1/progress", "/v1/learner/progress"}:
             self._write_json(200, self.app_server.service.progress())
+        elif path.startswith("/v1/lessons/") and path != "/v1/lessons/":
+            self._write_json(
+                200,
+                self.app_server.service.lesson(path[len("/v1/lessons/") :]),
+            )
         elif path == "/v1/reviews":
             self._write_json(200, self.app_server.service.reviews())
         elif path == "/v1/contributions":

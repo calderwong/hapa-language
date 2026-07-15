@@ -56,6 +56,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/profile/onboarding` | bearer or session + CSRF | yes | available, local-private |
 | POST | `/v1/profile/consent` | bearer or session + CSRF | yes | available, local-private |
 | GET | `/v1/progress` | bearer or session | no | available, local-private |
+| GET | `/v1/lessons/{lesson}` | bearer or session | no | available, local-private resume projection |
 | POST | `/v1/lessons/start` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/step` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/complete` | bearer or session + CSRF | yes | available |
@@ -106,6 +107,12 @@ Practice evidence, learner progress, and review schedules remain private and
 `export_class: never`. A contribution is a minimized proposal. Independent
 review may produce `reviewed_candidate`; it never sets
 `accepted_for_teaching`. Authors cannot accept their own proposals.
+
+New lessons use the canonical nine-stage scene-first sequence documented in
+[LESSON_ENGINE.md](LESSON_ENGINE.md). `GET /v1/lessons/{lesson}` returns the
+saved private projection plus a resume cursor. A step may include the bounded
+`observation` object; omitted evidence records a gap. Completion requires all
+nine stages and schedules delayed review without claiming mastery.
 
 JSON-LD export is a read-only projection. Import currently supports verification
 only and requires `dry_run: true`; it never mutates storage. Sync reports

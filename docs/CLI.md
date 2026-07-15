@@ -130,12 +130,16 @@ hapa-language lesson start \
 
 hapa-language lesson step \
   --lesson-id 'lesson:…' \
+  --step scene_elicitation \
   --expected-version 1 \
+  --observation '{"outcome":"observed","dimensions":{"recognition":{"value":0.6,"evidence_strength":0.5,"source":"learner_action"}},"response_language":"ja"}' \
   --idempotency-key lesson-step-2026-07-15-001
+
+hapa-language lesson show --lesson-id 'lesson:…'
 
 hapa-language lesson complete \
   --lesson-id 'lesson:…' \
-  --expected-version 2 \
+  --expected-version 10 \
   --idempotency-key lesson-complete-2026-07-15-001
 
 hapa-language practice \
@@ -143,6 +147,14 @@ hapa-language practice \
   --mastery '{"meaning":"emerging","form":"unobserved"}' \
   --idempotency-key practice-2026-07-15-001
 ```
+
+Every new lesson exposes the nine-stage scene-first sequence in its `lesson`
+result. Advance each `current_stage_id` in order; `lesson show` returns the
+saved projection and exact `expected_version`/next-stage resume cursor.
+Completion before all nine stages fails with `lesson_incomplete`. Observations
+are optional and bounded; omission records an evidence gap. See
+[LESSON_ENGINE.md](LESSON_ENGINE.md) for the evidence schema, privacy boundary,
+and stable errors.
 
 Add `--dry-run` to any profile, lesson, practice, or contribution mutation to
 run the exact service transition against a transactionally copied, temporary

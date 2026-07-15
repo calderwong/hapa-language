@@ -210,7 +210,7 @@
               <div class="hapa-readout"><span>Evidence</span><strong id="mission-evidence">Checking</strong></div>
             </div>
             <div class="mission-actions">
-              <button class="hapa-button primary" type="button" data-endpoint="/v1/lessons/start" disabled>Begin mission</button>
+              <button class="hapa-button primary" id="mission-start-button" type="button" data-endpoint="/v1/lessons/start" data-lesson-start disabled>Begin mission</button>
               <a class="hapa-button secondary" href="#atlas" data-view-link="atlas">Inspect the library</a>
             </div>
             <footer class="card-provenance" id="mission-provenance">No teaching claim is loaded yet.</footer>
@@ -280,23 +280,101 @@
         </div>
       </section>
 
-      <section class="view" id="practice" data-view="practice" aria-labelledby="practice-title" hidden>
-        <div class="view-heading"><div><p class="eyebrow">Practice Room</p><h2 id="practice-title">Recognition before production</h2><p class="lede">Concept, form, pronunciation, and confidence remain separate evidence dimensions.</p></div><span class="status-badge"><span aria-hidden="true">◇</span> No capture active</span></div>
-        <div class="split-grid">
-          <article class="hapa-panel practice-stage" aria-labelledby="practice-stage-title">
-            <p class="micro-label">Novel context</p><h3 id="practice-stage-title">Choose a Card before practice</h3><p id="practice-instruction">The Practice Room will not invent an exercise while the Card Library is unavailable.</p>
-            <div class="collection-state"><span class="state-symbol" aria-hidden="true">○</span><div><strong>Empty practice queue</strong><p>Select an evidence-backed Card from the atlas.</p></div></div>
-            <button class="hapa-button primary" type="button" data-endpoint="/v1/practice" disabled>Start private attempt</button>
-          </article>
-          <aside class="hapa-panel" aria-labelledby="voice-title"><p class="micro-label">Optional channel</p><h3 id="voice-title">Conversation &amp; Voice controls</h3><p>Text and keyboard remain the complete path. Microphone use requires an explicit start and never persists by default.</p><div class="button-row"><button class="hapa-button secondary" type="button" data-endpoint="/v1/media/capture/start" disabled>Start microphone</button><button class="hapa-button quiet" type="button" disabled>Stop capture</button></div><p class="operator-note"><span aria-hidden="true">◇</span> Permission and local-processing status have not been verified.</p></aside>
+      <section class="view lesson-view" id="practice" data-view="practice" aria-labelledby="practice-title" hidden>
+        <div class="view-heading compact">
+          <div><p class="eyebrow">Practice Room / Lesson Player</p><h2 id="practice-title">Move from scene to teach-back</h2><p class="lede">A 3–10 minute, scene-first route. Respond in any language, sign, gesture, or private note; English is never required.</p></div>
+          <span class="status-badge success" id="lesson-privacy-badge"><span aria-hidden="true">◆</span> Private local</span>
         </div>
+
+        <div class="lesson-console" id="lesson-console">
+          <aside class="lesson-context hapa-panel" aria-labelledby="lesson-context-title">
+            <div class="lesson-context-resident">
+              <p class="micro-label">Resident lesson context</p>
+              <h3 id="lesson-context-title">No active lesson</h3>
+              <p class="lesson-context-code" id="lesson-context-code">Select a Card to begin</p>
+              <div class="lesson-context-facts" aria-label="Lesson context facts">
+                <span><small>Card language</small><strong id="lesson-context-language">—</strong></span>
+                <span><small>Your languages</small><strong id="lesson-context-learner-languages">—</strong></span>
+                <span><small>Duration</small><strong id="lesson-context-duration">3–10 min</strong></span>
+              </div>
+              <div class="lesson-progress-block">
+                <div><span>Route progress</span><strong id="lesson-progress-text">0 of 9</strong></div>
+                <progress id="lesson-progress" value="0" max="9">0 of 9</progress>
+              </div>
+              <ol class="lesson-route" id="lesson-route" aria-label="Lesson phases">
+                <li data-lesson-phase="scene_elicitation"><span>01</span><strong>Scene elicitation</strong></li>
+                <li data-lesson-phase="transfer_detection"><span>02</span><strong>Your meaning map</strong></li>
+                <li data-lesson-phase="contrast_construal"><span>03</span><strong>Contrast &amp; construal</strong></li>
+                <li data-lesson-phase="forms"><span>04</span><strong>Forms</strong></li>
+                <li data-lesson-phase="residual"><span>05</span><strong>Residual</strong></li>
+                <li data-lesson-phase="production"><span>06</span><strong>Production</strong></li>
+                <li data-lesson-phase="teach_back"><span>07</span><strong>Teach-back</strong></li>
+                <li data-lesson-phase="contribution_invitation"><span>08</span><strong>Contribution choice</strong></li>
+                <li data-lesson-phase="delayed_review_handoff"><span>09</span><strong>Review handoff</strong></li>
+              </ol>
+            </div>
+
+            <section class="lesson-evidence" aria-labelledby="lesson-evidence-title">
+              <div class="panel-heading"><div><p class="micro-label">Private observations</p><h3 id="lesson-evidence-title">Four separate dimensions</h3></div></div>
+              <dl>
+                <div><dt>Recognition</dt><dd id="lesson-evidence-recognition">Not recorded</dd></div>
+                <div><dt>Production</dt><dd id="lesson-evidence-production">Not recorded</dd></div>
+                <div><dt>Interpretation</dt><dd id="lesson-evidence-interpretation">Not recorded</dd></div>
+                <div><dt>Confidence</dt><dd id="lesson-evidence-confidence">Not recorded</dd></div>
+              </dl>
+              <p class="lesson-custody"><span aria-hidden="true">◆</span> Raw typed entries stay only in this open page and are never sent. Four coded self-observations can enter a private, non-exportable receipt; nothing becomes a contribution automatically.</p>
+            </section>
+            <section class="lesson-channel" aria-labelledby="lesson-channel-title">
+              <p class="micro-label">Optional channel</p><h3 id="lesson-channel-title">Conversation &amp; Voice controls</h3>
+              <p>Text, keyboard, sign, and gesture remain complete paths. Microphone capture is unavailable and never implied by this lesson.</p>
+            </section>
+          </aside>
+
+          <section class="lesson-player hapa-panel" id="lesson-player-shell" aria-labelledby="lesson-stage-title">
+            <div class="lesson-launch-state" id="lesson-launch-state">
+              <div class="empty-sigil" aria-hidden="true">△</div>
+              <p class="micro-label">Scene-first mission</p>
+              <h3 id="lesson-launch-title">Choose a Card before practice</h3>
+              <p id="lesson-launch-copy">The player will not invent a scene while protected Card detail is unavailable.</p>
+              <div class="lesson-launch-actions">
+                <button class="hapa-button primary" id="lesson-launch-button" type="button" data-endpoint="/v1/lessons/start" data-lesson-start disabled>Begin private lesson</button>
+                <a class="hapa-button secondary" href="#atlas" data-view-link="atlas">Choose in Meaning Atlas</a>
+              </div>
+              <form class="lesson-resume-form" id="lesson-resume-form" hidden>
+                <label for="lesson-resume-id"><span>Resume a private lesson by ID</span><input id="lesson-resume-id" type="text" autocomplete="off" spellcheck="false" placeholder="lesson:…"></label>
+                <button class="hapa-button secondary" type="submit">Resume</button>
+              </form>
+              <p class="operator-note" id="lesson-resume-note"><span aria-hidden="true">◇</span> Active-lesson recovery is shown only when the local service advertises it.</p>
+            </div>
+
+            <article class="lesson-stage" id="lesson-stage" aria-labelledby="lesson-stage-title" tabindex="-1" hidden>
+              <header class="lesson-stage-header">
+                <div><p class="micro-label" id="lesson-stage-kicker">Phase 1 / 9</p><h3 id="lesson-stage-title">Scene elicitation</h3></div>
+                <span class="status-badge warning" id="lesson-state-badge"><span aria-hidden="true">◐</span> Candidate</span>
+              </header>
+              <div class="lesson-stage-content" id="lesson-stage-content"></div>
+              <div class="lesson-error" id="lesson-error" role="alert" tabindex="-1" hidden>
+                <span class="state-symbol" aria-hidden="true">!</span>
+                <div><strong id="lesson-error-title">Lesson action not recorded</strong><p id="lesson-error-copy">Your visible entries remain in this open page. Retry when the protected local service is ready.</p></div>
+                <button class="hapa-button secondary" id="lesson-retry-button" type="button">Retry</button>
+              </div>
+              <footer class="lesson-stage-actions">
+                <button class="hapa-button secondary" id="lesson-back-button" type="button">Back</button>
+                <p id="lesson-save-state" role="status" aria-live="polite">No observation saved yet</p>
+                <button class="hapa-button primary" id="lesson-next-button" type="button">Continue</button>
+              </footer>
+              <p class="lesson-shortcuts"><kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> moves between available phases · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> continues</p>
+            </article>
+          </section>
+        </div>
+        <p class="lesson-truth-footer"><span aria-hidden="true">◐</span> Candidate-language content remains a scoped hypothesis. Sources, missing evidence, and competing analyses stay available in Meaning Atlas.</p>
       </section>
 
       <section class="view" id="character" data-view="character" aria-labelledby="character-title" hidden>
-        <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Evidence, not decorative levels</h2><p class="lede">Recognition, production, nuance, confidence, and retention are tracked independently.</p></div><span class="status-badge"><span aria-hidden="true">◆</span> Private local</span></div>
+        <div class="view-heading"><div><p class="eyebrow">Character Sheet / Review Queue</p><h2 id="character-title">Evidence, not decorative levels</h2><p class="lede">Recognition, production, interpretation, and confidence are tracked independently; delayed review tests retention without claiming mastery.</p></div><span class="status-badge"><span aria-hidden="true">◆</span> Private local</span></div>
         <div class="character-layout">
-          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong>—</strong></div><div class="hapa-readout"><span>Production</span><strong>—</strong></div><div class="hapa-readout"><span>Retention</span><strong>—</strong></div><div class="hapa-readout"><span>Teach-back</span><strong>—</strong></div></div><p class="operator-note">Readouts stay blank until linked learner events are available.</p></article>
-          <section class="hapa-panel" aria-labelledby="review-title"><div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Review queue</h3></div><span class="count-chip">0 due</span></div><div class="collection-state"><span class="state-symbol" aria-hidden="true">○</span><div><strong>Empty review queue</strong><p>No authenticated review schedule has been returned.</p></div></div><button class="hapa-button secondary" type="button" data-endpoint="/v1/reviews/retry" disabled>Retry queue</button></section>
+          <article class="hapa-panel character-dossier" aria-labelledby="dossier-title"><p class="micro-label">Learner dossier</p><h3 id="dossier-title">No profile loaded</h3><div class="metric-grid"><div class="hapa-readout"><span>Recognition</span><strong id="progress-recognition">—</strong></div><div class="hapa-readout"><span>Production</span><strong id="progress-production">—</strong></div><div class="hapa-readout"><span>Interpretation</span><strong id="progress-interpretation">—</strong></div><div class="hapa-readout"><span>Confidence</span><strong id="progress-confidence">—</strong></div></div><p class="operator-note" id="progress-truth">Readouts stay blank until linked private learner events are available.</p></article>
+          <section class="hapa-panel" aria-labelledby="review-title"><div class="panel-heading"><div><p class="micro-label">Delayed recall</p><h3 id="review-title">Review queue</h3></div><span class="count-chip" id="review-count">0 scheduled</span></div><div class="collection-state" id="review-queue-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review queue</strong><p>Requesting the authenticated private schedule.</p></div></div><div class="review-queue-list" id="review-queue-list"></div><button class="hapa-button secondary" id="review-refresh-button" type="button">Refresh queue</button></section>
         </div>
       </section>
 

@@ -10,8 +10,44 @@
     onboard: "/v1/profile/onboarding",
     consent: "/v1/profile/consent",
     sources: "/v1/sources",
-    graph: "/v1/graph/"
+    graph: "/v1/graph/",
+    lessonStart: "/v1/lessons/start",
+    lessonStep: "/v1/lessons/step",
+    lessonComplete: "/v1/lessons/complete",
+    lessons: "/v1/lessons/",
+    practice: "/v1/practice",
+    progress: "/v1/progress",
+    reviews: "/v1/reviews"
   });
+  const LESSON_PHASES = Object.freeze([
+    { key: "scene_elicitation", label: "Scene elicitation" },
+    { key: "transfer_detection", label: "Your meaning map" },
+    { key: "contrast_construal", label: "Contrast & construal" },
+    { key: "forms", label: "Forms" },
+    { key: "residual", label: "Residual" },
+    { key: "production", label: "Production" },
+    { key: "teach_back", label: "Teach-back" },
+    { key: "contribution_invitation", label: "Contribution choice" },
+    { key: "delayed_review_handoff", label: "Review handoff" }
+  ]);
+  const LESSON_MUTATION_ROUTES = Object.freeze([
+    ROUTES.lessonStart,
+    ROUTES.lessonStep,
+    ROUTES.practice,
+    ROUTES.lessonComplete
+  ]);
+  const LEGACY_LESSON_PHASE = Object.freeze({
+    ground_scene: "scene_elicitation",
+    elicit_prior_model: "transfer_detection",
+    reveal_contrast: "residual",
+    novel_practice: "production",
+    teach_back: "teach_back"
+  });
+  const RATING_OPTIONS = Object.freeze([
+    { key: "not_yet", label: "Not yet", copy: "Skipped or not available today", value: 0 },
+    { key: "with_support", label: "With support", copy: "Possible with the Card in view", value: 0.5 },
+    { key: "independent", label: "Independent", copy: "Possible in this attempt without prompts", value: 1 }
+  ]);
   const RELATION_VOCABULARY = Object.freeze([
     { key: "overlap", label: "Overlap", terms: ["overlap"] },
     { key: "broader", label: "Broader", terms: ["broader", "superordinate"] },
@@ -39,7 +75,12 @@
     detailByCard: new Map(),
     selectedBundle: null,
     inspectorTab: "overview",
-    graphIndexing: false
+    graphIndexing: false,
+    routeInventory: [],
+    lesson: null,
+    lessonStartKey: null,
+    progress: null,
+    reviews: []
   };
   const idempotencyKeys = new WeakMap();
   const byId = (id) => document.getElementById(id);
@@ -72,6 +113,13 @@
 
   function newIdempotencyKey(prefix) {
     return prefix + ":" + crypto.randomUUID();
+  }
+
+  async function deterministicLessonKey(prefix, lessonId) {
+    const input = new TextEncoder().encode(prefix + ":" + lessonId);
+    const digest = await crypto.subtle.digest("SHA-256", input);
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return prefix + ":" + hex;
   }
 
   function showOnboardingState(kind, heading, message, retry) {
@@ -153,6 +201,7 @@
       const error = new Error("request_failed");
       error.status = response.status;
       error.code = payload && payload.error && payload.error.code;
+      error.detail = payload && payload.error && payload.error.message;
       throw error;
     }
     return payload || {};
@@ -944,6 +993,882 @@
     setText("mission-provenance", "Candidate hypothesis · evidence and community review gaps remain visible");
     byId("mission-truth").textContent = "◐ Candidate only";
     byId("mission-card").dataset.state = "idle";
+    populateLessonLaunch(card);
+  }
+
+  function navigateToView(name, focusMain) {
+    if (location.hash !== "#" + name) history.pushState(null, "", "#" + name);
+    activateView(name, Boolean(focusMain));
+  }
+
+  function advertisedRoute(method, path) {
+    return state.routeInventory.some((route) => {
+      if (!route || route.method !== method || !String(route.status || "").startsWith("available")) return false;
+      if (route.path === path) return true;
+      return method === "GET" && path.startsWith(ROUTES.lessons) && ["/v1/lessons/{lesson}", "/v1/lessons/{lesson_id}"].includes(route.path);
+    });
+  }
+
+  async function mutateJson(endpoint, body, key) {
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(endpoint)) {
+      const error = new Error("capability_unavailable");
+      error.code = "capability_unavailable";
+      throw error;
+    }
+    return requestJson(endpoint, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Hapa-CSRF": state.csrf,
+        "Idempotency-Key": key
+      },
+      body: JSON.stringify(body)
+    });
+  }
+
+  function selectedLessonCard() {
+    if (state.selectedBundle && state.selectedBundle.card) return state.selectedBundle.card;
+    if (state.cards[state.selectedIndex]) return state.cards[state.selectedIndex];
+    return state.cards[0] || null;
+  }
+
+  async function resolvedLessonBundle(card) {
+    const key = graphKey(card);
+    const cached = state.detailByCard.get(key);
+    if (cached && cached.card && cached.card.mechanics && cached.card.lesson) return cached;
+    const detail = await requestJson(ROUTES.cards + "/" + encodeURIComponent(cardCode(card)));
+    const graphPayload = graphBundleFor(card) || await requestJson(ROUTES.graph + encodeURIComponent(cardCode(card)));
+    state.graphByCard.set(key, graphPayload);
+    const bundle = {
+      card: detail.card,
+      graph: graphPayload && graphPayload.graph || detail.graph,
+      claims: graphPayload && graphPayload.claims || detail.claims,
+      sources: sourcesForCard(detail.card, detail.sources),
+      graphResolved: Boolean(graphPayload && graphPayload.graph || detail.graph),
+      claimsResolved: Boolean(graphPayload && graphPayload.claims || detail.claims),
+      sourcesResolved: Array.isArray(detail.sources) || sourceRegistryResolved(),
+      loading: false,
+      partial: !graphPayload
+    };
+    state.detailByCard.set(key, bundle);
+    return bundle;
+  }
+
+  function blankLessonAnswers() {
+    return {
+      scene: "",
+      transfer: "",
+      interpretation: "",
+      production: "",
+      teachBack: "",
+      ratings: { recognition: null, production: null, interpretation: null, confidence: null },
+      productionMode: null,
+      teachBackMode: null,
+      contributionChoice: null
+    };
+  }
+
+  function lessonPhaseForServerStep(step) {
+    if (LESSON_PHASES.some((phase) => phase.key === step)) return step;
+    return LEGACY_LESSON_PHASE[step] || null;
+  }
+
+  function lessonPhaseIndexFromServer(lesson) {
+    const sequence = Array.isArray(lesson && lesson.sequence) ? lesson.sequence : [];
+    const stepIndex = Number.isInteger(lesson && lesson.step_index) ? lesson.step_index : 0;
+    if (stepIndex >= sequence.length) return LESSON_PHASES.length - 1;
+    const phase = lessonPhaseForServerStep(sequence[Math.max(0, stepIndex)]);
+    const index = LESSON_PHASES.findIndex((item) => item.key === phase);
+    return index < 0 ? 0 : index;
+  }
+
+  function lessonSequenceSupported(lesson) {
+    const sequence = Array.isArray(lesson && lesson.sequence) ? lesson.sequence : [];
+    return sequence.length > 0 && sequence.every((step) => Boolean(lessonPhaseForServerStep(step)));
+  }
+
+  function createLessonSession(serverLesson, bundle, resume) {
+    const phaseIndex = lessonPhaseIndexFromServer(serverLesson);
+    return {
+      server: serverLesson,
+      resume: resume || null,
+      bundle,
+      phaseIndex,
+      maxPhaseSeen: phaseIndex,
+      answers: blankLessonAnswers(),
+      keys: new Map(),
+      practiceKey: null,
+      completeKey: null,
+      practiceSaved: false,
+      busy: false,
+      completed: serverLesson.status === "completed",
+      recovered: Boolean(resume),
+      protocolError: !lessonSequenceSupported(serverLesson)
+    };
+  }
+
+  function lessonMutationRoutesAdvertised() {
+    return LESSON_MUTATION_ROUTES.every((path) => state.capabilityPaths.has(path));
+  }
+
+  function lessonMutationBundleReady() {
+    return Boolean(state.authorized && state.csrf && lessonMutationRoutesAdvertised());
+  }
+
+  function lessonCapabilityBlockMessage() {
+    if (!state.authorized) return "Reconnect to the protected local service before beginning or continuing a lesson.";
+    if (!state.csrf) return "This recovered session is read-only. Relaunch or reconnect with a fresh one-time local session before continuing.";
+    if (!lessonMutationRoutesAdvertised()) return "Lesson launch is paused because the local service did not advertise the complete protected start, checkpoint, practice, and completion route bundle.";
+    return "Lesson mutations are unavailable in the current local session.";
+  }
+
+  function lessonRating(key) {
+    return RATING_OPTIONS.find((option) => option.key === key) || null;
+  }
+
+  function lessonRatingLabel(key) {
+    const rating = lessonRating(key);
+    return rating ? rating.label : "Not recorded";
+  }
+
+  function updateLessonEvidenceReadouts() {
+    const answers = state.lesson ? state.lesson.answers : blankLessonAnswers();
+    ["recognition", "production", "interpretation", "confidence"].forEach((dimension) => {
+      const node = byId("lesson-evidence-" + dimension);
+      node.textContent = lessonRatingLabel(answers.ratings[dimension]);
+      node.classList.toggle("is-recorded", Boolean(answers.ratings[dimension]));
+    });
+  }
+
+  function updateLessonStartControls() {
+    const active = state.lesson && !state.lesson.completed;
+    all("[data-lesson-start]").forEach((button) => {
+      button.textContent = active ? "Return to active lesson" : (button.id === "mission-start-button" ? "Begin mission" : "Begin private lesson");
+      button.disabled = active ? !state.authorized : !lessonMutationBundleReady();
+      if (!active && !lessonMutationBundleReady()) button.title = lessonCapabilityBlockMessage();
+      else button.removeAttribute("title");
+    });
+  }
+
+  function populateLessonLaunch(card) {
+    if (!card || state.lesson && !state.lesson.completed) {
+      updateLessonStartControls();
+      return;
+    }
+    setText("lesson-context-title", cardTitle(card));
+    setText("lesson-context-code", cardCode(card) + " · selected candidate");
+    setText("lesson-context-language", cardLanguages(card));
+    setText("lesson-context-learner-languages", state.profile && Array.isArray(state.profile.known_languages) ? state.profile.known_languages.join(" · ") : "Not supplied");
+    setText("lesson-context-duration", card.lesson && card.lesson.duration_minutes ? card.lesson.duration_minutes + " min" : "3–10 min");
+    setText("lesson-launch-title", cardTitle(card));
+    setText("lesson-launch-copy", card.intended_outcome || "Inspect this candidate Card before beginning a private lesson.");
+    byId("lesson-progress").value = 0;
+    byId("lesson-progress").textContent = "0 of " + LESSON_PHASES.length;
+    byId("lesson-progress").setAttribute("aria-label", "0 of " + LESSON_PHASES.length + " lesson phases complete");
+    setText("lesson-progress-text", "0 of " + LESSON_PHASES.length);
+    all("[data-lesson-phase]").forEach((item) => {
+      item.classList.remove("is-complete");
+      item.removeAttribute("aria-current");
+    });
+    updateLessonEvidenceReadouts();
+    updateLessonStartControls();
+  }
+
+  function lessonObjectId(object) {
+    return object && object.identity && object.identity.global_id ? String(object.identity.global_id) : "";
+  }
+
+  function lessonObjectsForRoles(bundle, roles) {
+    const card = bundle && bundle.card || {};
+    const graph = bundle && bundle.graph || {};
+    const objects = Array.isArray(graph.objects) ? graph.objects : [];
+    const refs = new Set(roles.flatMap((role) => card.graph_refs && Array.isArray(card.graph_refs[role]) ? card.graph_refs[role] : []));
+    return objects.filter((object) => refs.has(lessonObjectId(object)) || roles.includes(object && object.kind));
+  }
+
+  function lessonCopyBlock(title, copy, kind) {
+    const block = element("section", "candidate-block");
+    if (kind) block.dataset.kind = kind;
+    block.append(element("h4", "", title), element("p", "", copy || "No content was returned for this candidate boundary."));
+    return block;
+  }
+
+  function lessonPrompt(title, copy) {
+    const block = element("section", "lesson-prompt");
+    block.append(element("h4", "", title), element("p", "", copy));
+    return block;
+  }
+
+  function lessonTextarea(key, label, helper, rows) {
+    const wrapper = element("label", "lesson-input");
+    wrapper.append(element("span", "", label), element("small", "", helper));
+    const textarea = element("textarea");
+    textarea.rows = rows || 4;
+    textarea.dataset.lessonAnswer = key;
+    textarea.value = state.lesson && state.lesson.answers[key] || "";
+    textarea.setAttribute("autocomplete", "off");
+    textarea.setAttribute("spellcheck", "true");
+    wrapper.append(textarea);
+    return wrapper;
+  }
+
+  function lessonRatingField(dimension, title, copy) {
+    const fieldset = element("fieldset", "lesson-rating");
+    fieldset.append(element("legend", "", title), element("p", "", copy));
+    const options = element("div", "lesson-rating-options");
+    RATING_OPTIONS.forEach((option) => {
+      const label = element("label");
+      const input = element("input");
+      input.type = "radio";
+      input.name = "lesson-rating-" + dimension;
+      input.value = option.key;
+      input.dataset.lessonRating = dimension;
+      input.checked = state.lesson && state.lesson.answers.ratings[dimension] === option.key;
+      const copyNode = element("span");
+      copyNode.append(element("strong", "", option.label), element("small", "", option.copy));
+      label.append(input, copyNode);
+      options.append(label);
+    });
+    fieldset.append(options);
+    return fieldset;
+  }
+
+  function lessonModeChoice(group, value, title, copy, checked) {
+    const label = element("label", "lesson-choice");
+    const input = element("input");
+    input.type = "radio";
+    input.name = "lesson-" + group + "-mode";
+    input.value = value;
+    input.dataset.lessonMode = group;
+    input.checked = checked;
+    const textNode = element("span");
+    textNode.append(element("strong", "", title), document.createTextNode(" · " + copy));
+    label.append(input, textNode);
+    return label;
+  }
+
+  function lessonFormPanel(title, copy, objects) {
+    const panel = element("section", "lesson-form-panel");
+    panel.append(element("h4", "", title), element("p", "", copy));
+    if (objects.length) {
+      const chips = element("div", "lesson-form-chips");
+      objects.forEach((object) => {
+        const chip = element("span", "", objectLabel(object));
+        if (object && object.language) chip.lang = object.language;
+        chips.append(chip);
+      });
+      panel.append(chips);
+    } else panel.append(element("p", "evidence-absence", "No matching graph object was returned; the player does not invent a form or equivalence."));
+    return panel;
+  }
+
+  function renderScenePhase(root, lesson) {
+    const card = lesson.bundle.card;
+    const mechanics = card.mechanics || {};
+    const scene = element("section", "lesson-scene");
+    scene.append(element("p", "micro-label", card.availability && card.availability.media === "unavailable" ? "Text-only degraded scene" : "Card scene cue"));
+    const quote = element("blockquote", "", mechanics.cue || "No grounded scene cue was returned for this Card.");
+    scene.append(quote);
+    root.append(
+      scene,
+      element("p", "lesson-source-note", "This cue comes from the selected candidate Card. It is not a translation exercise, proof of a universal model, or copied source media."),
+      lessonPrompt("Observe before labels", "Notice focus, roles, movement, relationship, or grouping. You may respond silently, nonverbally, or in any language you know."),
+      lessonTextarea("scene", "What do you notice? (optional)", "Any language or a description of a sign, gesture, or sketch is welcome. This page does not require English.", 4)
+    );
+  }
+
+  function renderTransferPhase(root, lesson) {
+    const mechanics = lesson.bundle.card.mechanics || {};
+    root.append(
+      lessonCopyBlock("Preserve your existing map", mechanics.preserve_note || "Keep your own language-specific distinctions visible; difference is not deficiency.", "residual"),
+      lessonCopyBlock("Candidate transfer hypothesis — not a fact about you", mechanics.misconception || "No candidate misconception was returned.", "boundary"),
+      lessonPrompt("Name your current model", "Group, explain, sign, or sketch the scene using any language already in your life. Similarity may be useful evidence; it is not automatic equivalence."),
+      lessonTextarea("transfer", "Your existing meaning map (optional)", "Use any language, transliteration, sign description, or private shorthand. Omission advances with an explicit evidence gap.", 5)
+    );
+  }
+
+  function renderContrastPhase(root, lesson) {
+    const card = lesson.bundle.card;
+    const mechanics = card.mechanics || {};
+    const objects = lessonObjectsForRoles(lesson.bundle, ["contrast", "construal"]);
+    root.append(
+      lessonCopyBlock("Scoped candidate contrast", mechanics.effect || "No candidate contrast effect was returned."),
+      lessonFormPanel("Returned contrast and construal objects", "These labels come from this Card’s protected graph references; they are not a universal ontology.", objects),
+      lessonRatingField("recognition", "Recognition in this contrast", "How readily could you notice the relevant distinction in this scene? This is a self-observation, not a grade.")
+    );
+  }
+
+  function renderFormsPhase(root, lesson) {
+    const mechanics = lesson.bundle.card.mechanics || {};
+    const objects = lessonObjectsForRoles(lesson.bundle, ["form", "construction"]);
+    root.append(
+      lessonFormPanel("Returned forms and constructions", "Expose the form only after the scene and contrast. Pronunciation, prosody, script, or embodiment appear only if the Card graph actually returns them.", objects),
+      lessonCopyBlock("Guardrails carried by this Card", Array.isArray(mechanics.guardrails) && mechanics.guardrails.length ? mechanics.guardrails.join(" · ") : "No form guardrail was returned.", "boundary"),
+      lessonPrompt("Connect form to construal", "Notice what the form makes easier to express in this scoped scene. Do not collapse it into a one-word translation rule.")
+    );
+  }
+
+  function renderResidualPhase(root, lesson) {
+    const mechanics = lesson.bundle.card.mechanics || {};
+    const residuals = lessonObjectsForRoles(lesson.bundle, ["residual"]);
+    root.append(
+      lessonFormPanel("Semantic residual", "Keep what does not fit the compact mapping. A missing equivalent never means a meaning is inexpressible.", residuals),
+      lessonCopyBlock("What this model must preserve", mechanics.preserve_note || "No preserve note was returned for this Card.", "residual"),
+      lessonTextarea("interpretation", "How do you interpret the remaining difference? (optional)", "Answer in any language or nonverbal description. You are interpreting a candidate model, not proving it.", 4),
+      lessonRatingField("interpretation", "Conceptual interpretation", "How well could you explain the distinction and its limits in this attempt?")
+    );
+  }
+
+  function renderProductionPhase(root, lesson) {
+    const mechanics = lesson.bundle.card.mechanics || {};
+    root.append(
+      lessonCopyBlock("Novel context protocol", mechanics.practice_protocol || mechanics.effect || "No production protocol was returned."),
+      lessonPrompt("Produce without a pivot language", "Respond to the changed scene using a relevant form, construction, sign, gesture, or description. English is not required and audio capture is not active."),
+      lessonTextarea("production", "Private production (optional when another mode is chosen)", "Type only if useful. A spoken, signed, gestured, or skipped attempt can be recorded without a transcript.", 5),
+      lessonModeChoice("production", "private_text", "Private text entered", "Use the text above as this attempt", lesson.answers.productionMode === "private_text"),
+      lessonModeChoice("production", "without_transcript", "Attempted without transcript", "Record the attempt mode without storing raw content", lesson.answers.productionMode === "without_transcript"),
+      lessonModeChoice("production", "omitted", "Not today", "Record a transparent production evidence gap", lesson.answers.productionMode === "omitted"),
+      lessonRatingField("production", "Production", "How independently could you produce a defensible response in this attempt?"),
+      lessonRatingField("confidence", "Confidence", "Confidence is recorded separately from recognition, production, and interpretation; it is not correctness.")
+    );
+  }
+
+  function renderTeachBackPhase(root, lesson) {
+    const card = lesson.bundle.card;
+    const residuals = lessonObjectsForRoles(lesson.bundle, ["residual"]);
+    root.append(
+      lessonCopyBlock("Teach-back target", card.intended_outcome || "Explain the candidate distinction and one limit.")
+    );
+    if (residuals.length) root.append(lessonFormPanel("Keep one residual visible", "A strong teach-back includes what the compact model does not settle.", residuals));
+    root.append(
+      lessonTextarea("teachBack", "Teach it back to an imagined partner", "Any language, sign description, or private shorthand works. Include one contrast and one limitation if you type.", 5),
+      lessonModeChoice("teach-back", "private_text", "Private text entered", "Use the teach-back above", lesson.answers.teachBackMode === "private_text"),
+      lessonModeChoice("teach-back", "without_transcript", "Taught back without transcript", "Spoken, signed, gestured, or mental explanation", lesson.answers.teachBackMode === "without_transcript"),
+      lessonModeChoice("teach-back", "omitted", "Not today", "Record a transparent teach-back evidence gap", lesson.answers.teachBackMode === "omitted")
+    );
+  }
+
+  function renderContributionPhase(root, lesson) {
+    const invitation = lesson.bundle.card.lesson && lesson.bundle.card.lesson.contribution_invitation;
+    root.append(
+      lessonCopyBlock("Separate invitation", invitation || "No contribution invitation was returned.", "residual"),
+      lessonCopyBlock("Governance boundary", "Nothing in this lesson becomes public content. Opening the Studio creates no proposal; any later proposal remains a candidate and requires independent review.", "boundary"),
+      lessonPrompt("Choose the next path", "This choice records intent only. It does not copy private lesson text, publish a claim, or promote teaching knowledge."),
+      lessonModeChoice("contribution", "declined", "Keep this learning private", "Do not open a contribution path", lesson.answers.contributionChoice === "declined"),
+      lessonModeChoice("contribution", "considering", "Consider a contribution later", "Offer a Studio link after completion", lesson.answers.contributionChoice === "considering"),
+      lessonModeChoice("contribution", "draft_requested", "Open a separate draft path", "Offer the proposal-only Studio after completion", lesson.answers.contributionChoice === "draft_requested")
+    );
+  }
+
+  function formatReviewDate(value) {
+    if (!value) return "Not scheduled yet";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  }
+
+  function renderReviewPhase(root, lesson) {
+    const server = lesson.server;
+    const policy = server.review_policy || lesson.bundle.card.lesson && lesson.bundle.card.lesson.delayed_review || {};
+    const due = server.review_due_at || server.delayed_review && server.delayed_review.due_at;
+    const handoff = element("section", "lesson-handoff");
+    handoff.append(element("p", "micro-label", lesson.completed ? "Private receipt returned" : "Delayed review preview"));
+    handoff.append(element("h4", "", lesson.completed ? "Lesson complete; review scheduled" : "Finish before a due time is claimed"));
+    if (lesson.completed && due) {
+      const time = element("time", "", formatReviewDate(due));
+      time.dateTime = due;
+      handoff.append(time, element("p", "", "Recognition, production, interpretation, and confidence return as separate review dimensions. Completion does not claim mastery."));
+    } else {
+      handoff.append(element("p", "", "This Card requests delayed review after " + (policy.after_days == null ? "a returned interval" : policy.after_days + " day" + (Number(policy.after_days) === 1 ? "" : "s")) + ". The exact due time appears only after the protected completion receipt."));
+    }
+    if (lesson.completed) {
+      const summary = server.completion_summary || {};
+      const grid = element("div", "lesson-summary-grid");
+      const summaryRows = [
+        ["Completion quality", humanize(server.completion_quality || "completed")],
+        ["Observed dimensions", Array.isArray(summary.observed_dimensions) ? summary.observed_dimensions.map(humanize).join(" · ") : "Returned in private lesson state"],
+        ["Evidence gaps", Array.isArray(summary.missing_dimensions) && summary.missing_dimensions.length ? summary.missing_dimensions.map(humanize).join(" · ") : "None returned"],
+        ["Mastery claim", summary.mastery_claimed === false ? "No" : "Not asserted"]
+      ];
+      summaryRows.forEach(([label, value]) => {
+        const row = element("div");
+        row.append(element("span", "", label), element("strong", "", value));
+        grid.append(row);
+      });
+      root.append(handoff, grid);
+      const actions = element("div", "lesson-handoff-actions");
+      const reviewButton = element("button", "hapa-button secondary", "Open review queue");
+      reviewButton.type = "button";
+      reviewButton.addEventListener("click", () => navigateToView("character", true));
+      actions.append(reviewButton);
+      if (["considering", "draft_requested"].includes(lesson.answers.contributionChoice)) {
+        const contributionButton = element("button", "hapa-button secondary", "Open proposal-only Studio");
+        contributionButton.type = "button";
+        contributionButton.addEventListener("click", () => navigateToView("contribute", true));
+        actions.append(contributionButton);
+      }
+      const atlasButton = element("button", "hapa-button quiet", "Inspect evidence");
+      atlasButton.type = "button";
+      atlasButton.addEventListener("click", () => navigateToView("atlas", true));
+      actions.append(atlasButton);
+      root.append(actions);
+    } else root.append(handoff, lessonPrompt("One final private checkpoint", "Finishing records the coded handoff, saves four self-observation dimensions privately, and requests the exact review schedule. It does not publish or claim learning effectiveness."));
+  }
+
+  function renderLessonStage(focus) {
+    const lesson = state.lesson;
+    if (!lesson) return;
+    byId("lesson-launch-state").hidden = true;
+    byId("lesson-stage").hidden = false;
+    const phase = LESSON_PHASES[lesson.phaseIndex];
+    setText("lesson-stage-kicker", "Phase " + (lesson.phaseIndex + 1) + " / " + LESSON_PHASES.length);
+    setText("lesson-stage-title", phase.label);
+    setText("lesson-context-title", cardTitle(lesson.bundle.card));
+    setText("lesson-context-code", cardCode(lesson.bundle.card) + " · " + lesson.server.lesson_id);
+    setText("lesson-context-language", cardLanguages(lesson.bundle.card));
+    setText("lesson-context-learner-languages", state.profile && Array.isArray(state.profile.known_languages) ? state.profile.known_languages.join(" · ") : "Not supplied");
+    setText("lesson-context-duration", lesson.server.duration_minutes ? lesson.server.duration_minutes + " min" : "3–10 min");
+    const progress = lesson.completed ? LESSON_PHASES.length : lesson.maxPhaseSeen;
+    byId("lesson-progress").value = progress;
+    byId("lesson-progress").textContent = progress + " of " + LESSON_PHASES.length;
+    byId("lesson-progress").setAttribute("aria-label", progress + " of " + LESSON_PHASES.length + " lesson phases complete");
+    setText("lesson-progress-text", progress + " of " + LESSON_PHASES.length);
+    all("[data-lesson-phase]").forEach((item, index) => {
+      item.classList.toggle("is-complete", lesson.completed || index < lesson.maxPhaseSeen);
+      if (!lesson.completed && index === lesson.phaseIndex) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+    byId("lesson-state-badge").textContent = lesson.completed ? "◆ Private receipt" : "◐ Candidate · " + (lesson.server.evidence_status ? humanize(lesson.server.evidence_status) : "in progress");
+    byId("lesson-state-badge").className = "status-badge " + (lesson.completed ? "success" : "warning");
+    updateLessonEvidenceReadouts();
+    const root = byId("lesson-stage-content");
+    root.replaceChildren();
+    if (lesson.protocolError) {
+      root.append(lessonCopyBlock("Unsupported lesson sequence", "The saved lesson contains a stage this player does not recognize. It remains private and unchanged; refresh after updating the local application.", "boundary"));
+    } else if (phase.key === "scene_elicitation") renderScenePhase(root, lesson);
+    else if (phase.key === "transfer_detection") renderTransferPhase(root, lesson);
+    else if (phase.key === "contrast_construal") renderContrastPhase(root, lesson);
+    else if (phase.key === "forms") renderFormsPhase(root, lesson);
+    else if (phase.key === "residual") renderResidualPhase(root, lesson);
+    else if (phase.key === "production") renderProductionPhase(root, lesson);
+    else if (phase.key === "teach_back") renderTeachBackPhase(root, lesson);
+    else if (phase.key === "contribution_invitation") renderContributionPhase(root, lesson);
+    else renderReviewPhase(root, lesson);
+    byId("lesson-error").hidden = true;
+    byId("lesson-retry-button").hidden = false;
+    byId("lesson-back-button").hidden = lesson.completed;
+    byId("lesson-next-button").hidden = lesson.completed;
+    byId("lesson-back-button").disabled = lesson.phaseIndex === 0 || lesson.busy || lesson.protocolError;
+    byId("lesson-next-button").disabled = lesson.busy || lesson.protocolError || !lessonMutationBundleReady();
+    byId("lesson-next-button").textContent = phase.key === "delayed_review_handoff" ? "Finish & schedule review" : "Continue";
+    const save = byId("lesson-save-state");
+    save.dataset.state = lesson.completed ? "saved" : lesson.busy ? "working" : "";
+    if (lesson.completed) save.textContent = "Private completion receipt returned";
+    else if (!lessonMutationBundleReady()) save.textContent = "Read-only checkpoint · relaunch or reconnect before continuing";
+    else if (lesson.recovered) save.textContent = "Recovered at server checkpoint · page-only text was not recovered";
+    else if (!lesson.busy) save.textContent = "Page-only entries are not saved until a protected checkpoint";
+    updateLessonStartControls();
+    if (focus) byId("lesson-stage").focus({ preventScroll: true });
+  }
+
+  function addLessonValidation(message) {
+    const existing = byId("lesson-validation");
+    if (existing) existing.remove();
+    const warning = element("p", "lesson-validation", message);
+    warning.id = "lesson-validation";
+    warning.setAttribute("role", "alert");
+    warning.tabIndex = -1;
+    byId("lesson-stage-content").append(warning);
+    warning.focus();
+  }
+
+  function lessonPhaseValid() {
+    const lesson = state.lesson;
+    const phase = LESSON_PHASES[lesson.phaseIndex].key;
+    const answers = lesson.answers;
+    if (phase === "contrast_construal" && !answers.ratings.recognition) {
+      addLessonValidation("Choose one recognition observation. ‘Not yet’ is a valid, non-punitive record.");
+      return false;
+    }
+    if (phase === "residual" && !answers.ratings.interpretation) {
+      addLessonValidation("Choose one interpretation observation. Confidence is recorded later and remains separate.");
+      return false;
+    }
+    if (phase === "production") {
+      if (!answers.productionMode) {
+        addLessonValidation("Choose how this production attempt happened, including ‘Not today’ when appropriate.");
+        return false;
+      }
+      if (answers.productionMode === "private_text" && !answers.production.trim()) {
+        addLessonValidation("Enter the private production or choose a no-transcript / not-today mode.");
+        return false;
+      }
+      if (!answers.ratings.production || !answers.ratings.confidence) {
+        addLessonValidation("Record production and confidence separately. ‘Not yet’ is valid for either dimension.");
+        return false;
+      }
+    }
+    if (phase === "teach_back") {
+      if (!answers.teachBackMode) {
+        addLessonValidation("Choose a teach-back mode, including the transparent ‘Not today’ option.");
+        return false;
+      }
+      if (answers.teachBackMode === "private_text" && !answers.teachBack.trim()) {
+        addLessonValidation("Enter the private teach-back or choose a no-transcript / not-today mode.");
+        return false;
+      }
+    }
+    if (phase === "contribution_invitation" && !answers.contributionChoice) {
+      addLessonValidation("Choose whether to keep this private or receive a separate Studio link. No choice publishes anything.");
+      return false;
+    }
+    return true;
+  }
+
+  function codedDimension(dimension) {
+    const key = state.lesson.answers.ratings[dimension];
+    const rating = lessonRating(key);
+    if (!rating) return null;
+    return { value: rating.value, evidence_strength: 0.25, source: "self_report" };
+  }
+
+  function codedLessonObservation(stageId) {
+    const answers = state.lesson.answers;
+    const observation = { outcome: "observed" };
+    if (stageId === "scene_elicitation") {
+      if (answers.scene.trim()) observation.response_language = "und";
+      else observation.outcome = "skipped";
+    } else if (stageId === "transfer_detection") {
+      if (answers.transfer.trim()) observation.response_language = "und";
+      else observation.outcome = "skipped";
+    } else if (stageId === "contrast_construal") {
+      observation.dimensions = { recognition: codedDimension("recognition") };
+    } else if (stageId === "residual") {
+      observation.dimensions = { interpretation: codedDimension("interpretation") };
+      if (answers.interpretation.trim()) observation.response_language = "und";
+    } else if (stageId === "production") {
+      observation.dimensions = {
+        production: codedDimension("production"),
+        confidence: codedDimension("confidence")
+      };
+      if (answers.productionMode === "private_text") observation.response_language = "und";
+    } else if (stageId === "teach_back") {
+      observation.outcome = answers.teachBackMode === "omitted" ? "skipped" : "observed";
+      if (answers.teachBackMode === "private_text") observation.response_language = "und";
+    } else if (stageId === "contribution_invitation") {
+      observation.contribution_intent = answers.contributionChoice;
+    }
+    Object.keys(observation.dimensions || {}).forEach((dimension) => {
+      if (!observation.dimensions[dimension]) delete observation.dimensions[dimension];
+    });
+    return observation;
+  }
+
+  function setLessonBusy(busy, message) {
+    if (!state.lesson) return;
+    state.lesson.busy = busy;
+    byId("lesson-stage").setAttribute("aria-busy", busy ? "true" : "false");
+    byId("lesson-back-button").disabled = busy || state.lesson.phaseIndex === 0;
+    byId("lesson-next-button").disabled = busy || state.lesson.protocolError || !lessonMutationBundleReady();
+    const save = byId("lesson-save-state");
+    save.dataset.state = busy ? "working" : "";
+    if (message) save.textContent = message;
+  }
+
+  function lessonErrorMessage(error) {
+    if (!navigator.onLine) return "Connection is offline. Your visible entries remain only in this open page; retry after the local service returns.";
+    if (error && ["stale_version", "lesson_step_mismatch", "lesson_not_active"].includes(error.code)) return "The stored lesson changed. Recover its protected checkpoint before continuing; page-only text is not overwritten automatically.";
+    if (error && error.code === "capability_unavailable") return "The local service has not advertised every mutation required for this lesson. No unsupported action was attempted.";
+    if (error && error.code === "invalid_lesson_observation") return "The local service rejected the coded observation boundary. Raw lesson text was not sent with this checkpoint.";
+    return error && error.detail ? String(error.detail) : "The action was not acknowledged. Your visible entries remain in this open page for retry.";
+  }
+
+  function showLessonError(error) {
+    if (!state.lesson) return;
+    state.lesson.lastError = error || {};
+    const conflict = error && ["stale_version", "lesson_step_mismatch", "lesson_not_active"].includes(error.code);
+    setText("lesson-error-title", conflict ? "Stored checkpoint changed" : "Lesson action not recorded");
+    setText("lesson-error-copy", lessonErrorMessage(error));
+    byId("lesson-retry-button").textContent = conflict && advertisedRoute("GET", ROUTES.lessons + "{lesson}") ? "Recover checkpoint" : "Retry";
+    byId("lesson-retry-button").hidden = false;
+    byId("lesson-error").hidden = false;
+    byId("lesson-error").focus();
+  }
+
+  function showLessonReadOnlyRecovery() {
+    setText("lesson-error-title", "Read-only checkpoint recovered");
+    setText("lesson-error-copy", lessonCapabilityBlockMessage() + " Page-only text was intentionally not persisted and cannot be reconstructed from the receipt.");
+    byId("lesson-retry-button").hidden = true;
+    byId("lesson-error").hidden = false;
+    byId("lesson-error").focus();
+  }
+
+  async function recordLessonCheckpoint() {
+    const lesson = state.lesson;
+    const server = lesson.server;
+    const sequence = Array.isArray(server.sequence) ? server.sequence : [];
+    const stepIndex = Number.isInteger(server.step_index) ? server.step_index : 0;
+    const nextStep = sequence[stepIndex];
+    if (!nextStep) return;
+    const phase = LESSON_PHASES[lesson.phaseIndex].key;
+    if (lessonPhaseForServerStep(nextStep) !== phase) return;
+    if (!lessonMutationBundleReady()) {
+      const error = new Error("capability_unavailable");
+      error.code = "capability_unavailable";
+      throw error;
+    }
+    const keyName = "step:" + stepIndex + ":" + nextStep;
+    if (!lesson.keys.has(keyName)) lesson.keys.set(keyName, newIdempotencyKey("lesson-step"));
+    setLessonBusy(true, "Saving coded " + humanize(nextStep) + " checkpoint…");
+    const result = await mutateJson(ROUTES.lessonStep, {
+      lesson_id: server.lesson_id,
+      step: nextStep,
+      expected_version: server.version,
+      observation: codedLessonObservation(nextStep)
+    }, lesson.keys.get(keyName));
+    lesson.server = result.lesson;
+    lesson.resume = null;
+    lesson.recovered = false;
+    byId("lesson-save-state").dataset.state = "saved";
+    byId("lesson-save-state").textContent = humanize(nextStep) + " coded checkpoint saved privately";
+  }
+
+  function practiceMastery() {
+    const dimensions = state.lesson.server && state.lesson.server.dimensions || {};
+    const mastery = {};
+    ["recognition", "production", "interpretation", "confidence"].forEach((dimension) => {
+      const row = dimensions[dimension] || {};
+      const value = row.latest_value == null ? null : Number(row.latest_value);
+      const rating = value == null || !Number.isFinite(value) ? null : value <= 0.25 ? "not_yet" : value < 0.75 ? "with_support" : "independent";
+      mastery[dimension] = {
+        value: value == null || !Number.isFinite(value) ? null : value,
+        rating: rating || "not_recorded",
+        evidence_strength: row.latest_evidence_strength == null ? 0 : Number(row.latest_evidence_strength),
+        evidence_kind: row.latest_source || "unobserved",
+        source_stage: row.latest_stage_id || null,
+        mastery_claimed: false
+      };
+    });
+    return mastery;
+  }
+
+  function privatePracticeEvidence() {
+    const trace = Array.isArray(state.lesson.server && state.lesson.server.stage_trace) ? state.lesson.server.stage_trace : [];
+    return {
+      raw_content_stored: false,
+      stage_count: trace.length,
+      coded_stage_trace: trace.map((row) => ({
+        stage_id: row.stage_id,
+        outcome: row.outcome,
+        response_mode: row.response_language ? "page_text_not_retained" : "no_transcript_or_not_applicable"
+      })),
+      response_language_requirement: "none",
+      custody_notice: "private_learner_non_exportable"
+    };
+  }
+
+  async function completeLesson() {
+    const lesson = state.lesson;
+    if (lesson.server.step_index !== lesson.server.sequence.length) {
+      const error = new Error("lesson_sequence_incomplete");
+      error.detail = "The protected lesson still has an untraversed stage. Recover the stored checkpoint before completion.";
+      throw error;
+    }
+    if (!lesson.practiceKey) lesson.practiceKey = await deterministicLessonKey("lesson-practice", lesson.server.lesson_id);
+    if (!lesson.completeKey) lesson.completeKey = await deterministicLessonKey("lesson-complete", lesson.server.lesson_id);
+    if (!lesson.practiceSaved) {
+      setLessonBusy(true, "Saving four separate private observations…");
+      await mutateJson(ROUTES.practice, {
+        card_id: cardCode(lesson.bundle.card),
+        learner_id: "learner:local",
+        lesson_id: lesson.server.lesson_id,
+        stage: "lesson_player_completion",
+        mastery: practiceMastery(),
+        form_errors: [],
+        concept_errors: [],
+        private_evidence: privatePracticeEvidence()
+      }, lesson.practiceKey);
+      lesson.practiceSaved = true;
+    }
+    setLessonBusy(true, "Requesting private completion and review schedule…");
+    const result = await mutateJson(ROUTES.lessonComplete, {
+      lesson_id: lesson.server.lesson_id,
+      expected_version: lesson.server.version
+    }, lesson.completeKey);
+    lesson.server = result.lesson;
+    lesson.completed = true;
+    lesson.maxPhaseSeen = LESSON_PHASES.length;
+    lesson.recovered = false;
+    setLessonBusy(false, "Private completion receipt returned");
+    renderLessonStage(false);
+    await refreshLearningStatus(true);
+  }
+
+  async function advanceLesson() {
+    const lesson = state.lesson;
+    if (!lesson || lesson.busy || lesson.completed || lesson.protocolError) return;
+    if (!lessonMutationBundleReady()) {
+      showLessonReadOnlyRecovery();
+      return;
+    }
+    if (!lessonPhaseValid()) return;
+    byId("lesson-error").hidden = true;
+    try {
+      await recordLessonCheckpoint();
+      if (lesson.phaseIndex === LESSON_PHASES.length - 1) {
+        await completeLesson();
+        toast("Lesson completed privately; delayed review is scheduled.", true);
+        return;
+      }
+      lesson.phaseIndex += 1;
+      lesson.maxPhaseSeen = Math.max(lesson.maxPhaseSeen, lesson.phaseIndex);
+      setLessonBusy(false, "Checkpoint ready");
+      renderLessonStage(true);
+    } catch (error) {
+      setLessonBusy(false, "Checkpoint not saved");
+      showLessonError(error);
+    }
+  }
+
+  function previousLessonPhase() {
+    if (!state.lesson || state.lesson.busy || state.lesson.phaseIndex === 0 || state.lesson.completed) return;
+    state.lesson.phaseIndex -= 1;
+    renderLessonStage(true);
+  }
+
+  function ratingsFromServer(lesson, answers) {
+    const dimensions = lesson && lesson.dimensions || {};
+    Object.entries(dimensions).forEach(([dimension, row]) => {
+      if (!Object.prototype.hasOwnProperty.call(answers.ratings, dimension) || !row || row.latest_value == null) return;
+      const value = Number(row.latest_value);
+      answers.ratings[dimension] = value <= 0.25 ? "not_yet" : value < 0.75 ? "with_support" : "independent";
+    });
+    if (lesson && lesson.contribution_intent && lesson.contribution_intent.intent) answers.contributionChoice = lesson.contribution_intent.intent;
+    return answers;
+  }
+
+  async function beginLesson() {
+    if (state.lesson && !state.lesson.completed) {
+      navigateToView("practice", true);
+      renderLessonStage(true);
+      return;
+    }
+    if (!lessonMutationBundleReady()) {
+      navigateToView("practice", false);
+      setText("lesson-launch-copy", lessonCapabilityBlockMessage());
+      updateLessonStartControls();
+      toast("A writable protected lesson session is not available yet.", false);
+      return;
+    }
+    const card = selectedLessonCard();
+    if (!card) {
+      toast("Select a candidate Card before beginning a lesson.", false);
+      navigateToView("atlas", true);
+      return;
+    }
+    navigateToView("practice", false);
+    const buttons = all("[data-lesson-start]");
+    buttons.forEach((button) => { button.disabled = true; button.setAttribute("aria-busy", "true"); });
+    try {
+      const bundle = await resolvedLessonBundle(card);
+      const code = cardCode(bundle.card);
+      if (!state.lessonStartKey || state.lessonStartKey.card !== code) state.lessonStartKey = { card: code, key: newIdempotencyKey("lesson-start") };
+      const result = await mutateJson(ROUTES.lessonStart, { card_id: code, learner_id: "learner:local" }, state.lessonStartKey.key);
+      state.lesson = createLessonSession(result.lesson, bundle, null);
+      state.lessonStartKey = null;
+      renderLessonStage(true);
+    } catch (error) {
+      setText("lesson-launch-copy", lessonErrorMessage(error));
+      byId("lesson-resume-note").textContent = "! Lesson start was not acknowledged; no active lesson is shown. Retry when the protected local service is ready.";
+      toast("Lesson did not start; visible Card selection is unchanged.", false);
+    } finally {
+      buttons.forEach((button) => button.removeAttribute("aria-busy"));
+      updateLessonStartControls();
+    }
+  }
+
+  async function resumeLessonById(identifier, preserveAnswers) {
+    const value = String(identifier || "").trim();
+    if (!/^[A-Za-z0-9._:-]{1,160}$/.test(value)) {
+      byId("lesson-resume-id").setCustomValidity("Use the private lesson ID shown by the local service.");
+      byId("lesson-resume-id").reportValidity();
+      return;
+    }
+    byId("lesson-resume-id").setCustomValidity("");
+    if (!advertisedRoute("GET", ROUTES.lessons + "{lesson}")) {
+      toast("The local service has not advertised active-lesson recovery.", false);
+      return;
+    }
+    const payload = await requestJson(ROUTES.lessons + value);
+    const serverLesson = payload.lesson;
+    const card = state.cards.find((item) => cardCode(item) === serverLesson.candidate_code) || { candidate_code: serverLesson.candidate_code };
+    const bundle = await resolvedLessonBundle(card);
+    const priorAnswers = preserveAnswers && state.lesson ? state.lesson.answers : blankLessonAnswers();
+    state.lesson = createLessonSession(serverLesson, bundle, payload.resume);
+    state.lesson.answers = ratingsFromServer(serverLesson, priorAnswers);
+    state.lesson.completed = serverLesson.status === "completed";
+    if (state.lesson.completed) state.lesson.maxPhaseSeen = LESSON_PHASES.length;
+    navigateToView("practice", false);
+    renderLessonStage(true);
+    if (!state.lesson.completed && !lessonMutationBundleReady()) showLessonReadOnlyRecovery();
+  }
+
+  async function recoverLessonCheckpoint() {
+    if (!state.lesson) return;
+    try {
+      await resumeLessonById(state.lesson.server.lesson_id, true);
+      toast("Protected checkpoint recovered; page-only entries were preserved in this open page.", true);
+    } catch (error) {
+      showLessonError(error);
+    }
+  }
+
+  function showLearningDimension(name, row) {
+    if (!row || row.value == null) return "—";
+    if (row.rating) return humanize(row.rating);
+    const value = Number(row.value);
+    return Number.isFinite(value) ? Math.round(value * 100) + "% self-observation" : "Returned observation";
+  }
+
+  function renderLearningProgress(payload) {
+    state.progress = payload && payload.progress || null;
+    const mastery = state.progress && state.progress.latest_mastery || {};
+    ["recognition", "production", "interpretation", "confidence"].forEach((dimension) => setText("progress-" + dimension, showLearningDimension(dimension, mastery[dimension])));
+    setText("progress-truth", state.progress ? "Private observation only · " + humanize(state.progress.truth_state || "not pedagogical proof") : "Progress is unavailable; no mastery is inferred.");
+  }
+
+  function renderReviewQueue(payload, failed) {
+    const root = byId("review-queue-list");
+    const panel = byId("review-queue-state");
+    root.replaceChildren();
+    state.reviews = payload && Array.isArray(payload.reviews) ? payload.reviews : [];
+    setText("review-count", failed ? "Unavailable" : state.reviews.length + " scheduled");
+    if (failed || !state.reviews.length) {
+      panel.hidden = false;
+      panel.replaceChildren();
+      const symbol = element("span", "state-symbol", failed ? "!" : "○");
+      symbol.setAttribute("aria-hidden", "true");
+      const copy = element("div");
+      copy.append(element("strong", "", failed ? "Review queue unavailable" : "Empty review queue"), element("p", "", failed ? "Retry the authenticated private schedule; no due date is inferred." : "No authenticated delayed-review schedule was returned."));
+      panel.append(symbol, copy);
+      return;
+    }
+    panel.hidden = true;
+    state.reviews.forEach((review) => {
+      const item = element("div", "review-queue-item");
+      item.append(element("strong", "", (review.candidate_code || "Candidate") + " · " + humanize(review.status || "scheduled")), element("span", "", formatReviewDate(review.due_at)));
+      root.append(item);
+    });
+  }
+
+  async function refreshLearningStatus(silent) {
+    const results = await Promise.allSettled([requestJson(ROUTES.progress), requestJson(ROUTES.reviews)]);
+    if (results[0].status === "fulfilled") renderLearningProgress(results[0].value);
+    else renderLearningProgress(null);
+    if (results[1].status === "fulfilled") renderReviewQueue(results[1].value, false);
+    else renderReviewQueue(null, true);
+    if (!silent && results.some((result) => result.status === "rejected")) toast("Some private learning readouts are unavailable; no progress was inferred.", false);
   }
 
   function renderSourceRegistry() {
@@ -977,12 +1902,22 @@
       if (item && item.status === "available" && item.method === "POST" && typeof item.path === "string") state.capabilityPaths.add(item.path);
     });
     const routes = payload && Array.isArray(payload.routes) ? payload.routes : [];
+    state.routeInventory = routes.slice();
     routes.forEach((item) => {
       if (item && item.status === "available" && item.method === "POST" && typeof item.path === "string") state.capabilityPaths.add(item.path);
     });
     all("[data-endpoint]").forEach((control) => { control.disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(control.dataset.endpoint); });
     const form = byId("contribution-form");
     byId("contribution-fields").disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(form.dataset.endpoint);
+    const resumable = advertisedRoute("GET", ROUTES.lessons + "{lesson}");
+    byId("lesson-resume-form").hidden = !resumable;
+    let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
+    if (resumable && lessonMutationBundleReady()) recoveryNote = "Active recovery is available by private lesson ID. The browser does not persist that ID or page-only text.";
+    else if (resumable && !state.csrf) recoveryNote = "Private checkpoints can be recovered read-only. Relaunch or reconnect with a fresh one-time local session before continuing; the browser does not persist the lesson ID or page-only text.";
+    else if (resumable) recoveryNote = "Private checkpoints can be inspected read-only, but lesson launch and continuation are paused because the complete protected mutation bundle is unavailable.";
+    setText("lesson-resume-note", recoveryNote);
+    byId("review-refresh-button").disabled = !state.authorized;
+    updateLessonStartControls();
   }
 
   function updateProfileControls(profile) {
@@ -995,6 +1930,7 @@
     byId("revoke-sync").disabled = !sync.allowed || !state.csrf || !state.capabilityPaths.has(ROUTES.consent);
     if (profile && Array.isArray(profile.known_languages)) {
       setText("dossier-title", profile.known_languages.join(" · "));
+      setText("lesson-context-learner-languages", profile.known_languages.join(" · "));
     }
   }
 
@@ -1018,6 +1954,8 @@
     state.graphFailed.clear();
     state.detailByCard.clear();
     state.selectedBundle = null;
+    state.lesson = null;
+    state.routeInventory = [];
     runtime("unauthorized", "Session required");
     showLibraryState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session.", true);
     byId("card-grid").replaceChildren();
@@ -1030,6 +1968,8 @@
     byId("mission-card").dataset.state = "blocked";
     resetInspector("× Unauthorized", "Reconnect to the protected local service before inspecting Card truth, evidence, relations, or dissent.");
     renderSourceRegistry();
+    renderLearningProgress(null);
+    renderReviewQueue(null, true);
     capabilityPaths({});
     showOnboardingState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session. No profile choices can be saved without authority.", true);
   }
@@ -1046,7 +1986,9 @@
         requestJson(ROUTES.cards),
         requestJson(ROUTES.capabilities).catch(() => ({})),
         requestJson(ROUTES.profile),
-        requestJson(ROUTES.sources).catch(() => ({ status: "unavailable", sources: [] }))
+        requestJson(ROUTES.sources).catch(() => ({ status: "unavailable", sources: [] })),
+        requestJson(ROUTES.progress).catch(() => null),
+        requestJson(ROUTES.reviews).catch(() => null)
       ]);
       state.authorized = true;
       updateStatus(results[0]);
@@ -1060,6 +2002,8 @@
       state.selectedIndex = -1;
       capabilityPaths(results[2]);
       state.profile = results[3] && results[3].profile ? results[3].profile : null;
+      renderLearningProgress(results[5]);
+      renderReviewQueue(results[6], !results[6]);
       populateCardFilterOptions();
       renderSourceRegistry();
       renderCards();
@@ -1070,7 +2014,8 @@
         showApplication(state.profile);
         if (state.cards.length) {
           populateMission(state.cards[0]);
-          selectCard(state.cards[0]);
+          await selectCard(state.cards[0]);
+          if (state.lesson) renderLessonStage(false);
         } else {
           showLibraryState("empty", "Empty library", "The authorized service returned no Cards.", false);
           resetInspector("○ Empty", "The authorized service returned no Card to inspect.");
@@ -1125,7 +2070,44 @@
   }
 
   function bindActions() {
-    all("button[data-endpoint]").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
+    all("button[data-endpoint]:not([data-lesson-start])").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
+    all("[data-lesson-start]").forEach((button) => button.addEventListener("click", beginLesson));
+    byId("lesson-back-button").addEventListener("click", previousLessonPhase);
+    byId("lesson-next-button").addEventListener("click", advanceLesson);
+    byId("lesson-retry-button").addEventListener("click", () => {
+      const error = state.lesson && state.lesson.lastError;
+      if (error && ["stale_version", "lesson_step_mismatch", "lesson_not_active"].includes(error.code) && advertisedRoute("GET", ROUTES.lessons + "{lesson}")) recoverLessonCheckpoint();
+      else advanceLesson();
+    });
+    byId("lesson-resume-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const control = event.currentTarget.querySelector("button");
+      control.disabled = true;
+      event.currentTarget.setAttribute("aria-busy", "true");
+      try { await resumeLessonById(byId("lesson-resume-id").value, false); }
+      catch (error) {
+        setText("lesson-launch-copy", lessonErrorMessage(error));
+        toast("Private lesson could not be recovered; no state was invented.", false);
+      } finally {
+        control.disabled = false;
+        event.currentTarget.removeAttribute("aria-busy");
+      }
+    });
+    byId("lesson-stage-content").addEventListener("input", (event) => {
+      if (!state.lesson) return;
+      const control = event.target;
+      if (control.dataset.lessonAnswer) state.lesson.answers[control.dataset.lessonAnswer] = control.value;
+      if (control.dataset.lessonRating) {
+        state.lesson.answers.ratings[control.dataset.lessonRating] = control.value;
+        updateLessonEvidenceReadouts();
+      }
+      if (control.dataset.lessonMode === "production") state.lesson.answers.productionMode = control.value;
+      if (control.dataset.lessonMode === "teach-back") state.lesson.answers.teachBackMode = control.value;
+      if (control.dataset.lessonMode === "contribution") state.lesson.answers.contributionChoice = control.value;
+      const validation = byId("lesson-validation");
+      if (validation) validation.remove();
+    });
+    byId("review-refresh-button").addEventListener("click", () => refreshLearningStatus(false));
     byId("contribution-form").addEventListener("submit", (event) => {
       event.preventDefault();
       const values = Object.fromEntries(new FormData(event.currentTarget).entries());
@@ -1157,10 +2139,19 @@
     all("[data-consent-purpose]").forEach((button) => button.addEventListener("click", () => performAction(ROUTES.consent, { learner_id: "learner:local", purpose: button.dataset.consentPurpose, allowed: false }, button)));
     document.addEventListener("keydown", (event) => {
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+      const lessonVisible = !byId("practice").hidden && state.lesson && !state.lesson.completed;
+      if (lessonVisible && event.altKey && event.key === "ArrowLeft") { event.preventDefault(); previousLessonPhase(); return; }
+      if (lessonVisible && event.altKey && event.key === "ArrowRight") { event.preventDefault(); advanceLesson(); return; }
+      if (lessonVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); advanceLesson(); return; }
       if (event.key === "/" && !editable && byId("onboarding").hidden) { event.preventDefault(); activateView("atlas", false); byId("card-search").focus(); }
       if (event.key === "Escape" && !byId("onboarding").hidden && !byId("onboarding-form").hidden) {
         const legend = document.querySelector('[data-onboarding-step="' + state.onboardingStep + '"] legend');
         if (legend) legend.focus();
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Escape" && !byId("practice").hidden && state.lesson) {
+        byId("lesson-stage").focus();
         event.preventDefault();
         return;
       }

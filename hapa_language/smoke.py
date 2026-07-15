@@ -63,16 +63,27 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                     "smoke.lesson.start.v1",
                 ),
             )
-            check(
-                "lesson_step",
-                lambda: service.lesson_step(
-                    {"lesson_id": lesson_id}, "smoke.lesson.step.v1"
-                ),
-            )
+            current = lesson
+            for index, stage_id in enumerate(lesson.get("lesson", {}).get("sequence", [])):
+                current = check(
+                    "lesson_step" if index == 0 else "lesson_step_%d" % (index + 1),
+                    lambda index=index, stage_id=stage_id, current=current: service.lesson_step(
+                        {
+                            "lesson_id": lesson_id,
+                            "step": stage_id,
+                            "expected_version": current.get("lesson", {}).get("version"),
+                        },
+                        "smoke.lesson.step.%d.v1" % (index + 1),
+                    ),
+                )
             check(
                 "lesson_complete",
                 lambda: service.lesson_complete(
-                    {"lesson_id": lesson_id}, "smoke.lesson.complete.v1"
+                    {
+                        "lesson_id": lesson_id,
+                        "expected_version": current.get("lesson", {}).get("version"),
+                    },
+                    "smoke.lesson.complete.v1",
                 ),
             )
         check(

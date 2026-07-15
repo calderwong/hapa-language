@@ -113,13 +113,28 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(stepped["lesson"]["version"], 2)
+        current = stepped
+        for index, stage_id in enumerate(started["lesson"]["sequence"][1:], start=2):
+            code, current, _, _ = self.invoke(
+                "lesson",
+                "step",
+                "--lesson-id",
+                lesson_id,
+                "--step",
+                stage_id,
+                "--expected-version",
+                str(current["lesson"]["version"]),
+                "--idempotency-key",
+                "cli.lesson.step.%d" % index,
+            )
+            self.assertEqual(code, 0)
         code, completed, _, _ = self.invoke(
             "lesson",
             "complete",
             "--lesson-id",
             lesson_id,
             "--expected-version",
-            "2",
+            str(current["lesson"]["version"]),
             "--idempotency-key",
             "cli.lesson.complete.1",
         )

@@ -25,7 +25,18 @@ from . import __version__
 from .backup import BackupError, BackupManager
 from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, project_root
 from .contracts import ContractError
-from .domain import validate_card_manifest, validate_claim, validate_meaning_graph
+from .domain import (
+    LESSON_DIMENSIONS,
+    LESSON_STAGE_IDS,
+    advance_lesson_state,
+    build_lesson_plan,
+    completion_summary,
+    initial_dimension_state,
+    normalize_lesson_observation,
+    validate_card_manifest,
+    validate_claim,
+    validate_meaning_graph,
+)
 from .events import GENESIS_DIGEST, create_event, sha256_hex, utc_now
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
 from .storage import Storage, StorageError, scan_public_payload
@@ -39,6 +50,7 @@ PUBLIC_HEALTH: Mapping[str, Any] = {
 }
 
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+LESSON_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 
 ROUTE_INVENTORY = (
     ("GET", "/health", "public", False, "available"),
@@ -55,6 +67,7 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/profile/onboarding", "protected", True, "available"),
     ("POST", "/v1/profile/consent", "protected", True, "available"),
     ("GET", "/v1/progress", "protected", False, "available"),
+    ("GET", "/v1/lessons/{lesson}", "protected", False, "available"),
     ("POST", "/v1/lessons/start", "protected", True, "available"),
     ("POST", "/v1/lessons/step", "protected", True, "available"),
     ("POST", "/v1/lessons/complete", "protected", True, "available"),
@@ -478,6 +491,7 @@ class HapaLanguageService:
         *,
         actor_id: str = "local-user",
         idempotency_payload: Optional[Mapping[str, Any]] = None,
+        expected_object_version: Optional[int] = None,
     ) -> Dict[str, Any]:
         key = self._validated_idempotency_key(idempotency_key)
         event_id = "urn:hapa:language:event:" + str(
@@ -515,6 +529,10 @@ class HapaLanguageService:
                     "state": copy.deepcopy(dict(prior)),
                 }
             current = self.storage.projection("private", object_id)
+            if expected_object_version is not None:
+                actual_version = 0 if current is None else int(current["object_version"])
+                if actual_version != expected_object_version:
+                    raise ServiceError("stale_version", "stored version has changed", 409)
             version = 1 if current is None else int(current["object_version"]) + 1
             next_state = copy.deepcopy(dict(state))
             next_state["version"] = version
@@ -772,6 +790,13 @@ class HapaLanguageService:
         lessons = [
             item for item in self._latest_states("lesson") if item.get("learner_id") == learner
         ]
+        practices.sort(key=lambda item: (str(item.get("recorded_at", "")), str(item.get("practice_id", ""))))
+        lessons.sort(
+            key=lambda item: (
+                str(item.get("completed_at") or item.get("last_step_at") or item.get("started_at", "")),
+                str(item.get("lesson_id", "")),
+            )
+        )
         return {
             "ok": True,
             "progress": {
@@ -780,18 +805,33 @@ class HapaLanguageService:
                 "lessons_started": len(lessons),
                 "lessons_completed": sum(item.get("status") == "completed" for item in lessons),
                 "latest_mastery": copy.deepcopy(practices[-1].get("mastery", {})) if practices else {},
+                "latest_lesson_dimensions": copy.deepcopy(lessons[-1].get("dimensions", {})) if lessons else {},
+                "latest_lesson_evidence_status": lessons[-1].get("evidence_status") if lessons else None,
                 "truth_state": "private_observation_not_pedagogical_proof",
             },
         }
 
     def lesson_start(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        if set(command) - {"card_id", "learner_id", "lesson_id"}:
+            raise ServiceError("invalid_request", "lesson start request contains unknown fields", 400)
         code = self._code(command.get("card_id"))
         learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
+        replay = self._replay("lesson.started", idempotency_key, command)
+        if replay is not None:
+            replay["lesson"] = replay.pop("state")
+            return replay
         lesson_id = command.get("lesson_id") or (
             "lesson:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "lesson:" + idempotency_key))
         )
-        lesson_id = self._text(lesson_id, "lesson_id")
+        lesson_id = self._lesson_identifier(lesson_id)
+        if self.storage.projection("private", lesson_id) is not None:
+            raise ServiceError("lesson_exists", "lesson identifier is already in use", 409)
         card = self._cards[code]
+        try:
+            plan = build_lesson_plan(card)
+        except ContractError as exc:
+            raise ServiceError("invalid_lesson_plan", "candidate Card lesson plan is invalid", 503) from exc
+        started_at = utc_now()
         state = {
             "lesson_id": lesson_id,
             "learner_id": learner,
@@ -800,28 +840,104 @@ class HapaLanguageService:
             "lesson_version": card["identity"]["version"],
             "status": "active",
             "step_index": 0,
-            "sequence": copy.deepcopy(card["lesson"]["sequence"]),
-            "started_at": utc_now(),
+            "current_stage_id": LESSON_STAGE_IDS[0],
+            "sequence": copy.deepcopy(plan["sequence"]),
+            "stages": copy.deepcopy(plan["stages"]),
+            "source_sequence": copy.deepcopy(plan["source_sequence"]),
+            "lesson_plan_schema": plan["schema_version"],
+            "duration_minutes": plan["duration_minutes"],
+            "estimated_seconds": plan["estimated_seconds"],
+            "target_languages": copy.deepcopy(plan["target_languages"]),
+            "pivot_language": plan["pivot_language"],
+            "english_required": plan["english_required"],
+            "response_language_policy": plan["response_language_policy"],
+            "capability_requirements": {
+                "network": plan["network_required"],
+                "camera": plan["camera_required"],
+                "microphone": plan["microphone_required"],
+            },
+            "stage_trace": [],
+            "dimensions": initial_dimension_state(),
+            "dimension_aliases": copy.deepcopy(plan["dimension_aliases"]),
+            "error_summary": {"form": {}, "concept": {}},
+            "evidence_status": "not_observed",
+            "review_policy": copy.deepcopy(plan["review_policy"]),
+            "started_at": started_at,
+            "privacy_class": "private_learner",
+            "export_class": "never",
+            "custody": "local_private_append_only_trace",
             "truth_state": "candidate_not_accepted_for_teaching",
+            "pedagogy_status": plan["pedagogy_status"],
+            "evidence_boundary": plan["evidence_boundary"],
         }
-        result = self._mutate("lesson.started", idempotency_key, lesson_id, "lesson", state, actor_id=learner, idempotency_payload=command)
+        result = self._mutate(
+            "lesson.started",
+            idempotency_key,
+            lesson_id,
+            "lesson",
+            state,
+            actor_id=learner,
+            idempotency_payload=command,
+            expected_object_version=0,
+        )
         result["lesson"] = result.pop("state")
         return result
 
+    @staticmethod
+    def _lesson_identifier(value: Any) -> str:
+        if not isinstance(value, str) or not LESSON_ID_PATTERN.fullmatch(value):
+            raise ServiceError(
+                "invalid_request",
+                "lesson_id must use 1-160 safe characters",
+                400,
+            )
+        return value
+
     def _lesson(self, lesson_id: Any) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
-        identifier = self._text(lesson_id, "lesson_id")
+        identifier = self._lesson_identifier(lesson_id)
         row = self.storage.projection("private", identifier)
         if row is None or row.get("object_type") != "lesson":
             raise ServiceError("lesson_not_found", "lesson was not found", 404)
         return identifier, copy.deepcopy(row["state"]), row
 
+    def lesson(self, lesson_id: Any) -> Dict[str, Any]:
+        """Return a saved private lesson projection and deterministic resume cursor."""
+
+        _identifier, state, row = self._lesson(lesson_id)
+        sequence = state.get("sequence", [])
+        index = state.get("step_index", 0)
+        if not isinstance(sequence, list) or not isinstance(index, int) or isinstance(index, bool):
+            raise ServiceError("lesson_state_invalid", "saved lesson cannot be resumed", 409)
+        remaining = copy.deepcopy(sequence[index:]) if 0 <= index <= len(sequence) else []
+        active = state.get("status") == "active"
+        return {
+            "ok": True,
+            "lesson": state,
+            "resume": {
+                "expected_version": int(row["object_version"]),
+                "status": state.get("status"),
+                "step_index": index,
+                "next_stage_id": remaining[0] if remaining else None,
+                "remaining_stage_ids": remaining,
+                "can_step": active and bool(remaining),
+                "can_complete": active and not remaining,
+                "degraded_mode": "text_keyboard_or_nonverbal",
+            },
+        }
+
     @staticmethod
     def _expected_version(command: Mapping[str, Any], row: Mapping[str, Any]) -> None:
         expected = command.get("expected_version")
+        if expected is not None and (
+            isinstance(expected, bool) or not isinstance(expected, int) or expected < 1
+        ):
+            raise ServiceError("invalid_request", "expected_version must be a positive integer", 400)
         if expected is not None and expected != row.get("object_version"):
             raise ServiceError("stale_version", "stored version has changed", 409)
 
     def lesson_step(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        if set(command) - {"lesson_id", "step", "expected_version", "observation"}:
+            raise ServiceError("invalid_request", "lesson step request contains unknown fields", 400)
         replay = self._replay("lesson.step_recorded", idempotency_key, command)
         if replay is not None:
             replay["lesson"] = replay.pop("state")
@@ -833,15 +949,42 @@ class HapaLanguageService:
         sequence = state.get("sequence", [])
         index = int(state.get("step_index", 0))
         requested = command.get("step")
+        if requested is not None and not isinstance(requested, str):
+            raise ServiceError("invalid_request", "step must be a string", 400)
         if requested is not None and (index >= len(sequence) or requested != sequence[index]):
             raise ServiceError("lesson_step_mismatch", "lesson step is out of sequence", 409)
-        state["step_index"] = min(index + 1, len(sequence))
-        state["last_step_at"] = utc_now()
-        result = self._mutate("lesson.step_recorded", idempotency_key, lesson_id, "lesson", state, actor_id=state["learner_id"], idempotency_payload=command)
+        if index >= len(sequence):
+            raise ServiceError("lesson_sequence_complete", "lesson has no remaining stage", 409)
+        try:
+            observation = normalize_lesson_observation(
+                str(sequence[index]), command.get("observation")
+            )
+        except ContractError as exc:
+            raise ServiceError(
+                "invalid_lesson_observation",
+                "lesson observation does not match the bounded evidence contract",
+                400,
+            ) from exc
+        try:
+            state = advance_lesson_state(state, observation, utc_now())
+        except ContractError as exc:
+            raise ServiceError("lesson_state_invalid", "saved lesson cannot advance", 409) from exc
+        result = self._mutate(
+            "lesson.step_recorded",
+            idempotency_key,
+            lesson_id,
+            "lesson",
+            state,
+            actor_id=state["learner_id"],
+            idempotency_payload=command,
+            expected_object_version=int(row["object_version"]),
+        )
         result["lesson"] = result.pop("state")
         return result
 
     def lesson_complete(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        if set(command) - {"lesson_id", "expected_version"}:
+            raise ServiceError("invalid_request", "lesson completion request contains unknown fields", 400)
         replay = self._replay("lesson.completed", idempotency_key, command)
         if replay is not None:
             replay["lesson"] = replay.pop("state")
@@ -850,17 +993,47 @@ class HapaLanguageService:
         self._expected_version(command, row)
         if state.get("status") != "active":
             raise ServiceError("lesson_not_active", "lesson is not active", 409)
-        code = state["candidate_code"]
-        delay = int(self._cards[code]["lesson"]["delayed_review"].get("after_days", 2))
+        if state.get("step_index") != len(LESSON_STAGE_IDS):
+            raise ServiceError(
+                "lesson_incomplete",
+                "all lesson stages must be traversed before completion",
+                409,
+            )
+        try:
+            summary = completion_summary(state)
+        except ContractError as exc:
+            raise ServiceError("lesson_state_invalid", "saved lesson cannot complete", 409) from exc
+        delay = int(state.get("review_policy", {}).get("after_days", 2))
         now = datetime.now(timezone.utc)
+        completed_at = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        due_at = (now + timedelta(days=delay)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         state.update(
             {
                 "status": "completed",
-                "completed_at": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                "review_due_at": (now + timedelta(days=delay)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "completed_at": completed_at,
+                "review_due_at": due_at,
+                "completion_quality": summary["completion_quality"],
+                "completion_summary": summary,
+                "evidence_status": summary["completion_quality"],
+                "delayed_review": {
+                    "status": "scheduled",
+                    "due_at": due_at,
+                    "after_days": delay,
+                    "dimensions": list(LESSON_DIMENSIONS),
+                    "mastery_claimed": False,
+                },
             }
         )
-        result = self._mutate("lesson.completed", idempotency_key, lesson_id, "lesson", state, actor_id=state["learner_id"], idempotency_payload=command)
+        result = self._mutate(
+            "lesson.completed",
+            idempotency_key,
+            lesson_id,
+            "lesson",
+            state,
+            actor_id=state["learner_id"],
+            idempotency_payload=command,
+            expected_object_version=int(row["object_version"]),
+        )
         result["lesson"] = result.pop("state")
         return result
 
@@ -894,16 +1067,19 @@ class HapaLanguageService:
 
     def reviews(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")
-        queue = [
+        queue = sorted([
             {
                 "lesson_id": item["lesson_id"],
                 "candidate_code": item["candidate_code"],
                 "due_at": item.get("review_due_at"),
                 "status": "scheduled",
+                "dimensions": list(LESSON_DIMENSIONS),
+                "completion_quality": item.get("completion_quality"),
+                "truth_state": "private_observation_not_pedagogical_proof",
             }
             for item in self._latest_states("lesson")
             if item.get("learner_id") == learner and item.get("status") == "completed"
-        ]
+        ], key=lambda item: (str(item.get("due_at", "")), str(item.get("lesson_id", ""))))
         return {"ok": True, "count": len(queue), "reviews": queue}
 
     def contributions(self) -> Dict[str, Any]:
