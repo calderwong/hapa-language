@@ -4,14 +4,14 @@
       "evidence_class": "release_evidence",
       "path": "docs/RELEASE_EVIDENCE.md",
       "repository": "application",
-      "sha256": "2ec02f24bba940d238b252bc800505c476914984fc8f30aa30d11d4e965f8126",
+      "sha256": "0a0930b9f5836321a9529f51b44fb64e26816c30863914dac989a408fd7b8c84",
       "truth_status": "verified_local"
     },
     {
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "d876905d64bdcb75236f5bd440356febbd8a3ccd464ef62a10cbb3daa829c7ed",
+      "sha256": "a1d937def05ca1960f39505dd77ed8c39ec06ce9a077f6ef2a92542fa191a437",
       "truth_status": "verified_local"
     },
     {

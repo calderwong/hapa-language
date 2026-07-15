@@ -554,10 +554,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/RELEASE_EVIDENCE.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "2ec02f24bba940d238b252bc800505c476914984fc8f30aa30d11d4e965f8126",
+      "sha256": "0a0930b9f5836321a9529f51b44fb64e26816c30863914dac989a408fd7b8c84",
       "source_path": "docs/RELEASE_EVIDENCE.md",
       "status": "current",
-      "summary": "Status: verified local Prototype 0.1 release Reviewed: 2026-07-15 Release identity: `hapa-language-0.1.0-local`",
+      "summary": "Status: verified local Prototype 0.1 release",
       "title": "Prototype 0.1 release evidence"
     },
     {

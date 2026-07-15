@@ -1,7 +1,9 @@
 # Prototype 0.1 release evidence
 
-Status: verified local Prototype 0.1 release  
-Reviewed: 2026-07-15  
+Status: verified local Prototype 0.1 release
+
+Reviewed: 2026-07-15
+
 Release identity: `hapa-language-0.1.0-local`
 
 Hapa Language is complete as a **verified local Prototype 0.1**: a learner or
