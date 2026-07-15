@@ -1,7 +1,10 @@
+import concurrent.futures
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hapa_language.service import HapaLanguageService, ServiceError
 
@@ -55,8 +58,108 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(capabilities["health"]["auth"], "public")
         self.assertEqual(capabilities["cards"]["status"], "available")
         self.assertEqual(capabilities["peer_sync"]["status"], "unavailable")
+        self.assertEqual(capabilities["backup"]["status"], "available")
+        self.assertEqual(
+            capabilities["backup"]["restore_mode"],
+            "verified_dry_run_only_while_service_is_live",
+        )
+
+    def test_backup_idempotency_normalizes_adapter_defaults(self):
+        created = self.service.backup_create(
+            {"acknowledge_private_plaintext": True}, "backup-cross-adapter-1"
+        )
+        replay = self.service.backup_create(
+            {
+                "acknowledge_private_plaintext": True,
+                "dry_run": False,
+            },
+            "backup-cross-adapter-1",
+        )
+        self.assertEqual(created["path"], replay["path"])
+        self.assertFalse(created["receipt"]["idempotent"])
+        self.assertTrue(replay["receipt"]["idempotent"])
+
+    def test_backup_create_is_concurrent_and_crash_recoverable(self):
+        command = {"acknowledge_private_plaintext": True}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(
+                    lambda _index: self.service.backup_create(
+                        command, "backup-concurrent-1"
+                    ),
+                    range(2),
+                )
+            )
+        self.assertEqual({item["path"] for item in results}, {results[0]["path"]})
+        self.assertEqual(
+            sorted(item["receipt"]["idempotent"] for item in results),
+            [False, True],
+        )
+        self.assertEqual(self.service.backup_status()["backup_count"], 1)
+
+        external = Path(self.temporary.name) / "external" / "bundle"
+        with mock.patch.object(
+            self.service,
+            "_mutate",
+            side_effect=ServiceError("storage_unavailable", "forced", 503),
+        ):
+            with self.assertRaises(ServiceError):
+                self.service.backup_create(
+                    {
+                        "destination": str(external),
+                        "acknowledge_private_plaintext": True,
+                    },
+                    "backup-crash-recovery-1",
+                )
+        self.assertTrue(external.is_dir())
+        recovered = self.service.backup_create(
+            {
+                "destination": str(external),
+                "acknowledge_private_plaintext": True,
+            },
+            "backup-crash-recovery-1",
+        )
+        self.assertEqual(Path(recovered["path"]), external.resolve())
+        self.assertFalse(recovered["receipt"]["idempotent"])
+
+    def test_backup_invalid_key_dry_run_and_runtime_truth_fail_closed(self):
+        with self.assertRaises(ServiceError) as invalid:
+            self.service.backup_create(
+                {"acknowledge_private_plaintext": True}, "x" * 129
+            )
+        self.assertEqual(invalid.exception.code, "invalid_idempotency_key")
+        self.assertEqual(self.service.backup_status()["backup_count"], 0)
+
+        with self.assertRaises(ServiceError) as impossible:
+            self.service.backup_create(
+                {
+                    "destination": str(
+                        self.service.storage.database_root / "not-a-backup"
+                    ),
+                    "dry_run": True,
+                },
+                "ignored-dry-run-key",
+            )
+        self.assertEqual(impossible.exception.code, "backup_error")
+
+        unsafe_target = Path(self.temporary.name) / "unsafe-backup-target"
+        unsafe_target.mkdir()
+        os.symlink(unsafe_target, self.service.backup_manager.backup_root)
+        status = self.service.backup_status()
+        self.assertFalse(status["available"])
+        self.assertEqual(status["reason"], "unsafe_backup_root")
+        self.assertEqual(
+            self.service.capabilities()["capabilities"]["backup"]["status"],
+            "unavailable",
+        )
+        backup_routes = [
+            item
+            for item in self.service.routes()["routes"]
+            if item["path"].startswith("/v1/backup/")
+        ]
+        self.assertTrue(backup_routes)
+        self.assertTrue(all(item["status"] == "unavailable" for item in backup_routes))
 
 
 if __name__ == "__main__":
     unittest.main()
-

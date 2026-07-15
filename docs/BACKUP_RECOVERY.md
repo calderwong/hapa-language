@@ -44,6 +44,32 @@ A backup with public events cannot be restored without their signature
 verifier. Technical verification proves custody of bytes and ancestry; it does
 not prove a linguistic claim, consent authority, or teaching effectiveness.
 
+The supported UI-adjacent boundaries are the shared service, JSON CLI, and
+authenticated loopback API. All three report backup as available and expose the
+same status, create, verify, and restore-dry-run result shapes. Actual creation
+requires both an idempotency key and explicit acknowledgement that the bundle
+contains private plaintext. Dry-run creation needs neither and does not write a
+bundle or event. A repeated create request with the same key and command returns
+the original receipt instead of making another backup. Creation is serialized
+across threads and processes. The bundle manifest carries the deterministic
+operation identity, so a retry can recover a complete bundle left between the
+filesystem publish and receipt append boundaries, including at an explicitly
+selected destination.
+
+Owner-selected destinations are resolved to their real path before use, and
+that resolved path is returned in the receipt. Existing parent-directory
+permissions are never changed. Dry-run performs the same structural eligibility
+checks as creation, including live-database containment and unsafe backup-root
+checks. Status counts only verified managed or receipt-backed bundles, orders
+the latest bundle by its manifest timestamp, and exposes invalid inventory
+separately. Capability and route truth degrade to `unavailable` if the managed
+backup root is unsafe.
+
+HTTP and CLI restore commands require `dry_run: true`. They verify eligibility
+and report `live_databases_unchanged`; a running adapter never replaces the
+databases it is serving. The replacement primitive below is reserved for a
+confirmed offline lifecycle operation.
+
 ## Restore transaction
 
 `BackupManager.restore()` follows this order:

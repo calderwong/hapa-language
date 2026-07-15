@@ -419,6 +419,22 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             }:
                 self._write_json(200, service.verify_jsonld_import(command))
                 return
+            if path == "/v1/backup/create":
+                key = (
+                    "api.backup.dry-run"
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                self._write_json(200, service.backup_create(command, key))
+                return
+            if path == "/v1/backup/verify":
+                result = service.backup_verify(command)
+                self._write_json(200 if result.get("ok") else 409, result)
+                return
+            if path == "/v1/backup/restore":
+                result = service.backup_restore(command)
+                self._write_json(200 if result.get("ok") else 409, result)
+                return
             mutation_paths = {
                 "/v1/profile/onboarding",
                 "/v1/profile/consent",

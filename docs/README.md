@@ -14,6 +14,10 @@
 
 ## Implementation and operations
 
-The API, CLI, feature-parity, security, content, governance, peer-sync, backup/recovery, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.
+- [Loopback API](API.md)
+- [JSON CLI](CLI.md)
+- [Backup and recovery](BACKUP_RECOVERY.md)
+
+Feature-parity, security, governance, peer-sync, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.
 
 Coordination truth lives on Overwatch board `hapa-app-hapa-language`.

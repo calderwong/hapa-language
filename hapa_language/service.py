@@ -9,14 +9,20 @@ process-wide content snapshot observed by another request.
 from __future__ import annotations
 
 import copy
+import fcntl
 import json
+import os
+import re
+import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
 from . import __version__
+from .backup import BackupError, BackupManager
 from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, project_root
 from .contracts import ContractError
 from .domain import validate_card_manifest, validate_claim, validate_meaning_graph
@@ -31,6 +37,8 @@ PUBLIC_HEALTH: Mapping[str, Any] = {
     "status": "ok",
     "version": __version__,
 }
+
+IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 ROUTE_INVENTORY = (
     ("GET", "/health", "public", False, "available"),
@@ -59,7 +67,10 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/interchange/export", "protected", False, "available"),
     ("POST", "/v1/interchange/import/verify", "protected", False, "available"),
     ("GET", "/v1/sync/status", "protected", False, "unavailable"),
-    ("GET", "/v1/backup/status", "protected", False, "unavailable"),
+    ("GET", "/v1/backup/status", "protected", False, "available"),
+    ("POST", "/v1/backup/create", "protected", True, "available"),
+    ("POST", "/v1/backup/verify", "protected", False, "available"),
+    ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
 )
 
 
@@ -133,6 +144,7 @@ class HapaLanguageService:
         else:
             self.storage = storage
         self.state_root = self.storage.state_root
+        self.backup_manager = BackupManager(self.storage)
 
         self._index: Dict[str, Any] = {}
         self._cards: Dict[str, Dict[str, Any]] = {}
@@ -318,6 +330,17 @@ class HapaLanguageService:
         }
 
     def capabilities(self) -> Dict[str, Any]:
+        backup = self.backup_status()
+        backup_capability = {
+            "auth": "protected",
+            "available": backup["available"],
+            "status": backup["status"],
+            "contains_private_data": True,
+            "protection": "plaintext-owner-selected-copy",
+            "restore_mode": "verified_dry_run_only_while_service_is_live",
+        }
+        if backup.get("reason"):
+            backup_capability["reason"] = backup["reason"]
         return {
             "ok": True,
             "node_id": NODE_ID,
@@ -334,13 +357,13 @@ class HapaLanguageService:
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
                 "publication": {"auth": "protected", "status": "unavailable"},
                 "peer_sync": {"auth": "protected", "status": "unavailable"},
-                "backup": {"auth": "protected", "status": "unavailable"},
+                "backup": backup_capability,
             },
             "routes": self.routes()["routes"],
         }
 
-    @staticmethod
-    def routes() -> Dict[str, Any]:
+    def routes(self) -> Dict[str, Any]:
+        backup_available = self.backup_status().get("available") is True
         return {
             "ok": True,
             "schema_version": "hapa.language.route-inventory.v1",
@@ -350,7 +373,11 @@ class HapaLanguageService:
                     "path": path,
                     "auth": auth,
                     "mutation": mutation,
-                    "status": status,
+                    "status": (
+                        "unavailable"
+                        if path.startswith("/v1/backup/") and not backup_available
+                        else status
+                    ),
                 }
                 for method, path, auth, mutation, status in ROUTE_INVENTORY
             ],
@@ -397,6 +424,16 @@ class HapaLanguageService:
             raise ServiceError("invalid_request", "%s must be a non-empty string" % field, 400)
         return value.strip()
 
+    @staticmethod
+    def _validated_idempotency_key(value: Any) -> str:
+        if not isinstance(value, str) or not IDEMPOTENCY_PATTERN.fullmatch(value):
+            raise ServiceError(
+                "invalid_idempotency_key",
+                "idempotency key must use 1-128 safe characters",
+                400,
+            )
+        return value
+
     def _code(self, identifier: Any) -> str:
         value = self._text(identifier, "card_id")
         code = self._aliases.get(value) or self._aliases.get(value.upper())
@@ -442,9 +479,7 @@ class HapaLanguageService:
         actor_id: str = "local-user",
         idempotency_payload: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
-        key = self._text(idempotency_key, "idempotency_key")
-        if len(key) > 128:
-            raise ServiceError("invalid_idempotency_key", "idempotency key is too long", 400)
+        key = self._validated_idempotency_key(idempotency_key)
         event_id = "urn:hapa:language:event:" + str(
             uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (operation, key))
         )
@@ -522,7 +557,7 @@ class HapaLanguageService:
     def _replay(
         self, operation: str, idempotency_key: str, command: Mapping[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        key = self._text(idempotency_key, "idempotency_key")
+        key = self._validated_idempotency_key(idempotency_key)
         event_id = "urn:hapa:language:event:" + str(
             uuid.uuid5(uuid.NAMESPACE_URL, "hapa-language:%s:%s" % (operation, key))
         )
@@ -991,12 +1026,289 @@ class HapaLanguageService:
             "acknowledged": False,
         }
 
-    @staticmethod
-    def backup_status() -> Dict[str, Any]:
+    def backup_status(self) -> Dict[str, Any]:
+        root = self.backup_manager.backup_root
+        if root.is_symlink() or (root.exists() and not root.is_dir()):
+            return {
+                "ok": True,
+                "available": False,
+                "status": "unavailable",
+                "reason": "unsafe_backup_root",
+                "backup_count": 0,
+                "last_backup": None,
+                "contains_private_data": True,
+                "protection": "plaintext-owner-selected-copy",
+                "restore_mode": "verified_dry_run_only_while_service_is_live",
+            }
+        candidates: Dict[str, Dict[str, Any]] = {}
+        invalid_paths = set()
+        if root.is_dir():
+            try:
+                managed_paths = list(root.iterdir())
+            except OSError as exc:
+                raise ServiceError(
+                    "backup_unavailable", "backup inventory could not be read", 503
+                ) from exc
+            for candidate in managed_paths:
+                if candidate.name.startswith("."):
+                    continue
+                try:
+                    verification = self.backup_manager.verify(
+                        candidate, require_public_signatures=False
+                    )
+                except (BackupError, OSError, sqlite3.Error):
+                    verification = {"ok": False}
+                key = str(candidate.absolute())
+                if verification.get("ok"):
+                    candidates[key] = {
+                        "path": key,
+                        "created_at": verification.get("manifest", {}).get("created_at"),
+                        "source": "managed",
+                    }
+                elif candidate.exists() or candidate.is_symlink():
+                    invalid_paths.add(key)
+        for receipt in self._latest_states("backup_receipt"):
+            raw_path = receipt.get("path")
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            path = Path(raw_path).expanduser().absolute()
+            key = str(path)
+            if key in candidates:
+                candidates[key]["source"] = "managed_receipt"
+                continue
+            try:
+                verification = self.backup_manager.verify(
+                    path, require_public_signatures=False
+                )
+            except (BackupError, OSError, sqlite3.Error):
+                verification = {"ok": False}
+            if verification.get("ok"):
+                candidates[key] = {
+                    "path": key,
+                    "created_at": (
+                        receipt.get("created_at")
+                        or verification.get("manifest", {}).get("created_at")
+                    ),
+                    "source": "receipt",
+                }
+            else:
+                invalid_paths.add(key)
+        backups = sorted(
+            candidates.values(),
+            key=lambda item: (str(item.get("created_at") or ""), item["path"]),
+        )
         return {
             "ok": True,
-            "available": False,
-            "status": "unavailable",
-            "reason": "backup_adapter_unavailable",
-            "last_backup": None,
+            "available": True,
+            "status": "available",
+            "backup_count": len(backups),
+            "managed_backup_count": sum(
+                item["source"] in {"managed", "managed_receipt"} for item in backups
+            ),
+            "receipt_backup_count": sum(
+                item["source"] in {"receipt", "managed_receipt"} for item in backups
+            ),
+            "invalid_backup_count": len(invalid_paths),
+            "last_backup": backups[-1]["path"] if backups else None,
+            "last_backup_created_at": backups[-1].get("created_at") if backups else None,
+            "contains_private_data": True,
+            "protection": "plaintext-owner-selected-copy",
+            "restore_mode": "verified_dry_run_only_while_service_is_live",
+        }
+
+    @contextmanager
+    def _backup_operation_lock(self) -> Iterator[None]:
+        """Serialize physical bundle creation across threads and processes."""
+
+        path = self.state_root / ".backup-operation.lock"
+        flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor: Optional[int] = None
+        try:
+            descriptor = os.open(str(path), flags, 0o600)
+            os.fchmod(descriptor, 0o600)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        except OSError as exc:
+            if descriptor is not None:
+                os.close(descriptor)
+            raise ServiceError(
+                "backup_unavailable", "backup operation lock is unavailable", 503
+            ) from exc
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            finally:
+                os.close(descriptor)
+
+    @staticmethod
+    def _backup_command(command: Mapping[str, Any], allowed: set) -> Dict[str, Any]:
+        if not isinstance(command, Mapping):
+            raise ServiceError("invalid_request", "backup command must be an object", 400)
+        result = dict(command)
+        unexpected = set(result).difference(allowed)
+        if unexpected:
+            raise ServiceError(
+                "invalid_request", "backup command contains unsupported fields", 400
+            )
+        return result
+
+    @staticmethod
+    def _backup_path(value: Any) -> str:
+        if not isinstance(value, str) or not value.strip() or "\x00" in value:
+            raise ServiceError("invalid_request", "backup path must be a non-empty string", 400)
+        if len(value) > 4096:
+            raise ServiceError("invalid_request", "backup path is too long", 400)
+        try:
+            selected = Path(value.strip()).expanduser().absolute()
+            if selected.is_symlink():
+                raise ServiceError(
+                    "invalid_request", "backup path cannot be a symbolic link", 400
+                )
+            return str(selected.resolve(strict=False))
+        except OSError as exc:
+            raise ServiceError("invalid_request", "backup path is invalid", 400) from exc
+
+    @staticmethod
+    def _backup_result(replay: Dict[str, Any]) -> Dict[str, Any]:
+        state = copy.deepcopy(dict(replay.get("state", {})))
+        state["ok"] = True
+        state["receipt"] = copy.deepcopy(replay["receipt"])
+        return state
+
+    def backup_create(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        request = self._backup_command(
+            command,
+            {"destination", "dry_run", "acknowledge_private_plaintext"},
+        )
+        destination = request.get("destination")
+        if destination is not None:
+            destination = self._backup_path(destination)
+            request["destination"] = destination
+        dry_run = request.get("dry_run", False)
+        if not isinstance(dry_run, bool):
+            raise ServiceError("invalid_request", "dry_run must be a boolean", 400)
+        acknowledged = request.get("acknowledge_private_plaintext", False)
+        if not isinstance(acknowledged, bool):
+            raise ServiceError(
+                "invalid_request", "acknowledge_private_plaintext must be a boolean", 400
+            )
+        # Canonicalize adapter defaults before deriving the idempotency digest so
+        # an omitted API default and an explicit CLI default are the same command.
+        request["dry_run"] = dry_run
+        request["acknowledge_private_plaintext"] = acknowledged
+        if dry_run:
+            try:
+                eligibility = self.backup_manager.validate_destination(destination)
+            except (BackupError, OSError) as exc:
+                raise ServiceError(
+                    "backup_error", "backup destination is not eligible", 409
+                ) from exc
+            return {
+                "ok": True,
+                "dry_run": True,
+                "status": "validated_not_applied",
+                "operation": "backup.create",
+                "destination": destination,
+                "contains_private_data": True,
+                "protection": "plaintext-owner-selected-copy",
+                "truth_state": "live_databases_unchanged",
+                "eligibility": eligibility,
+            }
+        key = self._validated_idempotency_key(idempotency_key)
+        if acknowledged is not True:
+            raise ServiceError(
+                "backup_acknowledgement_required",
+                "creating a plaintext backup requires explicit private-data acknowledgement",
+                400,
+            )
+        event_uuid = uuid.uuid5(
+            uuid.NAMESPACE_URL, "hapa-language:backup.created:%s" % key
+        )
+        operation_id = "urn:hapa:language:event:" + str(event_uuid)
+        physical_destination = destination or str(
+            self.backup_manager.backup_root / ("backup-" + str(event_uuid))
+        )
+        with self._mutation_lock, self._backup_operation_lock():
+            replay = self._replay("backup.created", key, request)
+            if replay is not None:
+                return self._backup_result(replay)
+            try:
+                physical_path = Path(physical_destination)
+                if physical_path.exists():
+                    verification = self.backup_manager.verify(
+                        physical_path, require_public_signatures=False
+                    )
+                    if not verification.get("ok"):
+                        raise BackupError(
+                            "deterministic backup reservation is invalid"
+                        )
+                    manifest = verification["manifest"]
+                    if manifest.get("operation_id") != operation_id:
+                        raise BackupError(
+                            "backup destination belongs to a different operation"
+                        )
+                    created = {
+                        "ok": True,
+                        "backup_id": verification["backup_id"],
+                        "path": str(physical_path),
+                        "manifest_digest": verification["manifest_digest"],
+                        "contains_private_data": True,
+                        "protection": "plaintext-owner-selected-copy",
+                        "databases": copy.deepcopy(manifest["databases"]),
+                        "created_at": manifest.get("created_at"),
+                        "operation_id": operation_id,
+                    }
+                else:
+                    created = self.backup_manager.create(
+                        physical_destination, operation_id=operation_id
+                    )
+            except (BackupError, OSError, sqlite3.Error) as exc:
+                raise ServiceError(
+                    "backup_error", "backup could not be created", 409
+                ) from exc
+            state = copy.deepcopy(created)
+            state["status"] = "created"
+            mutation = self._mutate(
+                "backup.created",
+                key,
+                str(created["backup_id"]),
+                "backup_receipt",
+                state,
+                idempotency_payload=request,
+            )
+            return self._backup_result(mutation)
+
+    def backup_verify(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        request = self._backup_command(command, {"path"})
+        path = self._backup_path(request.get("path"))
+        try:
+            return self.backup_manager.verify(path)
+        except (BackupError, OSError, sqlite3.Error) as exc:
+            raise ServiceError("backup_error", "backup could not be verified", 409) from exc
+
+    def backup_restore(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        request = self._backup_command(command, {"path", "dry_run"})
+        path = self._backup_path(request.get("path"))
+        if request.get("dry_run") is not True:
+            raise ServiceError(
+                "dry_run_required",
+                "restore through a live adapter requires dry_run=true",
+                400,
+            )
+        verification = self.backup_verify({"path": path})
+        return {
+            "ok": verification.get("ok") is True,
+            "dry_run": True,
+            "status": (
+                "verified_not_restored"
+                if verification.get("ok") is True
+                else "restore_ineligible"
+            ),
+            "truth_state": "live_databases_unchanged",
+            "verification": verification,
         }

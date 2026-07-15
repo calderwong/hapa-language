@@ -1,0 +1,271 @@
+# JSON CLI
+
+Status: implemented prototype adapter
+Contract: `hapa.language.operation-result.v1`
+
+The `hapa-language` command is the automation and operator surface for the same
+application core used by the web UI and loopback API. It does not contain a
+second set of learning transitions. Successful commands write exactly one JSON
+value to standard output; failures write exactly one JSON error value to
+standard error and never print a traceback.
+
+Use either the installed entry point or the module form:
+
+```sh
+hapa-language status
+python3 -m hapa_language status
+```
+
+Global options precede the command:
+
+```sh
+python3 -m hapa_language \
+  --state-root /tmp/hapa-language-demo \
+  --pretty \
+  cards
+```
+
+Mutable state defaults to `~/.hapa-language`. `--state-root PATH` isolates it;
+`--data-root PATH` selects a different committed content corpus. Never put the
+state root or its bearer/session authority into Git.
+
+## Result and error contract
+
+Every completed command returns an object containing `ok`. Service results keep
+their native stable fields and truth labels. Errors have this shape:
+
+```json
+{"ok":false,"error":{"code":"card_not_found","message":"Card was not found","status":404}}
+```
+
+Exit status `0` means the command's `ok` value is true. Exit status `1` means a
+valid command could not complete. Exit status `2` means command-line, JSON, or
+input parsing failed. Invalid syntax also produces a JSON error,
+while `--help` remains conventional terminal help.
+
+Expected service, storage, and backup failures map to stable error codes.
+Unexpected adapter exceptions are reduced to the fixed message `command could
+not be completed`; exception text, filesystem paths, and tracebacks are never
+returned.
+
+Input JSON rejects duplicate keys, non-finite numbers, and non-object roots.
+Commands accepting a body support exactly one of:
+
+- `--json '{...}'`;
+- `--input bundle.json`;
+- `--input -` to read standard input.
+
+Explicit command flags override same-named fields in the supplied JSON object.
+
+## Read commands
+
+```sh
+hapa-language health
+hapa-language status
+hapa-language readiness
+hapa-language capabilities
+hapa-language routes
+hapa-language cards
+hapa-language card C01
+hapa-language graph C01
+hapa-language sources
+hapa-language profile --learner-id learner:local
+hapa-language progress --learner-id learner:local
+hapa-language reviews --learner-id learner:local
+hapa-language contributions
+hapa-language events verify
+```
+
+`health` is deliberately constant and non-diagnostic. `status`, `readiness`,
+and `doctor` expose local operational detail. All ten bundled Cards remain
+`candidate_not_accepted_for_teaching`; reading or signing them does not promote
+their epistemic state.
+
+## Profile onboarding and consent
+
+Onboarding is a private, idempotent profile transition on the shared service:
+
+```sh
+hapa-language profile onboard \
+  --known-language 日本語 \
+  --known-language Italiano \
+  --goal conversation \
+  --goal notice_meaning_differences \
+  --privacy-acknowledged \
+  --voice-preference not_now \
+  --sync-preference local_only \
+  --idempotency-key profile-onboard-001
+```
+
+The same command can be supplied as a JSON object with `--json` or `--input`.
+Known languages are an unordered learner choice, not a forced primary or pivot
+language. The privacy acknowledgement records the private-local and
+never-export defaults; it is not consent to recording, research, contribution,
+or peer publication.
+
+Capability consent is independently scoped and also idempotent:
+
+```sh
+hapa-language profile consent \
+  --purpose voice_capture \
+  --revoke \
+  --idempotency-key revoke-voice-001
+```
+
+Purposes are `voice_capture` and `peer_sync`. `--allow` fails closed with
+`capability_unavailable` while that capability cannot honor consent. `--revoke`
+remains available, and changing one purpose never changes the other.
+
+## Stored learning transitions
+
+Stored mutations require an operator-supplied idempotency key. Reusing the same
+key and identical command returns the original receipt with `idempotent: true`;
+reusing it for different content fails closed.
+
+```sh
+hapa-language lesson start \
+  --card-id C01 \
+  --learner-id learner:local \
+  --idempotency-key lesson-2026-07-15-001
+
+hapa-language lesson step \
+  --lesson-id 'lesson:…' \
+  --expected-version 1 \
+  --idempotency-key lesson-step-2026-07-15-001
+
+hapa-language lesson complete \
+  --lesson-id 'lesson:…' \
+  --expected-version 2 \
+  --idempotency-key lesson-complete-2026-07-15-001
+
+hapa-language practice \
+  --card-id C01 \
+  --mastery '{"meaning":"emerging","form":"unobserved"}' \
+  --idempotency-key practice-2026-07-15-001
+```
+
+Add `--dry-run` to any profile, lesson, practice, or contribution mutation to
+run the exact service transition against a transactionally copied, temporary
+pair of SQLite ledgers. The clone therefore returns the same stale-version,
+step-order, mastery, proposal, consent, and reviewer error codes as a real
+transition while the live private/public event counts remain unchanged. A
+dry-run does not require an idempotency key and is truth-labelled
+`validated_not_applied` / `live_history_unchanged`.
+
+Successful dry-runs return only an allowlisted plan: target type, event delta,
+next version, and non-sensitive truth fields. They never echo the submitted
+command, learner identity, proposal body, mastery evidence, transcript, or
+other private payload.
+
+Private practice, profile, progress, and review history stay in the private
+ledger with export class `never`. The CLI does not provide a flag that changes
+that custody boundary.
+
+## Contribution workflow
+
+```sh
+hapa-language contributions propose \
+  --card-id C01 \
+  --author-id person:author \
+  --proposal '{"note":"community review requested"}' \
+  --idempotency-key proposal-001
+
+hapa-language contributions review \
+  --contribution-id 'contribution:…' \
+  --reviewer-id person:reviewer \
+  --decision accept \
+  --idempotency-key review-001
+```
+
+An accepted review produces a `reviewed_candidate`, never
+`accepted_for_teaching`. The service still enforces no self-acceptance, private
+data denial, explicit version conflicts, and proposal-only authority.
+
+## JSON-LD interchange
+
+Export all Cards to standard output, or select Cards and atomically create a
+new file:
+
+```sh
+hapa-language export
+hapa-language export --card C01 --card C02 --output selected.jsonld.json
+```
+
+Existing output files are never overwritten. Import is verification-only in
+this prototype and requires an explicit dry-run:
+
+```sh
+hapa-language import --input selected.jsonld.json --dry-run
+cat selected.jsonld.json | hapa-language import --input - --dry-run
+```
+
+The result `verified_not_imported` means the bundle contract and references
+passed validation; it does not mean bytes, claims, or authority were adopted.
+
+## Peer sync truth states
+
+```sh
+hapa-language sync status
+hapa-language sync pull --json '{"card_ids":["C01"]}' --dry-run
+hapa-language sync push --dry-run
+```
+
+Dry-runs are `no_replication` and return only direction/selection counts, never
+the supplied selection payload. Until push/pull orchestration is wired through
+the shared service, actual actions fail with `capability_unavailable`. Status
+can still return `ok: true` with `available: false`: that is a successful query
+about an unavailable adapter, not a successful sync. Only a Hypercore block
+receipt may support `acknowledged: true`; local SQLite intent remains
+`local-unacknowledged`.
+
+## Backup and recovery
+
+```sh
+hapa-language backup status
+hapa-language backup create --dry-run
+hapa-language backup create --idempotency-key backup-2026-07-15 --acknowledge-private-plaintext
+hapa-language backup create --destination /encrypted-volume/hapa-backup --idempotency-key offsite-2026-07-15 --acknowledge-private-plaintext
+hapa-language backup verify ~/.hapa-language/backups/backup-…
+hapa-language backup restore /path/to/backup --dry-run
+```
+
+Backups include both SQLite ledgers and contain private data. The implemented
+bundle is a plaintext owner-selected copy, not an encrypted archive. Creation
+therefore requires an explicit acknowledgement and, like other stored
+mutations, an idempotency key. The CLI, API, and shared service return the same
+status, create receipt, verification result, and restore-dry-run result.
+Owner-selected paths are resolved before use and the resolved path is returned;
+existing parent-directory permissions are preserved. Creation dry-run checks
+destination eligibility without writing. Status inventories only verified
+managed or receipt-backed bundles and reports unsafe/invalid inventory without
+claiming that backup is healthy.
+`restore` is deliberately verification-only while an adapter process is live:
+it reports `verified_not_restored` and leaves live databases unchanged. The
+in-process recovery manager retains the guarded replacement primitive for an
+offline, confirmed operator workflow.
+
+## Operations
+
+```sh
+hapa-language init
+hapa-language doctor
+hapa-language smoke
+hapa-language serve
+```
+
+`init` opens/migrates both ledgers and verifies readiness. `doctor` treats peer
+sync as optional for local operation while reporting its exact state. `smoke`
+runs reads, idempotent learning transitions, private practice, JSON-LD dry-run,
+and chain verification in an isolated temporary state root.
+
+`serve` and `bootstrap` both launch the loopback UI/API and emit their single
+startup JSON object before blocking. That object contains short-lived,
+one-time, in-memory browser bootstrap authority. The token is valid only in
+that live process; do not log, commit, or send it to another host.
+
+```json
+{"bootstrap":"…","bootstrap_scope":"one_time_in_memory_browser_exchange","host":"127.0.0.1","ok":true,"port":8893,"status":"serving","url":"http://127.0.0.1:8893/"}
+```
+
+Stop the foreground server with Ctrl-C. It binds only to a literal loopback
+address and shares the API's session, CSRF, origin, and request-hardening rules.

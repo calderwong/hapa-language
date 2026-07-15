@@ -53,6 +53,8 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/sources` | bearer or session | no | available |
 | GET | `/v1/graph/{card}` | bearer or session | no | available |
 | GET | `/v1/profile` | bearer or session | no | available, local-private |
+| POST | `/v1/profile/onboarding` | bearer or session + CSRF | yes | available, local-private |
+| POST | `/v1/profile/consent` | bearer or session + CSRF | yes | available, local-private |
 | GET | `/v1/progress` | bearer or session | no | available, local-private |
 | POST | `/v1/lessons/start` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/step` | bearer or session + CSRF | yes | available |
@@ -66,7 +68,10 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/interchange/export` | bearer or session | no | available |
 | POST | `/v1/interchange/import/verify` | bearer or session + CSRF | no (`dry_run: true`) | available |
 | GET | `/v1/sync/status` | bearer or session | no | unavailable until Hypercore adapter |
-| GET | `/v1/backup/status` | bearer or session | no | unavailable until backup adapter |
+| GET | `/v1/backup/status` | bearer or session | no | available |
+| POST | `/v1/backup/create` | bearer or session + CSRF | yes | available; explicit plaintext/private-data acknowledgement |
+| POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
+| POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
 
 `{card}` accepts a candidate code (`C01`), native UUID, or encoded global Card
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
@@ -105,5 +110,14 @@ review may produce `reviewed_candidate`; it never sets
 JSON-LD export is a read-only projection. Import currently supports verification
 only and requires `dry_run: true`; it never mutates storage. Sync reports
 `local-unacknowledged` and cannot report acknowledgement without a Hypercore
-receipt. Backup status likewise remains `unavailable` until its adapter exists.
-
+receipt. The backup adapter is available through the same service used by the
+CLI. Creation requires `acknowledge_private_plaintext: true` and an
+`Idempotency-Key`; replaying the same command returns the original path and an
+idempotent receipt. Verify and restore-dry-run return the same verification
+shape in both adapters. A live HTTP process never replaces its own databases:
+`POST /v1/backup/restore` requires `dry_run: true` and reports
+`live_databases_unchanged`. Backup capability and route status are runtime
+truth: an unsafe managed backup root makes them report `unavailable` even
+though the authenticated status endpoint remains reachable to explain why.
+Owner-selected destinations are normalized to resolved paths, and dry-run
+checks structural eligibility without writing.

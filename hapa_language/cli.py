@@ -1,35 +1,847 @@
-"""JSON CLI adapter. Domain commands are added behind this stable entry point."""
+"""Deterministic JSON command-line adapter for Hapa Language.
+
+The CLI is intentionally a thin adapter over :class:`HapaLanguageService`.
+It never reimplements domain transitions, and it emits exactly one JSON value
+for every completed command.  Human-readable guidance belongs in ``--help``
+and :mod:`docs/CLI.md`; command results and failures remain machine stable.
+"""
+
+from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
-from typing import Any, Dict, Optional, Sequence
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Sequence, TextIO, Tuple
 
 from . import NODE_ID, ORIGIN_NAMESPACE, __version__
+from .constants import CONTRACT_VERSION, DEFAULT_HOST, DEFAULT_PORT, project_root
+
+
+IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+class CliError(RuntimeError):
+    """A stable, operator-safe CLI boundary error."""
+
+    def __init__(self, code: str, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+    def as_result(self) -> Dict[str, Any]:
+        return {
+            "ok": False,
+            "error": {
+                "code": self.code,
+                "message": self.message,
+                "status": self.status,
+            },
+        }
+
+
+class JsonArgumentParser(argparse.ArgumentParser):
+    """Convert parser failures to the same JSON error contract as commands."""
+
+    def error(self, message: str) -> None:
+        raise CliError("invalid_arguments", message, 400)
+
+
+def _payload_arguments(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--json", dest="json_payload", help="JSON object payload")
+    group.add_argument(
+        "--input",
+        dest="input_path",
+        metavar="PATH",
+        help="read a JSON object from PATH, or '-' for stdin",
+    )
+
+
+def _mutation_arguments(parser: argparse.ArgumentParser) -> None:
+    _payload_arguments(parser)
+    parser.add_argument("--idempotency-key", metavar="KEY")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate intent and report the plan without changing state",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hapa-language")
-    parser.add_argument("command", nargs="?", default="about", choices=["about"])
+    parser = JsonArgumentParser(prog="hapa-language")
+    parser.add_argument("--state-root", metavar="PATH", help="override mutable state root")
+    parser.add_argument("--data-root", metavar="PATH", help="override committed content root")
+    parser.add_argument("--pretty", action="store_true", help="indent JSON output")
+    commands = parser.add_subparsers(dest="command")
+
+    commands.add_parser("about", help="show stable application identity")
+    commands.add_parser("health", help="show the public constant health result")
+    commands.add_parser("status", help="show protected runtime status")
+    commands.add_parser("readiness", help="run readiness checks")
+    commands.add_parser("capabilities", help="list feature and route truth states")
+    commands.add_parser("routes", help="list the operation contract")
+    commands.add_parser("cards", help="list candidate Meaning Cards")
+
+    card = commands.add_parser("card", help="read one complete Card bundle")
+    card.add_argument("identifier")
+    graph = commands.add_parser("graph", help="read one Card's meaning graph")
+    graph.add_argument("identifier")
+    commands.add_parser("sources", help="list evidence sources")
+
+    profile = commands.add_parser("profile", help="read or initialize the private local learner profile")
+    profile.add_argument("--learner-id", default="learner:local")
+    profile_actions = profile.add_subparsers(dest="profile_action")
+    onboard = profile_actions.add_parser("onboard", help="store privacy-first onboarding choices")
+    _mutation_arguments(onboard)
+    onboard.add_argument("--learner-id")
+    onboard.add_argument("--known-language", action="append", dest="known_languages")
+    onboard.add_argument("--goal", action="append", dest="goals")
+    onboard.add_argument("--privacy-acknowledged", action="store_true", default=None)
+    onboard.add_argument(
+        "--voice-preference", choices=("not_now", "ask_if_available")
+    )
+    onboard.add_argument(
+        "--sync-preference", choices=("local_only", "ask_if_available")
+    )
+    consent = profile_actions.add_parser("consent", help="revoke or request scoped capability consent")
+    _mutation_arguments(consent)
+    consent.add_argument("--learner-id")
+    consent.add_argument("--purpose", choices=("voice_capture", "peer_sync"))
+    consent_choice = consent.add_mutually_exclusive_group()
+    consent_choice.add_argument("--allow", action="store_const", const=True, dest="allowed")
+    consent_choice.add_argument("--revoke", action="store_const", const=False, dest="allowed")
+    consent.set_defaults(allowed=None)
+    progress = commands.add_parser("progress", help="read private local progress")
+    progress.add_argument("--learner-id", default="learner:local")
+
+    lesson = commands.add_parser("lesson", help="run lesson transitions")
+    lesson_actions = lesson.add_subparsers(dest="lesson_action", required=True)
+    lesson_start = lesson_actions.add_parser("start")
+    _mutation_arguments(lesson_start)
+    lesson_start.add_argument("--card-id")
+    lesson_start.add_argument("--learner-id")
+    lesson_start.add_argument("--lesson-id")
+    lesson_step = lesson_actions.add_parser("step")
+    _mutation_arguments(lesson_step)
+    lesson_step.add_argument("--lesson-id")
+    lesson_step.add_argument("--step")
+    lesson_step.add_argument("--expected-version", type=int)
+    lesson_complete = lesson_actions.add_parser("complete")
+    _mutation_arguments(lesson_complete)
+    lesson_complete.add_argument("--lesson-id")
+    lesson_complete.add_argument("--expected-version", type=int)
+
+    practice = commands.add_parser("practice", help="record private practice evidence")
+    _mutation_arguments(practice)
+    practice.add_argument("--card-id")
+    practice.add_argument("--learner-id")
+    practice.add_argument("--lesson-id")
+    practice.add_argument("--stage")
+    practice.add_argument("--mastery", help="JSON object of mastery dimensions")
+
+    reviews = commands.add_parser("reviews", help="list the delayed review queue")
+    reviews.add_argument("--learner-id", default="learner:local")
+
+    contributions = commands.add_parser("contributions", help="list or review proposals")
+    contribution_actions = contributions.add_subparsers(dest="contribution_action")
+    propose = contribution_actions.add_parser("propose")
+    _mutation_arguments(propose)
+    propose.add_argument("--card-id")
+    propose.add_argument("--author-id")
+    propose.add_argument("--proposal", help="JSON object containing proposed knowledge")
+    propose.add_argument("--contribution-id")
+    review = contribution_actions.add_parser("review")
+    _mutation_arguments(review)
+    review.add_argument("--contribution-id")
+    review.add_argument("--reviewer-id")
+    review.add_argument("--decision", choices=("accept", "revise", "reject"))
+    review.add_argument("--note")
+    review.add_argument("--expected-version", type=int)
+
+    events = commands.add_parser("events", help="verify event history")
+    event_actions = events.add_subparsers(dest="events_action", required=True)
+    event_actions.add_parser("verify")
+
+    export = commands.add_parser("export", help="export a validated JSON-LD projection")
+    export.add_argument("--card", action="append", dest="cards", metavar="ID")
+    export.add_argument("--output", metavar="PATH", help="atomically write the bundle to PATH")
+
+    import_command = commands.add_parser("import", help="verify a JSON-LD bundle without import")
+    _payload_arguments(import_command)
+    import_command.add_argument("--dry-run", action="store_true", required=True)
+
+    sync = commands.add_parser("sync", help="inspect or request selective peer sync")
+    sync_actions = sync.add_subparsers(dest="sync_action", required=True)
+    sync_actions.add_parser("status")
+    for name in ("push", "pull"):
+        action = sync_actions.add_parser(name)
+        _payload_arguments(action)
+        action.add_argument("--dry-run", action="store_true")
+
+    backup = commands.add_parser("backup", help="create or verify recovery bundles")
+    backup_actions = backup.add_subparsers(dest="backup_action", required=True)
+    backup_actions.add_parser("status")
+    backup_create = backup_actions.add_parser("create")
+    backup_create.add_argument("--destination", metavar="PATH")
+    backup_create.add_argument("--idempotency-key", metavar="KEY")
+    backup_create.add_argument(
+        "--acknowledge-private-plaintext",
+        action="store_true",
+        help="confirm that this owner-selected backup contains private plaintext data",
+    )
+    backup_create.add_argument("--dry-run", action="store_true")
+    backup_verify = backup_actions.add_parser("verify")
+    backup_verify.add_argument("path")
+    backup_restore = backup_actions.add_parser("restore")
+    backup_restore.add_argument("path")
+    backup_restore.add_argument(
+        "--dry-run",
+        action="store_true",
+        required=True,
+        help="verify restore eligibility without replacing live databases",
+    )
+
+    commands.add_parser("doctor", help="run local dependency and custody diagnostics")
+    commands.add_parser("smoke", help="run the canonical isolated smoke flow")
+    commands.add_parser("init", help="initialize and verify local state")
+
+    for name in ("serve", "bootstrap"):
+        serve = commands.add_parser(
+            name,
+            help=(
+                "serve the UI/API and emit one-time browser bootstrap authority"
+                if name == "serve"
+                else "launch the UI/API and emit one-time browser bootstrap authority"
+            ),
+        )
+        serve.add_argument("--host", default=DEFAULT_HOST)
+        serve.add_argument("--port", type=int, default=DEFAULT_PORT)
+
     return parser
 
 
-def _about() -> Dict[str, Any]:
+def _reject_pairs(pairs: Sequence[Tuple[str, Any]]) -> Dict[str, Any]:
+    value: Dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON object key")
+        value[key] = item
+    return value
+
+
+def _reject_nonfinite(_value: str) -> None:
+    raise ValueError("non-finite JSON number")
+
+
+def _json_object(raw: str, *, source: str) -> Dict[str, Any]:
+    try:
+        value = json.loads(
+            raw,
+            object_pairs_hook=_reject_pairs,
+            parse_constant=_reject_nonfinite,
+        )
+    except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise CliError("invalid_json", "%s is not valid JSON" % source, 400) from exc
+    if not isinstance(value, dict):
+        raise CliError("invalid_json", "%s must contain a JSON object" % source, 400)
+    return value
+
+
+def _payload(args: argparse.Namespace, stdin: TextIO) -> Dict[str, Any]:
+    raw = getattr(args, "json_payload", None)
+    path = getattr(args, "input_path", None)
+    if raw is not None:
+        return _json_object(raw, source="--json")
+    if path is None:
+        return {}
+    if path == "-":
+        return _json_object(stdin.read(), source="stdin")
+    selected = Path(path).expanduser()
+    try:
+        return _json_object(selected.read_text(encoding="utf-8"), source="--input")
+    except (OSError, UnicodeError) as exc:
+        raise CliError("input_unavailable", "JSON input could not be read", 400) from exc
+
+
+def _json_field(raw: Optional[str], name: str) -> Optional[Dict[str, Any]]:
+    return None if raw is None else _json_object(raw, source=name)
+
+
+def _merge_payload(base: Mapping[str, Any], **values: Any) -> Dict[str, Any]:
+    result = dict(base)
+    for key, value in values.items():
+        if value is not None:
+            result[key] = value
+    return result
+
+
+def _validate_idempotency_key(value: Any, *, required: bool) -> Optional[str]:
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value:
+        raise CliError(
+            "idempotency_key_required",
+            "--idempotency-key is required for stored mutations",
+            400,
+        )
+    if not IDEMPOTENCY_PATTERN.fullmatch(value):
+        raise CliError(
+            "invalid_idempotency_key",
+            "idempotency key must use 1-128 letters, numbers, '.', '_', ':', or '-'",
+            400,
+        )
+    return value
+
+
+def _idempotency_key(args: argparse.Namespace) -> str:
+    value = _validate_idempotency_key(
+        getattr(args, "idempotency_key", None), required=True
+    )
+    assert value is not None
+    return value
+
+
+def _service(args: argparse.Namespace) -> Any:
+    from .service import HapaLanguageService
+
+    return HapaLanguageService(data_root=args.data_root, state_root=args.state_root)
+
+
+_MUTATION_METHODS = {
+    "profile.onboard": "profile_onboard",
+    "profile.consent": "profile_consent",
+    "lesson.start": "lesson_start",
+    "lesson.step": "lesson_step",
+    "lesson.complete": "lesson_complete",
+    "practice.record": "practice",
+    "contribution.propose": "contribution_propose",
+    "contribution.review": "contribution_review",
+}
+
+_MUTATION_RESULTS = {
+    "profile.onboard": ("profile", "learner_profile"),
+    "profile.consent": ("consent", "profile_consent"),
+    "lesson.start": ("lesson", "lesson"),
+    "lesson.step": ("lesson", "lesson"),
+    "lesson.complete": ("lesson", "lesson"),
+    "practice.record": ("practice", "practice"),
+    "contribution.propose": ("contribution", "contribution"),
+    "contribution.review": ("contribution", "contribution"),
+}
+
+_PLAN_FIELDS = {
+    "profile.onboard": ("onboarding_complete", "status", "custody", "export_class"),
+    "profile.consent": ("purpose", "allowed", "status", "capability"),
+    "lesson.start": ("candidate_code", "status", "step_index", "truth_state"),
+    "lesson.step": ("candidate_code", "status", "step_index", "truth_state"),
+    "lesson.complete": ("candidate_code", "status", "step_index", "truth_state"),
+    "practice.record": ("candidate_code", "privacy_class", "export_class"),
+    "contribution.propose": ("candidate_code", "status", "accepted_for_teaching"),
+    "contribution.review": ("candidate_code", "status", "accepted_for_teaching"),
+}
+
+
+def _event_counts(service: Any) -> Dict[str, int]:
     return {
-        "ok": True,
-        "node_id": NODE_ID,
-        "origin_namespace": ORIGIN_NAMESPACE,
-        "version": __version__,
-        "status": "implementation_in_progress",
+        partition: len(service.storage.events(partition))
+        for partition in ("private", "public")
     }
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def _clone_service(service: Any, destination: str) -> Any:
+    """Create a transactionally consistent throwaway ledger clone."""
+
+    from .service import HapaLanguageService
+    from .storage import Storage
+
+    clone_storage = Storage(destination)
+    for partition in ("private", "public"):
+        source = service.storage.connect(partition)
+        target = clone_storage.connect(partition)
+        try:
+            source.backup(target)
+            target.commit()
+        finally:
+            target.close()
+            source.close()
+    return HapaLanguageService(
+        data_root=service.data_root,
+        storage=clone_storage,
+    )
+
+
+def _redacted_plan(
+    operation: str,
+    result: Mapping[str, Any],
+    *,
+    event_delta: Mapping[str, int],
+) -> Dict[str, Any]:
+    state_key, target_type = _MUTATION_RESULTS[operation]
+    state = result.get(state_key)
+    safe_state = state if isinstance(state, Mapping) else {}
+    plan: Dict[str, Any] = {
+        "target_type": target_type,
+        "would_append_events": dict(event_delta),
+        "idempotent_replay": bool(
+            isinstance(result.get("receipt"), Mapping)
+            and result["receipt"].get("idempotent") is True
+        ),
+    }
+    version = safe_state.get("version")
+    if isinstance(version, int) and not isinstance(version, bool):
+        plan["next_version"] = version
+    for field in _PLAN_FIELDS[operation]:
+        value = safe_state.get(field)
+        if isinstance(value, (str, int, bool)) and not isinstance(value, float):
+            plan[field] = value
+    return plan
+
+
+def _dry_run_mutation(
+    service: Any,
+    args: argparse.Namespace,
+    operation: str,
+    command: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Execute the exact service transition against an isolated SQLite clone."""
+
+    supplied_key = _validate_idempotency_key(
+        getattr(args, "idempotency_key", None), required=False
+    )
+    key = supplied_key or ("cli.dry-run." + uuid.uuid4().hex)
+    original_before = _event_counts(service)
+    with tempfile.TemporaryDirectory(prefix="hapa-language-cli-plan-") as temporary:
+        clone = _clone_service(service, temporary)
+        clone_before = _event_counts(clone)
+        method = getattr(clone, _MUTATION_METHODS[operation])
+        result = method(command, key)
+        clone_after = _event_counts(clone)
+    original_after = _event_counts(service)
+    if original_after != original_before:
+        raise CliError(
+            "dry_run_isolation_failed",
+            "dry-run could not prove that live history was unchanged",
+            500,
+        )
+    delta = {
+        partition: clone_after[partition] - clone_before[partition]
+        for partition in clone_before
+    }
+    return {
+        "ok": True,
+        "dry_run": True,
+        "status": "validated_not_applied",
+        "operation": operation,
+        "truth_state": "live_history_unchanged",
+        "plan": _redacted_plan(operation, result, event_delta=delta),
+    }
+
+
+def _mutation(service: Any, args: argparse.Namespace, operation: str, command: Mapping[str, Any]) -> Dict[str, Any]:
+    if args.dry_run:
+        return _dry_run_mutation(service, args, operation, command)
+    key = _idempotency_key(args)
+    return getattr(service, _MUTATION_METHODS[operation])(command, key)
+
+
+def _atomic_json(path: str, value: Mapping[str, Any]) -> Dict[str, Any]:
+    destination = Path(path).expanduser().absolute()
+    temporary = destination.with_name(".%s.tmp" % destination.name)
+    if destination.exists() or destination.is_symlink():
+        raise CliError("output_exists", "export output already exists", 409)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ) + "\n"
+        with temporary.open("x", encoding="utf-8") as handle:
+            handle.write(encoded)
+        temporary.replace(destination)
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise CliError("output_unavailable", "export output could not be written", 500) from exc
+    return {
+        "ok": True,
+        "status": "exported_projection_written",
+        "path": str(destination),
+        "byte_length": len(encoded.encode("utf-8")),
+        "truth_state": "candidate_not_accepted_for_teaching",
+    }
+
+
+def _sync_status(service: Any) -> Dict[str, Any]:
+    """Prefer a service-integrated adapter; otherwise report its exact fallback."""
+
+    return service.sync_status()
+
+
+def _unavailable(capability: str, action: str, reason: str) -> Dict[str, Any]:
+    return {
+        "ok": False,
+        "available": False,
+        "status": "unavailable",
+        "action": action,
+        "error": {
+            "code": "capability_unavailable",
+            "message": "%s is unavailable: %s" % (capability, reason),
+            "status": 503,
+        },
+    }
+
+
+def _doctor(service: Any) -> Dict[str, Any]:
+    checks: Dict[str, Any] = {}
+    readiness = service.readiness()
+    checks["application"] = {
+        "ok": readiness.get("ok") is True,
+        "status": readiness.get("status"),
+    }
+    event_check = service.verify_events()
+    checks["event_ledgers"] = {
+        "ok": event_check.get("ok") is True,
+        "status": event_check.get("status"),
+    }
+    sync = _sync_status(service)
+    checks["peer_sync"] = {
+        "ok": sync.get("available") is True,
+        "status": sync.get("status", "unavailable"),
+        "required_for_local_use": False,
+    }
+    backup = service.backup_status()
+    checks["backup"] = {
+        "ok": backup.get("available") is True,
+        "status": backup.get("status"),
+    }
+    local_required = checks["application"]["ok"] and checks["event_ledgers"]["ok"] and checks["backup"]["ok"]
+    return {
+        "ok": local_required,
+        "status": "ready" if local_required else "degraded",
+        "checks": checks,
+        "truth_state": "peer_sync_optional_for_local_operation",
+    }
+
+
+def _serve(args: argparse.Namespace, stdout: TextIO) -> Dict[str, Any]:
+    from .api import create_server
+
+    server = create_server(
+        args.host,
+        args.port,
+        state_root=args.state_root,
+        data_root=args.data_root,
+    )
+    result = {
+        "ok": True,
+        "status": "serving",
+        "host": server.bind_host,
+        "port": server.bind_port,
+        "url": "http://%s:%d/" % (server.bind_host, server.bind_port),
+        "bootstrap": server.create_bootstrap(),
+        "bootstrap_scope": "one_time_in_memory_browser_exchange",
+    }
+    _write(result, stdout, pretty=args.pretty)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    # The startup result has already been emitted before the blocking loop.
+    return {}
+
+
+def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[str, Any]:
+    command = args.command or "about"
+    if command == "about":
+        return {
+            "ok": True,
+            "node_id": NODE_ID,
+            "origin_namespace": ORIGIN_NAMESPACE,
+            "contract_version": CONTRACT_VERSION,
+            "version": __version__,
+            "status": "prototype",
+        }
+    if command == "health":
+        from .service import HapaLanguageService
+
+        return HapaLanguageService.health()
+    if command in {"serve", "bootstrap"}:
+        return _serve(args, stdout)
+
+    service = _service(args)
+    if command == "status":
+        return service.status()
+    if command == "readiness":
+        return service.readiness()
+    if command == "capabilities":
+        return service.capabilities()
+    if command == "routes":
+        return service.routes()
+    if command == "cards":
+        return service.cards()
+    if command == "card":
+        return service.card(args.identifier)
+    if command == "graph":
+        return service.graph(args.identifier)
+    if command == "sources":
+        return service.sources()
+    if command == "profile":
+        if args.profile_action is None:
+            return service.profile(args.learner_id)
+        supplied = _payload(args, stdin)
+        if args.profile_action == "onboard":
+            value = _merge_payload(
+                supplied,
+                learner_id=args.learner_id,
+                known_languages=args.known_languages,
+                goals=args.goals,
+                privacy_acknowledged=args.privacy_acknowledged,
+                voice_preference=args.voice_preference,
+                sync_preference=args.sync_preference,
+            )
+            return _mutation(service, args, "profile.onboard", value)
+        value = _merge_payload(
+            supplied,
+            learner_id=args.learner_id,
+            purpose=args.purpose,
+            allowed=args.allowed,
+        )
+        return _mutation(service, args, "profile.consent", value)
+    if command == "progress":
+        return service.progress(args.learner_id)
+    if command == "lesson":
+        supplied = _payload(args, stdin)
+        if args.lesson_action == "start":
+            value = _merge_payload(
+                supplied,
+                card_id=args.card_id,
+                learner_id=args.learner_id,
+                lesson_id=args.lesson_id,
+            )
+            return _mutation(service, args, "lesson.start", value)
+        if args.lesson_action == "step":
+            value = _merge_payload(
+                supplied,
+                lesson_id=args.lesson_id,
+                step=args.step,
+                expected_version=args.expected_version,
+            )
+            return _mutation(service, args, "lesson.step", value)
+        value = _merge_payload(
+            supplied,
+            lesson_id=args.lesson_id,
+            expected_version=args.expected_version,
+        )
+        return _mutation(service, args, "lesson.complete", value)
+    if command == "practice":
+        value = _merge_payload(
+            _payload(args, stdin),
+            card_id=args.card_id,
+            learner_id=args.learner_id,
+            lesson_id=args.lesson_id,
+            stage=args.stage,
+            mastery=_json_field(args.mastery, "--mastery"),
+        )
+        return _mutation(service, args, "practice.record", value)
+    if command == "reviews":
+        return service.reviews(args.learner_id)
+    if command == "contributions":
+        if args.contribution_action is None:
+            return service.contributions()
+        supplied = _payload(args, stdin)
+        if args.contribution_action == "propose":
+            value = _merge_payload(
+                supplied,
+                card_id=args.card_id,
+                author_id=args.author_id,
+                proposal=_json_field(args.proposal, "--proposal"),
+                contribution_id=args.contribution_id,
+            )
+            return _mutation(service, args, "contribution.propose", value)
+        value = _merge_payload(
+            supplied,
+            contribution_id=args.contribution_id,
+            reviewer_id=args.reviewer_id,
+            decision=args.decision,
+            note=args.note,
+            expected_version=args.expected_version,
+        )
+        return _mutation(service, args, "contribution.review", value)
+    if command == "events":
+        return service.verify_events()
+    if command == "export":
+        result = service.export_jsonld(args.cards)
+        if args.output is not None:
+            return _atomic_json(args.output, result["bundle"])
+        return result
+    if command == "import":
+        supplied = _payload(args, stdin)
+        bundle = supplied.get("bundle") if set(supplied).issuperset({"bundle"}) else supplied
+        return service.verify_jsonld_import({"bundle": bundle, "dry_run": True})
+    if command == "sync":
+        if args.sync_action == "status":
+            return _sync_status(service)
+        supplied = _payload(args, stdin)
+        if args.dry_run:
+            selections = supplied.get("selections", supplied.get("card_ids", []))
+            return {
+                "ok": True,
+                "dry_run": True,
+                "status": "validated_not_applied",
+                "action": "sync.%s" % args.sync_action,
+                "truth_state": "no_replication",
+                "plan": {
+                    "direction": args.sync_action,
+                    "selection_count": len(selections) if isinstance(selections, list) else 0,
+                    "adapter_required": True,
+                },
+                "adapter": _sync_status(service),
+            }
+        optional = getattr(service, "sync_%s" % args.sync_action, None)
+        if callable(optional):
+            return optional(supplied)
+        status = _sync_status(service)
+        return _unavailable(
+            "peer sync",
+            "sync.%s" % args.sync_action,
+            str(status.get("reason", "service adapter is not wired")),
+        )
+    if command == "backup":
+        if args.backup_action == "status":
+            return service.backup_status()
+        if args.backup_action == "create":
+            supplied_key = _validate_idempotency_key(
+                getattr(args, "idempotency_key", None), required=not args.dry_run
+            )
+            command_value: Dict[str, Any] = {
+                "dry_run": bool(args.dry_run),
+                "acknowledge_private_plaintext": bool(
+                    args.acknowledge_private_plaintext
+                ),
+            }
+            if args.destination is not None:
+                command_value["destination"] = args.destination
+            return service.backup_create(
+                command_value,
+                supplied_key or "cli.backup.dry-run",
+            )
+        if args.backup_action == "verify":
+            return service.backup_verify({"path": args.path})
+        return service.backup_restore({"path": args.path, "dry_run": True})
+    if command == "doctor":
+        return _doctor(service)
+    if command == "smoke":
+        from .smoke import run_smoke
+
+        return run_smoke(data_root=Path(args.data_root).expanduser() if args.data_root else project_root() / "data")
+    if command == "init":
+        readiness = service.readiness()
+        return {
+            "ok": readiness["ok"],
+            "status": "initialized" if readiness["ok"] else "degraded",
+            "readiness": readiness,
+            "event_history": service.verify_events(),
+        }
+    raise CliError("unsupported_command", "command is unsupported", 400)
+
+
+def _write(value: Mapping[str, Any], stream: TextIO, *, pretty: bool) -> None:
+    if not value:
+        return
+    stream.write(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=2 if pretty else None,
+            separators=None if pretty else (",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    stream.flush()
+
+
+def main(
+    argv: Optional[Sequence[str]] = None,
+    *,
+    stdin: Optional[TextIO] = None,
+    stdout: Optional[TextIO] = None,
+    stderr: Optional[TextIO] = None,
+) -> int:
+    """Run one CLI command and return a process-compatible exit status."""
+
+    incoming = stdin or sys.stdin
+    outgoing = stdout or sys.stdout
+    errors = stderr or sys.stderr
+    pretty = False
     try:
         args = _parser().parse_args(argv)
-        result = _about() if args.command == "about" else {"ok": False, "error": "unsupported"}
-        sys.stdout.write(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n")
-        return 0 if result.get("ok") else 1
-    except Exception as exc:  # pragma: no cover - final adapter boundary
-        sys.stderr.write(json.dumps({"ok": False, "error": {"code": "cli_error", "message": str(exc)}}) + "\n")
+        pretty = args.pretty
+        result = _dispatch(args, incoming, outgoing)
+        if result and result.get("ok") is not True:
+            _write(result, errors, pretty=pretty)
+            return 1
+        _write(result, outgoing, pretty=pretty)
+        return 0
+    except CliError as exc:
+        _write(exc.as_result(), errors, pretty=pretty)
+        return 2 if exc.code in {"invalid_arguments", "invalid_json", "input_unavailable"} else 1
+    except Exception as exc:  # final adapter boundary; never leak paths or a traceback
+        try:
+            from .backup import BackupError
+            from .service import ServiceError
+            from .storage import StorageError
+
+            if isinstance(exc, ServiceError):
+                result = {"ok": False, "error": exc.as_dict()}
+            elif isinstance(exc, StorageError):
+                result = {
+                    "ok": False,
+                    "error": {
+                        "code": "storage_error",
+                        "message": "local storage operation failed",
+                        "status": 503,
+                    },
+                }
+            elif isinstance(exc, BackupError):
+                result = {
+                    "ok": False,
+                    "error": {
+                        "code": "backup_error",
+                        "message": "backup operation failed",
+                        "status": 409,
+                    },
+                }
+            else:
+                result = {
+                    "ok": False,
+                    "error": {
+                        "code": "operation_failed",
+                        "message": "command could not be completed",
+                        "status": 500,
+                    },
+                }
+        except Exception:
+            result = {
+                "ok": False,
+                "error": {
+                    "code": "operation_failed",
+                    "message": "command could not be completed",
+                    "status": 500,
+                },
+            }
+        _write(result, errors, pretty=pretty)
         return 1

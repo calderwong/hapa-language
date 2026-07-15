@@ -1,0 +1,106 @@
+"""Canonical isolated Hapa Language smoke flow."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any, Callable, Dict, Mapping, Optional
+
+
+def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Exercise reads, mutations, replay, interchange, and custody in isolation.
+
+    Smoke never consumes or changes the operator's ordinary learner history.  A
+    temporary state root makes repeated invocations deterministic in behavior
+    while receipts remain fresh implementation evidence.
+    """
+
+    from .constants import project_root
+    from .service import HapaLanguageService
+
+    checks: Dict[str, Dict[str, Any]] = {}
+
+    def check(name: str, operation: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
+        try:
+            result = operation()
+            checks[name] = {
+                "ok": result.get("ok") is True,
+                "status": result.get("status", "passed" if result.get("ok") else "failed"),
+            }
+            return result
+        except Exception as exc:
+            checks[name] = {
+                "ok": False,
+                "status": "failed",
+                "error": exc.__class__.__name__,
+            }
+            return {"ok": False}
+
+    with tempfile.TemporaryDirectory(prefix="hapa-language-smoke-") as state:
+        service = HapaLanguageService(
+            data_root=data_root or project_root() / "data",
+            state_root=state,
+        )
+        check("health", service.health)
+        check("readiness", service.readiness)
+        cards = check("cards", service.cards)
+        if cards.get("count") != 10:
+            checks["cards"] = {"ok": False, "status": "unexpected_card_count"}
+        check("card_graph_evidence", lambda: service.card("C01"))
+        lesson = check(
+            "lesson_start",
+            lambda: service.lesson_start(
+                {"card_id": "C01", "learner_id": "learner:smoke"},
+                "smoke.lesson.start.v1",
+            ),
+        )
+        lesson_id = lesson.get("lesson", {}).get("lesson_id")
+        if lesson_id:
+            check(
+                "lesson_idempotency",
+                lambda: service.lesson_start(
+                    {"card_id": "C01", "learner_id": "learner:smoke"},
+                    "smoke.lesson.start.v1",
+                ),
+            )
+            check(
+                "lesson_step",
+                lambda: service.lesson_step(
+                    {"lesson_id": lesson_id}, "smoke.lesson.step.v1"
+                ),
+            )
+            check(
+                "lesson_complete",
+                lambda: service.lesson_complete(
+                    {"lesson_id": lesson_id}, "smoke.lesson.complete.v1"
+                ),
+            )
+        check(
+            "private_practice",
+            lambda: service.practice(
+                {
+                    "card_id": "C01",
+                    "learner_id": "learner:smoke",
+                    "mastery": {"meaning": "emerging", "form": "unobserved"},
+                },
+                "smoke.practice.v1",
+            ),
+        )
+        exported = check("jsonld_export", lambda: service.export_jsonld(["C01"]))
+        bundle = exported.get("bundle")
+        if bundle:
+            check(
+                "jsonld_import_dry_run",
+                lambda: service.verify_jsonld_import({"bundle": bundle, "dry_run": True}),
+            )
+        check("event_chains", service.verify_events)
+        check("progress", lambda: service.progress("learner:smoke"))
+
+    ok = bool(checks) and all(item["ok"] for item in checks.values())
+    return {
+        "ok": ok,
+        "status": "passed" if ok else "failed",
+        "schema_version": "hapa.language.smoke.v1",
+        "isolated_state": True,
+        "checks": checks,
+    }

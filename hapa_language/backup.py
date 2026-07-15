@@ -36,6 +36,19 @@ class BackupError(RuntimeError):
     """Raised when a backup cannot be created, verified, or restored safely."""
 
 
+def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    value: Dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise BackupError("backup manifest contains duplicate keys")
+        value[key] = item
+    return value
+
+
+def _reject_nonfinite(_value: str) -> None:
+    raise BackupError("backup manifest contains a non-finite number")
+
+
 def _sha256_file(path: Path) -> Tuple[str, int]:
     if path.is_symlink():
         raise BackupError("backup paths cannot be symbolic links")
@@ -66,6 +79,17 @@ def _private_directory(path: Path) -> None:
     if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
         raise BackupError("backup path must be a real directory")
     os.chmod(str(path), 0o700)
+
+
+def _owner_destination_parent(path: Path) -> None:
+    """Prepare an owner-selected parent without changing existing permissions."""
+
+    if path.exists() or path.is_symlink():
+        details = path.lstat()
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+            raise BackupError("backup destination parent must be a real directory")
+        return
+    _private_directory(path)
 
 
 def _atomic_write(path: Path, value: bytes) -> None:
@@ -171,8 +195,12 @@ def _database_audit(
             for expected_sequence, row in enumerate(feed_rows):
                 checked += 1
                 try:
-                    event = json.loads(row["envelope_json"])
-                except (TypeError, json.JSONDecodeError):
+                    event = json.loads(
+                        row["envelope_json"],
+                        object_pairs_hook=_reject_duplicate_keys,
+                        parse_constant=_reject_nonfinite,
+                    )
+                except (TypeError, json.JSONDecodeError, BackupError):
                     errors.append({"feed_id": feed_id, "error": "invalid_event_json"})
                     continue
                 event_ids.append(str(event.get("event_id")))
@@ -260,6 +288,46 @@ class BackupManager:
         self.verifier = verifier
         self.backup_root = self.state_root / "backups"
 
+    @staticmethod
+    def _validate_destination_path(destination_path: Path, database_root: Path) -> None:
+        if destination_path.exists() or destination_path.is_symlink():
+            raise BackupError("backup destination must not already exist")
+        if _inside(destination_path, database_root):
+            raise BackupError("backup destination cannot be inside the live database directory")
+        ancestor = destination_path.parent
+        while not ancestor.exists() and not ancestor.is_symlink():
+            parent = ancestor.parent
+            if parent == ancestor:
+                break
+            ancestor = parent
+        if ancestor.is_symlink():
+            raise BackupError("backup destination ancestor cannot be a symbolic link")
+        if not ancestor.is_dir():
+            raise BackupError("backup destination ancestor must be a directory")
+
+    def validate_destination(
+        self, destination: Optional[Union[str, Path]] = None
+    ) -> Dict[str, Any]:
+        """Validate structural create eligibility without changing the filesystem."""
+
+        if self.backup_root.exists() or self.backup_root.is_symlink():
+            details = self.backup_root.lstat()
+            if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+                raise BackupError("backup root must be a real directory")
+        if destination is None:
+            destination_path = self.backup_root / "backup-dry-run-reservation"
+        else:
+            selected = Path(destination).expanduser().absolute()
+            if selected.is_symlink():
+                raise BackupError("backup destination cannot be a symbolic link")
+            destination_path = selected.resolve(strict=False)
+        self._validate_destination_path(destination_path, self.storage.database_root)
+        return {
+            "ok": True,
+            "eligible": True,
+            "destination": None if destination is None else str(destination_path),
+        }
+
     def _snapshot(self, partition: str, destination: Path) -> None:
         source = self.storage.connect(partition)
         target = sqlite3.connect(str(destination))
@@ -280,18 +348,24 @@ class BackupManager:
                 pass
         os.chmod(str(destination), 0o600)
 
-    def create(self, destination: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+    def create(
+        self,
+        destination: Optional[Union[str, Path]] = None,
+        *,
+        operation_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self.validate_destination(destination)
         _private_directory(self.backup_root)
         backup_id = "urn:hapa:language:backup:" + str(uuid.uuid4())
         if destination is None:
             destination_path = self.backup_root / ("backup-" + backup_id.rsplit(":", 1)[-1])
         else:
-            destination_path = Path(destination).expanduser().absolute()
-        if destination_path.exists() or destination_path.is_symlink():
-            raise BackupError("backup destination must not already exist")
-        if _inside(destination_path, self.storage.database_root):
-            raise BackupError("backup destination cannot be inside the live database directory")
-        _private_directory(destination_path.parent)
+            selected = Path(destination).expanduser().absolute()
+            if selected.is_symlink():
+                raise BackupError("backup destination cannot be a symbolic link")
+            destination_path = selected.resolve(strict=False)
+        self._validate_destination_path(destination_path, self.storage.database_root)
+        _owner_destination_parent(destination_path.parent)
         staging: Optional[Path] = Path(
             tempfile.mkdtemp(prefix=".backup-stage-", dir=str(destination_path.parent))
         )
@@ -332,21 +406,29 @@ class BackupManager:
                     "artifact bytes",
                 ],
             }
+            if operation_id is not None:
+                if not isinstance(operation_id, str) or not operation_id:
+                    raise BackupError("backup operation identity is invalid")
+                manifest["operation_id"] = operation_id
             manifest_bytes = (canonical_json(manifest) + "\n").encode("utf-8")
             _atomic_write(staging / MANIFEST_NAME, manifest_bytes)
             manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
             _atomic_write(staging / MANIFEST_DIGEST_NAME, (manifest_digest + "\n").encode("ascii"))
             os.replace(str(staging), str(destination_path))
             staging = None
-            return {
+            result = {
                 "ok": True,
                 "backup_id": backup_id,
+                "created_at": manifest["created_at"],
                 "path": str(destination_path),
                 "manifest_digest": manifest_digest,
                 "contains_private_data": True,
                 "protection": "plaintext-owner-selected-copy",
                 "databases": databases,
             }
+            if operation_id is not None:
+                result["operation_id"] = operation_id
+            return result
         finally:
             if staging is not None and staging.exists():
                 shutil.rmtree(str(staging))
@@ -364,6 +446,32 @@ class BackupManager:
         errors: List[Dict[str, Any]] = []
         if bundle.is_symlink() or not bundle.is_dir():
             return {"ok": False, "path": str(bundle), "errors": [{"error": "unsafe_backup_directory"}]}
+        expected_members = {
+            DATABASE_FILENAMES["private"],
+            DATABASE_FILENAMES["public"],
+            MANIFEST_NAME,
+            MANIFEST_DIGEST_NAME,
+        }
+        try:
+            actual_members = {item.name for item in bundle.iterdir()}
+        except OSError:
+            return {
+                "ok": False,
+                "path": str(bundle),
+                "errors": [{"error": "backup_members_unreadable"}],
+            }
+        if actual_members != expected_members:
+            return {
+                "ok": False,
+                "path": str(bundle),
+                "errors": [
+                    {
+                        "error": "backup_members_inexact",
+                        "missing_count": len(expected_members.difference(actual_members)),
+                        "unexpected_count": len(actual_members.difference(expected_members)),
+                    }
+                ],
+            }
         manifest_path = bundle / MANIFEST_NAME
         digest_path = bundle / MANIFEST_DIGEST_NAME
         try:
@@ -374,12 +482,22 @@ class BackupManager:
             expected_manifest_digest = digest_bytes.decode("ascii").strip()
             if expected_manifest_digest != actual_manifest_digest:
                 errors.append({"error": "manifest_digest_mismatch"})
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(
+                manifest_path.read_text(encoding="utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite,
+            )
         except (OSError, UnicodeError, json.JSONDecodeError, BackupError) as exc:
             return {
                 "ok": False,
                 "path": str(bundle),
                 "errors": [{"error": "manifest_unreadable", "detail": str(exc)}],
+            }
+        if not isinstance(manifest, Mapping):
+            return {
+                "ok": False,
+                "path": str(bundle),
+                "errors": [{"error": "manifest_invalid"}],
             }
         if manifest.get("format") != BACKUP_FORMAT:
             errors.append({"error": "unsupported_backup_format"})
@@ -387,6 +505,8 @@ class BackupManager:
             errors.append({"error": "partition_scope_incomplete"})
         if manifest.get("protection") != "plaintext-owner-selected-copy":
             errors.append({"error": "backup_protection_claim_is_not_supported"})
+        if manifest.get("contains_private_data") is not True:
+            errors.append({"error": "backup_private_data_flag_invalid"})
         audits: Dict[str, Dict[str, Any]] = {}
         all_event_ids: Dict[str, set] = {}
         database_entries = manifest.get("databases")

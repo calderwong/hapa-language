@@ -117,7 +117,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(reviewed[1]["contribution"]["status"], "reviewed_candidate")
         self.assertFalse(reviewed[1]["contribution"]["accepted_for_teaching"])
 
-    def test_interchange_is_verify_only_and_integrations_report_unavailable(self):
+    def test_interchange_is_verify_only_and_capability_truth_is_explicit(self):
         exported = self.request("GET", "/v1/interchange/export")[1]
         verified = self.request(
             "POST",
@@ -127,12 +127,63 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(verified[0], 200)
         self.assertEqual(verified[1]["status"], "verified_not_imported")
         self.assertEqual(self.request("GET", "/v1/events/verify")[1]["status"], "verified")
-        for path in ("/v1/sync/status", "/v1/backup/status"):
-            value = self.request("GET", path)[1]
-            self.assertFalse(value["available"])
-            self.assertEqual(value["status"], "unavailable")
+        sync = self.request("GET", "/v1/sync/status")[1]
+        self.assertFalse(sync["available"])
+        self.assertEqual(sync["status"], "unavailable")
+        backup = self.request("GET", "/v1/backup/status")[1]
+        self.assertTrue(backup["available"])
+        self.assertEqual(backup["status"], "available")
+        self.assertEqual(backup["protection"], "plaintext-owner-selected-copy")
+
+    def test_backup_api_matches_service_receipts_and_safe_restore_boundary(self):
+        routes = self.request("GET", "/v1/routes")[1]["routes"]
+        route_pairs = {(item["method"], item["path"]) for item in routes}
+        self.assertIn(("POST", "/v1/backup/create"), route_pairs)
+        self.assertIn(("POST", "/v1/backup/verify"), route_pairs)
+        self.assertIn(("POST", "/v1/backup/restore"), route_pairs)
+
+        no_ack = self.request(
+            "POST",
+            "/v1/backup/create",
+            {"acknowledge_private_plaintext": False},
+            "backup-api-1",
+        )
+        self.assertEqual(no_ack[0], 400)
+        self.assertEqual(no_ack[1]["error"]["code"], "backup_acknowledgement_required")
+
+        command = {"acknowledge_private_plaintext": True}
+        created = self.request(
+            "POST", "/v1/backup/create", command, "backup-api-1"
+        )
+        replay = self.request(
+            "POST", "/v1/backup/create", command, "backup-api-1"
+        )
+        self.assertEqual(created[0], 200)
+        self.assertEqual(created[1]["path"], replay[1]["path"])
+        self.assertFalse(created[1]["receipt"]["idempotent"])
+        self.assertTrue(replay[1]["receipt"]["idempotent"])
+
+        verified = self.request(
+            "POST", "/v1/backup/verify", {"path": created[1]["path"]}
+        )
+        self.assertEqual(verified[0], 200)
+        self.assertTrue(verified[1]["ok"])
+        restore = self.request(
+            "POST",
+            "/v1/backup/restore",
+            {"path": created[1]["path"], "dry_run": True},
+        )
+        self.assertEqual(restore[0], 200)
+        self.assertEqual(restore[1]["status"], "verified_not_restored")
+        self.assertEqual(restore[1]["truth_state"], "live_databases_unchanged")
+        refused = self.request(
+            "POST",
+            "/v1/backup/restore",
+            {"path": created[1]["path"], "dry_run": False},
+        )
+        self.assertEqual(refused[0], 400)
+        self.assertEqual(refused[1]["error"]["code"], "dry_run_required")
 
 
 if __name__ == "__main__":
     unittest.main()
-

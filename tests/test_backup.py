@@ -2,7 +2,9 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import sqlite3
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -132,8 +134,14 @@ class BackupTests(unittest.TestCase):
                 (json.dumps(envelope), envelope["event_id"]),
             )
             connection.commit()
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             connection.close()
+        for suffix in ("-wal", "-shm"):
+            try:
+                Path(str(database) + suffix).unlink()
+            except FileNotFoundError:
+                pass
         manifest_path = bundle / "manifest.json"
         manifest = json.loads(manifest_path.read_text())
         raw = database.read_bytes()
@@ -158,6 +166,99 @@ class BackupTests(unittest.TestCase):
         self.assertIn("plaintext-owner-selected-copy", manifest_text)
         self.assertNotIn("do-not-copy", manifest_text)
         self.assertNotIn("encrypted", manifest_text)
+
+    def test_manifest_shape_and_private_data_truth_fail_closed(self):
+        malformed = self.manager.create()
+        malformed_path = Path(malformed["path"])
+        malformed_bytes = b"[]\n"
+        (malformed_path / "manifest.json").write_bytes(malformed_bytes)
+        (malformed_path / "manifest.sha256").write_text(
+            hashlib.sha256(malformed_bytes).hexdigest() + "\n"
+        )
+        result = self.manager.verify(malformed_path)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["errors"], [{"error": "manifest_invalid"}])
+
+        false_claim = self.manager.create()
+        false_path = Path(false_claim["path"])
+        manifest_path = false_path / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["contains_private_data"] = False
+        encoded = (
+            json.dumps(
+                manifest,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            )
+            + "\n"
+        ).encode("utf-8")
+        manifest_path.write_bytes(encoded)
+        (false_path / "manifest.sha256").write_text(
+            hashlib.sha256(encoded).hexdigest() + "\n"
+        )
+        result = self.manager.verify(false_path)
+        self.assertFalse(result["ok"])
+        self.assertTrue(
+            any(
+                error.get("error") == "backup_private_data_flag_invalid"
+                for error in result["errors"]
+            )
+        )
+
+        duplicate = self.manager.create()
+        duplicate_path = Path(duplicate["path"])
+        manifest_path = duplicate_path / "manifest.json"
+        encoded = manifest_path.read_text().replace(
+            '"created_at":',
+            '"created_at":"duplicate","created_at":',
+            1,
+        ).encode("utf-8")
+        manifest_path.write_bytes(encoded)
+        (duplicate_path / "manifest.sha256").write_text(
+            hashlib.sha256(encoded).hexdigest() + "\n"
+        )
+        result = self.manager.verify(duplicate_path)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["errors"][0]["error"], "manifest_unreadable")
+
+    def test_unexpected_bundle_members_are_rejected_without_echoing_names(self):
+        backup = self.manager.create()
+        bundle = Path(backup["path"])
+        (bundle / "unexpected-private.txt").write_text("private canary")
+        result = self.manager.verify(bundle)
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            result["errors"],
+            [
+                {
+                    "error": "backup_members_inexact",
+                    "missing_count": 0,
+                    "unexpected_count": 1,
+                }
+            ],
+        )
+        self.assertNotIn("unexpected-private", json.dumps(result))
+
+    def test_owner_selected_parent_permissions_are_not_changed(self):
+        parent = Path(self.temporary.name) / "owner-selected"
+        parent.mkdir(mode=0o755)
+        os.chmod(str(parent), 0o755)
+        before = stat.S_IMODE(parent.stat().st_mode)
+        created = self.manager.create(parent / "bundle")
+        self.assertTrue(Path(created["path"]).is_dir())
+        self.assertEqual(stat.S_IMODE(parent.stat().st_mode), before)
+
+        real = Path(self.temporary.name) / "real-destination"
+        nested = real / "nested"
+        nested.mkdir(parents=True)
+        alias = Path(self.temporary.name) / "destination-alias"
+        os.symlink(real, alias)
+        through_alias = self.manager.create(alias / "nested" / "bundle")
+        self.assertEqual(
+            Path(through_alias["path"]),
+            (nested / "bundle").resolve(),
+        )
 
 
 if __name__ == "__main__":
