@@ -1,0 +1,206 @@
+{
+  "card_code": "C04",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed open article; specific formal account remains an analysis",
+        "uncertainty": "Regional Romagnol use differs; Intonation and discourse history are not captured by text-only prompts",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/14a01e82-e7fb-5190-a54c-dbe47d10a5a3"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-theoretical-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3",
+        "lifecycle": "active",
+        "native_id": "faf2fe20-01a8-5f81-b0b8-26849fdee8e3",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Peer-reviewed analysis treats optative, short-answer, hypothetical, concessive, and imperative-related uses as a connected polysemy whose interpretation depends on syntax and pragmatics."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "D'Antuono's threshold-based analysis of Italian magari"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/34e2d7d1-8ce5-5930-952f-2a5a7fe458ce",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c04:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/14a01e82-e7fb-5190-a54c-dbe47d10a5a3"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "D'Antuono's threshold-based analysis of Italian magari"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Authoritative dictionary",
+        "uncertainty": "No frequency, intonation, or detailed regional scope",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-lexicographic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/8cee08bc-af04-55a4-a5db-0d1760810964",
+        "lifecycle": "active",
+        "native_id": "8cee08bc-af04-55a4-a5db-0d1760810964",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Institutional lexicography records strong wish, enthusiastic or attenuated assent, concessive, and possibility-like uses."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Treccani dictionary entry"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/34e2d7d1-8ce5-5930-952f-2a5a7fe458ce",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c04:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Treccani dictionary entry"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

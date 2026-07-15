@@ -1,0 +1,206 @@
+{
+  "card_code": "C01",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed analysis, but not uncontested canon",
+        "uncertainty": "Other analyses partition the system differently; Does not justify a fixed speaker/hearer/far chart for every context",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-inference"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73",
+        "lifecycle": "active",
+        "native_id": "c2c77ba7-b2d9-57b3-9d85-d69028945d73",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "One influential analysis treats ko- and a- as deictic at their core while treating so- differently in discourse reference."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Kinsui's analysis of modern Japanese demonstratives"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c01:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Kinsui's analysis of modern Japanese demonstratives"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional primary analysis with an explicitly limited so- scope",
+        "uncertainty": "Full three-way analysis remains incomplete; No claim about every regional or idiolectal use",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-inference"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f",
+        "lifecycle": "active",
+        "native_id": "b5de810e-3eea-5b95-8122-bc7f89fa776f",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Spontaneous-interaction analysis supports treating ko- as more flexible than a simple encoded ‘near’ meaning."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Deictic ko-/a- in the interaction data analyzed by Hirata"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c01:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Deictic ko-/a- in the interaction data analyzed by Hirata"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

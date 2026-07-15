@@ -8,6 +8,8 @@
 - [Open decisions](OPEN_DECISIONS.md)
 - [Architecture](ARCHITECTURE.md)
 - [Threat and assumption register](THREAT_AND_ASSUMPTION_REGISTER.md)
+- [Learner privacy and publication boundary](PRIVACY.md)
+- [Ten-Card content and rights audit](CONTENT_AUDIT.md)
 - [Architecture decision records](adr/)
 
 ## Implementation and operations

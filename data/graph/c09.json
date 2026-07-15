@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C09"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/59c9d6ee-8e54-5d7d-9dc6-c8979f3e8820",
+    "lifecycle": "active",
+    "native_id": "59c9d6ee-8e54-5d7d-9dc6-c8979f3e8820",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/9c72ef45-4798-58e1-8029-aa287317a300",
+        "lifecycle": "active",
+        "native_id": "9c72ef45-4798-58e1-8029-aa287317a300",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9"
+      ],
+      "to_id": "hapa://hapa.language/form/c5977bd4-96cb-5fa8-8da1-73f561d4521f"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/a7a912b8-a7b8-5e72-9cf3-ae309464f3ee",
+        "lifecycle": "active",
+        "native_id": "a7a912b8-a7b8-5e72-9cf3-ae309464f3ee",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9"
+      ],
+      "to_id": "hapa://hapa.language/form/3274364b-62a1-5087-b669-b4d5fc931e56"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/e2090ebb-8b9a-5652-9420-6a8676282f8c",
+        "lifecycle": "active",
+        "native_id": "e2090ebb-8b9a-5652-9420-6a8676282f8c",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9"
+      ],
+      "to_id": "hapa://hapa.language/script/ea4133d0-2a2f-56f6-8337-28ae798ec653"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.contrast.it-ja.casino-stress-script"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+        "lifecycle": "active",
+        "native_id": "a831c726-b084-5714-917a-539149f4d81f",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Casino, casinò, カジノ: stress, script, and false etymology"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "text": "Recognition of Italian casino versus casinò and Japanese カジノ, including meaning and register without asserting direct Italian-to-Japanese borrowing"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "orthographic-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.casino-unaccented"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/form/c5977bd4-96cb-5fa8-8da1-73f561d4521f",
+        "lifecycle": "active",
+        "native_id": "c5977bd4-96cb-5fa8-8da1-73f561d4521f",
+        "version": "1.0.0"
+      },
+      "kind": "form",
+      "labels": [
+        {
+          "language": "und",
+          "text": "casino-unaccented"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C09"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "orthographic-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.casino-accented"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/form/3274364b-62a1-5087-b669-b4d5fc931e56",
+        "lifecycle": "active",
+        "native_id": "3274364b-62a1-5087-b669-b4d5fc931e56",
+        "version": "1.0.0"
+      },
+      "kind": "form",
+      "labels": [
+        {
+          "language": "und",
+          "text": "casino-accented"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C09"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "katakana-form",
+        "hapa.language.draft-slug": "hapa.language.form.ja.kajino"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "script",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/script/ea4133d0-2a2f-56f6-8337-28ae798ec653",
+        "lifecycle": "active",
+        "native_id": "ea4133d0-2a2f-56f6-8337-28ae798ec653",
+        "version": "1.0.0"
+      },
+      "kind": "script",
+      "labels": [
+        {
+          "language": "und",
+          "text": "kajino"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C09"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9",
+        "lifecycle": "active",
+        "native_id": "1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Exact phonetics, regional pronunciation, borrowing history, contemporary frequency, and additional senses remain unresolved until audio and etymological evidence are added."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C09"
+      }
+    }
+  ]
+}

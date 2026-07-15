@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C07"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/aae9cc6c-d4cd-5d22-b9b2-1c48162660db",
+    "lifecycle": "active",
+    "native_id": "aae9cc6c-d4cd-5d22-b9b2-1c48162660db",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/28c80e9c-87f9-54b5-ba77-0936b6609d32",
+        "lifecycle": "active",
+        "native_id": "28c80e9c-87f9-54b5-ba77-0936b6609d32",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/9fda36cc-1b3f-5b64-b9db-5eefd181c14d"
+      ],
+      "to_id": "hapa://hapa.language/construction/d33fd9b9-7e90-52a1-b244-ef44ee16e861"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/f911fec0-5e36-5512-8bba-61414d27266c",
+        "lifecycle": "active",
+        "native_id": "f911fec0-5e36-5512-8bba-61414d27266c",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/9fda36cc-1b3f-5b64-b9db-5eefd181c14d"
+      ],
+      "to_id": "hapa://hapa.language/construction/611d6d70-c518-5630-bab1-2c0d45e49ab8"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/69ea2218-55ca-5fb6-8a17-1b6926882aad",
+        "lifecycle": "active",
+        "native_id": "69ea2218-55ca-5fb6-8a17-1b6926882aad",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/9fda36cc-1b3f-5b64-b9db-5eefd181c14d"
+      ],
+      "to_id": "hapa://hapa.language/construction/89479f85-4fb4-5d63-8bce-624cc067078e"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.pragmatic.ja.request-framing"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+        "lifecycle": "active",
+        "native_id": "58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "Japanese requests: frame the relationship and burden"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "text": "Recognition and initial selection among a bare V-te request, V-te kudasai, and V-te moraemasen ka in everyday request scenes"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "request-form",
+        "hapa.language.draft-slug": "hapa.language.form.ja.v-te-request"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/d33fd9b9-7e90-52a1-b244-ef44ee16e861",
+        "lifecycle": "active",
+        "native_id": "d33fd9b9-7e90-52a1-b244-ef44ee16e861",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "v-te-request"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C07"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "request-form",
+        "hapa.language.draft-slug": "hapa.language.form.ja.v-te-kudasai"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/611d6d70-c518-5630-bab1-2c0d45e49ab8",
+        "lifecycle": "active",
+        "native_id": "611d6d70-c518-5630-bab1-2c0d45e49ab8",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "v-te-kudasai"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C07"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "request-form",
+        "hapa.language.draft-slug": "hapa.language.form.ja.v-te-moraemasen-ka"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/89479f85-4fb4-5d63-8bce-624cc067078e",
+        "lifecycle": "active",
+        "native_id": "89479f85-4fb4-5d63-8bce-624cc067078e",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "v-te-moraemasen-ka"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C07"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/9fda36cc-1b3f-5b64-b9db-5eefd181c14d",
+        "lifecycle": "active",
+        "native_id": "9fda36cc-1b3f-5b64-b9db-5eefd181c14d",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Prosody, power, in-group/out-group relations, age, region, urgency, discourse history, and many other request forms remain outside this Card."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C07"
+      }
+    }
+  ]
+}

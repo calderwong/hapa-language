@@ -1,0 +1,171 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: spoken examples across pronoun/number combinations and registers",
+      "licensed_audio_video": "missing: no licensed Italian audio with natural prosody; no video required for degraded text path",
+      "native_community_review": "missing: multiple Italian reviewers and a teacher review of the role explanation",
+      "pedagogical_validation": "missing: no evidence the role-map explanation prevents transfer errors"
+    },
+    "media": "missing-audio",
+    "state": "partial"
+  },
+  "card_type": "construction",
+  "extensions": {
+    "hapa.language.candidate-code": "C05",
+    "hapa.language.draft-id": "hapa.language.card.c05.it.mi-manchi-perspective",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "No native review, licensed voice, or tested learner explanation"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677",
+      "hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42"
+    ],
+    "construal": [
+      "hapa://hapa.language/participant_role/ff65a3bd-734d-5cf8-9347-a471acf204a2",
+      "hapa://hapa.language/participant_role/d732b46e-8d8e-5f1c-9f36-3fba968a9463",
+      "hapa://hapa.language/construction/77ba72e5-68da-5de7-9050-b789eb1d28c6"
+    ],
+    "construction": [
+      "hapa://hapa.language/construction/77ba72e5-68da-5de7-9050-b789eb1d28c6"
+    ],
+    "contrast": [],
+    "evidence": [
+      "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22",
+      "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"
+    ],
+    "focal": [
+      "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf"
+    ],
+    "form": [],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4"
+    ],
+    "source": [
+      "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22",
+      "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/381fcfce-6e71-5d40-9a18-70e27a38ec93",
+    "lifecycle": "active",
+    "native_id": "381fcfce-6e71-5d40-9a18-70e27a38ec93",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner tracks who is absent and who experiences that absence, then controls agreement without an English-centered inversion trick.",
+  "labels": [
+    {
+      "language": "it",
+      "text": "Mi manchi and the perspective of absence"
+    }
+  ],
+  "languages": [
+    "it"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "An original two-person timeline marks one person as present, one as absent, and the experiencer's feeling without translation text.",
+    "effect": "The learner swaps the two people and watches subject agreement and dative clitic change while roles remain visible.",
+    "guardrails": [
+      "Keep emotional and non-emotional senses separate",
+      "Do not call the learner's language perspective normal and Italian inverted",
+      "Do not score emotional disclosure"
+    ],
+    "misconception": "The first-person clitic is the grammatical subject, or mancare always maps to one transitive ‘miss’ verb.",
+    "practice_protocol": "Swap the absence lens: The learner swaps the two people and watches subject agreement and dative clitic change while roles remain visible.",
+    "preserve_note": "Let learners compare their own language's experiencer constructions directly; do not define Italian as ‘backwards English’.",
+    "success_test": {
+      "criterion": "2 of 2 role maps and 2 of 2 forms; conceptual and form scores separate",
+      "observable": "Given two novel absence scenes, the learner assigns subject and experiencer roles and produces the corresponding singular forms without reversing who feels the absence."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.45,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.22,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c05:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22",
+          "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"
+        ],
+        "reversible": true,
+        "value": 0.45
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C05",
+    "description": "The absence/longing sense of mancare with a dative experiencer"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: contemporary elicited descriptions for the exact Hapa scenes",
+      "licensed_audio_video": "missing: no licensed speaker audio/video; original accessible vector scenes also need final art license",
+      "native_community_review": "missing: Korean reviewers and additional language communities",
+      "pedagogical_validation": "missing: no transfer or retention test"
+    },
+    "media": "original-visuals-not-yet-forged",
+    "state": "partial"
+  },
+  "card_type": "discovery",
+  "extensions": {
+    "hapa.language.candidate-code": "C02",
+    "hapa.language.draft-id": "hapa.language.card.c02.multilingual.containment-support",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "Two-language research is not a multilingual universal and no Korean community review is present"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96",
+      "hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0",
+      "hapa://hapa.language/claim/9bbf2c86-2fcf-5fce-8e76-bb06e2916a45"
+    ],
+    "construal": [
+      "hapa://hapa.language/example/2cd6380f-55a2-549d-aea6-be918efd433a",
+      "hapa://hapa.language/example/4b612937-5700-5504-b842-3a54a0c6d1cc",
+      "hapa://hapa.language/example/23c32f67-1ab2-57bb-88af-80428e13cbb6",
+      "hapa://hapa.language/example/b401fe1f-63e2-53fd-bfb4-0054a9f108db",
+      "hapa://hapa.language/lexeme/7ec02e6a-0c12-5b27-9f06-2350436fed1b"
+    ],
+    "construction": [],
+    "contrast": [
+      "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee"
+    ],
+    "evidence": [
+      "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b",
+      "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e",
+      "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"
+    ],
+    "focal": [
+      "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee"
+    ],
+    "form": [
+      "hapa://hapa.language/lexeme/7ec02e6a-0c12-5b27-9f06-2350436fed1b"
+    ],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+    ],
+    "source": [
+      "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b",
+      "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e",
+      "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/ba95bf03-995a-5c87-aa54-6df1cc9f5b2d",
+    "lifecycle": "active",
+    "native_id": "ba95bf03-995a-5c87-aa54-6df1cc9f5b2d",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner discovers that containment/support and tight/loose fit can cross-cut rather than align.",
+  "labels": [
+    {
+      "language": "und",
+      "text": "Containment, support, and tight fit discovery lab"
+    }
+  ],
+  "languages": [
+    "en",
+    "ko",
+    "und"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "Four original geometric scenes vary containment/support and tight/loose fit without words.",
+    "effect": "The learner first groups scenes in any known language, then overlays source-supported English and Korean candidate groupings.",
+    "guardrails": [
+      "No strong linguistic-relativity claim",
+      "No copied TRPS stimulus art",
+      "No claim that kkita covers every tight-fit event"
+    ],
+    "misconception": "Every language lexicalizes ‘in’ and ‘on’ as the same basic opposition.",
+    "practice_protocol": "Build two maps over one world: The learner first groups scenes in any known language, then overlays source-supported English and Korean candidate groupings.",
+    "preserve_note": "Keep the learner's own language grouping as evidence rather than marking it wrong because it differs from English or Korean.",
+    "success_test": {
+      "criterion": "4 of 4 scene features and one explicit non-equivalence statement",
+      "observable": "The learner correctly identifies both cross-cutting dimensions on four new abstract scenes and predicts one likely transfer error."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.55,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.24,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c02:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b",
+          "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e",
+          "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"
+        ],
+        "reversible": true,
+        "value": 0.55
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C02",
+    "description": "Selected static and placement scenes used to expose competing partitions, not exhaustive spatial semantics"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

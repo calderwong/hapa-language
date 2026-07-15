@@ -1,0 +1,180 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C09",
+  "card_mechanics": {
+    "affixes": [
+      "stress-visible",
+      "register-guard",
+      "etymology-residual",
+      "audio-degraded"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Reward meaning, register, and evidence-boundary control; pronunciation is unscored without licensed reference audio"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Institutional Italian lexicography",
+        "label": "high-for-recorded-distinction"
+      },
+      "evidence": [
+        {
+          "locator": "casino and casinò headword distinctions and register labels",
+          "source_id": "hapa.language.source.treccani.casino-casino",
+          "use": "independently worded summary"
+        }
+      ],
+      "id": "hapa.language.claim.c09.italian-stress-meaning-register",
+      "limitations": [
+        "Dictionary labels do not replace current regional and social review",
+        "Production without prosody can create social harm"
+      ],
+      "scope": "The cited Treccani entries and their register labels",
+      "statement": "Treccani distinguishes Italian casino and casinò by stress and meaning: the unaccented form includes colloquial or vulgar senses as well as a historical brothel sense, while final-stressed casinò denotes a gambling establishment.",
+      "status": "candidate-lexicographic-support"
+    },
+    {
+      "confidence": {
+        "basis": "Exact sequence and snapshot inspected",
+        "label": "high-for-snapshot-record"
+      },
+      "evidence": [
+        {
+          "locator": "sequence 1037190",
+          "source_id": "hapa.language.source.edrdg.jmdict.snapshot-2026-07-15",
+          "use": "database-derived summary subject to attribution and ShareAlike review"
+        }
+      ],
+      "id": "hapa.language.claim.c09.jmdict-kajino",
+      "limitations": [
+        "A database source-language field is not a complete historical borrowing pathway",
+        "It does not support a direct Italian-to-Japanese borrowing claim"
+      ],
+      "scope": "The inspected JMdict snapshot and record only",
+      "statement": "JMdict record 1037190 lists カジノ as a Japanese noun for a casino and marks a French source language in its loanword metadata.",
+      "status": "candidate-database-support"
+    },
+    {
+      "confidence": {
+        "basis": "The inspected Japanese lexical record instead marks French, while no borrowing-history source was found",
+        "label": "high"
+      },
+      "evidence": [
+        {
+          "locator": "sequence 1037190 loan-source metadata",
+          "source_id": "hapa.language.source.edrdg.jmdict.snapshot-2026-07-15",
+          "use": "negative evidence boundary"
+        }
+      ],
+      "id": "hapa.language.claim.c09.direct-loan-unsupported",
+      "limitations": [
+        "A future historical-etymological source could refine the pathway"
+      ],
+      "scope": "This prototype's evidence set",
+      "statement": "The tempting inference that Japanese カジノ was borrowed directly from Italian is not supported by the sources in this audit and must remain explicitly unclaimed.",
+      "status": "inference-rejected"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.contrast.it-ja.casino-stress-script",
+    "intended_outcome": "Learner uses stress marking, script, and context together, notices the Italian register hazard, and refuses an unsupported direct-loan story.",
+    "language": "it-ja",
+    "scope": "Recognition of Italian casino versus casinò and Japanese カジノ, including meaning and register without asserting direct Italian-to-Japanese borrowing"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: current Italian and Japanese usage distributions and historical borrowing evidence",
+    "license_review": "required: confirm JMdict CC BY-SA compatibility before shipping a derived lexical row",
+    "licensed_audio_video": "critical missing dependency for a Sound Card: no licensed Italian stress contrast or Japanese pronunciation audio",
+    "native_community_review": "missing: Italian and Japanese reviewers, including register and pronunciation review",
+    "pedagogical_validation": "missing: no test of whether text-first stress marking prevents register and etymology errors"
+  },
+  "id": "hapa.language.card.c09.it-ja.casino-stress-loan",
+  "lesson": {
+    "cue": "Three original venue and conversation scenes present written forms, an explicit stress marker for Italian, and a register-warning icon; no synthetic audio pretends to be native evidence.",
+    "guardrails": [
+      "Do not require production of the vulgar form",
+      "Always show the Italian register warning before reveal",
+      "Do not fabricate native audio",
+      "Keep database license obligations attached to derived rows"
+    ],
+    "id": "hapa.language.lesson.c09.route-the-sign",
+    "mechanic": {
+      "effect": "The learner routes each written form to a context, marks the hazardous Italian reading, and places the direct-loan explanation in the unsupported-evidence tray.",
+      "evidence_created": "Private meaning route, register warning, and evidence-boundary choice.",
+      "name": "Route the sign"
+    },
+    "misconception": "Similar spelling guarantees the same pronunciation, register, meaning, and a direct borrowing path.",
+    "preserve_note": "Preserve useful cross-script resemblance as a noticing cue while keeping resemblance separate from historical ancestry.",
+    "residual": "Exact phonetics, regional pronunciation, borrowing history, contemporary frequency, and additional senses remain unresolved until audio and etymological evidence are added.",
+    "success_test": {
+      "falsifiable": "Given three unseen written contexts, the learner distinguishes Italian casino from casinò, recognizes Japanese カジノ, and rejects a direct Italian-to-Japanese etymology as unproven.",
+      "threshold": "3 of 3 context routes, register warning, and evidence-boundary choice all correct"
+    }
+  },
+  "objects": [
+    {
+      "form": "casino",
+      "id": "hapa.language.form.it.casino-unaccented",
+      "kind": "orthographic-form",
+      "scope": "Italian unaccented form; meaning and register require context"
+    },
+    {
+      "form": "casinò",
+      "id": "hapa.language.form.it.casino-accented",
+      "kind": "orthographic-form",
+      "scope": "Italian gambling-establishment sense in the cited lexicography"
+    },
+    {
+      "form": "カジノ",
+      "id": "hapa.language.form.ja.kajino",
+      "kind": "katakana-form",
+      "scope": "JMdict record 1037190"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-plus-license-proof",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected",
+    "speech_recording": "disabled-in-degraded-path"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "etymology-claims-require-independent-source-and-can-coexist",
+    "export_state": "draft-blocked-until-schema-native-audio-etymology-and-license-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "critical-audio-gap-text-first-only"
+  },
+  "title": "Casino, casinò, カジノ: stress, script, and false etymology",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "lexicography-linked",
+      "audio-degraded"
+    ],
+    "reason": "No native pronunciation review, licensed audio, historical-etymology audit, register safety test, or learner validation"
+  },
+  "type": "SoundScript",
+  "version": "0.0.1-draft"
+}

@@ -1,0 +1,188 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C10",
+  "card_mechanics": {
+    "affixes": [
+      "scope-pin",
+      "unknown-valid",
+      "provenance-first",
+      "contribution-quarantined"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 4,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Reward evidence-scope judgment only; contributing personal or regional data earns no learner advantage"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Institutional dictionary entry without a sampled contemporary map",
+        "label": "high-for-label-low-for-distribution"
+      },
+      "evidence": [
+        {
+          "locator": "headword labels and temporal senses",
+          "source_id": "hapa.language.source.treccani.mo",
+          "use": "independently worded summary"
+        }
+      ],
+      "id": "hapa.language.claim.c10.mo-regional-label",
+      "limitations": [
+        "No specific present-day region, age group, or frequency may be asserted from this entry alone"
+      ],
+      "scope": "Lexicographic labeling only",
+      "statement": "Treccani records mo as an old or regional temporal adverb, but the inspected entry does not establish a current geographic frequency map.",
+      "status": "candidate-lexicographic-support"
+    },
+    {
+      "confidence": {
+        "basis": "Two institutional dictionary entries",
+        "label": "high-for-recorded-uses"
+      },
+      "evidence": [
+        {
+          "locator": "temporal adverb and extended uses",
+          "source_id": "hapa.language.source.treccani.ora",
+          "use": "independently worded summary"
+        },
+        {
+          "locator": "present/near-present and extended uses",
+          "source_id": "hapa.language.source.treccani.adesso",
+          "use": "independently worded summary"
+        }
+      ],
+      "id": "hapa.language.claim.c10.ora-adesso-overlap-not-identity",
+      "limitations": [
+        "Synonymy is partial",
+        "Frequency and regional preference remain unmeasured in this audit"
+      ],
+      "scope": "Recorded lexical senses, not population distribution",
+      "statement": "Treccani records present-time uses for both ora and adesso, along with extensions beyond a single English now; dictionary overlap does not demonstrate equal preference in every region or context.",
+      "status": "candidate-contrast-support"
+    },
+    {
+      "confidence": {
+        "basis": "Institutional atlas site and method",
+        "label": "high"
+      },
+      "evidence": [
+        {
+          "locator": "project and survey method",
+          "source_id": "hapa.language.source.ali.method",
+          "use": "citation as future evidence path only"
+        }
+      ],
+      "id": "hapa.language.claim.c10.ali-path-not-result",
+      "limitations": [
+        "Historical dialect surveys and contemporary regional Italian must not be conflated",
+        "No atlas media or data may be reused without license review"
+      ],
+      "scope": "Future research planning",
+      "statement": "The Atlante Linguistico Italiano is an authoritative evidence pathway for geographically grounded language data, but no specific ALI map result for this contrast was inspected here.",
+      "status": "evidence-path-only"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.contrast.it.mo-ora-adesso",
+    "intended_outcome": "Learner uses source scope and uncertainty instead of drawing a simplistic map of where Italians say each word.",
+    "language": "it",
+    "scope": "Evidence-aware recognition of Italian mo, ora, and adesso as partially overlapping forms whose regional, temporal, discourse, and register distributions are not interchangeable"
+  },
+  "gaps": {
+    "corpus_evidence": "critical missing dependency: dated, speaker-metadata-aware contemporary spoken evidence and an inspected atlas/corpus result",
+    "governance": "missing: moderation, withdrawal, provenance, dispute, and safe-aggregation policy for community observations",
+    "licensed_audio_video": "missing: no licensed, consented regional audio; synthetic audio cannot establish distribution",
+    "native_community_review": "critical missing dependency: a diverse Italian panel must review wording and contribution governance",
+    "pedagogical_validation": "missing: no test that the evidence-board mechanic reduces essentialism or teaches usable contrast"
+  },
+  "id": "hapa.language.card.c10.it.regional-now",
+  "lesson": {
+    "cue": "An evidence board shows source type, collection date, speaker metadata consent, and claim scope before it shows any geographic pin.",
+    "guardrails": [
+      "Never infer or publish precise home location",
+      "Do not majority-vote a language fact into truth",
+      "Keep historical dialect and current regional Italian as separate layers",
+      "Allow unknown and conflicting observations to coexist"
+    ],
+    "id": "hapa.language.lesson.c10.pin-the-evidence",
+    "mechanic": {
+      "effect": "The learner matches a claim to the evidence it can support, leaves unsupported regional conclusions unpinned, and can propose an explicitly consented local observation.",
+      "evidence_created": "Private source-scope choices; optional contribution remains quarantined until consent, moderation, and provenance checks.",
+      "name": "Pin the evidence, not the people"
+    },
+    "misconception": "Mo, ora, and adesso are interchangeable everywhere, or a dictionary label is enough to color an exact modern map.",
+    "preserve_note": "Treat every speaker's self-described usage as situated evidence with provenance, not as proof about an entire region or community.",
+    "residual": "Current geographic distribution, age, register, discourse position, code-switching, frequency, and historical change remain open research questions.",
+    "success_test": {
+      "falsifiable": "Given four claims, the learner accepts the documented lexical overlap, recognizes mo as regionally marked, and rejects an exact current regional map and a universal synonym rule as unsupported.",
+      "threshold": "4 of 4 evidence-scope decisions; contribution is neither required nor scored"
+    }
+  },
+  "objects": [
+    {
+      "id": "hapa.language.form.it.mo",
+      "kind": "temporal-adverb-form",
+      "scope": "lexicographically marked ancient or regional"
+    },
+    {
+      "id": "hapa.language.form.it.ora",
+      "kind": "temporal-and-discourse-form",
+      "scope": "present-time and additional documented uses"
+    },
+    {
+      "id": "hapa.language.form.it.adesso",
+      "kind": "temporal-and-discourse-form",
+      "scope": "present or near-present and additional documented uses"
+    },
+    {
+      "id": "hapa.language.evidence-path.it.ali",
+      "kind": "evidence-path",
+      "scope": "institutional atlas method, not an inspected current-use result"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-minimum-cohort-and-reidentification-review-required",
+    "card_manifest": "public-candidate",
+    "contributions": "optional-explicit-consent-pseudonymized-with-withdrawal",
+    "lesson_attempts": "local-private",
+    "precise_location": "never-collected-or-published",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "preserve-conflicting-scoped-observations-with-provenance",
+    "contribution_feed": "quarantined-no-federation-until-governance",
+    "export_state": "draft-blocked-until-schema-community-corpus-license-privacy-and-governance-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "missing-regional-audio"
+  },
+  "title": "Mo, ora, adesso: map evidence, not Italians",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "regional-claim-restricted",
+      "contribution-proposal"
+    ],
+    "reason": "No inspected contemporary distribution map, spoken corpus, community panel, licensed regional audio, or contribution-governance trial"
+  },
+  "type": "Discovery",
+  "version": "0.0.1-draft"
+}

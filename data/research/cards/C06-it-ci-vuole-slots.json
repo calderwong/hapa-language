@@ -1,0 +1,153 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C06",
+  "card_mechanics": {
+    "affixes": [
+      "slot-map",
+      "agreement-visible",
+      "source-linked"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Only form and controller evidence may be recorded; travel plans remain optional and synthetic"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Institutional grammar note",
+        "label": "high-for-source-analysis"
+      },
+      "evidence": [
+        {
+          "locator": "analysis of ci and singular/plural agreement",
+          "source_id": "hapa.language.source.treccani.volerci-2017",
+          "use": "independently worded summary"
+        }
+      ],
+      "id": "hapa.language.claim.c06.volerci-not-simple-impersonal",
+      "limitations": [
+        "This is a grammatical analysis, not a frequency study",
+        "Other tenses and senses are outside this Card"
+      ],
+      "scope": "Treccani's analysis of contemporary ci vuole and ci vogliono",
+      "statement": "Treccani's grammar analysis treats the ci of volerci as grammaticalized rather than straightforwardly locative and argues that the construction should not be reduced to a genuinely impersonal verb; plural agreement is evidence that a subject can be present.",
+      "status": "candidate-grammar-support"
+    },
+    {
+      "confidence": {
+        "basis": "Institutional teaching material cross-checked against the grammar note",
+        "label": "medium-high"
+      },
+      "evidence": [
+        {
+          "locator": "Unit 19 form presentation",
+          "source_id": "hapa.language.source.unistrasi.a2-unit19-volerci",
+          "use": "pattern paraphrase; new examples required"
+        }
+      ],
+      "id": "hapa.language.claim.c06.volerci-a2-pattern",
+      "limitations": [
+        "The pattern is pedagogically simplified",
+        "No source exercises or examples may be copied"
+      ],
+      "scope": "The source's introductory A2 presentation, not a complete grammar",
+      "statement": "An institutional A2 teaching unit organizes the present-tense pattern as ci vuole with a singular noun or infinitive and ci vogliono with a plural noun.",
+      "status": "candidate-pedagogical-support"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.construction.it.volerci-requirement",
+    "intended_outcome": "Learner identifies what is required and selects ci vuole or ci vogliono without treating ci vuole as an invariant impersonal chunk.",
+    "language": "it",
+    "scope": "Present-tense requirement uses of volerci with a singular noun, plural noun, or infinitive"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: contemporary spoken examples across number, complement type, tense, and register",
+    "licensed_audio_video": "missing: no licensed natural audio; text-first degraded path only",
+    "native_community_review": "missing: Italian native reviewers and an experienced L2 teacher",
+    "pedagogical_validation": "missing: no evidence that slot visualization improves agreement or avoids the impersonal misconception"
+  },
+  "id": "hapa.language.card.c06.it.ci-vuole-slots",
+  "lesson": {
+    "cue": "An original trip-planning scene shows required items and actions as empty slots.",
+    "guardrails": [
+      "Do not gloss ci as a literal location in this construction",
+      "Do not call the construction simply impersonal",
+      "Keep present-tense teaching scope explicit"
+    ],
+    "id": "hapa.language.lesson.c06.pack-the-plan",
+    "mechanic": {
+      "effect": "The learner moves one item, several items, or an action into a slot; number and complement type remain visible while the construction is formed.",
+      "evidence_created": "Private choice of form, identified controller, and confidence.",
+      "name": "Pack the requirement slots"
+    },
+    "misconception": "Ci vuole is an invariant impersonal idiom, so a plural requirement never changes the verb.",
+    "preserve_note": "Invite comparison with requirement constructions in the learner's languages, but preserve each language's own subject and agreement analysis.",
+    "residual": "This slot model does not cover all meanings of volerci, other tenses, pragmatic preferences, or the full history and function of ci.",
+    "success_test": {
+      "falsifiable": "Across four unseen planning scenes containing singular, plural, and infinitival requirements, the learner identifies the required content and chooses an agreeing present-tense form.",
+      "threshold": "4 of 4 controller identifications and at least 3 of 4 forms; the infinitive scene must be correct"
+    }
+  },
+  "objects": [
+    {
+      "id": "hapa.language.form.it.ci-vuole",
+      "kind": "construction-form",
+      "scope": "singular requirement or infinitival complement in the source teaching pattern"
+    },
+    {
+      "id": "hapa.language.form.it.ci-vogliono",
+      "kind": "construction-form",
+      "scope": "plural requirement in the source teaching pattern"
+    },
+    {
+      "encoding": "the content whose number can control agreement",
+      "id": "hapa.language.role.it.volerci-required-content",
+      "kind": "participant-role"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "personal_travel_disclosure": "never-required",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "grammar-analyses-coexist-as-scoped-claims",
+    "export_state": "draft-blocked-until-schema-native-and-corpus-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "missing-audio"
+  },
+  "title": "Ci vuole: requirements have slots",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "grammar-source-linked"
+    ],
+    "reason": "No native review, spoken-corpus check, licensed voice, or classroom validation"
+  },
+  "type": "Construction",
+  "version": "0.0.1-draft"
+}

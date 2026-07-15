@@ -1,0 +1,318 @@
+{
+  "card_code": "C02",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed direct comparison",
+        "uncertainty": "Not all English or Korean spatial terms; No inference about thought being determined by grammar",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-experimental-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96",
+        "lifecycle": "active",
+        "native_id": "f9a1f018-823f-565e-97a1-025076159c96",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "In the studied tasks, English descriptions prominently separate containment from support, while Korean tight-fit expressions can group some tight containment and tight support events together."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "en",
+          "ko",
+          "und"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "English/Korean speakers and dynamic spatial scenes reported by Yun and Choi"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c02:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "en",
+              "ko",
+              "und"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "English/Korean speakers and dynamic spatial scenes reported by Yun and Choi"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed experiment with bounded conditions",
+        "uncertainty": "Does not support strong linguistic determinism",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-experimental-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0",
+        "lifecycle": "active",
+        "native_id": "b563d533-f9f9-51b2-b40f-7defb241daa0",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Experimental evidence supports a graded interaction in which perceptual features and language-specific categories can both affect sorting, depending on the contrast."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "en",
+          "ko",
+          "und"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The tested nonverbal categorization tasks"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c02:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "en",
+              "ko",
+              "und"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The tested nonverbal categorization tasks"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Established research instrument; Hapa adaptation unvalidated",
+        "uncertainty": "Original MPI images are not licensed into this draft",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "method-proposal"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/9bbf2c86-2fcf-5fce-8e76-bb06e2916a45",
+        "lifecycle": "active",
+        "native_id": "9bbf2c86-2fcf-5fce-8e76-bb06e2916a45",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "A scene-based elicitation method can reveal a language's own partition without starting from translation prompts."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "en",
+          "ko",
+          "und"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Hapa-created abstract scenes inspired by, but not copied from, TRPS methodology"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c02:claim:3",
+          "evidence_ids": [
+            "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "en",
+              "ko",
+              "und"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Hapa-created abstract scenes inspired by, but not copied from, TRPS methodology"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

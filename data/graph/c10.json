@@ -1,0 +1,309 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C10"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/f129bb7f-9c7d-531a-8708-1df8d58f1527",
+    "lifecycle": "active",
+    "native_id": "f129bb7f-9c7d-531a-8708-1df8d58f1527",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/450d2698-23ef-5be0-b9e3-77e47f311b30",
+        "lifecycle": "active",
+        "native_id": "450d2698-23ef-5be0-b9e3-77e47f311b30",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/6d88f056-01a7-5580-9c47-4f8d88fccbfc"
+      ],
+      "to_id": "hapa://hapa.language/lexical_sense/4c7b9041-becc-5768-bddb-cef447389066"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/54e9507a-1c9f-59e8-9ae3-6132b4da52eb",
+        "lifecycle": "active",
+        "native_id": "54e9507a-1c9f-59e8-9ae3-6132b4da52eb",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/6d88f056-01a7-5580-9c47-4f8d88fccbfc"
+      ],
+      "to_id": "hapa://hapa.language/lexical_sense/2314ba52-56d9-515c-878e-ee0905607098"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/d8559a7a-e14b-5086-ae0b-07d5608f5890",
+        "lifecycle": "active",
+        "native_id": "d8559a7a-e14b-5086-ae0b-07d5608f5890",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/6d88f056-01a7-5580-9c47-4f8d88fccbfc"
+      ],
+      "to_id": "hapa://hapa.language/lexical_sense/be185126-c307-5b01-90f7-7b065f6a91cc"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/52e6d1b5-ee03-5c84-8370-1ea42ade5e9e",
+        "lifecycle": "active",
+        "native_id": "52e6d1b5-ee03-5c84-8370-1ea42ade5e9e",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/6d88f056-01a7-5580-9c47-4f8d88fccbfc"
+      ],
+      "to_id": "hapa://hapa.language/evidence/c69bb395-5dcf-582c-9e19-d3735d4be257"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.contrast.it.mo-ora-adesso"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "contrast_set",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+        "lifecycle": "active",
+        "native_id": "3d56dd32-bd3d-5867-813c-a626a6c64344",
+        "version": "1.0.0"
+      },
+      "kind": "contrast_set",
+      "labels": [
+        {
+          "language": "it",
+          "text": "Mo, ora, adesso: map evidence, not Italians"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "text": "Evidence-aware recognition of Italian mo, ora, and adesso as partially overlapping forms whose regional, temporal, discourse, and register distributions are not interchangeable"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "temporal-adverb-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.mo"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexical_sense",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexical_sense/4c7b9041-becc-5768-bddb-cef447389066",
+        "lifecycle": "active",
+        "native_id": "4c7b9041-becc-5768-bddb-cef447389066",
+        "version": "1.0.0"
+      },
+      "kind": "lexical_sense",
+      "labels": [
+        {
+          "language": "it",
+          "text": "mo"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C10"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "temporal-and-discourse-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.ora"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexical_sense",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexical_sense/2314ba52-56d9-515c-878e-ee0905607098",
+        "lifecycle": "active",
+        "native_id": "2314ba52-56d9-515c-878e-ee0905607098",
+        "version": "1.0.0"
+      },
+      "kind": "lexical_sense",
+      "labels": [
+        {
+          "language": "it",
+          "text": "ora"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C10"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "temporal-and-discourse-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.adesso"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexical_sense",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexical_sense/be185126-c307-5b01-90f7-7b065f6a91cc",
+        "lifecycle": "active",
+        "native_id": "be185126-c307-5b01-90f7-7b065f6a91cc",
+        "version": "1.0.0"
+      },
+      "kind": "lexical_sense",
+      "labels": [
+        {
+          "language": "it",
+          "text": "adesso"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C10"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "evidence-path",
+        "hapa.language.draft-slug": "hapa.language.evidence-path.it.ali"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "evidence",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/evidence/c69bb395-5dcf-582c-9e19-d3735d4be257",
+        "lifecycle": "active",
+        "native_id": "c69bb395-5dcf-582c-9e19-d3735d4be257",
+        "version": "1.0.0"
+      },
+      "kind": "evidence",
+      "labels": [
+        {
+          "language": "it",
+          "text": "ali"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C10"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/6d88f056-01a7-5580-9c47-4f8d88fccbfc",
+        "lifecycle": "active",
+        "native_id": "6d88f056-01a7-5580-9c47-4f8d88fccbfc",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Current geographic distribution, age, register, discourse position, code-switching, frequency, and historical change remain open research questions."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C10"
+      }
+    }
+  ]
+}

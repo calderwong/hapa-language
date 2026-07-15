@@ -1,0 +1,109 @@
+{
+  "cards": [
+    {
+      "candidate_code": "C01",
+      "card_id": "hapa://hapa.language/card_manifest/65481ae8-2aa6-5018-8a5b-6e748c49f12f",
+      "languages": [
+        "ja"
+      ],
+      "path": "cards/c01.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Attention, memory, and place in Japanese ko/so/a"
+    },
+    {
+      "candidate_code": "C02",
+      "card_id": "hapa://hapa.language/card_manifest/ba95bf03-995a-5c87-aa54-6df1cc9f5b2d",
+      "languages": [
+        "en",
+        "ko",
+        "und"
+      ],
+      "path": "cards/c02.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Containment, support, and tight fit discovery lab"
+    },
+    {
+      "candidate_code": "C03",
+      "card_id": "hapa://hapa.language/card_manifest/1c9d97f9-f924-55de-94ca-5f6fa9c60392",
+      "languages": [
+        "ja"
+      ],
+      "path": "cards/c03.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Rice as plant, grain, cooked food, and meal in Japanese"
+    },
+    {
+      "candidate_code": "C04",
+      "card_id": "hapa://hapa.language/card_manifest/febc6b47-debf-5df7-aeb7-d3685da516c3",
+      "languages": [
+        "it"
+      ],
+      "path": "cards/c04.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Magari across wish, possibility, concession, and response"
+    },
+    {
+      "candidate_code": "C05",
+      "card_id": "hapa://hapa.language/card_manifest/381fcfce-6e71-5d40-9a18-70e27a38ec93",
+      "languages": [
+        "it"
+      ],
+      "path": "cards/c05.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Mi manchi and the perspective of absence"
+    },
+    {
+      "candidate_code": "C06",
+      "card_id": "hapa://hapa.language/card_manifest/9b1c4ced-6d70-56ca-b144-ffd887314824",
+      "languages": [
+        "it"
+      ],
+      "path": "cards/c06.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Ci vuole: requirements have slots"
+    },
+    {
+      "candidate_code": "C07",
+      "card_id": "hapa://hapa.language/card_manifest/90f0736b-9f64-5431-b8c6-22fcca0790be",
+      "languages": [
+        "ja"
+      ],
+      "path": "cards/c07.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Japanese requests: frame the relationship and burden"
+    },
+    {
+      "candidate_code": "C08",
+      "card_id": "hapa://hapa.language/card_manifest/742bfb7a-b5e0-5717-8b5c-88143a6e626c",
+      "languages": [
+        "it"
+      ],
+      "path": "cards/c08.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Mano a borsa: recognize form, function, and uncertainty"
+    },
+    {
+      "candidate_code": "C09",
+      "card_id": "hapa://hapa.language/card_manifest/45fd8f27-297b-5549-9b92-74e2d8897a95",
+      "languages": [
+        "it",
+        "ja"
+      ],
+      "path": "cards/c09.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Casino, casinò, カジノ: stress, script, and false etymology"
+    },
+    {
+      "candidate_code": "C10",
+      "card_id": "hapa://hapa.language/card_manifest/7dae332e-d7df-5295-b2e1-a1259e18ed2c",
+      "languages": [
+        "it"
+      ],
+      "path": "cards/c10.json",
+      "status": "candidate_not_accepted_for_teaching",
+      "title": "Mo, ora, adesso: map evidence, not Italians"
+    }
+  ],
+  "schema_version": "hapa.language.content-index.v1",
+  "version": "1.0.0"
+}

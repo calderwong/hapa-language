@@ -1,0 +1,206 @@
+{
+  "card_code": "C05",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed syntactic analysis with mancare-specific discussion",
+        "uncertainty": "Mancare has other argument structures and senses; Class members are explicitly heterogeneous",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-syntactic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677",
+        "lifecycle": "active",
+        "native_id": "3eca738b-3922-5c69-9805-a4a6cfc58677",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "In the scoped emotional sense, mancare belongs to a small, heterogeneous dative-experiencer class: the person or thing whose absence is felt behaves as subject, while the experiencer is dative."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Contemporary Italian absence/longing construction"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c05:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Contemporary Italian absence/longing construction"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional lexicography",
+        "uncertainty": "Does not establish a single preferred teaching metaphor",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-lexicographic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42",
+        "lifecycle": "active",
+        "native_id": "dc3d9a30-9253-5b36-82f1-df914b08ed42",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Treccani explicitly records dative constructions for feeling a person's absence, alongside many other meanings of mancare."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Treccani mancare entry, person-absence use"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c05:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Treccani mancare entry, person-absence use"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

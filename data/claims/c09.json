@@ -1,0 +1,312 @@
+{
+  "card_code": "C09",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional Italian lexicography",
+        "uncertainty": "Dictionary labels do not replace current regional and social review; Production without prosody can create social harm",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-lexicographic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/9567e74e-b6bb-5cd7-9b95-983d26bb236b",
+        "lifecycle": "active",
+        "native_id": "9567e74e-b6bb-5cd7-9b95-983d26bb236b",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Treccani distinguishes Italian casino and casinò by stress and meaning: the unaccented form includes colloquial or vulgar senses as well as a historical brothel sense, while final-stressed casinò denotes a gambling establishment."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it",
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The cited Treccani entries and their register labels"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c09:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it",
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The cited Treccani entries and their register labels"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Exact sequence and snapshot inspected",
+        "uncertainty": "A database source-language field is not a complete historical borrowing pathway; It does not support a direct Italian-to-Japanese borrowing claim",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-database-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/0afcf11a-40f1-52a0-8c49-07eb308d14bb",
+        "lifecycle": "active",
+        "native_id": "0afcf11a-40f1-52a0-8c49-07eb308d14bb",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "JMdict record 1037190 lists カジノ as a Japanese noun for a casino and marks a French source language in its loanword metadata."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it",
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The inspected JMdict snapshot and record only"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c09:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it",
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The inspected JMdict snapshot and record only"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "The inspected Japanese lexical record instead marks French, while no borrowing-history source was found",
+        "uncertainty": "A future historical-etymological source could refine the pathway",
+        "value": 0.7
+      },
+      "evidence": [
+        "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "inference-rejected"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/05ea0686-3f40-59e1-9b95-9169938833a2",
+        "lifecycle": "active",
+        "native_id": "05ea0686-3f40-59e1-9b95-9169938833a2",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "The tempting inference that Japanese カジノ was borrowed directly from Italian is not supported by the sources in this audit and must remain explicitly unclaimed."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it",
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "This prototype's evidence set"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c09:claim:3",
+          "evidence_ids": [
+            "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it",
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "This prototype's evidence set"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

@@ -1,0 +1,308 @@
+{
+  "card_code": "C10",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional dictionary entry without a sampled contemporary map",
+        "uncertainty": "No specific present-day region, age group, or frequency may be asserted from this entry alone",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/1f3969be-7efe-52bc-8c69-537189e9b1f3"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-lexicographic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/e79a0c70-4658-5ecb-813d-0eb976621222",
+        "lifecycle": "active",
+        "native_id": "e79a0c70-4658-5ecb-813d-0eb976621222",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Treccani records mo as an old or regional temporal adverb, but the inspected entry does not establish a current geographic frequency map."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Lexicographic labeling only"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c10:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/1f3969be-7efe-52bc-8c69-537189e9b1f3"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Lexicographic labeling only"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Two institutional dictionary entries",
+        "uncertainty": "Synonymy is partial; Frequency and regional preference remain unmeasured in this audit",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/c07cbd2c-f423-58c5-bc86-bb4f3d6fc581",
+        "hapa://hapa.language/source/7f37400c-2306-5c18-b4e4-e189e3e16a60"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-contrast-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/1189609d-1144-5f82-b9e6-97bd5c399dc7",
+        "lifecycle": "active",
+        "native_id": "1189609d-1144-5f82-b9e6-97bd5c399dc7",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Treccani records present-time uses for both ora and adesso, along with extensions beyond a single English now; dictionary overlap does not demonstrate equal preference in every region or context."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Recorded lexical senses, not population distribution"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c10:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/c07cbd2c-f423-58c5-bc86-bb4f3d6fc581",
+            "hapa://hapa.language/source/7f37400c-2306-5c18-b4e4-e189e3e16a60"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Recorded lexical senses, not population distribution"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional atlas site and method",
+        "uncertainty": "Historical dialect surveys and contemporary regional Italian must not be conflated; No atlas media or data may be reused without license review",
+        "value": 0.7
+      },
+      "evidence": [
+        "hapa://hapa.language/source/b0fb42b4-a109-5e95-95c5-131ef7c32d51"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "evidence-path-only"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/32366529-2a02-50cb-8a48-a8d5f9dd8747",
+        "lifecycle": "active",
+        "native_id": "32366529-2a02-50cb-8a48-a8d5f9dd8747",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "The Atlante Linguistico Italiano is an authoritative evidence pathway for geographically grounded language data, but no specific ALI map result for this contrast was inspected here."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Future research planning"
+        }
+      },
+      "subject_id": "hapa://hapa.language/contrast_set/3d56dd32-bd3d-5867-813c-a626a6c64344",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c10:claim:3",
+          "evidence_ids": [
+            "hapa://hapa.language/source/b0fb42b4-a109-5e95-95c5-131ef7c32d51"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Future research planning"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

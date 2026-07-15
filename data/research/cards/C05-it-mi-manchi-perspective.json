@@ -1,0 +1,152 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C05",
+  "card_mechanics": {
+    "affixes": [
+      "role-map",
+      "perspective-preserved",
+      "cc-source-linked"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Only form/role evidence may be recorded; personal relationship content is never required"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Peer-reviewed syntactic analysis with mancare-specific discussion",
+        "label": "medium-high"
+      },
+      "evidence": [
+        {
+          "locator": "section 4.1 and class discussion",
+          "source_id": "hapa.language.source.cafoscari.vietri.2026-dative-experiencers",
+          "use": "adapted paraphrase under CC BY 4.0"
+        }
+      ],
+      "id": "hapa.language.claim.c05.mancare-dative-experiencer",
+      "limitations": [
+        "Mancare has other argument structures and senses",
+        "Class members are explicitly heterogeneous"
+      ],
+      "scope": "Contemporary Italian absence/longing construction",
+      "statement": "In the scoped emotional sense, mancare belongs to a small, heterogeneous dative-experiencer class: the person or thing whose absence is felt behaves as subject, while the experiencer is dative.",
+      "status": "candidate-syntactic-support"
+    },
+    {
+      "confidence": {
+        "basis": "Institutional lexicography",
+        "label": "high-for-recorded-use"
+      },
+      "evidence": [
+        {
+          "locator": "entry section on a person being absent to someone",
+          "source_id": "hapa.language.source.treccani.mancare",
+          "use": "independent summary"
+        }
+      ],
+      "id": "hapa.language.claim.c05.mancare-lexicographic-scope",
+      "limitations": [
+        "Does not establish a single preferred teaching metaphor"
+      ],
+      "scope": "Treccani mancare entry, person-absence use",
+      "statement": "Treccani explicitly records dative constructions for feeling a person's absence, alongside many other meanings of mancare.",
+      "status": "candidate-lexicographic-support"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.construction.it.mancare-dative-experiencer",
+    "intended_outcome": "Learner tracks who is absent and who experiences that absence, then controls agreement without an English-centered inversion trick.",
+    "language": "it",
+    "scope": "The absence/longing sense of mancare with a dative experiencer"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: spoken examples across pronoun/number combinations and registers",
+    "licensed_audio_video": "missing: no licensed Italian audio with natural prosody; no video required for degraded text path",
+    "native_community_review": "missing: multiple Italian reviewers and a teacher review of the role explanation",
+    "pedagogical_validation": "missing: no evidence the role-map explanation prevents transfer errors"
+  },
+  "id": "hapa.language.card.c05.it.mi-manchi-perspective",
+  "lesson": {
+    "cue": "An original two-person timeline marks one person as present, one as absent, and the experiencer's feeling without translation text.",
+    "guardrails": [
+      "Keep emotional and non-emotional senses separate",
+      "Do not call the learner's language perspective normal and Italian inverted",
+      "Do not score emotional disclosure"
+    ],
+    "id": "hapa.language.lesson.c05.swap-the-absence",
+    "mechanic": {
+      "effect": "The learner swaps the two people and watches subject agreement and dative clitic change while roles remain visible.",
+      "evidence_created": "Private role assignment, produced construction, and confidence.",
+      "name": "Swap the absence lens"
+    },
+    "misconception": "The first-person clitic is the grammatical subject, or mancare always maps to one transitive ‘miss’ verb.",
+    "preserve_note": "Let learners compare their own language's experiencer constructions directly; do not define Italian as ‘backwards English’.",
+    "residual": "A literal English paraphrase can aid memory but does not reproduce Italian information structure, emotional framing, or every sense of mancare.",
+    "success_test": {
+      "falsifiable": "Given two novel absence scenes, the learner assigns subject and experiencer roles and produces the corresponding singular forms without reversing who feels the absence.",
+      "threshold": "2 of 2 role maps and 2 of 2 forms; conceptual and form scores separate"
+    }
+  },
+  "objects": [
+    {
+      "encoding": "dative phrase or clitic",
+      "id": "hapa.language.role.it.mancare.experiencer",
+      "kind": "participant-role"
+    },
+    {
+      "encoding": "grammatical subject in the scoped construction",
+      "id": "hapa.language.role.it.mancare.object-of-emotion",
+      "kind": "participant-role"
+    },
+    {
+      "form": "mi manchi",
+      "id": "hapa.language.form.it.mi-manchi",
+      "kind": "construction-instance"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "personal_relationship_disclosure": "never-required",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "sense-specific-claims-coexist",
+    "export_state": "draft-blocked-until-schema-and-native-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "missing-audio"
+  },
+  "title": "Mi manchi and the perspective of absence",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "syntax-source-linked"
+    ],
+    "reason": "No native review, licensed voice, or tested learner explanation"
+  },
+  "type": "Construction",
+  "version": "0.0.1-draft"
+}

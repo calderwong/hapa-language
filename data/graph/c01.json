@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C01"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/c67bcaa0-feb4-524a-a9fe-33c0a18ce9a5",
+    "lifecycle": "active",
+    "native_id": "c67bcaa0-feb4-524a-a9fe-33c0a18ce9a5",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/1b2a6cf5-08c9-5004-81cb-45c1c292bf59",
+        "lifecycle": "active",
+        "native_id": "1b2a6cf5-08c9-5004-81cb-45c1c292bf59",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/0fd51baa-9368-5034-8d72-fd1cb1206665"
+      ],
+      "to_id": "hapa://hapa.language/form/2c3eb038-6c3b-5dd7-ad8c-037a5a702c7a"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/1c67c9f5-de5e-5c15-ac4f-6cb47339c8ff",
+        "lifecycle": "active",
+        "native_id": "1c67c9f5-de5e-5c15-ac4f-6cb47339c8ff",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/0fd51baa-9368-5034-8d72-fd1cb1206665"
+      ],
+      "to_id": "hapa://hapa.language/form/1efa2da1-520d-5745-be4f-cc61dd55a854"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/7b72873c-e736-5fea-9736-5b9be8e6cb43",
+        "lifecycle": "active",
+        "native_id": "7b72873c-e736-5fea-9736-5b9be8e6cb43",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/0fd51baa-9368-5034-8d72-fd1cb1206665"
+      ],
+      "to_id": "hapa://hapa.language/form/bbae21a7-d1fc-5f52-b4b1-7641f4c3b984"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.contrast.ja.demonstrative.ko-so-a"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "contrast_set",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+        "lifecycle": "active",
+        "native_id": "2553cb15-6397-5d2e-8c5a-ba37696d16b2",
+        "version": "1.0.0"
+      },
+      "kind": "contrast_set",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "Attention, memory, and place in Japanese ko/so/a"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "text": "Contemporary Japanese; spatial/deictic and discourse uses kept distinct"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "demonstrative-series",
+        "hapa.language.draft-slug": "hapa.language.form.ja.ko-series"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/form/2c3eb038-6c3b-5dd7-ad8c-037a5a702c7a",
+        "lifecycle": "active",
+        "native_id": "2c3eb038-6c3b-5dd7-ad8c-037a5a702c7a",
+        "version": "1.0.0"
+      },
+      "kind": "form",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "ko-series"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C01"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "demonstrative-series",
+        "hapa.language.draft-slug": "hapa.language.form.ja.so-series"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/form/1efa2da1-520d-5745-be4f-cc61dd55a854",
+        "lifecycle": "active",
+        "native_id": "1efa2da1-520d-5745-be4f-cc61dd55a854",
+        "version": "1.0.0"
+      },
+      "kind": "form",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "so-series"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C01"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "demonstrative-series",
+        "hapa.language.draft-slug": "hapa.language.form.ja.a-series"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/form/bbae21a7-d1fc-5f52-b4b1-7641f4c3b984",
+        "lifecycle": "active",
+        "native_id": "bbae21a7-d1fc-5f52-b4b1-7641f4c3b984",
+        "version": "1.0.0"
+      },
+      "kind": "form",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "a-series"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C01"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/0fd51baa-9368-5034-8d72-fd1cb1206665",
+        "lifecycle": "active",
+        "native_id": "0fd51baa-9368-5034-8d72-fd1cb1206665",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "No compact mapping fully captures spatial, anaphoric, affective, memory, and interactional uses together."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C01"
+      }
+    }
+  ]
+}

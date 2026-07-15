@@ -1,0 +1,174 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: a licensed, diverse natural-conversation sample with coded multimodal context",
+      "licensed_audio_video": "critical missing dependency: no reusable natural gesture video or synchronized speech; source media may not be copied",
+      "native_community_review": "missing: Italian reviewers across regions and ages, Bangla community review for cross-cultural wording, and gesture-research review",
+      "pedagogical_validation": "missing: no evidence that abstract traces support transfer to natural recognition or prevent stereotyping"
+    },
+    "media": "critical-video-gap-production-locked",
+    "state": "partial"
+  },
+  "card_type": "gesture",
+  "extensions": {
+    "hapa.language.candidate-code": "C08",
+    "hapa.language.draft-id": "hapa.language.card.c08.it.mano-a-borsa",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "No licensed gesture video, Italian community review, cross-regional sample, accessibility review, or learner safety test"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/2c3e67e4-84a5-511e-b059-db6c51c85ac2",
+      "hapa://hapa.language/claim/695cf725-4627-5313-bfd4-262a2f45f9b2",
+      "hapa://hapa.language/claim/83c7b869-b333-508f-b45b-842568bb85d4"
+    ],
+    "construal": [
+      "hapa://hapa.language/embodied_form/95f58f1c-91e8-512d-a63e-c96ec434cc86",
+      "hapa://hapa.language/representation/1e3d8129-05f1-5323-a82f-a0d11bb07659",
+      "hapa://hapa.language/semantic_residual/51e32f9a-8b99-54a3-af2a-f4dbd3924df8"
+    ],
+    "construction": [],
+    "contrast": [],
+    "evidence": [
+      "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d",
+      "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665",
+      "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6"
+    ],
+    "focal": [
+      "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9"
+    ],
+    "form": [],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/03a97039-3961-58fd-a2fb-b641bf312506"
+    ],
+    "source": [
+      "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d",
+      "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665",
+      "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/742bfb7a-b5e0-5717-8b5c-88143a6e626c",
+    "lifecycle": "active",
+    "native_id": "742bfb7a-b5e0-5717-8b5c-88143a6e626c",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner distinguishes observed form from inferred interactional function and can answer unknown when evidence is insufficient.",
+  "labels": [
+    {
+      "language": "it",
+      "text": "Mano a borsa: recognize form, function, and uncertainty"
+    }
+  ],
+  "languages": [
+    "it"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "Original abstract motion traces separate handshape, orientation, repetition, accompanying speech-act type, and gaze; they are not copied from source figures.",
+    "effect": "The learner tags visible features, selects one context-supported function or unknown, and sees competing interpretations remain attached as residuals.",
+    "guardrails": [
+      "Production practice remains locked until licensed video and community review exist",
+      "Never require webcam or body capture",
+      "Unknown is a successful response when context is inadequate",
+      "Do not score nationality performance"
+    ],
+    "misconception": "The clustered-fingertip shape is a universal emoji-like sign with one translation, used in the same way by all Italians.",
+    "practice_protocol": "Observe before imitation: The learner tags visible features, selects one context-supported function or unknown, and sees competing interpretations remain attached as residuals.",
+    "preserve_note": "Invite learners to describe comparable gestures from their communities as locally scoped observations, never as national essences.",
+    "success_test": {
+      "criterion": "All 3 form/function separations and the unknown episode correct; physical production is not tested",
+      "observable": "Given three novel abstract gesture episodes, the learner separates form from function, selects unknown for an underspecified episode, and avoids assigning one English gloss to all three."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.55,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.24,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c08:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d",
+          "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665",
+          "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6"
+        ],
+        "reversible": true,
+        "value": 0.55
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C08",
+    "description": "Recognition of a clustered-fingertip handshape as a family of context-dependent co-speech gesture events, not a universal emblem"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

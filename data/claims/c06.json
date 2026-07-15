@@ -1,0 +1,206 @@
+{
+  "card_code": "C06",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional grammar note",
+        "uncertainty": "This is a grammatical analysis, not a frequency study; Other tenses and senses are outside this Card",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-grammar-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1",
+        "lifecycle": "active",
+        "native_id": "0ab9fe88-9159-5d89-9d7a-5192e3eccac1",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Treccani's grammar analysis treats the ci of volerci as grammaticalized rather than straightforwardly locative and argues that the construction should not be reduced to a genuinely impersonal verb; plural agreement is evidence that a subject can be present."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Treccani's analysis of contemporary ci vuole and ci vogliono"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c06:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Treccani's analysis of contemporary ci vuole and ci vogliono"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Institutional teaching material cross-checked against the grammar note",
+        "uncertainty": "The pattern is pedagogically simplified; No source exercises or examples may be copied",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-pedagogical-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb",
+        "lifecycle": "active",
+        "native_id": "5f694298-4110-5884-8d0f-e8bf45f6bfcb",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "An institutional A2 teaching unit organizes the present-tense pattern as ci vuole with a singular noun or infinitive and ci vogliono with a plural noun."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The source's introductory A2 presentation, not a complete grammar"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c06:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The source's introductory A2 presentation, not a complete grammar"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

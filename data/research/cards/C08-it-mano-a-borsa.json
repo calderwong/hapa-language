@@ -1,0 +1,177 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C08",
+  "card_mechanics": {
+    "affixes": [
+      "observation-only",
+      "function-residual",
+      "production-locked",
+      "no-camera"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 3,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Reward careful observation and uncertainty; imitation and identity performance earn no points"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Peer-reviewed analysis of natural recorded conversation",
+        "label": "high-for-sampled-events"
+      },
+      "evidence": [
+        {
+          "locator": "mano a borsa analysis and comparison with similar form",
+          "source_id": "hapa.language.source.kendon.1995-mano-a-borsa",
+          "use": "paraphrased finding; no figures or recordings copied"
+        }
+      ],
+      "id": "hapa.language.claim.c08.kendon-form-function-distinction",
+      "limitations": [
+        "The sample is geographically and interactionally scoped",
+        "The article does not establish behavior of every Italian speaker"
+      ],
+      "scope": "The study's Southern Italian conversational sample",
+      "statement": "Kendon's analysis of natural conversations recorded near Salerno treats a conventional mano a borsa as an illocutionary or discourse-structuring resource and distinguishes it from similar spontaneous finger-bunch movements.",
+      "status": "candidate-primary-observation"
+    },
+    {
+      "confidence": {
+        "basis": "Peer-reviewed experiment under CC BY 4.0",
+        "label": "medium-high"
+      },
+      "evidence": [
+        {
+          "locator": "experimental results and canonical-question discussion",
+          "source_id": "hapa.language.source.sub.ippolito-foppolo-panzeri.2022-mat",
+          "use": "adapted paraphrase under CC BY 4.0"
+        }
+      ],
+      "id": "hapa.language.claim.c08.mat-question-compatibility",
+      "limitations": [
+        "Mano a Tulipano terminology must not be silently collapsed with every mano a borsa event"
+      ],
+      "scope": "The study's tested Italian question contexts and participants",
+      "statement": "An experimental study of co-speech Mano a Tulipano finds that question type and context affect its acceptability, supporting a contextual account rather than a one-gesture/one-translation rule.",
+      "status": "candidate-experimental-support"
+    },
+    {
+      "confidence": {
+        "basis": "Peer-reviewed community-grounded pedagogical research",
+        "label": "medium"
+      },
+      "evidence": [
+        {
+          "locator": "gesture-related cross-cultural discussion",
+          "source_id": "hapa.language.source.cafoscari.ferro.2026-bangla-italian-gesture",
+          "use": "adapted paraphrase under CC BY 4.0"
+        }
+      ],
+      "id": "hapa.language.claim.c08.cross-cultural-form-risk",
+      "limitations": [
+        "Do not stereotype Italian or Bangladeshi people",
+        "Form similarity alone does not prove semantic identity"
+      ],
+      "scope": "Communities and examples studied in the source only",
+      "statement": "A similar hand configuration can participate in different meaning systems across communities; a recent Italian-Bangla pedagogical study provides one scoped contrast and warns against assuming a universal interpretation.",
+      "status": "candidate-cross-cultural-support"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.gesture.it.mano-a-borsa",
+    "intended_outcome": "Learner distinguishes observed form from inferred interactional function and can answer unknown when evidence is insufficient.",
+    "language": "it",
+    "scope": "Recognition of a clustered-fingertip handshape as a family of context-dependent co-speech gesture events, not a universal emblem"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: a licensed, diverse natural-conversation sample with coded multimodal context",
+    "licensed_audio_video": "critical missing dependency: no reusable natural gesture video or synchronized speech; source media may not be copied",
+    "native_community_review": "missing: Italian reviewers across regions and ages, Bangla community review for cross-cultural wording, and gesture-research review",
+    "pedagogical_validation": "missing: no evidence that abstract traces support transfer to natural recognition or prevent stereotyping"
+  },
+  "id": "hapa.language.card.c08.it.mano-a-borsa",
+  "lesson": {
+    "cue": "Original abstract motion traces separate handshape, orientation, repetition, accompanying speech-act type, and gaze; they are not copied from source figures.",
+    "guardrails": [
+      "Production practice remains locked until licensed video and community review exist",
+      "Never require webcam or body capture",
+      "Unknown is a successful response when context is inadequate",
+      "Do not score nationality performance"
+    ],
+    "id": "hapa.language.lesson.c08.observe-before-imitation",
+    "mechanic": {
+      "effect": "The learner tags visible features, selects one context-supported function or unknown, and sees competing interpretations remain attached as residuals.",
+      "evidence_created": "Private feature tags, function judgment, unknown choice, and confidence; no camera capture.",
+      "name": "Observe before imitation"
+    },
+    "misconception": "The clustered-fingertip shape is a universal emoji-like sign with one translation, used in the same way by all Italians.",
+    "preserve_note": "Invite learners to describe comparable gestures from their communities as locally scoped observations, never as national essences.",
+    "residual": "Motion amplitude, palm orientation, handedness, gaze, facial action, prosody, speech, region, age, and relationship can change interpretation and remain unresolved here.",
+    "success_test": {
+      "falsifiable": "Given three novel abstract gesture episodes, the learner separates form from function, selects unknown for an underspecified episode, and avoids assigning one English gloss to all three.",
+      "threshold": "All 3 form/function separations and the unknown episode correct; physical production is not tested"
+    }
+  },
+  "objects": [
+    {
+      "encoding": "clustered fingertips with motion, orientation, gaze, and speech left as separate features",
+      "id": "hapa.language.form.gesture.it.mano-a-borsa",
+      "kind": "gesture-form-family"
+    },
+    {
+      "id": "hapa.language.function.gesture.it.illocutionary-marking",
+      "kind": "candidate-function",
+      "scope": "source-specific conversational uses"
+    },
+    {
+      "id": "hapa.language.residual.gesture.it.similar-finger-bunch",
+      "kind": "residual",
+      "scope": "visually similar spontaneous movements that may serve different functions"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "camera": "disabled-and-not-requested",
+    "card_manifest": "public-candidate",
+    "community_identity_disclosure": "never-required",
+    "contributions": "explicit-consent-plus-rights-review",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "form-and-function-claims-remain-separate-and-scoped",
+    "export_state": "draft-blocked-until-schema-community-media-accessibility-and-safety-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "critical-video-gap-production-locked"
+  },
+  "title": "Mano a borsa: recognize form, function, and uncertainty",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "gesture-source-linked",
+      "production-locked"
+    ],
+    "reason": "No licensed gesture video, Italian community review, cross-regional sample, accessibility review, or learner safety test"
+  },
+  "type": "Gesture",
+  "version": "0.0.1-draft"
+}

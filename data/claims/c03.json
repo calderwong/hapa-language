@@ -1,0 +1,206 @@
+{
+  "card_code": "C03",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Exact current records inspected; contextual distribution not established",
+        "uncertainty": "Not an exhaustive rice vocabulary; JMdict English glosses are not a universal semantic metalanguage",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-lexicographic-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a",
+        "lifecycle": "active",
+        "native_id": "b2bdd17c-dae4-5340-a77f-069877b5db6a",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "The inspected JMdict snapshot distinguishes a rice plant expression, a husked-grain expression, and a cooked-rice expression; the cooked-rice expression also has a meal sense."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "JMdict English-component entries 1167820, 1508750, and 1270590"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c03:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "JMdict English-component entries 1167820, 1508750, and 1270590"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Authoritative institution, not a corpus study",
+        "uncertainty": "No regional, register, or collocational frequency data",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-institutional-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510",
+        "lifecycle": "active",
+        "native_id": "26fbb526-7da7-5d01-aa0c-e708b11d4510",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "A Japan Foundation overview independently presents the plant/grain/cooked-food distinction and the extension from cooked rice to meal."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "General cultural-education overview"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c03:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "General cultural-education overview"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

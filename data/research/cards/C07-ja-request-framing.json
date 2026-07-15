@@ -1,0 +1,153 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C07",
+  "card_mechanics": {
+    "affixes": [
+      "context-compass",
+      "uncertainty-allowed",
+      "rights-boundary"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Reward context noticing, not conformity to one alleged native norm"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Japan Foundation teaching unit",
+        "label": "high-for-source-presentation"
+      },
+      "evidence": [
+        {
+          "locator": "request-form explanation in Lesson 9",
+          "source_id": "hapa.language.source.jpf.irodori-elementary1-lesson9",
+          "use": "independently paraphrased; no examples, art, or audio copied"
+        }
+      ],
+      "id": "hapa.language.claim.c07.irodori-relative-politeness",
+      "limitations": [
+        "Relative politeness is context-sensitive",
+        "The source does not justify a universal scalar ordering for all speech acts"
+      ],
+      "scope": "The lesson's request context only; not a complete social ranking",
+      "statement": "In the interactional context taught in Irodori Elementary 1 Lesson 9, V-te moraemasen ka is presented as more polite than V-te kudasai.",
+      "status": "candidate-scoped-pedagogical-support"
+    },
+    {
+      "confidence": {
+        "basis": "Rights-holder usage policy",
+        "label": "high"
+      },
+      "evidence": [
+        {
+          "locator": "copyright and usage guidance",
+          "source_id": "hapa.language.source.jpf.irodori-terms",
+          "use": "link as boundary only"
+        }
+      ],
+      "id": "hapa.language.claim.c07.irodori-rights-boundary",
+      "limitations": [
+        "A formal license request could change the available media path"
+      ],
+      "scope": "Reuse in Hapa Language",
+      "statement": "Irodori's availability does not provide blanket permission to import its text, illustrations, worksheets, or audio into an unrelated application.",
+      "status": "rights-boundary"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.pragmatic.ja.request-framing",
+    "intended_outcome": "Learner considers relationship, entitlement, and burden instead of memorizing one universal politeness ladder.",
+    "language": "ja",
+    "scope": "Recognition and initial selection among a bare V-te request, V-te kudasai, and V-te moraemasen ka in everyday request scenes"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: natural interactional examples that test relationship, burden, entitlement, and prosody",
+    "licensed_audio_video": "missing: no reusable Irodori media and no separately licensed Japanese voice set",
+    "native_community_review": "missing: multiple Japanese reviewers across age, relationship, and region plus an L2 pedagogy review",
+    "pedagogical_validation": "missing: no evidence that the compass avoids false universal rankings"
+  },
+  "id": "hapa.language.card.c07.ja.request-framing",
+  "lesson": {
+    "cue": "An original scene card exposes three variables: relationship, request burden, and speaker entitlement; no real names or private situations are used.",
+    "guardrails": [
+      "Do not label speakers rude from form alone",
+      "Do not require disclosure of workplace or family hierarchies",
+      "Present all rankings as scoped to a scene"
+    ],
+    "id": "hapa.language.lesson.c07.request-compass",
+    "mechanic": {
+      "effect": "The learner selects a plausible form, states which contextual variable drove the choice, and may mark the scene uncertain.",
+      "evidence_created": "Private form choice, contextual rationale tags, uncertainty, and confidence.",
+      "name": "Set the request compass"
+    },
+    "misconception": "The three forms occupy a fixed politeness ladder that produces one correct answer regardless of relationship or burden.",
+    "preserve_note": "Preserve the learner's existing request strategies as a comparison set; do not equate indirectness with moral superiority.",
+    "residual": "Prosody, power, in-group/out-group relations, age, region, urgency, discourse history, and many other request forms remain outside this Card.",
+    "success_test": {
+      "falsifiable": "For three unseen scenes with different relationships and burdens, the learner chooses a defensible form and identifies the contextual variable that matters, including one scene where more than one answer remains plausible.",
+      "threshold": "3 of 3 rationale tags and at least 2 source-compatible choices; uncertainty is accepted where the scene is underspecified"
+    }
+  },
+  "objects": [
+    {
+      "form": "V-て",
+      "id": "hapa.language.form.ja.v-te-request",
+      "kind": "request-form"
+    },
+    {
+      "form": "V-てください",
+      "id": "hapa.language.form.ja.v-te-kudasai",
+      "kind": "request-form"
+    },
+    {
+      "form": "V-てもらえませんか",
+      "id": "hapa.language.form.ja.v-te-moraemasen-ka",
+      "kind": "request-form"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected",
+    "relationship_disclosure": "never-required"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "contextual-judgments-coexist-with-review-metadata",
+    "export_state": "draft-blocked-until-schema-native-corpus-and-media-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "text-only-rights-constrained"
+  },
+  "title": "Japanese requests: frame the relationship and burden",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "institutional-pedagogy-linked",
+      "rights-constrained"
+    ],
+    "reason": "One lesson supplies only a scoped comparison; native/community review, interactional corpus evidence, licensed voice, and pedagogical testing are missing"
+  },
+  "type": "Pragmatic",
+  "version": "0.0.1-draft"
+}

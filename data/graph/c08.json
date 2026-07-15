@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C08"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/116f2a60-de06-55e6-8297-17fbce9e2b61",
+    "lifecycle": "active",
+    "native_id": "116f2a60-de06-55e6-8297-17fbce9e2b61",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/aea983f1-d01a-58e7-ade1-82ec10a0a176",
+        "lifecycle": "active",
+        "native_id": "aea983f1-d01a-58e7-ade1-82ec10a0a176",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/03a97039-3961-58fd-a2fb-b641bf312506"
+      ],
+      "to_id": "hapa://hapa.language/embodied_form/95f58f1c-91e8-512d-a63e-c96ec434cc86"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/05fe40af-aefd-5acf-9878-ea506a7c3fd6",
+        "lifecycle": "active",
+        "native_id": "05fe40af-aefd-5acf-9878-ea506a7c3fd6",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/03a97039-3961-58fd-a2fb-b641bf312506"
+      ],
+      "to_id": "hapa://hapa.language/representation/1e3d8129-05f1-5323-a82f-a0d11bb07659"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/4e2adc24-a2ad-5f63-a06a-c9ab6f9408f9",
+        "lifecycle": "active",
+        "native_id": "4e2adc24-a2ad-5f63-a06a-c9ab6f9408f9",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/03a97039-3961-58fd-a2fb-b641bf312506"
+      ],
+      "to_id": "hapa://hapa.language/semantic_residual/51e32f9a-8b99-54a3-af2a-f4dbd3924df8"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.gesture.it.mano-a-borsa"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+        "lifecycle": "active",
+        "native_id": "26ad1384-a881-5792-b1a2-a9bda454c7a9",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "it",
+          "text": "Mano a borsa: recognize form, function, and uncertainty"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "text": "Recognition of a clustered-fingertip handshape as a family of context-dependent co-speech gesture events, not a universal emblem"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "gesture-form-family",
+        "hapa.language.draft-slug": "hapa.language.form.gesture.it.mano-a-borsa"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "embodied_form",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/embodied_form/95f58f1c-91e8-512d-a63e-c96ec434cc86",
+        "lifecycle": "active",
+        "native_id": "95f58f1c-91e8-512d-a63e-c96ec434cc86",
+        "version": "1.0.0"
+      },
+      "kind": "embodied_form",
+      "labels": [
+        {
+          "language": "it",
+          "text": "mano-a-borsa"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C08"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "candidate-function",
+        "hapa.language.draft-slug": "hapa.language.function.gesture.it.illocutionary-marking"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "representation",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/representation/1e3d8129-05f1-5323-a82f-a0d11bb07659",
+        "lifecycle": "active",
+        "native_id": "1e3d8129-05f1-5323-a82f-a0d11bb07659",
+        "version": "1.0.0"
+      },
+      "kind": "representation",
+      "labels": [
+        {
+          "language": "it",
+          "text": "illocutionary-marking"
+        }
+      ],
+      "language": "it",
+      "representation_method": "narrative",
+      "scope": {
+        "candidate_code": "C08"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "residual",
+        "hapa.language.draft-slug": "hapa.language.residual.gesture.it.similar-finger-bunch"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/51e32f9a-8b99-54a3-af2a-f4dbd3924df8",
+        "lifecycle": "active",
+        "native_id": "51e32f9a-8b99-54a3-af2a-f4dbd3924df8",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "it",
+          "text": "similar-finger-bunch"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C08"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/03a97039-3961-58fd-a2fb-b641bf312506",
+        "lifecycle": "active",
+        "native_id": "03a97039-3961-58fd-a2fb-b641bf312506",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Motion amplitude, palm orientation, handedness, gaze, facial action, prosody, speech, region, age, and relationship can change interpretation and remain unresolved here."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C08"
+      }
+    }
+  ]
+}

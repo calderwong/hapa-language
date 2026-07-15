@@ -1,0 +1,172 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: contemporary spoken examples across number, complement type, tense, and register",
+      "licensed_audio_video": "missing: no licensed natural audio; text-first degraded path only",
+      "native_community_review": "missing: Italian native reviewers and an experienced L2 teacher",
+      "pedagogical_validation": "missing: no evidence that slot visualization improves agreement or avoids the impersonal misconception"
+    },
+    "media": "missing-audio",
+    "state": "partial"
+  },
+  "card_type": "construction",
+  "extensions": {
+    "hapa.language.candidate-code": "C06",
+    "hapa.language.draft-id": "hapa.language.card.c06.it.ci-vuole-slots",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "No native review, spoken-corpus check, licensed voice, or classroom validation"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1",
+      "hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb"
+    ],
+    "construal": [
+      "hapa://hapa.language/construction/f09fb266-483e-52e5-a262-a43f2affa59c",
+      "hapa://hapa.language/construction/2a14ad25-59cf-5001-899b-9194289715df",
+      "hapa://hapa.language/participant_role/cb2fc400-b274-5ccf-ba05-fce2015b860f"
+    ],
+    "construction": [
+      "hapa://hapa.language/construction/f09fb266-483e-52e5-a262-a43f2affa59c",
+      "hapa://hapa.language/construction/2a14ad25-59cf-5001-899b-9194289715df"
+    ],
+    "contrast": [],
+    "evidence": [
+      "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63",
+      "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"
+    ],
+    "focal": [
+      "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32"
+    ],
+    "form": [],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/da02bef2-d51e-58d5-a2f1-f8333131276a"
+    ],
+    "source": [
+      "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63",
+      "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/9b1c4ced-6d70-56ca-b144-ffd887314824",
+    "lifecycle": "active",
+    "native_id": "9b1c4ced-6d70-56ca-b144-ffd887314824",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner identifies what is required and selects ci vuole or ci vogliono without treating ci vuole as an invariant impersonal chunk.",
+  "labels": [
+    {
+      "language": "it",
+      "text": "Ci vuole: requirements have slots"
+    }
+  ],
+  "languages": [
+    "it"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "An original trip-planning scene shows required items and actions as empty slots.",
+    "effect": "The learner moves one item, several items, or an action into a slot; number and complement type remain visible while the construction is formed.",
+    "guardrails": [
+      "Do not gloss ci as a literal location in this construction",
+      "Do not call the construction simply impersonal",
+      "Keep present-tense teaching scope explicit"
+    ],
+    "misconception": "Ci vuole is an invariant impersonal idiom, so a plural requirement never changes the verb.",
+    "practice_protocol": "Pack the requirement slots: The learner moves one item, several items, or an action into a slot; number and complement type remain visible while the construction is formed.",
+    "preserve_note": "Invite comparison with requirement constructions in the learner's languages, but preserve each language's own subject and agreement analysis.",
+    "success_test": {
+      "criterion": "4 of 4 controller identifications and at least 3 of 4 forms; the infinitive scene must be correct",
+      "observable": "Across four unseen planning scenes containing singular, plural, and infinitival requirements, the learner identifies the required content and chooses an agreeing present-tense form."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.45,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.22,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c06:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63",
+          "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"
+        ],
+        "reversible": true,
+        "value": 0.45
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C06",
+    "description": "Present-tense requirement uses of volerci with a singular noun, plural noun, or infinitive"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

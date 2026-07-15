@@ -1,0 +1,309 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C03"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/69849b7b-ba97-5f8c-b34d-ef12c7f01c1e",
+    "lifecycle": "active",
+    "native_id": "69849b7b-ba97-5f8c-b34d-ef12c7f01c1e",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/72d583c1-c40d-5e41-8951-7bfcc29e3177",
+        "lifecycle": "active",
+        "native_id": "72d583c1-c40d-5e41-8951-7bfcc29e3177",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136"
+      ],
+      "to_id": "hapa://hapa.language/lexeme/0c50ad6b-7133-5787-b8e8-1524e5839668"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/688d6183-5dc4-5458-b81b-0cb0d4fcb8de",
+        "lifecycle": "active",
+        "native_id": "688d6183-5dc4-5458-b81b-0cb0d4fcb8de",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136"
+      ],
+      "to_id": "hapa://hapa.language/lexeme/40ee57f7-8364-579a-afc2-31294e7d599d"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/296b3097-2b9f-51f0-8f97-c5ef6c8c7882",
+        "lifecycle": "active",
+        "native_id": "296b3097-2b9f-51f0-8f97-c5ef6c8c7882",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136"
+      ],
+      "to_id": "hapa://hapa.language/lexeme/a44b9bef-5394-509e-8ea9-1cd1afb3ba79"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/a5459df2-b769-5453-a06f-b35e7b83e5e3",
+        "lifecycle": "active",
+        "native_id": "a5459df2-b769-5453-a06f-b35e7b83e5e3",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136"
+      ],
+      "to_id": "hapa://hapa.language/lexical_sense/44843af3-f39c-550d-8133-7dfbdf7b9511"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.contrast.ja.rice-lifecycle-meal"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74",
+        "lifecycle": "active",
+        "native_id": "988b70e4-3228-53ef-9b13-c88380089d74",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "Rice as plant, grain, cooked food, and meal in Japanese"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "text": "Contemporary general Japanese lexical senses for selected lifecycle/meal scenes"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "lexeme",
+        "hapa.language.draft-slug": "hapa.language.lexeme.ja.ine"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexeme",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexeme/0c50ad6b-7133-5787-b8e8-1524e5839668",
+        "lifecycle": "active",
+        "native_id": "0c50ad6b-7133-5787-b8e8-1524e5839668",
+        "version": "1.0.0"
+      },
+      "kind": "lexeme",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "ine"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C03"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "lexeme",
+        "hapa.language.draft-slug": "hapa.language.lexeme.ja.kome"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexeme",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexeme/40ee57f7-8364-579a-afc2-31294e7d599d",
+        "lifecycle": "active",
+        "native_id": "40ee57f7-8364-579a-afc2-31294e7d599d",
+        "version": "1.0.0"
+      },
+      "kind": "lexeme",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "kome"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C03"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "lexeme",
+        "hapa.language.draft-slug": "hapa.language.lexeme.ja.gohan"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexeme",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexeme/a44b9bef-5394-509e-8ea9-1cd1afb3ba79",
+        "lifecycle": "active",
+        "native_id": "a44b9bef-5394-509e-8ea9-1cd1afb3ba79",
+        "version": "1.0.0"
+      },
+      "kind": "lexeme",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "gohan"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C03"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "lexical-sense",
+        "hapa.language.draft-slug": "hapa.language.meaning.ja.gohan-meal"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexical_sense",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexical_sense/44843af3-f39c-550d-8133-7dfbdf7b9511",
+        "lifecycle": "active",
+        "native_id": "44843af3-f39c-550d-8133-7dfbdf7b9511",
+        "version": "1.0.0"
+      },
+      "kind": "lexical_sense",
+      "labels": [
+        {
+          "language": "ja",
+          "text": "gohan-meal"
+        }
+      ],
+      "language": "ja",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C03"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136",
+        "lifecycle": "active",
+        "native_id": "66e099f5-f9c8-50da-b116-874707193136",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Cultivation, variety, serving style, harvested state, cooked dish, and social meal support more distinctions than these three forms."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C03"
+      }
+    }
+  ]
+}

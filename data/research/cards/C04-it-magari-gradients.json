@@ -1,0 +1,141 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C04",
+  "card_mechanics": {
+    "affixes": [
+      "polysemy-visible",
+      "prosody-gap-visible",
+      "cc-source-linked"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Interpretation evidence is private and provisional until accepted teaching review"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Peer-reviewed open article; specific formal account remains an analysis",
+        "label": "medium-high-for-polysemy-medium-for-analysis"
+      },
+      "evidence": [
+        {
+          "locator": "abstract and sections on major uses",
+          "source_id": "hapa.language.source.fupress.dantuono.2020-magari",
+          "use": "adapted paraphrase under CC BY 3.0"
+        }
+      ],
+      "id": "hapa.language.claim.c04.magari-polysemy",
+      "limitations": [
+        "Regional Romagnol use differs",
+        "Intonation and discourse history are not captured by text-only prompts"
+      ],
+      "scope": "D'Antuono's threshold-based analysis of Italian magari",
+      "statement": "Peer-reviewed analysis treats optative, short-answer, hypothetical, concessive, and imperative-related uses as a connected polysemy whose interpretation depends on syntax and pragmatics.",
+      "status": "candidate-theoretical-support"
+    },
+    {
+      "confidence": {
+        "basis": "Authoritative dictionary",
+        "label": "high-for-listed-senses"
+      },
+      "evidence": [
+        {
+          "locator": "entry sense inventory",
+          "source_id": "hapa.language.source.treccani.magari",
+          "use": "independent summary"
+        }
+      ],
+      "id": "hapa.language.claim.c04.magari-dictionary-senses",
+      "limitations": [
+        "No frequency, intonation, or detailed regional scope"
+      ],
+      "scope": "Treccani dictionary entry",
+      "statement": "Institutional lexicography records strong wish, enthusiastic or attenuated assent, concessive, and possibility-like uses.",
+      "status": "candidate-lexicographic-support"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.meaning-field.it.magari.polysemy",
+    "intended_outcome": "Learner infers the speaker's stance from construction and context instead of substituting one translation.",
+    "language": "it",
+    "scope": "Selected contemporary Italian optative, fragment-response, hypothetical/possibility, concessive, and softened-imperative uses"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: spoken corpus clips for each selected use and relative frequency",
+    "licensed_audio_video": "missing: no licensed prosody-rich audio/video; text-only mode cannot validate emotional gradient",
+    "native_community_review": "missing: Standard Italian and Romagnol-aware reviewers with scope disclosed",
+    "pedagogical_validation": "missing: no evidence that the stance mechanic improves transfer"
+  },
+  "id": "hapa.language.card.c04.it.magari-gradients",
+  "lesson": {
+    "cue": "Four original micro-scenes vary desirability, likelihood, prior alternatives, and whether magari stands alone or appears in a clause.",
+    "guardrails": [
+      "Show regional analyses as separate claims",
+      "Do not fabricate an emotion intensity score",
+      "Text-only degraded mode must disclose missing prosody"
+    ],
+    "id": "hapa.language.lesson.c04.read-the-stance",
+    "mechanic": {
+      "effect": "The learner selects a stance bundle—wish, openness, low expectation, concession, or softened suggestion—then reveals competing readings.",
+      "evidence_created": "Private interpretation, confidence, and the contextual cue used.",
+      "name": "Read the stance meter"
+    },
+    "misconception": "magari always means either ‘maybe’ or ‘I wish’ independent of construction and tone.",
+    "preserve_note": "Preserve related particles in the learner's languages as their own scoped systems rather than declaring exact equivalents.",
+    "residual": "No single English adverb or fixed emotional scale preserves the syntax, stance, likelihood, and interactional force of all uses.",
+    "success_test": {
+      "falsifiable": "For four novel contexts, the learner identifies the dominant reading in three and names the missing contextual information in the ambiguous case.",
+      "threshold": "3 correct dominant readings plus one explicit ambiguity report"
+    }
+  },
+  "objects": [
+    {
+      "form": "magari",
+      "id": "hapa.language.lexeme.it.magari",
+      "kind": "adverb-discourse-particle"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "competing-analyses-coexist",
+    "export_state": "draft-blocked-until-schema-and-native-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "missing-prosody"
+  },
+  "title": "Magari across wish, possibility, concession, and response",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "peer-reviewed-source-linked"
+    ],
+    "reason": "Polysemy, intonation, and regional uses need native and corpus review"
+  },
+  "type": "Pragmatic",
+  "version": "0.0.1-draft"
+}

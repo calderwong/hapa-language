@@ -1,0 +1,306 @@
+{
+  "card_code": "C08",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed analysis of natural recorded conversation",
+        "uncertainty": "The sample is geographically and interactionally scoped; The article does not establish behavior of every Italian speaker",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-primary-observation"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/2c3e67e4-84a5-511e-b059-db6c51c85ac2",
+        "lifecycle": "active",
+        "native_id": "2c3e67e4-84a5-511e-b059-db6c51c85ac2",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Kendon's analysis of natural conversations recorded near Salerno treats a conventional mano a borsa as an illocutionary or discourse-structuring resource and distinguishes it from similar spontaneous finger-bunch movements."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The study's Southern Italian conversational sample"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c08:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The study's Southern Italian conversational sample"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed experiment under CC BY 4.0",
+        "uncertainty": "Mano a Tulipano terminology must not be silently collapsed with every mano a borsa event",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-experimental-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/695cf725-4627-5313-bfd4-262a2f45f9b2",
+        "lifecycle": "active",
+        "native_id": "695cf725-4627-5313-bfd4-262a2f45f9b2",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "An experimental study of co-speech Mano a Tulipano finds that question type and context affect its acceptability, supporting a contextual account rather than a one-gesture/one-translation rule."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The study's tested Italian question contexts and participants"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c08:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The study's tested Italian question contexts and participants"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Peer-reviewed community-grounded pedagogical research",
+        "uncertainty": "Do not stereotype Italian or Bangladeshi people; Form similarity alone does not prove semantic identity",
+        "value": 0.5
+      },
+      "evidence": [
+        "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-cross-cultural-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/83c7b869-b333-508f-b45b-842568bb85d4",
+        "lifecycle": "active",
+        "native_id": "83c7b869-b333-508f-b45b-842568bb85d4",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "A similar hand configuration can participate in different meaning systems across communities; a recent Italian-Bangla pedagogical study provides one scoped contrast and warns against assuming a universal interpretation."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "it"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Communities and examples studied in the source only"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/26ad1384-a881-5792-b1a2-a9bda454c7a9",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c08:claim:3",
+          "evidence_ids": [
+            "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "it"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Communities and examples studied in the source only"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

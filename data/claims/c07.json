@@ -1,0 +1,206 @@
+{
+  "card_code": "C07",
+  "claims": [
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Japan Foundation teaching unit",
+        "uncertainty": "Relative politeness is context-sensitive; The source does not justify a universal scalar ordering for all speech acts",
+        "value": 0.35
+      },
+      "evidence": [
+        "hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "candidate-scoped-pedagogical-support"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b",
+        "lifecycle": "active",
+        "native_id": "f047028e-a635-5d7f-83c3-853b460a828b",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "In the interactional context taught in Irodori Elementary 1 Lesson 9, V-te moraemasen ka is presented as more polite than V-te kudasai."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "The lesson's request context only; not a complete social ranking"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c07:claim:1",
+          "evidence_ids": [
+            "hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "The lesson's request context only; not a complete social ranking"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "author": {
+        "actor_id": "hapa.language.actor.content-research",
+        "roles": [
+          "researcher"
+        ]
+      },
+      "competes_with": [],
+      "confidence": {
+        "basis": "Rights-holder usage policy",
+        "uncertainty": "A formal license request could change the available media path",
+        "value": 0.7
+      },
+      "evidence": [
+        "hapa://hapa.language/source/29f57e10-0ecc-5eda-af0c-95405677acad"
+      ],
+      "extensions": {
+        "hapa.language.draft-status": "rights-boundary"
+      },
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "claim",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/claim/b800a08e-bf99-55b7-b029-2a5052ccdf21",
+        "lifecycle": "active",
+        "native_id": "b800a08e-bf99-55b7-b029-2a5052ccdf21",
+        "version": "1.0.0"
+      },
+      "object": {
+        "kind": "textual_hypothesis",
+        "text": "Irodori's availability does not provide blanket permission to import its text, illustrations, worksheets, or audio into an unrelated application."
+      },
+      "origin_kind": "research_proposal",
+      "relation": "candidate_statement",
+      "retracts": [],
+      "scope": {
+        "age_groups": [],
+        "communities": [
+          "review-required"
+        ],
+        "interaction_contexts": [
+          "candidate-lesson"
+        ],
+        "languages": [
+          "ja"
+        ],
+        "media": [
+          "text"
+        ],
+        "regions": [],
+        "registers": [
+          "scoped-in-card"
+        ],
+        "time": {
+          "as_of": "2026-07-14",
+          "note": "Reuse in Hapa Language"
+        }
+      },
+      "subject_id": "hapa://hapa.language/concept_hypothesis/58fae3cc-c027-59f6-bb61-4bf20c7b3321",
+      "supersedes": [],
+      "validation_facets": [
+        {
+          "actor_id": "hapa.language.actor.content-research",
+          "authority_role": "researcher",
+          "event_id": "urn:hapa:language:fixture:c07:claim:2",
+          "evidence_ids": [
+            "hapa://hapa.language/source/29f57e10-0ecc-5eda-af0c-95405677acad"
+          ],
+          "facet": "candidate",
+          "scope": {
+            "age_groups": [],
+            "communities": [
+              "review-required"
+            ],
+            "interaction_contexts": [
+              "candidate-lesson"
+            ],
+            "languages": [
+              "ja"
+            ],
+            "media": [
+              "text"
+            ],
+            "regions": [],
+            "registers": [
+              "scoped-in-card"
+            ],
+            "time": {
+              "as_of": "2026-07-14",
+              "note": "Reuse in Hapa Language"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": "hapa.language.claim-set.v1"
+}

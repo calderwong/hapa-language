@@ -1,0 +1,141 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C04"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/a960a034-8fa0-583e-98da-afcfaf8cf4ec",
+    "lifecycle": "active",
+    "native_id": "a960a034-8fa0-583e-98da-afcfaf8cf4ec",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/34e2d7d1-8ce5-5930-952f-2a5a7fe458ce",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/807531a9-8bca-5a9d-9e90-95ba4400f5f2",
+        "lifecycle": "active",
+        "native_id": "807531a9-8bca-5a9d-9e90-95ba4400f5f2",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/46db78dc-7893-5ab0-a7c1-ec72a3227c0d"
+      ],
+      "to_id": "hapa://hapa.language/lexical_sense/07c91fcf-6166-5f56-a782-903d7a7caa64"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.meaning-field.it.magari.polysemy"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/34e2d7d1-8ce5-5930-952f-2a5a7fe458ce",
+        "lifecycle": "active",
+        "native_id": "34e2d7d1-8ce5-5930-952f-2a5a7fe458ce",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "it",
+          "text": "Magari across wish, possibility, concession, and response"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "text": "Selected contemporary Italian optative, fragment-response, hypothetical/possibility, concessive, and softened-imperative uses"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "adverb-discourse-particle",
+        "hapa.language.draft-slug": "hapa.language.lexeme.it.magari"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexical_sense",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexical_sense/07c91fcf-6166-5f56-a782-903d7a7caa64",
+        "lifecycle": "active",
+        "native_id": "07c91fcf-6166-5f56-a782-903d7a7caa64",
+        "version": "1.0.0"
+      },
+      "kind": "lexical_sense",
+      "labels": [
+        {
+          "language": "it",
+          "text": "magari"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C04"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/46db78dc-7893-5ab0-a7c1-ec72a3227c0d",
+        "lifecycle": "active",
+        "native_id": "46db78dc-7893-5ab0-a7c1-ec72a3227c0d",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "No single English adverb or fixed emotional scale preserves the syntax, stance, likelihood, and interactional force of all uses."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C04"
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C01",
+  "card_mechanics": {
+    "affixes": [
+      "source-linked",
+      "competing-analysis-visible",
+      "scope-gaps-visible"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 2,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "No validated mastery or teaching credit until the Card is accepted for teaching"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Peer-reviewed analysis, but not uncontested canon",
+        "label": "medium"
+      },
+      "evidence": [
+        {
+          "locator": "abstract and article",
+          "source_id": "hapa.language.source.jstage.kinsui.1999-ko-so-a",
+          "use": "paraphrase"
+        }
+      ],
+      "id": "hapa.language.claim.c01.ko-a-deictic-so-distinct",
+      "limitations": [
+        "Other analyses partition the system differently",
+        "Does not justify a fixed speaker/hearer/far chart for every context"
+      ],
+      "scope": "Kinsui's analysis of modern Japanese demonstratives",
+      "statement": "One influential analysis treats ko- and a- as deictic at their core while treating so- differently in discourse reference.",
+      "status": "candidate-inference"
+    },
+    {
+      "confidence": {
+        "basis": "Institutional primary analysis with an explicitly limited so- scope",
+        "label": "medium"
+      },
+      "evidence": [
+        {
+          "locator": "English abstract and full analysis",
+          "source_id": "hapa.language.source.ninjal.hirata.2016-ko",
+          "use": "paraphrase"
+        }
+      ],
+      "id": "hapa.language.claim.c01.ko-not-merely-near",
+      "limitations": [
+        "Full three-way analysis remains incomplete",
+        "No claim about every regional or idiolectal use"
+      ],
+      "scope": "Deictic ko-/a- in the interaction data analyzed by Hirata",
+      "statement": "Spontaneous-interaction analysis supports treating ko- as more flexible than a simple encoded ‘near’ meaning.",
+      "status": "candidate-inference"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.contrast.ja.demonstrative.ko-so-a",
+    "intended_outcome": "Learner stops applying a distance-only rule and tests attention, shared memory, discourse introduction, and interactional territory.",
+    "language": "ja",
+    "scope": "Contemporary Japanese; spatial/deictic and discourse uses kept distinct"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: scoped corpus and interaction clips for the lesson's exact contrasts",
+    "licensed_audio_video": "missing: no licensed Japanese audio or video; text/abstract-scene degraded mode only",
+    "native_community_review": "missing: at least two contemporary Japanese reviewers with disclosed regional/social backgrounds",
+    "pedagogical_validation": "missing: no observed learner study"
+  },
+  "id": "hapa.language.card.c01.ja.ko-so-a",
+  "lesson": {
+    "cue": "An original tabletop scene shows three tokens: one under joint focus, one just introduced by a partner, and one recalled from shared prior experience.",
+    "guardrails": [
+      "Teach competing hypotheses visibly",
+      "Do not grade one theoretical account as social truth",
+      "Use original scenes, not copied source examples"
+    ],
+    "id": "hapa.language.lesson.c01.attention-map",
+    "mechanic": {
+      "effect": "The learner re-sorts the same referents after attention and discourse history change while physical distance stays constant.",
+      "evidence_created": "A private rationale distinguishing distance, attention, discourse introduction, and shared memory.",
+      "name": "Shift the attention lens"
+    },
+    "misconception": "ko = near speaker, so = near hearer, a = far from both is a complete invariant rule.",
+    "preserve_note": "Preserve the learner's existing language-specific deictic distinctions; do not force them through English ‘this/that’.",
+    "residual": "No compact mapping fully captures spatial, anaphoric, affective, memory, and interactional uses together.",
+    "success_test": {
+      "falsifiable": "Across three novel scene transitions, the learner chooses a defensible series twice and explicitly rejects a distance-only explanation each time.",
+      "threshold": "2 of 3 choices plus 3 of 3 rationale checks; confidence recorded separately"
+    }
+  },
+  "objects": [
+    {
+      "id": "hapa.language.form.ja.ko-series",
+      "kind": "demonstrative-series",
+      "label": "ko-series"
+    },
+    {
+      "id": "hapa.language.form.ja.so-series",
+      "kind": "demonstrative-series",
+      "label": "so-series"
+    },
+    {
+      "id": "hapa.language.form.ja.a-series",
+      "kind": "demonstrative-series",
+      "label": "a-series"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "coexisting-scoped-claims",
+    "export_state": "draft-blocked-until-schema-and-license-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "unavailable"
+  },
+  "title": "Attention, memory, and place in Japanese ko/so/a",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "source-linked"
+    ],
+    "reason": "Competing analyses and no native/community or classroom review"
+  },
+  "type": "Contrast",
+  "version": "0.0.1-draft"
+}

@@ -1,0 +1,177 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: current Italian and Japanese usage distributions and historical borrowing evidence",
+      "license_review": "required: confirm JMdict CC BY-SA compatibility before shipping a derived lexical row",
+      "licensed_audio_video": "critical missing dependency for a Sound Card: no licensed Italian stress contrast or Japanese pronunciation audio",
+      "native_community_review": "missing: Italian and Japanese reviewers, including register and pronunciation review",
+      "pedagogical_validation": "missing: no test of whether text-first stress marking prevents register and etymology errors"
+    },
+    "media": "critical-audio-gap-text-first-only",
+    "state": "partial"
+  },
+  "card_type": "sound_script",
+  "extensions": {
+    "hapa.language.candidate-code": "C09",
+    "hapa.language.draft-id": "hapa.language.card.c09.it-ja.casino-stress-loan",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "No native pronunciation review, licensed audio, historical-etymology audit, register safety test, or learner validation"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/9567e74e-b6bb-5cd7-9b95-983d26bb236b",
+      "hapa://hapa.language/claim/0afcf11a-40f1-52a0-8c49-07eb308d14bb",
+      "hapa://hapa.language/claim/05ea0686-3f40-59e1-9b95-9169938833a2"
+    ],
+    "construal": [
+      "hapa://hapa.language/form/c5977bd4-96cb-5fa8-8da1-73f561d4521f",
+      "hapa://hapa.language/form/3274364b-62a1-5087-b669-b4d5fc931e56",
+      "hapa://hapa.language/script/ea4133d0-2a2f-56f6-8337-28ae798ec653"
+    ],
+    "construction": [],
+    "contrast": [],
+    "evidence": [
+      "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b",
+      "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+    ],
+    "focal": [
+      "hapa://hapa.language/concept_hypothesis/a831c726-b084-5714-917a-539149f4d81f"
+    ],
+    "form": [
+      "hapa://hapa.language/form/c5977bd4-96cb-5fa8-8da1-73f561d4521f",
+      "hapa://hapa.language/form/3274364b-62a1-5087-b669-b4d5fc931e56",
+      "hapa://hapa.language/script/ea4133d0-2a2f-56f6-8337-28ae798ec653"
+    ],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/1d2aa9bb-f2bc-5c94-a9e3-0c5fbf19fad9"
+    ],
+    "source": [
+      "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b",
+      "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/45fd8f27-297b-5549-9b92-74e2d8897a95",
+    "lifecycle": "active",
+    "native_id": "45fd8f27-297b-5549-9b92-74e2d8897a95",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner uses stress marking, script, and context together, notices the Italian register hazard, and refuses an unsupported direct-loan story.",
+  "labels": [
+    {
+      "language": "und",
+      "text": "Casino, casinò, カジノ: stress, script, and false etymology"
+    }
+  ],
+  "languages": [
+    "it",
+    "ja"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "Three original venue and conversation scenes present written forms, an explicit stress marker for Italian, and a register-warning icon; no synthetic audio pretends to be native evidence.",
+    "effect": "The learner routes each written form to a context, marks the hazardous Italian reading, and places the direct-loan explanation in the unsupported-evidence tray.",
+    "guardrails": [
+      "Do not require production of the vulgar form",
+      "Always show the Italian register warning before reveal",
+      "Do not fabricate native audio",
+      "Keep database license obligations attached to derived rows"
+    ],
+    "misconception": "Similar spelling guarantees the same pronunciation, register, meaning, and a direct borrowing path.",
+    "practice_protocol": "Route the sign: The learner routes each written form to a context, marks the hazardous Italian reading, and places the direct-loan explanation in the unsupported-evidence tray.",
+    "preserve_note": "Preserve useful cross-script resemblance as a noticing cue while keeping resemblance separate from historical ancestry.",
+    "success_test": {
+      "criterion": "3 of 3 context routes, register warning, and evidence-boundary choice all correct",
+      "observable": "Given three unseen written contexts, the learner distinguishes Italian casino from casinò, recognizes Japanese カジノ, and rejects a direct Italian-to-Japanese etymology as unproven."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.45,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.22,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c09:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b",
+          "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+        ],
+        "reversible": true,
+        "value": 0.45
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C09",
+    "description": "Recognition of Italian casino versus casinò and Japanese カジノ, including meaning and register without asserting direct Italian-to-Japanese borrowing"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

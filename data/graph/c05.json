@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C05"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/40ef34ca-2e7b-5784-9b99-a8034a10290c",
+    "lifecycle": "active",
+    "native_id": "40ef34ca-2e7b-5784-9b99-a8034a10290c",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/5162c6a0-91d9-53a9-9c73-11a5589cf8fb",
+        "lifecycle": "active",
+        "native_id": "5162c6a0-91d9-53a9-9c73-11a5589cf8fb",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4"
+      ],
+      "to_id": "hapa://hapa.language/participant_role/ff65a3bd-734d-5cf8-9347-a471acf204a2"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/bb42c6e7-3bea-51ae-bf81-98d92bb5ef98",
+        "lifecycle": "active",
+        "native_id": "bb42c6e7-3bea-51ae-bf81-98d92bb5ef98",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4"
+      ],
+      "to_id": "hapa://hapa.language/participant_role/d732b46e-8d8e-5f1c-9f36-3fba968a9463"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/f82f1fe6-4af8-5dc8-bf74-763c3a27934a",
+        "lifecycle": "active",
+        "native_id": "f82f1fe6-4af8-5dc8-bf74-763c3a27934a",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4"
+      ],
+      "to_id": "hapa://hapa.language/construction/77ba72e5-68da-5de7-9050-b789eb1d28c6"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.construction.it.mancare-dative-experiencer"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/3fc825e6-6862-5282-92bf-240f213154cf",
+        "lifecycle": "active",
+        "native_id": "3fc825e6-6862-5282-92bf-240f213154cf",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "it",
+          "text": "Mi manchi and the perspective of absence"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "text": "The absence/longing sense of mancare with a dative experiencer"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "participant-role",
+        "hapa.language.draft-slug": "hapa.language.role.it.mancare.experiencer"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "participant_role",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/participant_role/ff65a3bd-734d-5cf8-9347-a471acf204a2",
+        "lifecycle": "active",
+        "native_id": "ff65a3bd-734d-5cf8-9347-a471acf204a2",
+        "version": "1.0.0"
+      },
+      "kind": "participant_role",
+      "labels": [
+        {
+          "language": "it",
+          "text": "experiencer"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C05"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "participant-role",
+        "hapa.language.draft-slug": "hapa.language.role.it.mancare.object-of-emotion"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "participant_role",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/participant_role/d732b46e-8d8e-5f1c-9f36-3fba968a9463",
+        "lifecycle": "active",
+        "native_id": "d732b46e-8d8e-5f1c-9f36-3fba968a9463",
+        "version": "1.0.0"
+      },
+      "kind": "participant_role",
+      "labels": [
+        {
+          "language": "it",
+          "text": "object-of-emotion"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C05"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "construction-instance",
+        "hapa.language.draft-slug": "hapa.language.form.it.mi-manchi"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/77ba72e5-68da-5de7-9050-b789eb1d28c6",
+        "lifecycle": "active",
+        "native_id": "77ba72e5-68da-5de7-9050-b789eb1d28c6",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "it",
+          "text": "mi-manchi"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C05"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4",
+        "lifecycle": "active",
+        "native_id": "07d0d30f-b0d9-53f7-9f2c-1a09c9eadaa4",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "A literal English paraphrase can aid memory but does not reproduce Italian information structure, emotional framing, or every sense of mancare."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C05"
+      }
+    }
+  ]
+}

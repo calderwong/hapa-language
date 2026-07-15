@@ -1,0 +1,744 @@
+{
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "source_registry",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/source_registry/d42329ff-4671-59b8-8326-4bbec34d88ee",
+    "lifecycle": "active",
+    "native_id": "d42329ff-4671-59b8-8326-4bbec34d88ee",
+    "version": "1.0.0"
+  },
+  "method": "Primary or institutional sources first; all teaching language is independently paraphrased; public access is not treated as reuse permission.",
+  "retrieved_at": "2026-07-14",
+  "schema_version": "hapa.language.source-registry.v1",
+  "sources": [
+    {
+      "authority": "primary-linguistic-analysis",
+      "creator": "Satoshi Kinsui",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695",
+        "lifecycle": "active",
+        "native_id": "a103cf58-8917-5280-b9ce-1eb85350e695",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-article",
+      "license": "Copyright retained; journal free access; no open reuse license identified",
+      "permitted_use": "Citation and paraphrased claim only; do not reproduce examples or article text",
+      "publisher": "Association for Natural Language Processing / J-STAGE",
+      "risk": "One theoretical account among competing analyses; do not turn its direct-reference analysis into settled universal truth",
+      "slug_id": "hapa.language.source.jstage.kinsui.1999-ko-so-a",
+      "supports": [
+        "hapa.language.card.c01.ja.ko-so-a"
+      ],
+      "title": "On the Relation between the Deictic Use and the Non-deictic Use of the Japanese Demonstratives",
+      "url": "https://doi.org/10.5715/jnlp.6.4_67",
+      "year": 1999
+    },
+    {
+      "authority": "primary-analysis-of-spontaneous-interaction",
+      "creator": "Miki Hirata",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68",
+        "lifecycle": "active",
+        "native_id": "103d069c-50b2-555c-9066-fb97508edf68",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-peer-reviewed-article",
+      "license": "Repository access; no machine-readable open license confirmed on the record inspected",
+      "permitted_use": "Citation and paraphrased claim only",
+      "publisher": "National Institute for Japanese Language and Linguistics",
+      "risk": "Focuses on ko-/a- and explicitly leaves full so- integration for further work",
+      "slug_id": "hapa.language.source.ninjal.hirata.2016-ko",
+      "supports": [
+        "hapa.language.card.c01.ja.ko-so-a"
+      ],
+      "title": "Reanalysis of the Meaning of ko-: The New Minimal Semantic Contrast in Demonstrative Systems",
+      "url": "https://repository.ninjal.ac.jp/record/821/files/papers1002.pdf",
+      "year": 2016
+    },
+    {
+      "authority": "primary-research-method",
+      "creator": "Melissa Bowerman and Eric Pederson",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6",
+        "lifecycle": "active",
+        "native_id": "e7a1567a-3144-53da-ae3d-c5c9ed54ded6",
+        "version": "1.0.0"
+      },
+      "kind": "cross-linguistic-elicitation-instrument",
+      "landing_url": "https://www.mpi.nl/publications/item883589/topological-relations-picture-series",
+      "license": "Use regulations require citation and preserve intellectual-property rights; no blanket open license confirmed",
+      "permitted_use": "Cite the method; create new abstract scenes; do not redistribute MPI stimulus images without clearance",
+      "publisher": "Max Planck Institute for Psycholinguistics",
+      "risk": "The instrument is a method, not evidence for any one language without speaker data",
+      "slug_id": "hapa.language.source.mpi.bowerman-pederson.1992-trps",
+      "supports": [
+        "hapa.language.card.c02.multilingual.containment-support"
+      ],
+      "title": "Topological Relations Picture Series",
+      "url": "https://doi.org/10.17617/2.883589",
+      "year": 1992
+    },
+    {
+      "authority": "primary-experimental-study",
+      "creator": "Hongoak Yun and Soonja Choi",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e",
+        "lifecycle": "active",
+        "native_id": "1a6a48dc-68fe-5202-a2a6-bcc30fb9308e",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-experimental-article",
+      "license": "Openly readable article page; reuse license not confirmed in this audit",
+      "permitted_use": "Citation and paraphrased findings only",
+      "publisher": "Cognitive Science",
+      "risk": "Findings concern sampled English- and Korean-speaking groups and tested scenes; they do not license claims about all speakers or all spatial relations",
+      "slug_id": "hapa.language.source.cogs.yun-choi.2018-spatial-categorization",
+      "supports": [
+        "hapa.language.card.c02.multilingual.containment-support"
+      ],
+      "title": "Spatial Semantics, Cognition, and Their Interaction: A Comparative Study of Spatial Categorization in English and Korean",
+      "url": "https://doi.org/10.1111/cogs.12622",
+      "year": 2018
+    },
+    {
+      "authority": "primary-experimental-study",
+      "creator": "Soonja Choi and Kate Hattrup",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b",
+        "lifecycle": "active",
+        "native_id": "19dccfcd-ce60-5bcf-ac13-7f711dc2772b",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-experimental-article",
+      "license": "Author manuscript publicly available; no general reuse license confirmed",
+      "permitted_use": "Citation and paraphrased findings only",
+      "publisher": "Cognitive Science",
+      "risk": "Cognition-language interaction is conditional and graded; avoid deterministic linguistic-relativity claims",
+      "slug_id": "hapa.language.source.cogs.choi-hattrup.2012-spatial-categorization",
+      "supports": [
+        "hapa.language.card.c02.multilingual.containment-support"
+      ],
+      "title": "Relative Contribution of Perception/Cognition and Language on Spatial Categorization",
+      "url": "https://doi.org/10.1111/j.1551-6709.2011.01201.x",
+      "year": 2012
+    },
+    {
+      "authority": "community-edited-lexicographic-source",
+      "creator": "Electronic Dictionary Research and Development Group",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf",
+        "lifecycle": "active",
+        "native_id": "fa0a11bb-dba4-5fd0-945a-1bdcd710badf",
+        "version": "1.0.0"
+      },
+      "kind": "curated-lexical-database",
+      "license": "EDRDG dictionary license / CC BY-SA 3.0 for covered JMdict components",
+      "license_url": "https://www.edrdg.org/edrdg/licence.html",
+      "permitted_use": "Attribution and ShareAlike obligations apply to redistributed database-derived material",
+      "project_url": "https://jmdict.org/",
+      "publisher": "EDRDG",
+      "records": [
+        {
+          "headword": "稲",
+          "reading": "いね",
+          "sequence": 1167820
+        },
+        {
+          "headword": "米",
+          "reading": "こめ",
+          "sequence": 1508750
+        },
+        {
+          "headword": "ご飯",
+          "reading": "ごはん",
+          "sequence": 1270590
+        },
+        {
+          "headword": "カジノ",
+          "reading": "カジノ",
+          "sequence": 1037190
+        }
+      ],
+      "risk": "ShareAlike compatibility must be reviewed before importing derived lexical rows into a differently licensed application; independently validate with native reviewers",
+      "slug_id": "hapa.language.source.edrdg.jmdict.snapshot-2026-07-15",
+      "snapshot_observed": "2026-07-14 America/Los_Angeles; upstream Last-Modified 2026-07-15T03:30:21Z",
+      "supports": [
+        "hapa.language.card.c03.ja.rice-partitions",
+        "hapa.language.card.c09.it-ja.casino-stress-loan"
+      ],
+      "title": "JMdict Japanese-Multilingual Dictionary File",
+      "url": "http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz",
+      "year": 2026
+    },
+    {
+      "authority": "authoritative-institutional-overview",
+      "creator": "Japan Foundation, Sydney",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25",
+        "lifecycle": "active",
+        "native_id": "2555dbb1-174d-5d69-808d-ac427298ca25",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-cultural-education-article",
+      "license": "Website copyright; no open reuse license identified",
+      "permitted_use": "Link and paraphrase only; no images or examples copied",
+      "publisher": "Japan Foundation, Sydney",
+      "risk": "An educational overview is not a corpus or dialect survey; meal and rice usage still needs native contextual review",
+      "slug_id": "hapa.language.source.jpf-sydney.japanese-rice",
+      "supports": [
+        "hapa.language.card.c03.ja.rice-partitions"
+      ],
+      "title": "Japanese Rice",
+      "url": "https://sydney.jpf.go.jp/senseis-voices/japanese-rice/",
+      "year": null
+    },
+    {
+      "authority": "primary-linguistic-analysis",
+      "creator": "Nicola D'Antuono",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/14a01e82-e7fb-5190-a54c-dbe47d10a5a3",
+        "lifecycle": "active",
+        "native_id": "14a01e82-e7fb-5190-a54c-dbe47d10a5a3",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-semantic-analysis",
+      "license": "CC BY 3.0 Unported",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "permitted_use": "Paraphrase with attribution; indicate adaptation",
+      "publisher": "Firenze University Press",
+      "risk": "A unifying formal analysis does not erase context, dialect, intonation, or alternative analyses",
+      "slug_id": "hapa.language.source.fupress.dantuono.2020-magari",
+      "supports": [
+        "hapa.language.card.c04.it.magari-gradients"
+      ],
+      "title": "The semantics of the Italian adverb ‘magari’: a threshold-based approach to its polysemy",
+      "url": "https://doi.org/10.13128/qulso-2421-7220-9694",
+      "year": 2020
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811",
+        "lifecycle": "active",
+        "native_id": "d9bcf995-7973-56f5-9f25-fa91919fb811",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "Dictionary senses do not supply interactional frequency or regional distributions",
+      "slug_id": "hapa.language.source.treccani.magari",
+      "supports": [
+        "hapa.language.card.c04.it.magari-gradients"
+      ],
+      "title": "Magari",
+      "url": "https://www.treccani.it/vocabolario/magari/",
+      "year": null
+    },
+    {
+      "authority": "primary-syntactic-analysis",
+      "creator": "Simonetta Vietri",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5",
+        "lifecycle": "active",
+        "native_id": "b57a5c2f-5097-5df4-8428-d7cde16950c5",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-linguistic-chapter",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "permitted_use": "Paraphrase with attribution and change notice",
+      "publisher": "Edizioni Ca' Foscari",
+      "risk": "The chapter emphasizes heterogeneity and idiosyncrasy; a single classroom inversion rule is incomplete",
+      "slug_id": "hapa.language.source.cafoscari.vietri.2026-dative-experiencers",
+      "supports": [
+        "hapa.language.card.c05.it.mi-manchi-perspective"
+      ],
+      "title": "The Variety of Syntactic Patterns of Dative Experiencer Verbs in Italian",
+      "url": "https://doi.org/10.30687/978-88-6969-962-7/008",
+      "year": 2026
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22",
+        "lifecycle": "active",
+        "native_id": "80885846-76e6-5d4c-9418-cefe76701a22",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "One entry covers many unrelated senses; lesson must scope the absence/longing construction",
+      "slug_id": "hapa.language.source.treccani.mancare",
+      "supports": [
+        "hapa.language.card.c05.it.mi-manchi-perspective"
+      ],
+      "title": "Mancare",
+      "url": "https://www.treccani.it/vocabolario/mancare/",
+      "year": null
+    },
+    {
+      "authority": "institutional-grammar-analysis",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7",
+        "lifecycle": "active",
+        "native_id": "9236fc73-9bfc-5b51-adbd-61a7b68eaeb7",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-grammar-note",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "The note rejects a simplistic impersonal label; UI copy must preserve that distinction",
+      "slug_id": "hapa.language.source.treccani.volerci-2017",
+      "supports": [
+        "hapa.language.card.c06.it.ci-vuole-slots"
+      ],
+      "title": "Treccani grammar response on volerci and ci vuole/ci vogliono",
+      "url": "https://www.treccani.it/magazine/lingua_italiana/domande_e_risposte/grammatica/grammatica_1307.html",
+      "year": 2017
+    },
+    {
+      "authority": "authoritative-pedagogical-source",
+      "creator": "Università per Stranieri di Siena",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63",
+        "lifecycle": "active",
+        "native_id": "3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-language-teaching-unit",
+      "license": "No open reuse license confirmed",
+      "permitted_use": "Cite structure; create new scenarios; do not copy exercises or examples",
+      "publisher": "Università per Stranieri di Siena",
+      "risk": "Pedagogical simplification must be reconciled with the Treccani grammatical analysis",
+      "slug_id": "hapa.language.source.unistrasi.a2-unit19-volerci",
+      "supports": [
+        "hapa.language.card.c06.it.ci-vuole-slots"
+      ],
+      "title": "Unità 19: Ci vuole, occorre, serve",
+      "url": "https://www.unistrasi.it/public/articoli/2807/Files/A2%20UD19.pdf",
+      "year": null
+    },
+    {
+      "authority": "authoritative-pedagogical-source",
+      "creator": "Japan Foundation Japanese-Language Institute, Urawa",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7",
+        "lifecycle": "active",
+        "native_id": "31f76a61-5e89-5989-b7c8-9f6eb5c098f7",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-language-teaching-unit",
+      "license": "Copyright retained with education/private-use-specific terms",
+      "permitted_use": "Link and paraphrase independently; do not copy examples, illustrations, or audio into Hapa Language",
+      "publisher": "Japan Foundation",
+      "risk": "A relative politeness comparison inside one lesson is not a universal rank across relationships, registers, regions, or speech acts",
+      "slug_id": "hapa.language.source.jpf.irodori-elementary1-lesson9",
+      "supports": [
+        "hapa.language.card.c07.ja.request-framing"
+      ],
+      "title": "Irodori Elementary 1, Lesson 9",
+      "url": "https://www.irodori.jpf.go.jp/assets/data/elementary01/pdf/Y_L09.pdf",
+      "year": null
+    },
+    {
+      "authority": "rights-holder-policy",
+      "creator": "Japan Foundation Japanese-Language Institute, Urawa",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/29f57e10-0ecc-5eda-af0c-95405677acad",
+        "lifecycle": "active",
+        "native_id": "29f57e10-0ecc-5eda-af0c-95405677acad",
+        "version": "1.0.0"
+      },
+      "kind": "terms-of-use",
+      "license": "Restricted to stated educational/private uses; unrelated teaching-material reuse is prohibited",
+      "permitted_use": "Use only as a link and rights boundary in this draft",
+      "publisher": "Japan Foundation",
+      "risk": "Do not import Irodori text, images, worksheets, or audio merely because they are downloadable",
+      "slug_id": "hapa.language.source.jpf.irodori-terms",
+      "supports": [
+        "hapa.language.card.c07.ja.request-framing"
+      ],
+      "title": "Irodori: About this site / copyright and usage guidelines",
+      "url": "https://www.irodori.jpf.go.jp/en/privacy.html",
+      "year": null
+    },
+    {
+      "authority": "primary-video-based-analysis",
+      "creator": "Adam Kendon",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/a132e7df-0ca2-5e10-aec6-37d95ac4cbc6",
+        "lifecycle": "active",
+        "native_id": "a132e7df-0ca2-5e10-aec6-37d95ac4cbc6",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-natural-conversation-study",
+      "license": "Publisher copyright; no open reuse license",
+      "permitted_use": "Citation and paraphrased findings only; no figures or recordings copied",
+      "publisher": "Journal of Pragmatics / Elsevier",
+      "risk": "Data were recorded near Salerno and distinguish similar forms/functions; do not generalize to every Italian speaker or every finger-bunch gesture",
+      "slug_id": "hapa.language.source.kendon.1995-mano-a-borsa",
+      "supports": [
+        "hapa.language.card.c08.it.mano-a-borsa"
+      ],
+      "title": "Gestures as illocutionary and discourse structure markers in Southern Italian conversation",
+      "url": "https://doi.org/10.1016/0378-2166(94)00037-F",
+      "year": 1995
+    },
+    {
+      "authority": "primary-acceptability-study",
+      "creator": "Michela Ippolito, Francesca Foppolo, and Francesca Panzeri",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/17669bc1-091f-5ed1-980a-08127c7c777d",
+        "lifecycle": "active",
+        "native_id": "17669bc1-091f-5ed1-980a-08127c7c777d",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-experimental-study",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "permitted_use": "Paraphrase with attribution and change notice",
+      "publisher": "Proceedings of Sinn und Bedeutung",
+      "risk": "The paper studies co-speech Mano a Tulipano in question contexts; nomenclature and form must not be silently collapsed with every mano a borsa use",
+      "slug_id": "hapa.language.source.sub.ippolito-foppolo-panzeri.2022-mat",
+      "supports": [
+        "hapa.language.card.c08.it.mano-a-borsa"
+      ],
+      "title": "Is the Mano a Tulipano gesture compatible with canonical questions? An empirical study of a speech act marking gesture",
+      "url": "https://doi.org/10.18148/sub/2022.v26i0.1011",
+      "year": 2022
+    },
+    {
+      "authority": "primary-and-synthesized-cross-cultural-analysis",
+      "creator": "Giulia Ferro",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/87adef0d-c953-501d-9327-c4912a4dc665",
+        "lifecycle": "active",
+        "native_id": "87adef0d-c953-501d-9327-c4912a4dc665",
+        "version": "1.0.0"
+      },
+      "kind": "peer-reviewed-community-grounded-pedagogical-research",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "permitted_use": "Paraphrase with attribution and change notice",
+      "publisher": "Edizioni Ca' Foscari",
+      "risk": "The cross-cultural contrast is scoped to the study and must not stereotype either Italian or Bangladeshi communities",
+      "slug_id": "hapa.language.source.cafoscari.ferro.2026-bangla-italian-gesture",
+      "supports": [
+        "hapa.language.card.c08.it.mano-a-borsa"
+      ],
+      "title": "Le particolarità della lingua bangla legate ai sillabi elaborati che si ripercuotono sulla didattica",
+      "url": "https://doi.org/10.30687/979-12-5742-022-2/004",
+      "year": 2026
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/8593048d-d9d5-5fad-a75d-4262f886c80b",
+        "lifecycle": "active",
+        "native_id": "8593048d-d9d5-5fad-a75d-4262f886c80b",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "The unaccented Italian form includes vulgar and historical senses; production practice can create social harm without register guidance",
+      "slug_id": "hapa.language.source.treccani.casino-casino",
+      "supports": [
+        "hapa.language.card.c09.it-ja.casino-stress-loan"
+      ],
+      "title": "Casino / casinò",
+      "url": "https://www.treccani.it/vocabolario/casino/",
+      "year": null
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/1f3969be-7efe-52bc-8c69-537189e9b1f3",
+        "lifecycle": "active",
+        "native_id": "1f3969be-7efe-52bc-8c69-537189e9b1f3",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "The entry labels the form ancient or regional but does not establish a contemporary geographic frequency map",
+      "slug_id": "hapa.language.source.treccani.mo",
+      "supports": [
+        "hapa.language.card.c10.it.regional-now"
+      ],
+      "title": "Mo",
+      "url": "https://www.treccani.it/vocabolario/mo/",
+      "year": null
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/c07cbd2c-f423-58c5-bc86-bb4f3d6fc581",
+        "lifecycle": "active",
+        "native_id": "c07cbd2c-f423-58c5-bc86-bb4f3d6fc581",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "The adverb has discourse and temporal uses beyond a one-word synonym mapping",
+      "slug_id": "hapa.language.source.treccani.ora",
+      "supports": [
+        "hapa.language.card.c10.it.regional-now"
+      ],
+      "title": "Ora",
+      "url": "https://www.treccani.it/vocabolario/ora/",
+      "year": null
+    },
+    {
+      "authority": "institutional-lexicography",
+      "creator": "Istituto della Enciclopedia Italiana",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/7f37400c-2306-5c18-b4e4-e189e3e16a60",
+        "lifecycle": "active",
+        "native_id": "7f37400c-2306-5c18-b4e4-e189e3e16a60",
+        "version": "1.0.0"
+      },
+      "kind": "authoritative-dictionary-entry",
+      "license": "All rights reserved",
+      "permitted_use": "Citation and independently worded summary only",
+      "publisher": "Treccani",
+      "risk": "Near-present and discourse extensions require context; synonymy does not prove equal regional preference",
+      "slug_id": "hapa.language.source.treccani.adesso",
+      "supports": [
+        "hapa.language.card.c10.it.regional-now"
+      ],
+      "title": "Adesso",
+      "url": "https://www.treccani.it/vocabolario/adesso/",
+      "year": null
+    },
+    {
+      "authority": "primary-fieldwork-archive-and-method",
+      "creator": "Atlante Linguistico Italiano",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "source",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/source/b0fb42b4-a109-5e95-95c5-131ef7c32d51",
+        "lifecycle": "active",
+        "native_id": "b0fb42b4-a109-5e95-95c5-131ef7c32d51",
+        "version": "1.0.0"
+      },
+      "kind": "institutional-linguistic-atlas",
+      "license": "No open data reuse license confirmed in this audit",
+      "permitted_use": "Cite as an evidence pathway; do not claim a specific map result that was not inspected",
+      "publisher": "Università degli Studi di Torino / ALI",
+      "risk": "Dialect atlas data, historical collection dates, and contemporary regional Italian are distinct evidence layers",
+      "slug_id": "hapa.language.source.ali.method",
+      "supports": [
+        "hapa.language.card.c10.it.regional-now"
+      ],
+      "title": "Atlante Linguistico Italiano",
+      "url": "https://www.atlantelinguistico.it/",
+      "year": null
+    }
+  ],
+  "status": "candidate_not_accepted_for_teaching",
+  "version": "1.0.0"
+}

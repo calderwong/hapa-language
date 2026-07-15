@@ -1,0 +1,175 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: scoped corpus and interaction clips for the lesson's exact contrasts",
+      "licensed_audio_video": "missing: no licensed Japanese audio or video; text/abstract-scene degraded mode only",
+      "native_community_review": "missing: at least two contemporary Japanese reviewers with disclosed regional/social backgrounds",
+      "pedagogical_validation": "missing: no observed learner study"
+    },
+    "media": "unavailable",
+    "state": "partial"
+  },
+  "card_type": "contrast",
+  "extensions": {
+    "hapa.language.candidate-code": "C01",
+    "hapa.language.draft-id": "hapa.language.card.c01.ja.ko-so-a",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "Competing analyses and no native/community or classroom review"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73",
+      "hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f"
+    ],
+    "construal": [
+      "hapa://hapa.language/form/2c3eb038-6c3b-5dd7-ad8c-037a5a702c7a",
+      "hapa://hapa.language/form/1efa2da1-520d-5745-be4f-cc61dd55a854",
+      "hapa://hapa.language/form/bbae21a7-d1fc-5f52-b4b1-7641f4c3b984"
+    ],
+    "construction": [],
+    "contrast": [
+      "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2"
+    ],
+    "evidence": [
+      "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68",
+      "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"
+    ],
+    "focal": [
+      "hapa://hapa.language/contrast_set/2553cb15-6397-5d2e-8c5a-ba37696d16b2"
+    ],
+    "form": [
+      "hapa://hapa.language/form/2c3eb038-6c3b-5dd7-ad8c-037a5a702c7a",
+      "hapa://hapa.language/form/1efa2da1-520d-5745-be4f-cc61dd55a854",
+      "hapa://hapa.language/form/bbae21a7-d1fc-5f52-b4b1-7641f4c3b984"
+    ],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/0fd51baa-9368-5034-8d72-fd1cb1206665"
+    ],
+    "source": [
+      "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68",
+      "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/65481ae8-2aa6-5018-8a5b-6e748c49f12f",
+    "lifecycle": "active",
+    "native_id": "65481ae8-2aa6-5018-8a5b-6e748c49f12f",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner stops applying a distance-only rule and tests attention, shared memory, discourse introduction, and interactional territory.",
+  "labels": [
+    {
+      "language": "ja",
+      "text": "Attention, memory, and place in Japanese ko/so/a"
+    }
+  ],
+  "languages": [
+    "ja"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "An original tabletop scene shows three tokens: one under joint focus, one just introduced by a partner, and one recalled from shared prior experience.",
+    "effect": "The learner re-sorts the same referents after attention and discourse history change while physical distance stays constant.",
+    "guardrails": [
+      "Teach competing hypotheses visibly",
+      "Do not grade one theoretical account as social truth",
+      "Use original scenes, not copied source examples"
+    ],
+    "misconception": "ko = near speaker, so = near hearer, a = far from both is a complete invariant rule.",
+    "practice_protocol": "Shift the attention lens: The learner re-sorts the same referents after attention and discourse history change while physical distance stays constant.",
+    "preserve_note": "Preserve the learner's existing language-specific deictic distinctions; do not force them through English ‘this/that’.",
+    "success_test": {
+      "criterion": "2 of 3 choices plus 3 of 3 rationale checks; confidence recorded separately",
+      "observable": "Across three novel scene transitions, the learner chooses a defensible series twice and explicitly rejects a distance-only explanation each time."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.45,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.22,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c01:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68",
+          "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"
+        ],
+        "reversible": true,
+        "value": 0.45
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C01",
+    "description": "Contemporary Japanese; spatial/deictic and discourse uses kept distinct"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

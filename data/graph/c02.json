@@ -1,0 +1,365 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C02"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/23b76229-c715-5ef2-a475-f89848fc4f4a",
+    "lifecycle": "active",
+    "native_id": "23b76229-c715-5ef2-a475-f89848fc4f4a",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/cdbb0d26-aa56-511b-95ff-c642ec49fdf2",
+        "lifecycle": "active",
+        "native_id": "cdbb0d26-aa56-511b-95ff-c642ec49fdf2",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+      ],
+      "to_id": "hapa://hapa.language/example/2cd6380f-55a2-549d-aea6-be918efd433a"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/1dc00053-b6ff-5155-89fd-a10d2129bb44",
+        "lifecycle": "active",
+        "native_id": "1dc00053-b6ff-5155-89fd-a10d2129bb44",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+      ],
+      "to_id": "hapa://hapa.language/example/4b612937-5700-5504-b842-3a54a0c6d1cc"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/d359f8c0-9573-5201-bb18-fb183df4a586",
+        "lifecycle": "active",
+        "native_id": "d359f8c0-9573-5201-bb18-fb183df4a586",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+      ],
+      "to_id": "hapa://hapa.language/example/23c32f67-1ab2-57bb-88af-80428e13cbb6"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/f45c82e2-3077-52ff-8611-384a43223000",
+        "lifecycle": "active",
+        "native_id": "f45c82e2-3077-52ff-8611-384a43223000",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+      ],
+      "to_id": "hapa://hapa.language/example/b401fe1f-63e2-53fd-bfb4-0054a9f108db"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/40221da7-ade4-538c-a0aa-c4e704a72d3e",
+        "lifecycle": "active",
+        "native_id": "40221da7-ade4-538c-a0aa-c4e704a72d3e",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819"
+      ],
+      "to_id": "hapa://hapa.language/lexeme/7ec02e6a-0c12-5b27-9f06-2350436fed1b"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.meaning-field.spatial.topological-relations"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "contrast_set",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/contrast_set/6180745f-e19e-5242-9c1c-f51007be20ee",
+        "lifecycle": "active",
+        "native_id": "6180745f-e19e-5242-9c1c-f51007be20ee",
+        "version": "1.0.0"
+      },
+      "kind": "contrast_set",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Containment, support, and tight fit discovery lab"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "text": "Selected static and placement scenes used to expose competing partitions, not exhaustive spatial semantics"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "original-abstract-scene",
+        "hapa.language.draft-slug": "hapa.language.scene.spatial.loose-containment"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "example",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/example/2cd6380f-55a2-549d-aea6-be918efd433a",
+        "lifecycle": "active",
+        "native_id": "2cd6380f-55a2-549d-aea6-be918efd433a",
+        "version": "1.0.0"
+      },
+      "kind": "example",
+      "labels": [
+        {
+          "language": "und",
+          "text": "loose-containment"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "original-abstract-scene",
+        "hapa.language.draft-slug": "hapa.language.scene.spatial.loose-support"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "example",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/example/4b612937-5700-5504-b842-3a54a0c6d1cc",
+        "lifecycle": "active",
+        "native_id": "4b612937-5700-5504-b842-3a54a0c6d1cc",
+        "version": "1.0.0"
+      },
+      "kind": "example",
+      "labels": [
+        {
+          "language": "und",
+          "text": "loose-support"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "original-abstract-scene",
+        "hapa.language.draft-slug": "hapa.language.scene.spatial.tight-containment"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "example",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/example/23c32f67-1ab2-57bb-88af-80428e13cbb6",
+        "lifecycle": "active",
+        "native_id": "23c32f67-1ab2-57bb-88af-80428e13cbb6",
+        "version": "1.0.0"
+      },
+      "kind": "example",
+      "labels": [
+        {
+          "language": "und",
+          "text": "tight-containment"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "original-abstract-scene",
+        "hapa.language.draft-slug": "hapa.language.scene.spatial.tight-support"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "example",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/example/b401fe1f-63e2-53fd-bfb4-0054a9f108db",
+        "lifecycle": "active",
+        "native_id": "b401fe1f-63e2-53fd-bfb4-0054a9f108db",
+        "version": "1.0.0"
+      },
+      "kind": "example",
+      "labels": [
+        {
+          "language": "und",
+          "text": "tight-support"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "lexeme",
+        "hapa.language.draft-slug": "hapa.language.lexeme.ko.kkita"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "lexeme",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/lexeme/7ec02e6a-0c12-5b27-9f06-2350436fed1b",
+        "lifecycle": "active",
+        "native_id": "7ec02e6a-0c12-5b27-9f06-2350436fed1b",
+        "version": "1.0.0"
+      },
+      "kind": "lexeme",
+      "labels": [
+        {
+          "language": "und",
+          "text": "끼다 / kkita"
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/100df8aa-6e19-5505-957f-489f46690819",
+        "lifecycle": "active",
+        "native_id": "100df8aa-6e19-5505-957f-489f46690819",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "Contact, attachment, verticality, fit, support, containment, and affordance are not reducible to two binary labels."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C02"
+      }
+    }
+  ]
+}

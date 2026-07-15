@@ -1,0 +1,253 @@
+{
+  "extensions": {
+    "hapa.language.candidate-code": "C06"
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "meaning_graph",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/meaning_graph/e9b5cbe8-8a22-5e1d-a151-ccdb6d26bb35",
+    "lifecycle": "active",
+    "native_id": "e9b5cbe8-8a22-5e1d-a151-ccdb6d26bb35",
+    "version": "1.0.0"
+  },
+  "links": [
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/b97a8c34-7ca3-585f-984a-9a1f79ee61a7",
+        "lifecycle": "active",
+        "native_id": "b97a8c34-7ca3-585f-984a-9a1f79ee61a7",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/da02bef2-d51e-58d5-a2f1-f8333131276a"
+      ],
+      "to_id": "hapa://hapa.language/construction/f09fb266-483e-52e5-a262-a43f2affa59c"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/e2bce357-2508-5607-934e-3f9cb5477ef6",
+        "lifecycle": "active",
+        "native_id": "e2bce357-2508-5607-934e-3f9cb5477ef6",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/da02bef2-d51e-58d5-a2f1-f8333131276a"
+      ],
+      "to_id": "hapa://hapa.language/construction/2a14ad25-59cf-5001-899b-9194289715df"
+    },
+    {
+      "extensions": {},
+      "from_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "meaning_link",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/meaning_link/b165cd23-cefa-5f14-bd64-1a473cf54991",
+        "lifecycle": "active",
+        "native_id": "b165cd23-cefa-5f14-bd64-1a473cf54991",
+        "version": "1.0.0"
+      },
+      "relation": "assembles_for_candidate_lesson",
+      "residual_ids": [
+        "hapa://hapa.language/semantic_residual/da02bef2-d51e-58d5-a2f1-f8333131276a"
+      ],
+      "to_id": "hapa://hapa.language/participant_role/cb2fc400-b274-5ccf-ba05-fce2015b860f"
+    }
+  ],
+  "objects": [
+    {
+      "extensions": {
+        "hapa.language.draft-slug": "hapa.language.construction.it.volerci-requirement"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "concept_hypothesis",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/concept_hypothesis/e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+        "lifecycle": "active",
+        "native_id": "e0ca2fa1-5a03-591d-9b8c-e91424b1ba32",
+        "version": "1.0.0"
+      },
+      "kind": "concept_hypothesis",
+      "labels": [
+        {
+          "language": "it",
+          "text": "Ci vuole: requirements have slots"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "text": "Present-tense requirement uses of volerci with a singular noun, plural noun, or infinitive"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "construction-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.ci-vuole"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/f09fb266-483e-52e5-a262-a43f2affa59c",
+        "lifecycle": "active",
+        "native_id": "f09fb266-483e-52e5-a262-a43f2affa59c",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "it",
+          "text": "ci-vuole"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C06"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "construction-form",
+        "hapa.language.draft-slug": "hapa.language.form.it.ci-vogliono"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "construction",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/construction/2a14ad25-59cf-5001-899b-9194289715df",
+        "lifecycle": "active",
+        "native_id": "2a14ad25-59cf-5001-899b-9194289715df",
+        "version": "1.0.0"
+      },
+      "kind": "construction",
+      "labels": [
+        {
+          "language": "it",
+          "text": "ci-vogliono"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C06"
+      }
+    },
+    {
+      "extensions": {
+        "hapa.language.draft-kind": "participant-role",
+        "hapa.language.draft-slug": "hapa.language.role.it.volerci-required-content"
+      },
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "participant_role",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/participant_role/cb2fc400-b274-5ccf-ba05-fce2015b860f",
+        "lifecycle": "active",
+        "native_id": "cb2fc400-b274-5ccf-ba05-fce2015b860f",
+        "version": "1.0.0"
+      },
+      "kind": "participant_role",
+      "labels": [
+        {
+          "language": "it",
+          "text": "volerci-required-content"
+        }
+      ],
+      "language": "it",
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C06"
+      }
+    },
+    {
+      "extensions": {},
+      "external_mappings": [],
+      "identity": {
+        "ancestry": {
+          "deprecated_by": null,
+          "forked_from": null,
+          "parents": [],
+          "supersedes": null
+        },
+        "entity_kind": "semantic_residual",
+        "extensions": {},
+        "global_id": "hapa://hapa.language/semantic_residual/da02bef2-d51e-58d5-a2f1-f8333131276a",
+        "lifecycle": "active",
+        "native_id": "da02bef2-d51e-58d5-a2f1-f8333131276a",
+        "version": "1.0.0"
+      },
+      "kind": "semantic_residual",
+      "labels": [
+        {
+          "language": "und",
+          "text": "This slot model does not cover all meanings of volerci, other tenses, pragmatic preferences, or the full history and function of ci."
+        }
+      ],
+      "language": null,
+      "representation_method": null,
+      "scope": {
+        "candidate_code": "C06"
+      }
+    }
+  ]
+}

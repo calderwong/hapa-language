@@ -1,0 +1,175 @@
+{
+  "availability": {
+    "gaps": {
+      "corpus_evidence": "missing: collocation and sense-frequency evidence",
+      "license_review": "required: assess CC BY-SA implications before importing JMdict-derived rows",
+      "licensed_audio_video": "missing: no licensed pronunciation audio, farming imagery, cooking imagery, or meal video",
+      "native_community_review": "missing: Japanese reviewers across at least two regions/ages and one food/agriculture domain reviewer"
+    },
+    "media": "missing",
+    "state": "partial"
+  },
+  "card_type": "concept",
+  "extensions": {
+    "hapa.language.candidate-code": "C03",
+    "hapa.language.draft-id": "hapa.language.card.c03.ja.rice-partitions",
+    "hapa.language.provenance": {
+      "created_at": "2026-07-14",
+      "origin_actor": "hapa.language.actor.content-research-agent",
+      "review_required": true,
+      "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+    },
+    "hapa.language.truth-reason": "Lexical anchors exist, but contextual, regional, and native review is missing"
+  },
+  "graph_refs": {
+    "claim": [
+      "hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a",
+      "hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510"
+    ],
+    "construal": [
+      "hapa://hapa.language/lexeme/0c50ad6b-7133-5787-b8e8-1524e5839668",
+      "hapa://hapa.language/lexeme/40ee57f7-8364-579a-afc2-31294e7d599d",
+      "hapa://hapa.language/lexeme/a44b9bef-5394-509e-8ea9-1cd1afb3ba79",
+      "hapa://hapa.language/lexical_sense/44843af3-f39c-550d-8133-7dfbdf7b9511"
+    ],
+    "construction": [],
+    "contrast": [],
+    "evidence": [
+      "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25",
+      "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+    ],
+    "focal": [
+      "hapa://hapa.language/concept_hypothesis/988b70e4-3228-53ef-9b13-c88380089d74"
+    ],
+    "form": [
+      "hapa://hapa.language/lexeme/0c50ad6b-7133-5787-b8e8-1524e5839668",
+      "hapa://hapa.language/lexeme/40ee57f7-8364-579a-afc2-31294e7d599d",
+      "hapa://hapa.language/lexeme/a44b9bef-5394-509e-8ea9-1cd1afb3ba79",
+      "hapa://hapa.language/lexical_sense/44843af3-f39c-550d-8133-7dfbdf7b9511"
+    ],
+    "frame": [],
+    "residual": [
+      "hapa://hapa.language/semantic_residual/66e099f5-f9c8-50da-b116-874707193136"
+    ],
+    "source": [
+      "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25",
+      "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+    ]
+  },
+  "identity": {
+    "ancestry": {
+      "deprecated_by": null,
+      "forked_from": null,
+      "parents": [],
+      "supersedes": null
+    },
+    "entity_kind": "card_manifest",
+    "extensions": {},
+    "global_id": "hapa://hapa.language/card_manifest/1c9d97f9-f924-55de-94ca-5f6fa9c60392",
+    "lifecycle": "active",
+    "native_id": "1c9d97f9-f924-55de-94ca-5f6fa9c60392",
+    "version": "1.0.0"
+  },
+  "intended_outcome": "Learner selects a scene-appropriate Japanese expression without assuming one universal ‘rice’ concept.",
+  "labels": [
+    {
+      "language": "ja",
+      "text": "Rice as plant, grain, cooked food, and meal in Japanese"
+    }
+  ],
+  "languages": [
+    "ja"
+  ],
+  "learner_data_policy": {
+    "default_privacy": "private_local",
+    "public_derivative_requires_consent": true,
+    "raw_attempt_exportable": false
+  },
+  "lesson": {
+    "contribution_invitation": "Propose a scoped example, correction, or disagreement; it cannot change teaching knowledge without independent review.",
+    "delayed_review": {
+      "after_days": 2,
+      "dimensions": [
+        "recognition",
+        "production",
+        "conceptual_interpretation",
+        "confidence"
+      ]
+    },
+    "duration_minutes": 6,
+    "prerequisite_ids": [],
+    "sequence": [
+      "ground_scene",
+      "elicit_prior_model",
+      "reveal_contrast",
+      "novel_practice",
+      "teach_back"
+    ],
+    "variants": [
+      "text_only_degraded"
+    ]
+  },
+  "mechanics": {
+    "cue": "Four original panels show a growing plant, processed uncooked grains, a cooked bowl, and a social meal without English labels.",
+    "effect": "The learner binds forms to lifecycle and event scenes, then notices that one form extends from food to meal.",
+    "guardrails": [
+      "No cultural-essentialist claim about Japanese thought",
+      "Do not use JMdict gloss text verbatim",
+      "Keep agricultural and meal senses separately addressable"
+    ],
+    "misconception": "A single translation equivalent captures plant, grain, cooked food, and meal in every language.",
+    "practice_protocol": "Follow the grain: The learner binds forms to lifecycle and event scenes, then notices that one form extends from food to meal.",
+    "preserve_note": "Treat every learner language's grain/food/meal partition as a parallel map, not as a deficiency relative to Japanese.",
+    "success_test": {
+      "criterion": "4 of 4 scene decisions with one acceptable uncertainty note",
+      "observable": "The learner assigns 稲, 米, and ご飯 to four novel scenes, including the meal extension, without using one form for every panel."
+    }
+  },
+  "quality": {
+    "derived": {
+      "dimensions": {
+        "completeness": 0.65,
+        "evidence": 0.45,
+        "outcomes": 0.0,
+        "reuse": 0.0,
+        "review": 0.0
+      },
+      "earned_affixes": [],
+      "method": "evidence-derived-v1",
+      "score": 0.22,
+      "tier": "raw"
+    },
+    "observations": [
+      {
+        "dimension": "completeness",
+        "event_ids": [
+          "urn:hapa:language:fixture:c03:content-audit"
+        ],
+        "reversible": true,
+        "value": 0.65
+      },
+      {
+        "dimension": "evidence",
+        "event_ids": [
+          "hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25",
+          "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"
+        ],
+        "reversible": true,
+        "value": 0.45
+      }
+    ]
+  },
+  "scope": {
+    "candidate_code": "C03",
+    "description": "Contemporary general Japanese lexical senses for selected lifecycle/meal scenes"
+  },
+  "sync": {
+    "private_learner_feed": "never_export_by_default",
+    "state": "local-unacknowledged",
+    "unit": "selective_card_bundle"
+  },
+  "validation_facets": [
+    "candidate",
+    "inference"
+  ]
+}

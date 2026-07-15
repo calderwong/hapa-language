@@ -1,0 +1,181 @@
+{
+  "$schema": "hapa.language.schema.card-draft.v0",
+  "ancestry": {
+    "branch": "hapa.language.branch.prototype-0.1-research",
+    "parents": [],
+    "supersedes": null
+  },
+  "candidate_code": "C02",
+  "card_mechanics": {
+    "affixes": [
+      "experiment-linked",
+      "learner-map-preserved",
+      "no-pivot-scene"
+    ],
+    "quality": {
+      "derived_only": true,
+      "licensed_media": 0,
+      "native_reviews": 0,
+      "source_anchors": 3,
+      "state": "raw-candidate"
+    },
+    "xp_policy": "Discovery evidence remains private and provisional; no public discovery credit without review"
+  },
+  "claims": [
+    {
+      "confidence": {
+        "basis": "Peer-reviewed direct comparison",
+        "label": "medium-high-for-study-scope"
+      },
+      "evidence": [
+        {
+          "locator": "study framing, stimuli contrasts, and results",
+          "source_id": "hapa.language.source.cogs.yun-choi.2018-spatial-categorization",
+          "use": "paraphrase"
+        }
+      ],
+      "id": "hapa.language.claim.c02.en-ko-partitions-crosscut",
+      "limitations": [
+        "Not all English or Korean spatial terms",
+        "No inference about thought being determined by grammar"
+      ],
+      "scope": "English/Korean speakers and dynamic spatial scenes reported by Yun and Choi",
+      "statement": "In the studied tasks, English descriptions prominently separate containment from support, while Korean tight-fit expressions can group some tight containment and tight support events together.",
+      "status": "candidate-experimental-support"
+    },
+    {
+      "confidence": {
+        "basis": "Peer-reviewed experiment with bounded conditions",
+        "label": "medium"
+      },
+      "evidence": [
+        {
+          "locator": "study design and discussion",
+          "source_id": "hapa.language.source.cogs.choi-hattrup.2012-spatial-categorization",
+          "use": "paraphrase"
+        }
+      ],
+      "id": "hapa.language.claim.c02-language-guides-not-determines",
+      "limitations": [
+        "Does not support strong linguistic determinism"
+      ],
+      "scope": "The tested nonverbal categorization tasks",
+      "statement": "Experimental evidence supports a graded interaction in which perceptual features and language-specific categories can both affect sorting, depending on the contrast.",
+      "status": "candidate-experimental-support"
+    },
+    {
+      "confidence": {
+        "basis": "Established research instrument; Hapa adaptation unvalidated",
+        "label": "medium"
+      },
+      "evidence": [
+        {
+          "locator": "instrument purpose and instructions",
+          "source_id": "hapa.language.source.mpi.bowerman-pederson.1992-trps",
+          "use": "method citation"
+        }
+      ],
+      "id": "hapa.language.claim.c02-elicitation-method",
+      "limitations": [
+        "Original MPI images are not licensed into this draft"
+      ],
+      "scope": "Hapa-created abstract scenes inspired by, but not copied from, TRPS methodology",
+      "statement": "A scene-based elicitation method can reveal a language's own partition without starting from translation prompts.",
+      "status": "method-proposal"
+    }
+  ],
+  "focal": {
+    "id": "hapa.language.meaning-field.spatial.topological-relations",
+    "intended_outcome": "Learner discovers that containment/support and tight/loose fit can cross-cut rather than align.",
+    "languages": [
+      "en",
+      "ko"
+    ],
+    "scope": "Selected static and placement scenes used to expose competing partitions, not exhaustive spatial semantics"
+  },
+  "gaps": {
+    "corpus_evidence": "missing: contemporary elicited descriptions for the exact Hapa scenes",
+    "licensed_audio_video": "missing: no licensed speaker audio/video; original accessible vector scenes also need final art license",
+    "native_community_review": "missing: Korean reviewers and additional language communities",
+    "pedagogical_validation": "missing: no transfer or retention test"
+  },
+  "id": "hapa.language.card.c02.multilingual.containment-support",
+  "lesson": {
+    "cue": "Four original geometric scenes vary containment/support and tight/loose fit without words.",
+    "guardrails": [
+      "No strong linguistic-relativity claim",
+      "No copied TRPS stimulus art",
+      "No claim that kkita covers every tight-fit event"
+    ],
+    "id": "hapa.language.lesson.c02.sort-the-scenes",
+    "mechanic": {
+      "effect": "The learner first groups scenes in any known language, then overlays source-supported English and Korean candidate groupings.",
+      "evidence_created": "A private scene partition plus a stated transfer prediction and revision.",
+      "name": "Build two maps over one world"
+    },
+    "misconception": "Every language lexicalizes ‘in’ and ‘on’ as the same basic opposition.",
+    "preserve_note": "Keep the learner's own language grouping as evidence rather than marking it wrong because it differs from English or Korean.",
+    "residual": "Contact, attachment, verticality, fit, support, containment, and affordance are not reducible to two binary labels.",
+    "success_test": {
+      "falsifiable": "The learner correctly identifies both cross-cutting dimensions on four new abstract scenes and predicts one likely transfer error.",
+      "threshold": "4 of 4 scene features and one explicit non-equivalence statement"
+    }
+  },
+  "objects": [
+    {
+      "id": "hapa.language.scene.spatial.loose-containment",
+      "kind": "original-abstract-scene"
+    },
+    {
+      "id": "hapa.language.scene.spatial.loose-support",
+      "kind": "original-abstract-scene"
+    },
+    {
+      "id": "hapa.language.scene.spatial.tight-containment",
+      "kind": "original-abstract-scene"
+    },
+    {
+      "id": "hapa.language.scene.spatial.tight-support",
+      "kind": "original-abstract-scene"
+    },
+    {
+      "id": "hapa.language.lexeme.ko.kkita",
+      "kind": "lexeme",
+      "label": "끼다 / kkita",
+      "truth_state": "candidate-source-linked"
+    }
+  ],
+  "privacy": {
+    "aggregate_use": "separate-consent-and-cohort-safety-required",
+    "card_manifest": "public-candidate",
+    "contributions": "explicit-consent-only",
+    "lesson_attempts": "local-private",
+    "raw_audio_video": "not-collected"
+  },
+  "provenance": {
+    "created_at": "2026-07-14",
+    "origin_actor": "hapa.language.actor.content-research-agent",
+    "review_required": true,
+    "source_registry": "hapa.language.source-registry.prototype-0.1.ten-card-audit"
+  },
+  "revision": 1,
+  "sync": {
+    "conflict_strategy": "coexisting-language-specific-partitions",
+    "export_state": "draft-blocked-until-schema-and-license-review",
+    "learner_feed": "never-export-by-default",
+    "manifest_feed": "selective-card-feed",
+    "media_state": "original-visuals-not-yet-forged"
+  },
+  "title": "Containment, support, and tight fit discovery lab",
+  "truth_state": {
+    "accepted_for_teaching": false,
+    "facets": [
+      "candidate",
+      "inference",
+      "experimental-source-linked"
+    ],
+    "reason": "Two-language research is not a multilingual universal and no Korean community review is present"
+  },
+  "type": "Discovery",
+  "version": "0.0.1-draft"
+}
