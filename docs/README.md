@@ -16,9 +16,19 @@
 
 - [Loopback API](API.md)
 - [JSON CLI](CLI.md)
+- [Onboarding and consent](ONBOARDING.md)
+- [Card Library and Meaning Atlas UI](LIBRARY_GRAPH_UI.md)
+- [Scene-first lesson player UI](LESSON_PLAYER_UI.md)
 - [Scene-first lesson engine](LESSON_ENGINE.md)
 - [Private practice evidence and learning credit](PRACTICE_EVIDENCE.md)
+- [Contribution Studio UI](CONTRIBUTION_STUDIO_UI.md)
+- [Voice Pronunciation Lab](VOICE_PRONUNCIATION.md)
+- [Conceptual transfer and learning trajectories](TRANSFER_TRAJECTORIES.md)
+- [Hypercore adapter integration](HYPERCORE_ADAPTER.md)
+- [Peer sync protocol and selective bundles](PEER_SYNC.md)
+- [Golden cross-surface fixtures](GOLDEN_FIXTURES.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
+- [Neoblade design audit](DESIGN_AUDIT.md)
 
 Feature-parity, security, governance, peer-sync, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.
 
