@@ -54,6 +54,19 @@
         <div><strong>Loading profile</strong><p>Checking the protected local profile before showing setup.</p></div>
       </div>
 
+      <section class="session-claim hapa-panel" id="session-claim" aria-labelledby="session-claim-title" hidden>
+        <div class="session-claim-copy">
+          <p class="micro-label">Local session / one-time claim</p>
+          <h3 id="session-claim-title">Paste the value shown by the local launcher</h3>
+          <p id="session-claim-help">Use a fresh one-time bootstrap value from <code>hapa-language serve</code> or <code>hapa-language bootstrap</code>. Never append it to a URL. It is exchanged once for an HttpOnly same-origin session and is not saved by this page.</p>
+        </div>
+        <form id="session-claim-form" method="post" action="/session/exchange" autocomplete="off">
+          <label for="session-claim-value"><span>One-time bootstrap value</span><input id="session-claim-value" name="bootstrap" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="32" maxlength="256" aria-describedby="session-claim-help session-claim-state" required></label>
+          <button class="hapa-button primary" id="session-claim-submit" type="submit">Claim local session</button>
+        </form>
+        <p class="session-claim-state" id="session-claim-state" data-state="ready" role="status" aria-live="polite">○ Ready for a fresh one-time value · no session claimed yet</p>
+      </section>
+
       <form class="onboarding-console hapa-panel" id="onboarding-form" novalidate hidden>
         <nav class="onboarding-progress" aria-label="Onboarding progress">
           <ol>
@@ -344,6 +357,8 @@
                 <span><small>Card language</small><strong id="lesson-context-language">—</strong></span>
                 <span><small>Your languages</small><strong id="lesson-context-learner-languages">—</strong></span>
                 <span><small>Duration</small><strong id="lesson-context-duration">3–10 min</strong></span>
+                <span><small>Served version</small><strong id="lesson-context-version">Not started</strong></span>
+                <span><small>Adaptation</small><strong id="lesson-context-adaptation">Selected at lesson start</strong></span>
               </div>
               <div class="lesson-progress-block">
                 <div><span>Route progress</span><strong id="lesson-progress-text">0 of 9</strong></div>
@@ -923,12 +938,12 @@
 
       <section class="view" id="docs" data-view="docs" aria-labelledby="docs-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Docs</p><h2 id="docs-title">Protocol and product references</h2><p class="lede">Human-readable contracts mirror the same truth boundaries exposed by the service.</p></div></div>
-        <div class="docs-grid"><a class="doc-card hapa-card" data-card-type="protocol" data-granularity="mini" href="/docs/PRODUCT_REQUIREMENTS.md"><span class="micro-label">Product</span><strong>Canonical requirements</strong><span>Meaning Cards, learning loop, spaces, and release gates.</span></a><a class="doc-card hapa-card" data-card-type="node" data-granularity="mini" href="/docs/ARCHITECTURE.md"><span class="micro-label">System</span><strong>Architecture</strong><span>Core, event ledger, browser security, and sync custody.</span></a><a class="doc-card hapa-card" data-card-type="resource" data-granularity="mini" href="/docs/PRIVACY.md"><span class="micro-label">Policy</span><strong>Privacy</strong><span>Private learning, consent, export, and withdrawal limits.</span></a><a class="doc-card hapa-card" data-card-type="danger" data-granularity="mini" href="/docs/THREAT_AND_ASSUMPTION_REGISTER.md"><span class="micro-label">Release gate</span><strong>Threat register</strong><span>Controls, assumptions, and stop-ship conditions.</span></a></div>
+        <div class="docs-grid"><a class="doc-card hapa-card" data-card-type="protocol" data-granularity="mini" href="/docs/FIRST_CARD_ACCEPTANCE.md"><span class="micro-label">Acceptance</span><strong>First Card end-to-end</strong><span>C01 matrix, cross-surface trace, privacy, revision serving, and two-peer reconstruction.</span></a><a class="doc-card hapa-card" data-card-type="protocol" data-granularity="mini" href="/docs/PRODUCT_REQUIREMENTS.md"><span class="micro-label">Product</span><strong>Canonical requirements</strong><span>Meaning Cards, learning loop, spaces, and release gates.</span></a><a class="doc-card hapa-card" data-card-type="node" data-granularity="mini" href="/docs/ARCHITECTURE.md"><span class="micro-label">System</span><strong>Architecture</strong><span>Core, event ledger, browser security, and sync custody.</span></a><a class="doc-card hapa-card" data-card-type="resource" data-granularity="mini" href="/docs/PRIVACY.md"><span class="micro-label">Policy</span><strong>Privacy</strong><span>Private learning, consent, export, and withdrawal limits.</span></a><a class="doc-card hapa-card" data-card-type="danger" data-granularity="mini" href="/docs/THREAT_AND_ASSUMPTION_REGISTER.md"><span class="micro-label">Release gate</span><strong>Threat register</strong><span>Controls, assumptions, and stop-ship conditions.</span></a></div>
       </section>
 
       <section class="view" id="settings" data-view="settings" aria-labelledby="settings-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Settings</p><h2 id="settings-title">Interface and local runtime</h2><p class="lede">The shell follows system contrast and motion preferences without persisting credentials or private state in browser storage.</p></div></div>
-        <div class="split-grid"><section class="hapa-panel"><p class="micro-label">Accessibility</p><h3>System preferences honored</h3><ul class="plain-list"><li>Reduced motion freezes decorative loops and scan sweeps.</li><li>Forced colors preserve focus, boundaries, and written status.</li><li>Keyboard focus remains visible across every control.</li></ul></section><section class="hapa-panel"><p class="micro-label">Session custody</p><h3>No browser token storage</h3><p>The one-time fragment bootstrap is exchanged for an HttpOnly same-origin session. CSRF authority remains only in memory for the current page.</p><button class="hapa-button secondary" id="reconnect-button" type="button">Reconnect session</button></section></div>
+        <div class="split-grid"><section class="hapa-panel"><p class="micro-label">Accessibility</p><h3>System preferences honored</h3><ul class="plain-list"><li>Reduced motion freezes decorative loops and scan sweeps.</li><li>Forced colors preserve focus, boundaries, and written status.</li><li>Keyboard focus remains visible across every control.</li></ul></section><section class="hapa-panel"><p class="micro-label">Session custody</p><h3>No browser token storage</h3><p>A one-time value is pasted into the explicit local claim form, exchanged for an HttpOnly same-origin session, and cleared. It never belongs in a URL. CSRF authority remains only in memory for the current page.</p><button class="hapa-button secondary" id="reconnect-button" type="button">Enter a fresh one-time value</button></section></div>
       </section>
     </main>
   </div>

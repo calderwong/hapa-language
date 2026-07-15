@@ -1,0 +1,157 @@
+{
+  "schema_version": "hapa.language.first-card-e2e-evidence.v1",
+  "generated_at": "2026-07-15T17:48:23Z",
+  "board_card": "hlang-first-card-e2e",
+  "acceptance_card": "C01",
+  "repository_baseline_commit": "7bfa1284709ed22ee8ecf355510e36df69e13f4e",
+  "working_tree_state": "modified",
+  "decision": {
+    "first_card_scope": "pass",
+    "repository_release_gate": "pass",
+    "reason": "The focused first-Card, golden, adjacent UI, and complete repository gates pass on the same working tree."
+  },
+  "truth_boundary": {
+    "runtime_engineering": "verified_by_focused_gate",
+    "content": "candidate_partial_not_accepted_for_teaching",
+    "teaching_effectiveness": "reviewed_candidate_strategy_not_proven_better",
+    "cultural_truth": false,
+    "linguistic_truth": false,
+    "learner_mastery_certified": false
+  },
+  "inspectable_dimensions": [
+    {
+      "dimension": "concept",
+      "status": "available",
+      "basis": "exact_ref_projection",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    },
+    {
+      "dimension": "sense",
+      "status": "not_asserted",
+      "basis": "no_committed_graph_object",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    },
+    {
+      "dimension": "construction",
+      "status": "not_asserted",
+      "basis": "no_committed_graph_object",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    },
+    {
+      "dimension": "pronunciation",
+      "status": "unavailable_missing_licensed_media",
+      "basis": "committed_availability_gap",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    },
+    {
+      "dimension": "gesture",
+      "status": "not_asserted",
+      "basis": "no_committed_graph_object",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    },
+    {
+      "dimension": "residual",
+      "status": "available",
+      "basis": "exact_ref_projection",
+      "teaching_label": "candidate_not_accepted_for_teaching"
+    }
+  ],
+  "served_revision_contract": {
+    "baseline_version": "1.0.0",
+    "reviewed_version": "1.1.0-first-card",
+    "adaptation_label": "adapted_from_aggregate_evidence",
+    "later_learners_only": true,
+    "source_cohort_excluded": true,
+    "target_stage_only": true,
+    "claim_class": "teaching_effectiveness_candidate",
+    "proven_better": false,
+    "linguistic_truth": false,
+    "cultural_truth": false
+  },
+  "surface_evidence": {
+    "application_core": [
+      "full_card_detail",
+      "private_lesson_trace",
+      "private_practice",
+      "candidate_only_contribution",
+      "consented_aggregate_revision",
+      "offline_restart",
+      "lineage_forks"
+    ],
+    "protected_api": [
+      "full_card_detail",
+      "lesson_start",
+      "lesson_checkpoint",
+      "lesson_selection",
+      "idempotent_replay"
+    ],
+    "json_cli": [
+      "full_card_detail",
+      "lesson_checkpoint",
+      "lesson_completion",
+      "source_cohort_baseline"
+    ],
+    "browser_model": [
+      "six_dimension_lanes",
+      "served_version",
+      "adaptation_label",
+      "target_stage_strategy",
+      "truth_boundary"
+    ],
+    "hypercore_peer_transfer": [
+      "real_identity_signature",
+      "origin_append",
+      "selective_second_peer_download",
+      "feed_verification",
+      "deterministic_c01_reconstruction"
+    ]
+  },
+  "verification": {
+    "focused_first_card": {
+      "command": "python3 -m unittest tests.test_first_card_e2e -v",
+      "result": "pass",
+      "tests": 4
+    },
+    "golden_c01": {
+      "command": "python3 -m unittest tests.test_golden_fixtures -q",
+      "result": "pass",
+      "tests": 6
+    },
+    "adjacent_ui": {
+      "command": "python3 -m unittest tests.test_first_card_e2e tests.test_lesson_player_ui tests.test_library_graph_ui -q",
+      "result": "pass",
+      "tests": 23
+    },
+    "complete_suite": {
+      "command": "python3 -m unittest discover -s tests -v",
+      "result": "pass",
+      "tests": 494,
+      "passed": 494,
+      "failed": 0,
+      "duration_seconds": 97.537,
+      "failures": []
+    }
+  },
+  "hypercore_runtime": {
+    "hypercore": "11.33.2",
+    "hyperswarm": "4.17.0",
+    "fixed_peer_event_digest": null,
+    "digest_note": "The peer test generates an isolated identity. It asserts byte-equal verified origin and peer reconstruction instead of presenting a generated signer digest as a stable release identity."
+  },
+  "golden_contract": {
+    "card_detail_sha256": "485a7a476dab0e2ca71510b63cbec39767dfad32d2376f4f295f33fcbfd3873b",
+    "normalized_trace_sha256": "38684134d17fba05dcda371a1eb3364e6a1e632b6d82ce23a1a3e089910796b1",
+    "graph_sha256": "b7996cba323dc703da340eec3ed475a1f9695fd4c3d9bf839e4491057af59ab6"
+  },
+  "file_sha256": {
+    "hapa_language/service.py": "647d0e04ce000c98866ba97a5e5bb1b53149b58e777778d08d13dc3b98897834",
+    "web/app.js": "4578827b3f8f5a427bfd2b64fb296d140b4d9056712a75f1d484f2feaee1575c",
+    "web/index.html": "2876a359919935e0033b5c682583f44d0dae772e9903564de950c860ad5bcd11",
+    "web/styles.css": "34df256fb3f9569c94c7501018dc4b5446513b4ebe39866c4a568adf9705f085",
+    "tests/test_first_card_e2e.py": "6ba911de9f121d35fd93eedbedee69f1e226666aaf5a3f14feb92ef9a294946e",
+    "tests/fixtures/golden/c01_story.json": "35cb91ca886509c51ede68b717eaa310edea3eda4558c0bbbcd412097c08ca9c",
+    "tests/fixtures/golden/manifest.json": "630aea05b32d44e75c93997131d2cd2a82594b08851b7ecf257d44a0617daaaa",
+    "tests/test_golden_fixtures.py": "353c18a5ccc59daf21dea14928dd7ec82564f3d18128ab66f62daad20aa8669d"
+  },
+  "evidence_note": "These hashes anchor tested engineering bytes. They are not signatures of linguistic truth, cultural authority, learner mastery, or teaching quality. Re-run every gate after integration changes."
+}

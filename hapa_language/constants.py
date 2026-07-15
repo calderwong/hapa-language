@@ -18,4 +18,6 @@ def project_root() -> Path:
 
 def state_root() -> Path:
     configured = os.environ.get(STATE_ENV)
-    return Path(configured).expanduser().resolve() if configured else Path.home() / ".hapa-language"
+    if configured:
+        return Path(os.path.abspath(os.fspath(Path(configured).expanduser())))
+    return Path.home() / ".hapa-language"

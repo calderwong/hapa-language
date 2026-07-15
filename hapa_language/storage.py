@@ -63,6 +63,131 @@ class StorageError(RuntimeError):
     """Raised for invalid or unsafe storage operations."""
 
 
+def _absolute_without_final_resolution(path: Union[str, Path]) -> Path:
+    """Normalize a selected root without following its final component."""
+
+    return Path(os.path.abspath(os.fspath(Path(path).expanduser())))
+
+
+def _directory_open_flags() -> int:
+    return (
+        os.O_RDONLY
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+
+
+def _file_open_flags(flags: int) -> int:
+    return flags | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+
+
+def _same_object(left: os.stat_result, right: os.stat_result) -> bool:
+    return (left.st_dev, left.st_ino) == (right.st_dev, right.st_ino)
+
+
+def _unsafe_storage_path(kind: str) -> None:
+    raise StorageError("%s is unsafe" % kind)
+
+
+def _open_state_root(path: Path, *, create: bool) -> Tuple[int, os.stat_result]:
+    created = False
+    try:
+        details = path.lstat()
+    except FileNotFoundError:
+        if not create:
+            _unsafe_storage_path("state root")
+        try:
+            path.mkdir(parents=True, mode=0o700)
+            created = True
+        except FileExistsError:
+            pass
+        except OSError:
+            _unsafe_storage_path("state root")
+        try:
+            details = path.lstat()
+        except OSError:
+            _unsafe_storage_path("state root")
+    except OSError:
+        _unsafe_storage_path("state root")
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        _unsafe_storage_path("state root")
+    try:
+        descriptor = os.open(str(path), _directory_open_flags())
+        opened = os.fstat(descriptor)
+    except OSError:
+        _unsafe_storage_path("state root")
+    if not stat.S_ISDIR(opened.st_mode) or not _same_object(details, opened):
+        os.close(descriptor)
+        _unsafe_storage_path("state root")
+    if created:
+        os.fchmod(descriptor, 0o700)
+        opened = os.fstat(descriptor)
+    return descriptor, opened
+
+
+def _canonical_pinned_state_root(
+    path: Path, expected: os.stat_result
+) -> Path:
+    """Return the physical root only after its selected final entry was pinned."""
+
+    descriptor = -1
+    try:
+        physical = path.resolve(strict=True)
+        details = physical.lstat()
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+            _unsafe_storage_path("state root")
+        descriptor = os.open(str(physical), _directory_open_flags())
+        opened = os.fstat(descriptor)
+    except OSError:
+        _unsafe_storage_path("state root")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if not stat.S_ISDIR(opened.st_mode) or not _same_object(expected, opened):
+        _unsafe_storage_path("state root")
+    return physical
+
+
+def _open_database_root(
+    state_descriptor: int, *, create: bool
+) -> Tuple[int, os.stat_result]:
+    try:
+        details = os.stat(
+            "database", dir_fd=state_descriptor, follow_symlinks=False
+        )
+    except FileNotFoundError:
+        if not create:
+            _unsafe_storage_path("database root")
+        try:
+            os.mkdir("database", mode=0o700, dir_fd=state_descriptor)
+        except FileExistsError:
+            pass
+        except OSError:
+            _unsafe_storage_path("database root")
+        try:
+            details = os.stat(
+                "database", dir_fd=state_descriptor, follow_symlinks=False
+            )
+        except OSError:
+            _unsafe_storage_path("database root")
+    except OSError:
+        _unsafe_storage_path("database root")
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        _unsafe_storage_path("database root")
+    try:
+        descriptor = os.open(
+            "database", _directory_open_flags(), dir_fd=state_descriptor
+        )
+        opened = os.fstat(descriptor)
+    except OSError:
+        _unsafe_storage_path("database root")
+    if not stat.S_ISDIR(opened.st_mode) or not _same_object(details, opened):
+        os.close(descriptor)
+        _unsafe_storage_path("database root")
+    return descriptor, opened
+
+
 @dataclass(frozen=True)
 class AppendReceipt:
     event_id: str
@@ -319,11 +444,30 @@ class Storage:
     def __init__(
         self, state_root: Union[str, Path], *, busy_timeout_ms: int = BUSY_TIMEOUT_MS
     ) -> None:
-        self.state_root = Path(state_root).expanduser().resolve()
+        self.state_root = _absolute_without_final_resolution(state_root)
+        state_descriptor = -1
+        database_descriptor = -1
+        try:
+            state_descriptor, state_details = _open_state_root(
+                self.state_root, create=True
+            )
+            database_descriptor, database_details = _open_database_root(
+                state_descriptor, create=True
+            )
+            self.state_root = _canonical_pinned_state_root(
+                self.state_root, state_details
+            )
+            self._state_root_identity = (state_details.st_dev, state_details.st_ino)
+            self._database_root_identity = (
+                database_details.st_dev,
+                database_details.st_ino,
+            )
+        finally:
+            if database_descriptor >= 0:
+                os.close(database_descriptor)
+            if state_descriptor >= 0:
+                os.close(state_descriptor)
         self.database_root = self.state_root / "database"
-        self.database_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.database_root.is_symlink() or not self.database_root.is_dir():
-            raise StorageError("database root must be a private directory")
         self.busy_timeout_ms = int(busy_timeout_ms)
         if self.busy_timeout_ms < 1:
             raise ValueError("busy_timeout_ms must be positive")
@@ -337,19 +481,150 @@ class Storage:
         # would mutate a database that this runtime does not own.
         for partition in sorted(PARTITIONS):
             self._preflight_migration(partition)
-        os.chmod(str(self.database_root), 0o700)
+        self._chmod_database_root()
         for partition in sorted(PARTITIONS):
             self._migrate(partition)
 
     def path(self, partition: str) -> Path:
         return self.paths[_assert_partition(partition)]
 
+    def _open_validated_roots(self) -> Tuple[int, int]:
+        state_descriptor = -1
+        database_descriptor = -1
+        try:
+            state_descriptor, state_details = _open_state_root(
+                self.state_root, create=False
+            )
+            if (state_details.st_dev, state_details.st_ino) != self._state_root_identity:
+                _unsafe_storage_path("state root")
+            database_descriptor, database_details = _open_database_root(
+                state_descriptor, create=False
+            )
+            if (
+                database_details.st_dev,
+                database_details.st_ino,
+            ) != self._database_root_identity:
+                _unsafe_storage_path("database root")
+            return state_descriptor, database_descriptor
+        except Exception:
+            if database_descriptor >= 0:
+                os.close(database_descriptor)
+            if state_descriptor >= 0:
+                os.close(state_descriptor)
+            raise
+
+    @staticmethod
+    def _safe_database_entry(details: os.stat_result) -> bool:
+        return (
+            stat.S_ISREG(details.st_mode)
+            and details.st_nlink == 1
+            and (
+                not hasattr(os, "geteuid")
+                or details.st_uid == os.geteuid()
+            )
+        )
+
+    def _chmod_database_root(self) -> None:
+        state_descriptor, database_descriptor = self._open_validated_roots()
+        try:
+            os.fchmod(database_descriptor, 0o700)
+        finally:
+            os.close(database_descriptor)
+            os.close(state_descriptor)
+
+    def _database_entry_details(
+        self, partition: str, *, suffix: str = "", required: bool = False
+    ) -> Optional[os.stat_result]:
+        partition = _assert_partition(partition)
+        name = DATABASE_FILENAMES[partition] + suffix
+        state_descriptor, database_descriptor = self._open_validated_roots()
+        try:
+            try:
+                details = os.stat(
+                    name,
+                    dir_fd=database_descriptor,
+                    follow_symlinks=False,
+                )
+            except FileNotFoundError:
+                if required:
+                    _unsafe_storage_path("database path")
+                return None
+            except OSError:
+                _unsafe_storage_path("database path")
+            if stat.S_ISLNK(details.st_mode) or not self._safe_database_entry(details):
+                _unsafe_storage_path("database path")
+            return details
+        finally:
+            os.close(database_descriptor)
+            os.close(state_descriptor)
+
+    def _validate_database_sidecars(self, partition: str) -> None:
+        for suffix in ("-journal", "-shm", "-wal"):
+            self._database_entry_details(partition, suffix=suffix)
+
+    def _ensure_database_file(self, partition: str) -> os.stat_result:
+        partition = _assert_partition(partition)
+        existing = self._database_entry_details(partition)
+        if existing is not None:
+            return existing
+        name = DATABASE_FILENAMES[partition]
+        state_descriptor, database_descriptor = self._open_validated_roots()
+        descriptor: Optional[int] = None
+        try:
+            try:
+                descriptor = os.open(
+                    name,
+                    _file_open_flags(os.O_RDWR | os.O_CREAT | os.O_EXCL),
+                    0o600,
+                    dir_fd=database_descriptor,
+                )
+            except FileExistsError:
+                descriptor = None
+            except OSError:
+                _unsafe_storage_path("database path")
+            if descriptor is not None:
+                details = os.fstat(descriptor)
+                if not self._safe_database_entry(details):
+                    _unsafe_storage_path("database path")
+                os.fchmod(descriptor, 0o600)
+            return self._database_entry_details(partition, required=True)  # type: ignore[return-value]
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            os.close(database_descriptor)
+            os.close(state_descriptor)
+
+    def _chmod_database_file(self, partition: str, expected: os.stat_result) -> None:
+        name = DATABASE_FILENAMES[_assert_partition(partition)]
+        state_descriptor, database_descriptor = self._open_validated_roots()
+        descriptor = -1
+        try:
+            try:
+                descriptor = os.open(
+                    name,
+                    _file_open_flags(os.O_RDONLY),
+                    dir_fd=database_descriptor,
+                )
+                opened = os.fstat(descriptor)
+            except OSError:
+                _unsafe_storage_path("database path")
+            if (
+                not self._safe_database_entry(opened)
+                or not _same_object(opened, expected)
+            ):
+                _unsafe_storage_path("database path")
+            os.fchmod(descriptor, 0o600)
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+            os.close(database_descriptor)
+            os.close(state_descriptor)
+
     def connect(self, partition: str) -> sqlite3.Connection:
         path = self.path(partition)
-        if path.exists():
-            details = path.lstat()
-            if path.is_symlink() or not stat.S_ISREG(details.st_mode):
-                raise StorageError("database path is not a regular file")
+        details = self._database_entry_details(partition, required=True)
+        assert details is not None
+        self._validate_database_sidecars(partition)
         connection = sqlite3.connect(
             str(path), timeout=self.busy_timeout_ms / 1000.0, isolation_level=None
         )
@@ -358,7 +633,13 @@ class Storage:
         connection.execute("PRAGMA busy_timeout = %d" % self.busy_timeout_ms)
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = FULL")
-        os.chmod(str(path), 0o600)
+        current = self._database_entry_details(partition, required=True)
+        assert current is not None
+        if not _same_object(current, details):
+            connection.close()
+            _unsafe_storage_path("database path")
+        self._validate_database_sidecars(partition)
+        self._chmod_database_file(partition, details)
         return connection
 
     @staticmethod
@@ -464,16 +745,15 @@ class Storage:
     def _preflight_migration(self, partition: str) -> None:
         partition = _assert_partition(partition)
         path = self.path(partition)
-        if not path.exists() and not path.is_symlink():
+        details = self._database_entry_details(partition)
+        if details is None:
             return
-        details = path.lstat()
-        if path.is_symlink() or not stat.S_ISREG(details.st_mode):
-            raise StorageError("database path is not a regular file")
+        self._validate_database_sidecars(partition)
         if details.st_size == 0:
             return
         try:
             connection = sqlite3.connect(
-                path.resolve().as_uri() + "?mode=ro&immutable=1",
+                path.as_uri() + "?mode=ro&immutable=1",
                 uri=True,
                 isolation_level=None,
             )
@@ -485,23 +765,18 @@ class Storage:
         try:
             metadata = self._migration_metadata(connection, partition)
             self._validate_migration_metadata(partition, *metadata)
+            current = self._database_entry_details(partition, required=True)
+            assert current is not None
+            if not _same_object(current, details):
+                _unsafe_storage_path("database path")
         finally:
             connection.close()
 
     def _migrate(self, partition: str) -> None:
         partition = _assert_partition(partition)
         path = self.path(partition)
-        if not path.exists():
-            try:
-                descriptor = os.open(
-                    str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-                )
-            except FileExistsError:
-                descriptor = None
-            if descriptor is not None:
-                os.close(descriptor)
-        if path.is_symlink() or not path.is_file():
-            raise StorageError("database path is not a regular file")
+        details = self._ensure_database_file(partition)
+        self._validate_database_sidecars(partition)
         connection = sqlite3.connect(
             str(path),
             timeout=self.busy_timeout_ms / 1000.0,
@@ -535,7 +810,12 @@ class Storage:
                     % partition
                 )
             connection.commit()
-            os.chmod(str(path), 0o600)
+            current = self._database_entry_details(partition, required=True)
+            assert current is not None
+            if not _same_object(current, details):
+                _unsafe_storage_path("database path")
+            self._validate_database_sidecars(partition)
+            self._chmod_database_file(partition, details)
         except StorageError:
             connection.rollback()
             raise

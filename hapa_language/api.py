@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
+import stat
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +23,7 @@ from .auth import (
 from .constants import DEFAULT_HOST, DEFAULT_PORT
 from .constants import project_root
 from .service import HapaLanguageService, ServiceError
+from .storage import StorageError
 
 
 MAX_REQUEST_BODY = 512 * 1024
@@ -36,6 +39,21 @@ SECURITY_HEADERS = {
 }
 STATIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+def _selected_state_root(path: Union[str, Path]) -> Path:
+    """Preserve and validate the selected final component before service setup."""
+
+    selected = Path(os.path.abspath(os.fspath(Path(path).expanduser())))
+    try:
+        details = selected.lstat()
+    except FileNotFoundError:
+        return selected
+    except OSError as exc:
+        raise StorageError("state root is unsafe") from exc
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        raise StorageError("state root is unsafe")
+    return selected
 
 
 class RequestError(ValueError):
@@ -80,8 +98,13 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
         if isinstance(port, bool) or not isinstance(port, int) or not (0 <= port <= 65535):
             raise ValueError("port must be between 0 and 65535")
         self.address_family = socket.AF_INET6 if ":" in normalized else socket.AF_INET
-        self.service = service or HapaLanguageService(data_root=data_root, state_root=state_root)
-        root = Path(state_root).expanduser().resolve() if state_root is not None else self.service.state_root
+        selected_root = (
+            _selected_state_root(state_root) if state_root is not None else None
+        )
+        self.service = service or HapaLanguageService(
+            data_root=data_root, state_root=selected_root
+        )
+        root = selected_root if selected_root is not None else self.service.state_root
         super().__init__((normalized, port), HapaLanguageRequestHandler)
         self.bind_host = normalized
         self.bind_port = int(self.server_address[1])

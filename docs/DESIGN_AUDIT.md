@@ -38,7 +38,7 @@ The pre-build baseline had no `web/` surface and therefore scored 0/10 (D). This
 ### E · Protocol gates — 2/2
 
 - CSP-compatible local assets and a restrictive policy appear at `web/index.html:8`. Authored API content is placed with `textContent`; `innerHTML` is not used (`web/app.js:17`).
-- The one-time fragment bootstrap is removed before exchange. The resulting session is cookie-bound; CSRF authority is memory-only. No token, cookie, local storage, session storage, or IndexedDB persistence is used (`web/app.js:66`).
+- The one-time bootstrap is pasted into an explicit claim form and cleared after exchange. Query/fragment bootstrap values are removed without exchange, the resulting session is cookie-bound, and CSRF authority is memory-only. No token, browser-readable cookie, local storage, session storage, or IndexedDB persistence is used (`web/app.js:1212`).
 - Actions remain disabled unless the authenticated route inventory advertises the exact POST path. Onboarding persists only through `/v1/profile/onboarding`; purpose-specific revocations use `/v1/profile/consent`. Unauthorized mode is deterministic and does not fabricate Cards, profiles, progress, or capability.
 
 ## Library graph addendum

@@ -1208,6 +1208,60 @@
   });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  function parameters(value) {
+    const text = typeof value === "string" ? value.replace(/^[?#]/, "") : "";
+    return new URLSearchParams(text);
+  }
+
+  function hasBootstrapKey(value) {
+    return Array.from(parameters(value).keys()).some((key) => key.toLocaleLowerCase() === "bootstrap");
+  }
+
+  function scrubPlan(locationLike) {
+    const source = locationLike && typeof locationLike === "object" ? locationLike : {};
+    const pathname = typeof source.pathname === "string" && source.pathname.startsWith("/") ? source.pathname : "/";
+    const search = typeof source.search === "string" ? source.search : "";
+    const hash = typeof source.hash === "string" ? source.hash : "";
+    const query = parameters(search);
+    const unsafeQueryKeys = Array.from(query.keys()).filter((key) => key.toLocaleLowerCase() === "bootstrap");
+    unsafeQueryKeys.forEach((key) => query.delete(key));
+    const unsafeFragment = hasBootstrapKey(hash);
+    const safeSearch = unsafeQueryKeys.length ? (query.toString() ? "?" + query.toString() : "") : search;
+    return Object.freeze({
+      unsafe: Boolean(unsafeQueryKeys.length || unsafeFragment),
+      url: pathname + safeSearch + (unsafeFragment ? "" : hash),
+      queryRejected: Boolean(unsafeQueryKeys.length),
+      fragmentRejected: unsafeFragment
+    });
+  }
+
+  function scrubLocation(locationLike, history) {
+    const plan = scrubPlan(locationLike);
+    if (plan.unsafe) history.replaceState(null, "", plan.url);
+    return plan;
+  }
+
+  async function claim(secret, exchange, clear) {
+    let transient = typeof secret === "string" ? secret.trim() : "";
+    try {
+      if (!transient) {
+        const error = new Error("bootstrap_required");
+        error.code = "bootstrap_required";
+        throw error;
+      }
+      return await exchange(transient);
+    } finally {
+      transient = null;
+      clear();
+    }
+  }
+
+  global.HapaSession = Object.freeze({ claim, hasBootstrapKey, scrubLocation, scrubPlan });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -1268,6 +1322,17 @@
     { key: "teach_back", label: "Teach-back" },
     { key: "contribution_invitation", label: "Contribution choice" },
     { key: "delayed_review_handoff", label: "Review handoff" }
+  ]);
+  const INSPECTABLE_CARD_DIMENSIONS = Object.freeze([
+    { key: "concept", label: "Concept" },
+    { key: "sense", label: "Sense" },
+    { key: "construction", label: "Construction" },
+    { key: "pronunciation", label: "Pronunciation" },
+    { key: "gesture", label: "Gesture" },
+    { key: "residual", label: "Residual" }
+  ]);
+  const INSPECTABLE_DIMENSION_STATUSES = new Set([
+    "available", "not_asserted", "unavailable_missing_licensed_media"
   ]);
   const LESSON_MUTATION_ROUTES = Object.freeze([
     ROUTES.lessonStart,
@@ -1392,8 +1457,17 @@
     recommendationTimer: null,
     missionCode: null,
     missionRecommendation: null,
-    missionPinned: false
+    missionPinned: false,
+    unsafeBootstrapLocation: false,
+    sessionClaimBusy: false
   };
+  if (
+    typeof window !== "undefined"
+    && typeof location !== "undefined"
+    && typeof history !== "undefined"
+  ) {
+    state.unsafeBootstrapLocation = window.HapaSession.scrubLocation(location, history).unsafe;
+  }
   const idempotencyKeys = new WeakMap();
   let voiceRuntime = blankVoiceRuntime(null);
   const byId = (id) => document.getElementById(id);
@@ -1492,15 +1566,15 @@
       history.pushState(null, "", "#" + name);
       activateView(name, false);
     }));
-    window.addEventListener("popstate", () => activateView(location.hash.slice(1), false));
-  }
-
-  function takeBootstrap() {
-    if (!location.hash.startsWith("#")) return null;
-    const values = new URLSearchParams(location.hash.slice(1));
-    const secret = values.get("bootstrap");
-    if (secret) history.replaceState(null, "", location.pathname + location.search);
-    return secret;
+    window.addEventListener("popstate", () => {
+      const plan = window.HapaSession.scrubLocation(location, history);
+      if (plan.unsafe) {
+        state.unsafeBootstrapLocation = true;
+        beginSessionClaim("Unsafe bootstrap URL rejected and removed. It was not exchanged. Paste a fresh one-time value from the local launcher.", true);
+        return;
+      }
+      activateView(location.hash.slice(1), false);
+    });
   }
 
   async function requestJson(path, options) {
@@ -1529,6 +1603,85 @@
       body: JSON.stringify({ bootstrap: secret })
     });
     state.csrf = typeof payload.csrf_token === "string" ? payload.csrf_token : null;
+    return payload;
+  }
+
+  function setSessionClaimState(kind, message) {
+    const node = byId("session-claim-state");
+    node.dataset.state = kind;
+    node.textContent = message;
+  }
+
+  function showSessionClaim(message, unsafe) {
+    const panel = byId("session-claim");
+    const input = byId("session-claim-value");
+    panel.hidden = false;
+    setSessionClaimState(
+      unsafe ? "error" : "ready",
+      message || "○ Ready for a fresh one-time value · no session claimed yet"
+    );
+    input.disabled = false;
+    byId("session-claim-submit").disabled = false;
+    input.focus({ preventScroll: true });
+  }
+
+  function hideSessionClaim() {
+    const input = byId("session-claim-value");
+    input.value = "";
+    input.disabled = false;
+    byId("session-claim-submit").disabled = false;
+    byId("session-claim").hidden = true;
+  }
+
+  function beginSessionClaim(message, unsafe) {
+    state.authorized = false;
+    state.csrf = null;
+    runtime("unauthorized", unsafe ? "Unsafe session URL rejected" : "Session claim required");
+    showOnboardingState(
+      "unauthorized",
+      unsafe ? "Unsafe session link rejected" : "Claim a local session",
+      unsafe
+        ? "A bootstrap value was found in the URL and removed without exchange. Paste a fresh value below."
+        : "Paste a fresh one-time value from the local launcher below. No profile choice can be saved before the claim succeeds.",
+      false
+    );
+    showSessionClaim(message, unsafe);
+  }
+
+  async function claimSession(event) {
+    event.preventDefault();
+    if (state.sessionClaimBusy) return;
+    const input = byId("session-claim-value");
+    const submit = byId("session-claim-submit");
+    state.sessionClaimBusy = true;
+    input.disabled = true;
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    setSessionClaimState("working", "◌ Exchanging one-time value · nothing has been persisted by this page");
+    try {
+      await window.HapaSession.claim(input.value, exchange, () => { input.value = ""; });
+      state.unsafeBootstrapLocation = false;
+      setSessionClaimState("success", "◆ Session claimed once · loading protected local state");
+      await load();
+      if (state.authorized) hideSessionClaim();
+    } catch (error) {
+      state.csrf = null;
+      const required = error && error.code === "bootstrap_required";
+      setSessionClaimState(
+        "error",
+        required
+          ? "× Paste a fresh one-time value. No exchange was attempted."
+          : "× Claim failed. The value was expired, already used, or invalid; it created no new session. Paste a fresh value."
+      );
+      input.disabled = false;
+      input.focus({ preventScroll: true });
+    } finally {
+      input.value = "";
+      state.sessionClaimBusy = false;
+      input.disabled = false;
+      submit.disabled = false;
+      submit.removeAttribute("aria-busy");
+    }
   }
 
   function selectedValues(name) {
@@ -1829,6 +1982,36 @@
     const gaps = card && card.availability && card.availability.gaps;
     if (!gaps || typeof gaps !== "object") return [];
     return Object.entries(gaps).map(([key, value]) => humanize(key) + ": " + words(value));
+  }
+
+  function inspectableDimensionRows(bundle) {
+    const projection = bundle && bundle.inspectableDimensions;
+    const returned = projection && Array.isArray(projection.dimensions)
+      ? new Map(projection.dimensions.map((row) => [row && row.key, row]))
+      : new Map();
+    return INSPECTABLE_CARD_DIMENSIONS.map((spec) => {
+      const source = returned.get(spec.key);
+      const status = source && INSPECTABLE_DIMENSION_STATUSES.has(source.status)
+        ? source.status
+        : "response_unavailable";
+      const truth = source && source.truth_labels && typeof source.truth_labels === "object"
+        ? source.truth_labels
+        : {};
+      return {
+        key: spec.key,
+        label: spec.label,
+        status,
+        refs: source && Array.isArray(source.refs)
+          ? [...new Set(source.refs.filter((value) => typeof value === "string" && value.length <= 1024))]
+          : [],
+        reason: source && typeof source.reason === "string" && source.reason.trim()
+          ? source.reason.slice(0, 1000)
+          : "The protected dimension projection is unavailable; no assertion is inferred.",
+        fixtureTruth: typeof truth.fixture === "string" ? truth.fixture.slice(0, 96) : "unavailable",
+        runtimeTruth: typeof truth.runtime === "string" ? truth.runtime.slice(0, 96) : "response_unavailable",
+        teachingTruth: typeof truth.teaching === "string" ? truth.teaching.slice(0, 96) : "candidate_not_accepted_for_teaching"
+      };
+    });
   }
 
   function dissentClaims(claims) {
@@ -3479,8 +3662,39 @@
     );
   }
 
+  function renderInspectableDimensions(bundle, root) {
+    const section = element("section", "inspectable-dimensions");
+    section.append(
+      element("h4", "", "Independent Card dimensions"),
+      element("p", "inspectable-dimensions-boundary", "Concept, sense, construction, pronunciation, gesture, and residual stay separate. Missing and unavailable are inspectable results, never invented content.")
+    );
+    const grid = element("div", "inspectable-dimension-grid");
+    inspectableDimensionRows(bundle).forEach((row) => {
+      const item = element("article", "inspectable-dimension");
+      item.dataset.dimension = row.key;
+      item.dataset.status = row.status;
+      const header = element("div", "inspectable-dimension-heading");
+      header.append(
+        element("h5", "", row.label),
+        element("span", "", humanize(row.status))
+      );
+      item.append(header, element("p", "", row.reason));
+      const truth = element("p", "inspectable-dimension-truth", "Fixture: " + humanize(row.fixtureTruth) + " · Runtime: " + humanize(row.runtimeTruth) + " · " + humanize(row.teachingTruth));
+      item.append(truth);
+      if (row.refs.length) {
+        const list = element("ul", "inspectable-dimension-refs");
+        row.refs.forEach((ref) => list.append(element("li", "", ref)));
+        item.append(list);
+      } else item.append(element("p", "inspectable-dimension-empty", "No graph reference asserted in this lane."));
+      grid.append(item);
+    });
+    section.append(grid);
+    root.append(section);
+  }
+
   function renderOverview(bundle, root) {
     const card = bundle.card;
+    renderInspectableDimensions(bundle, root);
     addInspectorBlock(root, "Intended outcome", card.intended_outcome || "Full Card detail has not returned yet.");
     addInspectorBlock(root, "Scope", words(card.scope) || "No scope returned");
     addInspectorBlock(root, "Truth / review facets", "No truth facets returned", truthFacets(card).map(humanize));
@@ -4723,6 +4937,7 @@
       graph: graphPayload && graphPayload.graph || detail && detail.graph,
       claims: graphPayload && graphPayload.claims || detail && detail.claims,
       sources: sourcesForCard(fullCard, detail && detail.sources),
+      inspectableDimensions: detail && detail.inspectable_dimensions,
       graphResolved: Boolean(graphPayload && graphPayload.graph || detail && detail.graph),
       claimsResolved: Boolean(graphPayload && graphPayload.claims || detail && detail.claims),
       sourcesResolved: Boolean(detail && Array.isArray(detail.sources)) || sourceRegistryResolved(),
@@ -5285,6 +5500,7 @@
       graph: graphPayload && graphPayload.graph || detail.graph,
       claims: graphPayload && graphPayload.claims || detail.claims,
       sources: sourcesForCard(detail.card, detail.sources),
+      inspectableDimensions: detail.inspectable_dimensions,
       graphResolved: Boolean(graphPayload && graphPayload.graph || detail.graph),
       claimsResolved: Boolean(graphPayload && graphPayload.claims || detail.claims),
       sourcesResolved: Array.isArray(detail.sources) || sourceRegistryResolved(),
@@ -5336,6 +5552,53 @@
   function lessonSequenceSupported(lesson) {
     const sequence = Array.isArray(lesson && lesson.sequence) ? lesson.sequence : [];
     return sequence.length > 0 && sequence.every((step) => Boolean(lessonPhaseForServerStep(step)));
+  }
+
+  function lessonServingModel(serverLesson) {
+    const lesson = serverLesson && typeof serverLesson === "object" ? serverLesson : {};
+    const selection = lesson.lesson_selection && typeof lesson.lesson_selection === "object"
+      ? lesson.lesson_selection
+      : {};
+    const truth = selection.truth_labels && typeof selection.truth_labels === "object"
+      ? selection.truth_labels
+      : {};
+    const boundedText = (value, fallback, limit) => {
+      const result = typeof value === "string" ? value.trim() : "";
+      return result ? result.slice(0, limit || 512) : fallback;
+    };
+    const adaptationLabel = ["baseline", "adapted_from_aggregate_evidence"].includes(selection.adaptation_label)
+      ? selection.adaptation_label
+      : "selection_unavailable";
+    const stageAdaptations = (Array.isArray(lesson.stages) ? lesson.stages : []).flatMap((stage) => {
+      const adaptation = stage && stage.adaptation;
+      if (!adaptation || typeof adaptation !== "object") return [];
+      const stageId = boundedText(stage.stage_id, "", 64);
+      const strategy = boundedText(adaptation.teaching_strategy_code, "", 64);
+      const expectedEffect = boundedText(adaptation.expected_effect_code, "", 64);
+      if (!LESSON_PHASES.some((phase) => phase.key === stageId) || !/^[a-z][a-z0-9._:-]{0,63}$/.test(strategy) || !/^[a-z][a-z0-9._:-]{0,63}$/.test(expectedEffect)) return [];
+      return [{
+        stageId,
+        strategy,
+        expectedEffect,
+        proposalId: boundedText(adaptation.proposal_id, "unavailable", 512),
+        aggregateId: boundedText(adaptation.aggregate_id, "unavailable", 512),
+        truthState: adaptation.truth_state === "reviewed_candidate_strategy_not_proven_better"
+          ? adaptation.truth_state
+          : "truth_label_unavailable"
+      }];
+    });
+    return {
+      version: boundedText(lesson.lesson_version, "unavailable", 128),
+      baselineVersion: boundedText(lesson.baseline_lesson_version || selection.baseline_available, "unavailable", 128),
+      adaptationLabel,
+      proposalId: selection.proposal_id == null ? null : boundedText(selection.proposal_id, "unavailable", 512),
+      aggregateId: selection.aggregate_id == null ? null : boundedText(selection.aggregate_id, "unavailable", 512),
+      aggregateVersion: Number.isInteger(selection.aggregate_version) && selection.aggregate_version > 0 ? selection.aggregate_version : null,
+      laterLearnersOnly: selection.later_learners_only === true,
+      provenBetter: truth.proven_better === true,
+      truthLabelsComplete: truth.proven_better === false && truth.linguistic_truth === false && truth.cultural_truth === false,
+      stageAdaptations
+    };
   }
 
   function createLessonSession(serverLesson, bundle, resume) {
@@ -5433,6 +5696,8 @@
     setText("lesson-context-language", cardLanguages(card));
     setText("lesson-context-learner-languages", state.profile && Array.isArray(state.profile.known_languages) ? state.profile.known_languages.join(" · ") : "Not supplied");
     setText("lesson-context-duration", card.lesson && card.lesson.duration_minutes ? card.lesson.duration_minutes + " min" : "3–10 min");
+    setText("lesson-context-version", card.identity && card.identity.version ? "Baseline available · " + card.identity.version : "Selected at lesson start");
+    setText("lesson-context-adaptation", "Selected per learner at start · not proven better");
     setText("lesson-launch-title", cardTitle(card));
     setText("lesson-launch-copy", card.intended_outcome || "Inspect this candidate Card before beginning a private lesson.");
     byId("lesson-progress").value = 0;
@@ -6283,6 +6548,7 @@
   function renderLessonStage(focus) {
     const lesson = state.lesson;
     if (!lesson) return;
+    const serving = lessonServingModel(lesson.server);
     byId("lesson-launch-state").hidden = true;
     byId("lesson-stage").hidden = false;
     const phase = LESSON_PHASES[lesson.phaseIndex];
@@ -6296,6 +6562,12 @@
     setText("lesson-context-language", cardLanguages(lesson.bundle.card));
     setText("lesson-context-learner-languages", state.profile && Array.isArray(state.profile.known_languages) ? state.profile.known_languages.join(" · ") : "Not supplied");
     setText("lesson-context-duration", lesson.server.duration_minutes ? lesson.server.duration_minutes + " min" : "3–10 min");
+    setText("lesson-context-version", serving.version + " · baseline " + serving.baselineVersion);
+    setText("lesson-context-adaptation", serving.adaptationLabel === "adapted_from_aggregate_evidence"
+      ? "Reviewed aggregate candidate · later learners only · not proven better"
+      : serving.adaptationLabel === "baseline"
+        ? "Baseline candidate · no reviewed strategy served"
+        : "Selection truth unavailable · no efficacy inferred");
     const progress = lesson.completed ? LESSON_PHASES.length : lesson.maxPhaseSeen;
     byId("lesson-progress").value = progress;
     byId("lesson-progress").textContent = progress + " of " + LESSON_PHASES.length;
@@ -6306,11 +6578,24 @@
       if (!lesson.completed && index === lesson.phaseIndex) item.setAttribute("aria-current", "step");
       else item.removeAttribute("aria-current");
     });
-    byId("lesson-state-badge").textContent = lesson.completed ? "◆ Private receipt" : "◐ Candidate · " + (lesson.server.evidence_status ? humanize(lesson.server.evidence_status) : "in progress");
+    byId("lesson-state-badge").textContent = lesson.completed ? "◆ Private receipt · v" + serving.version : "◐ Candidate v" + serving.version + " · " + (lesson.server.evidence_status ? humanize(lesson.server.evidence_status) : "in progress");
     byId("lesson-state-badge").className = "status-badge " + (lesson.completed ? "success" : "warning");
     updateLessonEvidenceReadouts();
     const root = byId("lesson-stage-content");
     root.replaceChildren();
+    if (serving.adaptationLabel === "adapted_from_aggregate_evidence") {
+      const currentAdaptation = serving.stageAdaptations.find((item) => item.stageId === phase.key);
+      const banner = element("section", "lesson-adaptation-banner");
+      banner.append(
+        element("strong", "", "Reviewed aggregate lesson candidate · v" + serving.version),
+        element("p", "", currentAdaptation
+          ? "This declared stage carries strategy " + currentAdaptation.strategy + " with expected-effect code " + currentAdaptation.expectedEffect + ". It remains a reviewed candidate and is not proven better."
+          : "This stage carries no teaching-strategy change. The reviewed candidate version remains visible without implying efficacy."),
+        element("small", "", "Proposal " + (serving.proposalId || "unavailable") + " · aggregate " + (serving.aggregateId || "unavailable") + " v" + (serving.aggregateVersion || "unavailable") + (serving.truthLabelsComplete ? " · linguistic/cultural truth: false" : " · truth labels unavailable; no truth inferred"))
+      );
+      banner.dataset.targeted = currentAdaptation ? "true" : "false";
+      root.append(banner);
+    }
     if (lesson.protocolError) {
       root.append(lessonCopyBlock("Unsupported lesson sequence", "The saved lesson contains a stage this player does not recognize. It remains private and unchanged; refresh after updating the local application.", "boundary"));
     } else if (phase.key === "scene_elicitation") renderScenePhase(root, lesson);
@@ -7275,16 +7560,24 @@
     renderConflictDetail(null);
     renderConflictTrustRegistry();
     updateConflictAvailability();
-    showOnboardingState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session. No profile choices can be saved without authority.", true);
+    beginSessionClaim(
+      "× No active browser session. Paste a fresh one-time value; expired or replayed values fail closed.",
+      false
+    );
   }
 
   async function load() {
+    if (state.unsafeBootstrapLocation) {
+      beginSessionClaim(
+        "× Unsafe bootstrap URL rejected and removed. It was not exchanged. Paste a fresh one-time value from the local launcher.",
+        true
+      );
+      return;
+    }
     runtime("loading", "Checking local session");
     showLibraryState("loading", "Loading library", "Requesting Cards from the authenticated local service.", false);
     byId("card-grid").setAttribute("aria-busy", "true");
     try {
-      const secret = takeBootstrap();
-      if (secret) await exchange(secret);
       const results = await Promise.all([
         requestJson(ROUTES.status),
         requestJson(ROUTES.cards),
@@ -7298,6 +7591,7 @@
         requestJson(ROUTES.recommendationPolicy).catch(() => null)
       ]);
       state.authorized = true;
+      hideSessionClaim();
       updateStatus(results[0]);
       state.cards = normalizeCards(results[1]);
       state.sources = normalizeSources(results[4]);
@@ -7615,7 +7909,13 @@
     byId("conflict-trust-review").addEventListener("change", updateConflictTrustState);
     byId("conflict-trust-submit").addEventListener("click", submitConflictTrust);
     byId("refresh-button").addEventListener("click", load);
-    byId("reconnect-button").addEventListener("click", () => location.reload());
+    byId("session-claim-form").addEventListener("submit", claimSession);
+    byId("reconnect-button").addEventListener("click", () => {
+      beginSessionClaim(
+        "○ Ready for a fresh one-time value · the current page will not store it",
+        false
+      );
+    });
     byId("card-search").addEventListener("input", renderCards);
     ["type-filter", "language-filter", "field-filter", "truth-filter", "evidence-filter"].forEach((id) => byId(id).addEventListener("change", renderCards));
     byId("clear-filters").addEventListener("click", () => {

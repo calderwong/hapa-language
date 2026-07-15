@@ -80,19 +80,147 @@ def _b64url_decode(value: str) -> bytes:
     return base64.urlsafe_b64decode((value + padding).encode("ascii"))
 
 
-def _mkdir_private(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if path.is_symlink() or not path.is_dir():
-        raise RuntimeError("secret directory is not a private directory")
-    os.chmod(str(path), 0o700)
+def _unsafe_secret_path() -> None:
+    raise AuthorizationError(
+        "unsafe_secret_path", "secret storage path is unsafe", 500
+    )
 
 
-def _check_secret_file(path: Path) -> None:
-    info = path.lstat()
-    if path.is_symlink() or not stat.S_ISREG(info.st_mode):
-        raise RuntimeError("secret path is not a regular file")
-    if info.st_mode & 0o077:
-        raise RuntimeError("secret file permissions are not owner-only")
+def _absolute_without_final_resolution(path: Union[str, Path]) -> Path:
+    """Normalize dot segments without following the selected final component."""
+
+    return Path(os.path.abspath(os.fspath(Path(path).expanduser())))
+
+
+def _directory_open_flags() -> int:
+    flags = os.O_RDONLY
+    flags |= getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_DIRECTORY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    return flags
+
+
+def _file_open_flags(flags: int) -> int:
+    return flags | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+
+
+def _same_object(left: os.stat_result, right: os.stat_result) -> bool:
+    return (left.st_dev, left.st_ino) == (right.st_dev, right.st_ino)
+
+
+def _open_state_root(path: Path) -> Tuple[int, bool]:
+    created = False
+    try:
+        details = path.lstat()
+    except FileNotFoundError:
+        try:
+            path.mkdir(parents=True, mode=0o700)
+            created = True
+        except FileExistsError:
+            pass
+        except OSError:
+            _unsafe_secret_path()
+        try:
+            details = path.lstat()
+        except OSError:
+            _unsafe_secret_path()
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        _unsafe_secret_path()
+    try:
+        descriptor = os.open(str(path), _directory_open_flags())
+        opened = os.fstat(descriptor)
+    except OSError:
+        _unsafe_secret_path()
+    if not stat.S_ISDIR(opened.st_mode) or not _same_object(details, opened):
+        os.close(descriptor)
+        _unsafe_secret_path()
+    if created:
+        os.fchmod(descriptor, 0o700)
+    return descriptor, created
+
+
+def _open_secret_directory(root_descriptor: int) -> int:
+    try:
+        details = os.stat(
+            "secrets", dir_fd=root_descriptor, follow_symlinks=False
+        )
+    except FileNotFoundError:
+        try:
+            os.mkdir("secrets", mode=0o700, dir_fd=root_descriptor)
+        except FileExistsError:
+            pass
+        except OSError:
+            _unsafe_secret_path()
+        try:
+            details = os.stat(
+                "secrets", dir_fd=root_descriptor, follow_symlinks=False
+            )
+        except OSError:
+            _unsafe_secret_path()
+    except OSError:
+        _unsafe_secret_path()
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        _unsafe_secret_path()
+    try:
+        descriptor = os.open(
+            "secrets", _directory_open_flags(), dir_fd=root_descriptor
+        )
+        opened = os.fstat(descriptor)
+    except OSError:
+        _unsafe_secret_path()
+    if not stat.S_ISDIR(opened.st_mode) or not _same_object(details, opened):
+        os.close(descriptor)
+        _unsafe_secret_path()
+    os.fchmod(descriptor, 0o700)
+    return descriptor
+
+
+def _check_secret_descriptor(descriptor: int) -> os.stat_result:
+    details = os.fstat(descriptor)
+    if (
+        not stat.S_ISREG(details.st_mode)
+        or details.st_nlink != 1
+        or details.st_mode & 0o077
+        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+    ):
+        _unsafe_secret_path()
+    return details
+
+
+def _read_descriptor(descriptor: int) -> bytes:
+    chunks = []
+    while True:
+        chunk = os.read(descriptor, 65536)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
+def _write_descriptor(descriptor: int, value: bytes) -> None:
+    view = memoryview(value)
+    while view:
+        written = os.write(descriptor, view)
+        if written < 1:
+            _unsafe_secret_path()
+        view = view[written:]
+
+
+def _secret_directory_still_pinned(
+    root_descriptor: int, secret_descriptor: int
+) -> None:
+    try:
+        current = os.stat(
+            "secrets", dir_fd=root_descriptor, follow_symlinks=False
+        )
+        opened = os.fstat(secret_descriptor)
+    except OSError:
+        _unsafe_secret_path()
+    if (
+        stat.S_ISLNK(current.st_mode)
+        or not stat.S_ISDIR(current.st_mode)
+        or not _same_object(current, opened)
+    ):
+        _unsafe_secret_path()
 
 
 def load_or_create_secret(
@@ -104,39 +232,94 @@ def load_or_create_secret(
     creates the authority, and every other process reads that same file.
     """
 
-    destination = Path(path).expanduser().resolve()
-    _mkdir_private(destination.parent)
+    destination = _absolute_without_final_resolution(path)
+    if (
+        destination.parent.name != "secrets"
+        or not destination.name
+        or destination.name in {".", ".."}
+    ):
+        _unsafe_secret_path()
+    state_root = destination.parent.parent
     raw = secrets.token_bytes(size)
     encoded = _b64url(raw).encode("ascii") if encode else raw
+    root_descriptor = -1
+    secret_descriptor = -1
+    created_descriptor: Optional[int] = None
+    read_descriptor: Optional[int] = None
     try:
-        descriptor = os.open(
-            str(destination),
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
-        )
-    except FileExistsError:
-        descriptor = None
-    if descriptor is not None:
+        root_descriptor, _created_root = _open_state_root(state_root)
+        secret_descriptor = _open_secret_directory(root_descriptor)
         try:
-            os.write(descriptor, encoded + (b"\n" if encode else b""))
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
-        os.chmod(str(destination), 0o600)
-    _check_secret_file(destination)
-    contents = destination.read_bytes()
+            created_descriptor = os.open(
+                destination.name,
+                _file_open_flags(os.O_WRONLY | os.O_CREAT | os.O_EXCL),
+                0o600,
+                dir_fd=secret_descriptor,
+            )
+        except FileExistsError:
+            created_descriptor = None
+        except OSError:
+            _unsafe_secret_path()
+        if created_descriptor is not None:
+            _check_secret_descriptor(created_descriptor)
+            _write_descriptor(
+                created_descriptor, encoded + (b"\n" if encode else b"")
+            )
+            os.fsync(created_descriptor)
+            os.fchmod(created_descriptor, 0o600)
+            os.close(created_descriptor)
+            created_descriptor = None
+        try:
+            read_descriptor = os.open(
+                destination.name,
+                _file_open_flags(os.O_RDONLY),
+                dir_fd=secret_descriptor,
+            )
+        except OSError:
+            _unsafe_secret_path()
+        opened_file = _check_secret_descriptor(read_descriptor)
+        contents = _read_descriptor(read_descriptor)
+        try:
+            current_file = os.stat(
+                destination.name,
+                dir_fd=secret_descriptor,
+                follow_symlinks=False,
+            )
+        except OSError:
+            _unsafe_secret_path()
+        if stat.S_ISLNK(current_file.st_mode) or not _same_object(
+            current_file, opened_file
+        ):
+            _unsafe_secret_path()
+        _secret_directory_still_pinned(root_descriptor, secret_descriptor)
+    finally:
+        if read_descriptor is not None:
+            os.close(read_descriptor)
+        if created_descriptor is not None:
+            os.close(created_descriptor)
+        if secret_descriptor >= 0:
+            os.close(secret_descriptor)
+        if root_descriptor >= 0:
+            os.close(root_descriptor)
     if encode:
-        value = contents.strip().decode("ascii")
-        if len(_b64url_decode(value)) < size:
-            raise RuntimeError("stored secret is unexpectedly short")
+        try:
+            value = contents.strip().decode("ascii")
+            if len(_b64url_decode(value)) < size:
+                _unsafe_secret_path()
+        except (UnicodeError, ValueError):
+            _unsafe_secret_path()
         return value
     if len(contents) < size:
-        raise RuntimeError("stored secret is unexpectedly short")
+        _unsafe_secret_path()
     return contents
 
 
 def load_or_create_bearer_token(state_root: Union[str, Path]) -> str:
-    path = Path(state_root).expanduser().resolve() / "secrets" / "api-token"
+    path = (
+        _absolute_without_final_resolution(state_root)
+        / "secrets"
+        / "api-token"
+    )
     result = load_or_create_secret(path, size=32, encode=True)
     return str(result)
 
@@ -237,7 +420,7 @@ class AuthManager:
         bootstrap_ttl_seconds: int = 90,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.state_root = Path(state_root).expanduser().resolve()
+        self.state_root = _absolute_without_final_resolution(state_root)
         self.host = require_literal_loopback(host)
         self.port = port
         authority(self.host, self.port)
@@ -441,4 +624,3 @@ class AuthManager:
         claims = self._decode_session(token)
         with self._lock:
             self._revoked_sessions.add(str(claims["sid"]))
-

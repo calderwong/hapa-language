@@ -342,7 +342,9 @@ class HapaLanguageService:
 
                 resolved_state_root = default_state_root()
             else:
-                resolved_state_root = Path(state_root).expanduser().resolve()
+                resolved_state_root = Path(
+                    os.path.abspath(os.fspath(Path(state_root).expanduser()))
+                )
             self.storage = Storage(resolved_state_root)
         else:
             self.storage = storage
@@ -804,6 +806,98 @@ class HapaLanguageService:
     def recommendation_policy(self) -> Dict[str, Any]:
         return {"ok": True, "policy": recommendation_policy_projection()}
 
+    def _eligible_lesson_selection(
+        self,
+        code: str,
+        lesson_version: str,
+        learner_id: str,
+        *,
+        revision_states: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Select one reviewed later-learner revision without exposing its cohort.
+
+        This is the single selection path used by recommendations, the explicit
+        selection surface, and lesson serving.  A revision is eligible only while
+        its aggregate is current, its independent review accepted it for later
+        learners, and the requesting learner did not contribute source evidence.
+        """
+
+        aggregate_id, resolved_code, _card_id, baseline = self._aggregate_identity(
+            code, lesson_version
+        )
+        aggregate_row = self.storage.projection("public", aggregate_id)
+        aggregate_version: Optional[int] = None
+        aggregate_truth_labels: Dict[str, Any] = {}
+        eligible: List[Dict[str, Any]] = []
+        if aggregate_row is not None and self._aggregate_is_current(
+            aggregate_row["state"]
+        ):
+            aggregate_version = int(aggregate_row["object_version"])
+            aggregate_truth_labels = copy.deepcopy(
+                dict(aggregate_row["state"].get("truth_labels", {}))
+            )
+            candidates = (
+                revision_states
+                if revision_states is not None
+                else self._latest_states(LESSON_REVISION_OBJECT_TYPE)
+            )
+            eligible = [
+                state
+                for state in candidates
+                if state.get("aggregate_id") == aggregate_id
+                and state.get("aggregate_version") == aggregate_version
+                and state.get("status") == "reviewed_accepted"
+                and state.get("accepted_for_later_learners") is True
+                and learner_id not in state.get("source_learner_ids", [])
+            ]
+        selected = select_lesson_version(baseline, eligible)
+        selected_proposal = next(
+            (
+                state
+                for state in eligible
+                if state.get("proposal_id") == selected.get("proposal_id")
+            ),
+            None,
+        )
+        adapted = selected_proposal is not None
+        return {
+            "candidate_code": resolved_code,
+            "version": selected["version"],
+            "baseline_available": baseline,
+            "reason": selected["reason"],
+            "proposal_id": selected.get("proposal_id"),
+            "aggregate_id": aggregate_id if adapted else None,
+            "aggregate_version": aggregate_version if adapted else None,
+            "teaching_change": (
+                copy.deepcopy(selected_proposal.get("teaching_change"))
+                if adapted
+                else None
+            ),
+            "adaptation_label": (
+                "adapted_from_aggregate_evidence" if adapted else "baseline"
+            ),
+            "later_learners_only": adapted,
+            "proven_better": False,
+            "linguistic_truth": False,
+            "cultural_truth": False,
+            "truth_labels": {
+                "claim_class": (
+                    aggregate_truth_labels.get(
+                        "claim_class", "teaching_effectiveness_candidate"
+                    )
+                    if adapted
+                    else "baseline_candidate_card"
+                ),
+                "adaptation_label": (
+                    "adapted_from_aggregate_evidence" if adapted else "baseline"
+                ),
+                "proven_better": False,
+                "linguistic_truth": False,
+                "cultural_truth": False,
+                "source_cohort_excluded": adapted,
+            },
+        }
+
     def _recommendation_lesson_selections(
         self, learner_id: str
     ) -> Dict[str, Dict[str, Any]]:
@@ -811,43 +905,18 @@ class HapaLanguageService:
         selections: Dict[str, Dict[str, Any]] = {}
         for code in sorted(self._cards):
             lesson_version = str(self._cards[code]["identity"]["version"])
-            aggregate_id, _code, _card_id, baseline = self._aggregate_identity(
-                code, lesson_version
-            )
-            aggregate_row = self.storage.projection("public", aggregate_id)
-            eligible: List[Dict[str, Any]] = []
-            if aggregate_row is not None and self._aggregate_is_current(
-                aggregate_row["state"]
-            ):
-                aggregate_version = int(aggregate_row["object_version"])
-                eligible = [
-                    state
-                    for state in revision_states
-                    if state.get("aggregate_id") == aggregate_id
-                    and state.get("aggregate_version") == aggregate_version
-                    and state.get("status") == "reviewed_accepted"
-                    and state.get("accepted_for_later_learners") is True
-                    and learner_id not in state.get("source_learner_ids", [])
-                ]
-            selected = select_lesson_version(baseline, eligible)
-            selected_proposal = next(
-                (
-                    item
-                    for item in eligible
-                    if item.get("proposal_id") == selected.get("proposal_id")
-                ),
-                None,
+            selected = self._eligible_lesson_selection(
+                code,
+                lesson_version,
+                learner_id,
+                revision_states=revision_states,
             )
             selections[code] = {
                 "version": selected["version"],
-                "baseline_available": baseline,
+                "baseline_available": selected["baseline_available"],
                 "proposal_id": selected.get("proposal_id"),
-                "adaptation_label": (
-                    "adapted_from_aggregate_evidence"
-                    if selected_proposal is not None
-                    else "baseline"
-                ),
-                "later_learners_only": selected_proposal is not None,
+                "adaptation_label": selected["adaptation_label"],
+                "later_learners_only": selected["later_learners_only"],
                 "proven_better": False,
                 "linguistic_truth": False,
                 "cultural_truth": False,
@@ -947,6 +1016,140 @@ class HapaLanguageService:
                 )
             return result
 
+    def _inspectable_card_dimensions(self, code: str) -> Dict[str, Any]:
+        """Project six independent first-Card lanes without inventing content."""
+
+        card = self._cards[code]
+        graph = self._graphs[code]
+        objects = {
+            str(item.get("identity", {}).get("global_id")): item
+            for item in graph.get("objects", [])
+            if isinstance(item, Mapping)
+            and isinstance(item.get("identity"), Mapping)
+            and isinstance(item.get("identity", {}).get("global_id"), str)
+        }
+        refs = card.get("graph_refs", {})
+
+        def committed_refs(
+            roles: Tuple[str, ...], kinds: Tuple[str, ...]
+        ) -> List[str]:
+            candidates: List[str] = []
+            for role in roles:
+                for value in refs.get(role, []):
+                    if isinstance(value, str) and value not in candidates:
+                        candidates.append(value)
+            return [
+                value
+                for value in candidates
+                if value in objects and objects[value].get("kind") in kinds
+            ]
+
+        def object_refs(kinds: Tuple[str, ...]) -> List[str]:
+            return sorted(
+                value
+                for value, item in objects.items()
+                if item.get("kind") in kinds
+            )
+
+        concept = committed_refs(
+            ("focal", "contrast"),
+            ("meaning_field", "concept_hypothesis", "contrast_set"),
+        )
+        sense = object_refs(("lexical_sense", "construal"))
+        construction = committed_refs(("construction",), ("construction",))
+        pronunciation = object_refs(("pronunciation", "prosody"))
+        gesture = object_refs(
+            ("embodied_form", "contextual_embodied_use", "recorded_performance")
+        )
+        residual = committed_refs(("residual",), ("semantic_residual",))
+        media_gap = str(
+            card.get("availability", {})
+            .get("gaps", {})
+            .get(
+                "licensed_audio_video",
+                "missing: no licensed pronunciation media was returned",
+            )
+        )
+
+        def lane(
+            key: str,
+            values: List[str],
+            *,
+            absent_status: str,
+            absent_reason: str,
+            absent_fixture: str = "no_committed_graph_object",
+        ) -> Dict[str, Any]:
+            available = bool(values)
+            return {
+                "key": key,
+                "status": "available" if available else absent_status,
+                "refs": copy.deepcopy(values),
+                "reason": (
+                    "Exact committed candidate graph references are inspectable; "
+                    "this is not teaching acceptance."
+                    if available
+                    else absent_reason
+                ),
+                "truth_labels": {
+                    "fixture": (
+                        "committed_candidate_graph_refs"
+                        if available
+                        else absent_fixture
+                    ),
+                    "runtime": (
+                        "exact_ref_projection" if available else absent_status
+                    ),
+                    "teaching": "candidate_not_accepted_for_teaching",
+                },
+            }
+
+        dimensions = [
+            lane(
+                "concept",
+                concept,
+                absent_status="not_asserted",
+                absent_reason="No distinct concept object is asserted by the committed fixture.",
+            ),
+            lane(
+                "sense",
+                sense,
+                absent_status="not_asserted",
+                absent_reason="No distinct sense or construal object is asserted by the committed fixture.",
+            ),
+            lane(
+                "construction",
+                construction,
+                absent_status="not_asserted",
+                absent_reason="No distinct construction object is asserted by the committed fixture.",
+            ),
+            lane(
+                "pronunciation",
+                pronunciation,
+                absent_status="unavailable_missing_licensed_media",
+                absent_reason=media_gap,
+                absent_fixture="committed_availability_gap",
+            ),
+            lane(
+                "gesture",
+                gesture,
+                absent_status="not_asserted",
+                absent_reason="No embodied or gesture object is asserted by the committed fixture.",
+            ),
+            lane(
+                "residual",
+                residual,
+                absent_status="not_asserted",
+                absent_reason="No semantic residual object is asserted by the committed fixture.",
+            ),
+        ]
+        return {
+            "schema_version": "hapa.language.inspectable-card-dimensions.v1",
+            "candidate_code": code,
+            "dimension_order": [item["key"] for item in dimensions],
+            "dimensions": dimensions,
+            "truth_boundary": "runtime_projection_of_committed_candidate_fixture",
+        }
+
     def card(self, identifier: str) -> Dict[str, Any]:
         code = self._aliases.get(identifier)
         if code is None:
@@ -962,6 +1165,7 @@ class HapaLanguageService:
             "graph": copy.deepcopy(self._graphs[code]),
             "claims": copy.deepcopy(self._claims[code]),
             "sources": [copy.deepcopy(self._sources[source_id]) for source_id in source_ids],
+            "inspectable_dimensions": self._inspectable_card_dimensions(code),
         }
 
     get_card = card
@@ -2653,6 +2857,31 @@ class HapaLanguageService:
             },
         }
 
+    @staticmethod
+    def _serve_lesson_selection(
+        plan: Mapping[str, Any], selection: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        """Attach a reviewed strategy only to its declared lesson stages."""
+
+        served = copy.deepcopy(dict(plan))
+        change = selection.get("teaching_change")
+        if not isinstance(change, Mapping):
+            return served
+        targets = set(change.get("target_stage_ids", []))
+        for stage in served.get("stages", []):
+            if stage.get("stage_id") not in targets:
+                continue
+            stage["adaptation"] = {
+                "schema_version": "hapa.language.served-lesson-adaptation.v1",
+                "proposal_id": selection.get("proposal_id"),
+                "aggregate_id": selection.get("aggregate_id"),
+                "aggregate_version": selection.get("aggregate_version"),
+                "teaching_strategy_code": change.get("teaching_strategy_code"),
+                "expected_effect_code": change.get("expected_effect_code"),
+                "truth_state": "reviewed_candidate_strategy_not_proven_better",
+            }
+        return served
+
     def lesson_start(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
         if set(command) - {"card_id", "learner_id", "lesson_id"}:
             raise ServiceError("invalid_request", "lesson start request contains unknown fields", 400)
@@ -2673,13 +2902,21 @@ class HapaLanguageService:
             plan = build_lesson_plan(card)
         except ContractError as exc:
             raise ServiceError("invalid_lesson_plan", "candidate Card lesson plan is invalid", 503) from exc
+        selection = self._eligible_lesson_selection(
+            code, str(card["identity"]["version"]), learner
+        )
+        plan = self._serve_lesson_selection(plan, selection)
+        lesson_selection = copy.deepcopy(selection)
+        lesson_selection.pop("candidate_code", None)
         started_at = utc_now()
         state = {
             "lesson_id": lesson_id,
             "learner_id": learner,
             "candidate_code": code,
             "card_id": card["identity"]["global_id"],
-            "lesson_version": card["identity"]["version"],
+            "lesson_version": selection["version"],
+            "baseline_lesson_version": selection["baseline_available"],
+            "lesson_selection": lesson_selection,
             "status": "active",
             "step_index": 0,
             "current_stage_id": LESSON_STAGE_IDS[0],
@@ -4051,49 +4288,17 @@ class HapaLanguageService:
         )
         if authority["role"] == "learner" and authority["actor_id"] != learner_id:
             raise ServiceError("operation_authority_denied", "operation authority does not permit this learner", 403)
-        aggregate_id, code, _card_id, lesson_version = self._aggregate_identity(
+        _aggregate_id, code, _card_id, lesson_version = self._aggregate_identity(
             command.get("card_id"), command.get("lesson_version")
         )
-        aggregate_row = self.storage.projection("public", aggregate_id)
-        eligible: List[Dict[str, Any]] = []
-        if aggregate_row is not None and self._aggregate_is_current(aggregate_row["state"]):
-            aggregate_version = int(aggregate_row["object_version"])
-            for state in self._latest_states(LESSON_REVISION_OBJECT_TYPE):
-                if (
-                    state.get("aggregate_id") == aggregate_id
-                    and state.get("aggregate_version") == aggregate_version
-                    and state.get("status") == "reviewed_accepted"
-                    and state.get("accepted_for_later_learners") is True
-                    and learner_id not in state.get("source_learner_ids", [])
-                ):
-                    eligible.append(state)
-        selected = select_lesson_version(lesson_version, eligible)
-        selected_proposal = next(
-            (item for item in eligible if item.get("proposal_id") == selected.get("proposal_id")),
-            None,
-        )
+        selected = self._eligible_lesson_selection(code, lesson_version, learner_id)
+        selection = copy.deepcopy(selected)
+        selection.pop("candidate_code", None)
+        selection["operation_authority_status"] = "declared_not_verified"
         return {
             "ok": True,
             "candidate_code": code,
-            "selection": {
-                "version": selected["version"],
-                "baseline_available": lesson_version,
-                "reason": selected["reason"],
-                "proposal_id": selected.get("proposal_id"),
-                "teaching_change": (
-                    copy.deepcopy(selected_proposal.get("teaching_change"))
-                    if selected_proposal is not None else None
-                ),
-                "adaptation_label": (
-                    "adapted_from_aggregate_evidence"
-                    if selected_proposal is not None else "baseline"
-                ),
-                "later_learners_only": selected_proposal is not None,
-                "proven_better": False,
-                "linguistic_truth": False,
-                "cultural_truth": False,
-                "operation_authority_status": "declared_not_verified",
-            },
+            "selection": selection,
         }
 
     def learning_intelligence(self) -> Dict[str, Any]:

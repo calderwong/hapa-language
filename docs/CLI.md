@@ -573,7 +573,8 @@ replay, inspect, and verify without ambient state or network.
 `serve` and `bootstrap` both launch the loopback UI/API and emit their single
 startup JSON object before blocking. That object contains short-lived,
 one-time, in-memory browser bootstrap authority. The token is valid only in
-that live process; do not log, commit, or send it to another host.
+that live process; paste it into the UI's explicit session-claim form, never a
+URL. Do not log, commit, or send it to another host.
 
 ```json
 {"bootstrap":"…","bootstrap_scope":"one_time_in_memory_browser_exchange","host":"127.0.0.1","ok":true,"port":8893,"status":"serving","url":"http://127.0.0.1:8893/"}

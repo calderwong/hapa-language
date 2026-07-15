@@ -30,7 +30,7 @@ from tests.golden_fixtures import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST_SHA256 = "76ef5eeb4dc39e021cd92e4579c0cfefb9c35e498671d91486688d8c1cab867a"
+MANIFEST_SHA256 = "630aea05b32d44e75c93997131d2cd2a82594b08851b7ecf257d44a0617daaaa"
 
 
 class GoldenFixtureTests(unittest.TestCase):
