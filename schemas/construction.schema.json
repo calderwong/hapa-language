@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/construction.schema.json",
+  "title": "Construction and independently addressable slot",
+  "type": "object", "additionalProperties": false,
+  "required": ["identity", "construction_kind", "languages", "form", "meaning_refs", "fixedness", "slots", "extensions"],
+  "properties": {
+    "identity": {"$ref": "identity.schema.json"}, "construction_kind": {"enum": ["fixed", "partially_schematic", "fully_schematic"]},
+    "languages": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "form": {"type": "object"}, "meaning_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "fixedness": {"type": "object", "additionalProperties": false, "required": ["lexical", "morphosyntactic", "semantic", "pragmatic", "prosodic"], "properties": {"lexical": {"$ref": "#/$defs/fixedness"}, "morphosyntactic": {"$ref": "#/$defs/fixedness"}, "semantic": {"$ref": "#/$defs/fixedness"}, "pragmatic": {"$ref": "#/$defs/fixedness"}, "prosodic": {"$ref": "#/$defs/fixedness"}}},
+    "slots": {"type": "array"}, "extensions": {"type": "object"}
+  },
+  "$defs": {"fixedness": {"enum": ["fixed", "constrained", "open", "not_applicable"]}}
+}

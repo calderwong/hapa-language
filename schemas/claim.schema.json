@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/claim.schema.json",
+  "title": "Scoped plural claim",
+  "type": "object", "additionalProperties": false,
+  "required": ["identity", "subject_id", "relation", "object", "scope", "author", "evidence", "confidence", "validation_facets", "competes_with", "supersedes", "retracts", "origin_kind", "extensions"],
+  "properties": {
+    "identity": {"$ref": "identity.schema.json"}, "subject_id": {"type": "string"}, "relation": {"type": "string"}, "object": {"type": "object"},
+    "scope": {"$ref": "#/$defs/scope"},
+    "author": {"type": "object", "required": ["actor_id", "roles"], "properties": {"actor_id": {"type": "string"}, "roles": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}}, "additionalProperties": false},
+    "evidence": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "confidence": {"type": "object", "required": ["value", "basis", "uncertainty"], "properties": {"value": {"type": "number", "minimum": 0, "maximum": 1}, "basis": {"type": "string"}, "uncertainty": {"type": "string"}}},
+    "validation_facets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/facet"}},
+    "competes_with": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "supersedes": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "retracts": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "origin_kind": {"enum": ["human_authored", "curator_authored", "machine_proposal", "learner_proposal", "imported"]}, "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "scope": {"type": "object", "additionalProperties": false, "required": ["languages", "regions", "communities", "age_groups", "registers", "interaction_contexts", "media", "time"], "properties": {"languages": {"type": "array", "items": {"type": "string"}}, "regions": {"type": "array", "items": {"type": "string"}}, "communities": {"type": "array", "items": {"type": "string"}}, "age_groups": {"type": "array", "items": {"type": "string"}}, "registers": {"type": "array", "items": {"type": "string"}}, "interaction_contexts": {"type": "array", "items": {"type": "string"}}, "media": {"type": "array", "items": {"type": "string"}}, "time": {"type": "object"}}},
+    "facet": {"type": "object", "additionalProperties": false, "required": ["facet", "actor_id", "authority_role", "event_id", "evidence_ids", "scope"], "properties": {"facet": {"enum": ["candidate", "machine_inferred", "community_attested", "expert_reviewed", "corpus_supported", "disputed", "deprecated", "accepted_for_teaching"]}, "actor_id": {"type": "string"}, "authority_role": {"type": "string"}, "event_id": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "scope": {"$ref": "#/$defs/scope"}}}
+  }
+}

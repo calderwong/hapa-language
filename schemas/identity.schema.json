@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/identity.schema.json",
+  "title": "Hapa Language stable identity envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["native_id", "global_id", "entity_kind", "version", "ancestry", "lifecycle", "extensions"],
+  "properties": {
+    "native_id": {"type": "string", "format": "uuid"},
+    "global_id": {"type": "string", "pattern": "^hapa://hapa\\.language/[a-z][a-z0-9_]{1,63}/[0-9a-f-]{36}$"},
+    "entity_kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"},
+    "ancestry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["parents", "forked_from", "supersedes", "deprecated_by"],
+      "properties": {
+        "parents": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/versionRef"}},
+        "forked_from": {"oneOf": [{"$ref": "#/$defs/versionRef"}, {"type": "null"}]},
+        "supersedes": {"oneOf": [{"$ref": "#/$defs/versionRef"}, {"type": "null"}]},
+        "deprecated_by": {"oneOf": [{"$ref": "#/$defs/versionRef"}, {"type": "null"}]}
+      }
+    },
+    "lifecycle": {"enum": ["active", "deprecated", "retracted", "tombstoned"]},
+    "extensions": {"$ref": "#/$defs/extensions"}
+  },
+  "$defs": {
+    "versionRef": {
+      "type": "object", "additionalProperties": false, "required": ["global_id", "version"],
+      "properties": {"global_id": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "extensions": {"type": "object", "propertyNames": {"pattern": "^(x-|[a-z0-9]+\\.)"}}
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/meaning-graph.schema.json",
+  "title": "Plural non-pivot meaning graph",
+  "type": "object", "additionalProperties": false,
+  "required": ["identity", "objects", "links", "extensions"],
+  "properties": {
+    "identity": {"$ref": "identity.schema.json"},
+    "objects": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/object"}},
+    "links": {"type": "array", "items": {"$ref": "#/$defs/link"}},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "object": {
+      "type": "object", "additionalProperties": false,
+      "required": ["identity", "kind", "labels", "language", "scope", "representation_method", "external_mappings", "extensions"],
+      "properties": {
+        "identity": {"$ref": "identity.schema.json"},
+        "kind": {"enum": ["meaning_field", "concept_hypothesis", "contrast_set", "semantic_frame", "participant_role", "construal", "lexeme", "lexical_sense", "expression", "form", "script", "pronunciation", "prosody", "construction", "construction_slot", "communicative_act", "cultural_practice", "regional_variety", "register", "embodied_form", "contextual_embodied_use", "recorded_performance", "semantic_residual", "representation", "example", "misconception", "lesson", "lesson_variant", "prerequisite", "source", "evidence"]},
+        "labels": {"type": "array", "items": {"type": "object", "required": ["language", "text"], "properties": {"language": {"type": "string"}, "text": {"type": "string"}}, "additionalProperties": false}},
+        "language": {"type": ["string", "null"]}, "scope": {"type": "object"},
+        "representation_method": {"enum": ["nsm", "feature_bundle", "frame", "embedding", "example", "narrative", "other", null]},
+        "external_mappings": {"type": "array"}, "extensions": {"type": "object"}
+      }
+    },
+    "link": {
+      "type": "object", "additionalProperties": false,
+      "required": ["identity", "from_id", "relation", "to_id", "residual_ids", "extensions"],
+      "properties": {"identity": {"$ref": "identity.schema.json"}, "from_id": {"type": "string"}, "relation": {"type": "string"}, "to_id": {"type": "string"}, "residual_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "extensions": {"type": "object"}}
+    }
+  }
+}
