@@ -1,0 +1,53 @@
+# Hapa Language · Meaning Cards
+
+Hapa Language is a local-first multilingual learning world where living Cards reveal how languages and communities divide, construe, embody, and teach human meaning. The prototype keeps difference, ambiguity, provenance, learner privacy, and disagreement visible instead of routing every comparison through English.
+
+Status: Prototype 0.1 implementation in progress. All ten bundled Cards are candidate/inference and **not accepted for teaching** until their scoped evidence and review gaps are resolved.
+
+## Product surfaces
+
+- Hapa Neoblade web UI at `http://127.0.0.1:8893`
+- authenticated loopback API under `/v1`
+- deterministic JSON CLI: `python3 -m hapa_language`
+
+All three surfaces call the same application core and use the same IDs, transitions, truth states, errors, and receipts.
+
+## Quick start
+
+```sh
+python3 -m hapa_language doctor
+python3 -m hapa_language init
+python3 -m hapa_language serve
+```
+
+In a second terminal:
+
+```sh
+python3 -m hapa_language smoke
+python3 -m unittest discover -s tests
+```
+
+Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANGUAGE_STATE_ROOT`. It never belongs in this repository.
+
+## Read first
+
+- [Canonical product requirements](docs/PRODUCT_REQUIREMENTS.md)
+- [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
+- [Documentation index](docs/README.md)
+
+## Hapa custody
+
+- Implementation truth: this Git repository
+- Product coordination: Overwatch board `hapa-app-hapa-language`
+- App origin namespace: `hapa.language`
+- Node identity: `hapa-language-node`
+- Public shared-history custody: acknowledged origin Hypercore feeds
+- Private learner custody: local non-exportable event ledger
+
+The app never treats a signature as cultural truth, a replica merge as consensus, a model proposal as accepted teaching knowledge, or an unavailable integration as healthy.
+
+## License
+
+Code and redistributable original documentation are available under the MIT License. Source documents and externally linked linguistic/media materials retain their own rights; their presence or citation does not relicense them.

@@ -1,0 +1,11 @@
+{
+  "name": "hapa-language-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=20"},
+  "dependencies": {
+    "hypercore": "11.33.2",
+    "hyperswarm": "4.17.0"
+  }
+}

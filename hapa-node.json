@@ -1,0 +1,34 @@
+{
+  "schema_version": "hapa.node-manifest.v1",
+  "node_id": "hapa-language-node",
+  "name": "Hapa Language · Meaning Cards",
+  "version": "0.1.0",
+  "status": "implementation_in_progress",
+  "origin_namespace": "hapa.language",
+  "repository": "/Users/calderwong/Desktop/hapa-language",
+  "board_id": "hapa-app-hapa-language",
+  "default_url": "http://127.0.0.1:8893",
+  "runtime": {
+    "python": ">=3.9",
+    "node_sidecar": ">=20",
+    "state_env": "HAPA_LANGUAGE_STATE_ROOT",
+    "state_default": "~/.hapa-language"
+  },
+  "surfaces": {
+    "ui": {"path": "/", "status": "planned"},
+    "api": {"path": "/v1", "status": "planned", "auth": "bearer_or_same_origin_session"},
+    "cli": {"command": "python3 -m hapa_language", "status": "planned", "format": "json"}
+  },
+  "health": {"path": "/health", "public": true, "status": "planned"},
+  "capabilities": {"path": "/capabilities", "public": false, "status": "planned"},
+  "publication_boundary": {
+    "shared_source_of_record": "acknowledged_origin_hypercore_feed",
+    "private_learner_source_of_record": "local_non_exportable_event_ledger",
+    "overwind": "local-unacknowledged-until-receipt"
+  },
+  "truth": {
+    "content": "candidate_not_accepted_for_teaching",
+    "pedagogical_effect": "unproven",
+    "network_scale": "local_two_peer_target"
+  }
+}
