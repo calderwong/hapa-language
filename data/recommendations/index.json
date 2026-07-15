@@ -1,0 +1,16 @@
+{
+  "schema_version": "hapa.language.recommendation-profile-index.v1",
+  "policy_version": "hapa.language.recommendation-policy.v1",
+  "profiles": [
+    {"candidate_code": "C01", "path": "recommendations/c01.json"},
+    {"candidate_code": "C02", "path": "recommendations/c02.json"},
+    {"candidate_code": "C03", "path": "recommendations/c03.json"},
+    {"candidate_code": "C04", "path": "recommendations/c04.json"},
+    {"candidate_code": "C05", "path": "recommendations/c05.json"},
+    {"candidate_code": "C06", "path": "recommendations/c06.json"},
+    {"candidate_code": "C07", "path": "recommendations/c07.json"},
+    {"candidate_code": "C08", "path": "recommendations/c08.json"},
+    {"candidate_code": "C09", "path": "recommendations/c09.json"},
+    {"candidate_code": "C10", "path": "recommendations/c10.json"}
+  ]
+}

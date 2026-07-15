@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/recommendation-projection.schema.json",
+  "title": "Hapa Language recommendation preview projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "schema_version", "dry_run", "status", "as_of", "policy", "weights", "snapshot_digest", "recommendations", "recommendation_count", "candidate_count", "blocked", "live_history_unchanged", "persistence", "projection_digest"],
+  "properties": {
+    "ok": {"const": true},
+    "schema_version": {"const": "hapa.language.recommendation-projection.v1"},
+    "dry_run": {"const": true},
+    "status": {"const": "computed_not_stored"},
+    "as_of": {"$ref": "#/$defs/timestamp"},
+    "policy": {"$ref": "#/$defs/policy"},
+    "weights": {"$ref": "#/$defs/weights"},
+    "snapshot_digest": {"$ref": "#/$defs/digest"},
+    "recommendations": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/recommendation"}},
+    "recommendation_count": {"type": "integer", "minimum": 0, "maximum": 10},
+    "candidate_count": {"type": "integer", "minimum": 0},
+    "blocked": {"type": "array", "maxItems": 0},
+    "live_history_unchanged": {"const": true},
+    "persistence": {"const": "none_preview_only"},
+    "projection_digest": {"$ref": "#/$defs/digest"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+    "nullableTimestamp": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+    "factorName": {"enum": ["functional_communicative_leverage", "compositional_leverage", "conceptual_divergence", "transfer_risk", "social_misunderstanding_risk", "cultural_perspective_gain", "emotional_leverage", "personal_relevance", "evidence_confidence", "retention_gain", "bridge_strength", "interaction_cost"]},
+    "dimension": {"enum": ["recognition", "production", "conceptual_interpretation", "confidence", "pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"]},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "policy_version", "factor_count", "factors", "default_weight", "weight_range", "weight_precision", "arithmetic", "unknown_policy", "obligation_lanes", "ordering", "tie_break", "as_of", "persistence", "known_languages", "lesson_selection", "truth_status", "excluded_inputs", "policy_digest"],
+      "properties": {
+        "schema_version": {"const": "hapa.language.recommendation-policy-projection.v1"},
+        "policy_version": {"const": "hapa.language.recommendation-policy.v1"},
+        "factor_count": {"const": 12},
+        "factors": {"type": "array", "minItems": 12, "maxItems": 12, "uniqueItems": true, "items": {"$ref": "#/$defs/factorName"}},
+        "default_weight": {"const": 1.0},
+        "weight_range": {"const": [0.0, 2.0]},
+        "weight_precision": {"const": 4},
+        "arithmetic": {"const": "integer_basis_points_half_up"},
+        "unknown_policy": {
+          "type": "object", "additionalProperties": false,
+          "required": ["value", "uncertainty", "interval"],
+          "properties": {"value": {"const": 0.5}, "uncertainty": {"const": 1.0}, "interval": {"const": [0.0, 1.0]}}
+        },
+        "obligation_lanes": {"const": ["review", "misconception", "evidence_gap"]},
+        "ordering": {"const": "evidence_obligation_before_adjustable_growth_utility"},
+        "tie_break": {"const": "candidate_code_ascending"},
+        "as_of": {"const": "caller_supplied_canonical_utc_required"},
+        "persistence": {"const": "preview_only_never_stored"},
+        "known_languages": {"const": "all_exact_profile_label_matches_unranked_no_pivot"},
+        "lesson_selection": {"const": "display_only_never_changes_rank"},
+        "truth_status": {"const": "candidate_curriculum_judgment"},
+        "excluded_inputs": {"type": "array", "minItems": 13, "uniqueItems": true, "items": {"type": "string"}},
+        "policy_digest": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "weights": {
+      "type": "object", "additionalProperties": false,
+      "required": ["functional_communicative_leverage", "compositional_leverage", "conceptual_divergence", "transfer_risk", "social_misunderstanding_risk", "cultural_perspective_gain", "emotional_leverage", "personal_relevance", "evidence_confidence", "retention_gain", "bridge_strength", "interaction_cost"],
+      "properties": {
+        "functional_communicative_leverage": {"$ref": "#/$defs/weight"}, "compositional_leverage": {"$ref": "#/$defs/weight"}, "conceptual_divergence": {"$ref": "#/$defs/weight"}, "transfer_risk": {"$ref": "#/$defs/weight"}, "social_misunderstanding_risk": {"$ref": "#/$defs/weight"}, "cultural_perspective_gain": {"$ref": "#/$defs/weight"}, "emotional_leverage": {"$ref": "#/$defs/weight"}, "personal_relevance": {"$ref": "#/$defs/weight"}, "evidence_confidence": {"$ref": "#/$defs/weight"}, "retention_gain": {"$ref": "#/$defs/weight"}, "bridge_strength": {"$ref": "#/$defs/weight"}, "interaction_cost": {"$ref": "#/$defs/weight"}
+      }
+    },
+    "weight": {"type": "number", "minimum": 0, "maximum": 2, "multipleOf": 0.0001},
+    "factor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "value", "uncertainty", "interval", "weight", "effective_value", "contribution", "basis", "provenance", "truth_status", "review_status", "evidence_debt"],
+      "properties": {
+        "name": {"$ref": "#/$defs/factorName"},
+        "value": {"$ref": "#/$defs/unit"}, "uncertainty": {"$ref": "#/$defs/unit"},
+        "interval": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/unit"}},
+        "weight": {"$ref": "#/$defs/weight"}, "effective_value": {"$ref": "#/$defs/unit"},
+        "contribution": {"type": "integer", "minimum": 0}, "basis": {"type": "string", "minLength": 1},
+        "provenance": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "truth_status": {"type": "string", "minLength": 1},
+        "review_status": {"enum": ["unreviewed", "review_required", "reviewed_candidate", "not_applicable_unknown", "not_applicable_private_observation", "not_applicable_revisable_hypothesis"]},
+        "evidence_debt": {"enum": ["full_uncertainty_unknown", "review_required", "uncertainty_present", "none"]}
+      }
+    },
+    "unit": {"type": "number", "minimum": 0, "maximum": 1},
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["due_at", "status", "satisfaction_rule"],
+      "properties": {"due_at": {"$ref": "#/$defs/timestamp"}, "status": {"const": "unsatisfied"}, "satisfaction_rule": {"const": "later_same_card_delayed_recall_or_spontaneous_use_with_required_dimension"}}
+    },
+    "openError": {
+      "type": "object", "additionalProperties": false,
+      "required": ["domain", "code", "occurrences", "resolution_status", "resolution_feedback_code", "mapped_dimension", "social_risk_prior"],
+      "properties": {
+        "domain": {"enum": ["form", "concept"]}, "code": {"type": "string"}, "occurrences": {"type": "integer", "minimum": 1},
+        "resolution_status": {"enum": ["open", "resolution_rule_missing"]},
+        "resolution_feedback_code": {"type": ["string", "null"]}, "mapped_dimension": {"oneOf": [{"$ref": "#/$defs/dimension"}, {"type": "null"}]},
+        "social_risk_prior": {"oneOf": [{"$ref": "#/$defs/unit"}, {"type": "null"}]}
+      }
+    },
+    "obligations": {
+      "type": "object", "additionalProperties": false,
+      "required": ["review", "misconception", "evidence_gap", "total", "component_count_at_total", "ordering_lock", "earliest_unsatisfied_due_at", "unsatisfied_reviews", "open_errors", "open_error_occurrences", "required_dimension_gaps", "possible_interference_current"],
+      "properties": {
+        "review": {"type": "integer", "minimum": 0, "maximum": 3}, "misconception": {"type": "integer", "minimum": 0, "maximum": 3}, "evidence_gap": {"type": "integer", "minimum": 0, "maximum": 2}, "total": {"type": "integer", "minimum": 0, "maximum": 3}, "component_count_at_total": {"type": "integer", "minimum": 0, "maximum": 3},
+        "ordering_lock": {"const": "obligation_lane_precedes_adjustable_growth_utility"}, "earliest_unsatisfied_due_at": {"$ref": "#/$defs/nullableTimestamp"},
+        "unsatisfied_reviews": {"type": "array", "items": {"$ref": "#/$defs/review"}}, "open_errors": {"type": "array", "items": {"$ref": "#/$defs/openError"}}, "open_error_occurrences": {"type": "integer", "minimum": 0},
+        "required_dimension_gaps": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/dimension"}}, "possible_interference_current": {"type": "boolean"}
+      }
+    },
+    "growth": {
+      "type": "object", "additionalProperties": false,
+      "required": ["numerator", "denominator", "utility", "rank_arithmetic"],
+      "properties": {"numerator": {"type": "integer", "minimum": 0}, "denominator": {"type": "integer", "minimum": 1}, "utility": {"$ref": "#/$defs/unit"}, "rank_arithmetic": {"const": "integer_basis_points"}}
+    },
+    "bridge": {
+      "type": "object", "additionalProperties": false,
+      "required": ["language", "pattern_code", "relation", "learner_position", "confidence", "hypothesis_id", "evidence_ids", "counterevidence_ids", "evidence_count", "counterevidence_count", "explanation_code", "text", "truth_status"],
+      "properties": {
+        "language": {"type": "string", "minLength": 1, "maxLength": 64}, "pattern_code": {"type": "string"}, "relation": {"enum": ["possible_bridge", "possible_influence", "alternative_explanation", "possible_interference"]}, "learner_position": {"enum": ["unreviewed", "confirmed", "disputed", "rejected"]}, "confidence": {"$ref": "#/$defs/unit"}, "hypothesis_id": {"type": "string"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "counterevidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "evidence_count": {"type": "integer", "minimum": 0}, "counterevidence_count": {"type": "integer", "minimum": 0},
+        "explanation_code": {"type": "string"}, "text": {"type": ["string", "null"], "maxLength": 500}, "truth_status": {"const": "revisable_hypothesis_not_personal_fact"}
+      }
+    },
+    "lessonSelection": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "baseline_available", "proposal_id", "adaptation_label", "later_learners_only", "proven_better", "linguistic_truth", "cultural_truth", "rank_effect"],
+      "properties": {"version": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"}, "baseline_available": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"}, "proposal_id": {"type": ["string", "null"], "maxLength": 200, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"}, "adaptation_label": {"enum": ["baseline", "adapted_from_aggregate_evidence"]}, "later_learners_only": {"type": "boolean"}, "proven_better": {"const": false}, "linguistic_truth": {"const": false}, "cultural_truth": {"const": false}, "rank_effect": {"const": "none"}}
+    },
+    "recommendation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidate_code", "card_id", "card_version", "title", "languages", "intended_outcome", "duration_minutes", "action", "obligations", "growth", "factors", "known_language_bridges", "lesson_selection", "truth_status", "rank"],
+      "properties": {
+        "candidate_code": {"type": "string", "pattern": "^C[0-9]{2}$"}, "card_id": {"type": "string", "minLength": 1}, "card_version": {"type": "string", "minLength": 1}, "title": {"type": "string", "minLength": 1}, "languages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}, "intended_outcome": {"type": ["string", "null"]}, "duration_minutes": {"type": ["integer", "number", "null"], "minimum": 0},
+        "action": {"enum": ["review_due", "resolve_coded_error", "close_evidence_gap", "begin_growth_mission"]}, "obligations": {"$ref": "#/$defs/obligations"}, "growth": {"$ref": "#/$defs/growth"},
+        "factors": {"type": "array", "minItems": 12, "maxItems": 12, "items": {"$ref": "#/$defs/factor"}}, "known_language_bridges": {"type": "array", "items": {"$ref": "#/$defs/bridge"}}, "lesson_selection": {"$ref": "#/$defs/lessonSelection"}, "truth_status": {"const": "candidate_curriculum_judgment"}, "rank": {"type": "integer", "minimum": 1, "maximum": 10}
+      }
+    }
+  },
+  "x-hapa-privacy": {"raw_attempts_transcripts_media_notes": "forbidden", "persistence": "none_preview_only"}
+}

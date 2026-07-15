@@ -1,0 +1,29 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1", "candidate_code": "C06", "card_id": "hapa://hapa.language/card_manifest/9b1c4ced-6d70-56ca-b144-ffd887314824", "card_version": "1.0.0", "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 8500, "uncertainty_bp": 3600, "basis": "authored_rubric_expressing_requirements", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 9000, "uncertainty_bp": 3300, "basis": "authored_rubric_requirement_slots_recombine", "evidence_refs": ["hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 8200, "uncertainty_bp": 4100, "basis": "authored_rubric_requirement_construction_has_slots", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 7800, "uncertainty_bp": 4800, "basis": "authored_rubric_direct_need_translation_is_plausible", "evidence_refs": ["hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 6200, "uncertainty_bp": 5600, "basis": "authored_rubric_participant_slot_errors_can_change_requirement", "evidence_refs": ["hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63"], "review_status": "review_required"},
+    "cultural_perspective_gain": {"value_bp": 6800, "uncertainty_bp": 6200, "basis": "authored_rubric_constructional_perspective_not_cultural_fact", "evidence_refs": ["hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"], "review_status": "unreviewed"},
+    "emotional_leverage": {"value_bp": 5000, "uncertainty_bp": 7200, "basis": "authored_rubric_personal_requirement_scenes_possible", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 5000, "uncertainty_bp": 5200, "basis": "authored_sources_present_with_review_gaps", "evidence_refs": ["hapa://hapa.language/source/3ba9aad6-2c32-5299-a2f5-9ebb8b0adc63", "hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 8800, "uncertainty_bp": 3300, "basis": "authored_goal_fit_construction_slots", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "review_required"},
+    "conversation": {"value_bp": 8500, "uncertainty_bp": 3700, "basis": "authored_goal_fit_requirements", "evidence_refs": ["hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 6500, "uncertainty_bp": 5200, "basis": "authored_goal_fit_construction_recognition", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 5000, "uncertainty_bp": 8200, "basis": "authored_goal_fit_unknown_without_context", "evidence_refs": ["hapa://hapa.language/claim/5f694298-4110-5884-8d0f-e8bf45f6bfcb"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 8800, "uncertainty_bp": 3500, "basis": "authored_goal_fit_daily_requirements", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 8400, "uncertainty_bp": 3900, "basis": "authored_goal_fit_construction_grammar", "evidence_refs": ["hapa://hapa.language/source/9236fc73-9bfc-5b51-adbd-61a7b68eaeb7"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 5000, "uncertainty_bp": 4100, "basis": "authored_rubric_multi_slot_construction", "evidence_refs": ["hapa://hapa.language/claim/0ab9fe88-9159-5d89-9d7a-5192e3eccac1"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence"], "optional_dimensions": ["pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"], "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.need_subject_frame", "resolution_feedback_code": "resolved.requirement_slots", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 6500},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 6200},
+    {"error_domain": "form", "error_code": "form.clitic_role", "resolution_feedback_code": "resolved.clitic_role", "mapped_dimension": "production", "social_risk_prior_bp": 4500}
+  ],
+  "bridge_explanations": [{"language": "English", "pattern_code": "need_subject_frame", "relation": "possible_interference", "explanation_code": "bridge.english_need_subject", "text": "An English need-subject frame may be compared with ci vuole slots without treating either as a universal template."}]
+}

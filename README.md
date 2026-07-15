@@ -12,6 +12,12 @@ Status: Prototype 0.1 implementation in progress. All ten bundled Cards are cand
 
 All three surfaces call the same application core and use the same IDs, transitions, truth states, errors, and receipts.
 
+The Today screen now obtains its mission from a deterministic, non-storing
+recommendation preview. Review, misconception, and evidence-gap obligations
+always precede the twelve adjustable growth factors; the browser displays the
+returned order and never calculates a fallback rank. See
+[Deterministic recommendations](docs/RECOMMENDATIONS.md).
+
 ## Quick start
 
 ```sh
@@ -36,6 +42,7 @@ Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANG
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
 - [Private practice evidence and reversible learning credit](docs/PRACTICE_EVIDENCE.md)
+- [Deterministic recommendations](docs/RECOMMENDATIONS.md)
 - [Documentation index](docs/README.md)
 
 ## Hapa custody

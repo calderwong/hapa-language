@@ -1,0 +1,29 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1", "candidate_code": "C07", "card_id": "hapa://hapa.language/card_manifest/90f0736b-9f64-5431-b8c6-22fcca0790be", "card_version": "1.0.0", "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 9400, "uncertainty_bp": 3000, "basis": "authored_rubric_request_framing_in_interaction", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 8000, "uncertainty_bp": 4000, "basis": "authored_rubric_request_frames_recombine_with_burden_and_relationship", "evidence_refs": ["hapa://hapa.language/claim/b800a08e-bf99-55b7-b029-2a5052ccdf21"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 9000, "uncertainty_bp": 3600, "basis": "authored_rubric_relationship_and_burden_are_explicit_variables", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 8600, "uncertainty_bp": 4300, "basis": "authored_rubric_direct_request_transfer_is_plausible", "evidence_refs": ["hapa://hapa.language/claim/b800a08e-bf99-55b7-b029-2a5052ccdf21"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 9500, "uncertainty_bp": 3200, "basis": "authored_rubric_request_frame_can_change_imposition", "evidence_refs": ["hapa://hapa.language/source/29f57e10-0ecc-5eda-af0c-95405677acad"], "review_status": "review_required"},
+    "cultural_perspective_gain": {"value_bp": 8800, "uncertainty_bp": 5000, "basis": "authored_rubric_relationship_framing_without_national_character_claim", "evidence_refs": ["hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 7200, "uncertainty_bp": 5400, "basis": "authored_rubric_real_request_anxiety_possible", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 4600, "uncertainty_bp": 5500, "basis": "authored_sources_present_with_community_review_gaps", "evidence_refs": ["hapa://hapa.language/source/29f57e10-0ecc-5eda-af0c-95405677acad", "hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9000, "uncertainty_bp": 3000, "basis": "authored_goal_fit_request_frame_contrast", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "review_required"},
+    "conversation": {"value_bp": 9700, "uncertainty_bp": 2400, "basis": "authored_goal_fit_interactional_requests", "evidence_refs": ["hapa://hapa.language/claim/b800a08e-bf99-55b7-b029-2a5052ccdf21"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 6500, "uncertainty_bp": 5300, "basis": "authored_goal_fit_register_interpretation", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 6500, "uncertainty_bp": 7600, "basis": "authored_goal_fit_possible_not_assumed", "evidence_refs": ["hapa://hapa.language/claim/b800a08e-bf99-55b7-b029-2a5052ccdf21"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 9300, "uncertainty_bp": 2800, "basis": "authored_goal_fit_everyday_requests", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 8800, "uncertainty_bp": 3500, "basis": "authored_goal_fit_pragmatic_framing", "evidence_refs": ["hapa://hapa.language/source/31f76a61-5e89-5989-b7c8-9f6eb5c098f7"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 6200, "uncertainty_bp": 4500, "basis": "authored_rubric_relationship_burden_context_matrix", "evidence_refs": ["hapa://hapa.language/claim/f047028e-a635-5d7f-83c3-853b460a828b"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence", "cultural_nuance"], "optional_dimensions": ["pronunciation", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"], "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.direct_request_default", "resolution_feedback_code": "resolved.request_burden_frame", "mapped_dimension": "cultural_nuance", "social_risk_prior_bp": 9500},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 9000},
+    {"error_domain": "form", "error_code": "form.request_ending", "resolution_feedback_code": "resolved.request_ending", "mapped_dimension": "production", "social_risk_prior_bp": 7600}
+  ],
+  "bridge_explanations": [{"language": "English", "pattern_code": "direct_request_frame", "relation": "possible_interference", "explanation_code": "bridge.english_direct_request", "text": "An English direct request frame may be a comparison point; relationship and burden still require Card-scoped evidence."}]
+}

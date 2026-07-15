@@ -1,0 +1,29 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1", "candidate_code": "C03", "card_id": "hapa://hapa.language/card_manifest/1c9d97f9-f924-55de-94ca-5f6fa9c60392", "card_version": "1.0.0", "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 7600, "uncertainty_bp": 4000, "basis": "authored_rubric_everyday_food_reference", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 7000, "uncertainty_bp": 4200, "basis": "authored_rubric_lexical_partition_recombines_in_meal_scenes", "evidence_refs": ["hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 8500, "uncertainty_bp": 3500, "basis": "authored_rubric_plant_grain_food_meal_partition", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 7200, "uncertainty_bp": 4800, "basis": "authored_rubric_single_rice_word_mapping_is_plausible", "evidence_refs": ["hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 3500, "uncertainty_bp": 6500, "basis": "authored_rubric_primarily_referential_risk", "evidence_refs": ["hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25"], "review_status": "unreviewed"},
+    "cultural_perspective_gain": {"value_bp": 7800, "uncertainty_bp": 5000, "basis": "authored_rubric_food_partition_without_cultural_essentialism", "evidence_refs": ["hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 6200, "uncertainty_bp": 6500, "basis": "authored_rubric_meal_memory_possible_not_assumed", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 5000, "uncertainty_bp": 5200, "basis": "authored_sources_present_with_review_gaps", "evidence_refs": ["hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25", "hapa://hapa.language/source/fa0a11bb-dba4-5fd0-945a-1bdcd710badf"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9300, "uncertainty_bp": 2600, "basis": "authored_goal_fit_lexical_partition", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "review_required"},
+    "conversation": {"value_bp": 7000, "uncertainty_bp": 4800, "basis": "authored_goal_fit_meal_reference", "evidence_refs": ["hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 6800, "uncertainty_bp": 5000, "basis": "authored_goal_fit_lexical_recognition", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 7000, "uncertainty_bp": 7200, "basis": "authored_goal_fit_possible_food_memory_not_assumed", "evidence_refs": ["hapa://hapa.language/claim/26fbb526-7da7-5d01-aa0c-e708b11d4510"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 8500, "uncertainty_bp": 3800, "basis": "authored_goal_fit_everyday_food", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 8000, "uncertainty_bp": 4200, "basis": "authored_goal_fit_lexical_semantics", "evidence_refs": ["hapa://hapa.language/source/2555dbb1-174d-5d69-808d-ac427298ca25"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 4000, "uncertainty_bp": 3800, "basis": "authored_rubric_four_way_food_partition", "evidence_refs": ["hapa://hapa.language/claim/b2bdd17c-dae4-5340-a77f-069877b5db6a"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence"], "optional_dimensions": ["pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"], "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.single_rice_word", "resolution_feedback_code": "resolved.rice_partition", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 3500},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 3500},
+    {"error_domain": "form", "error_code": "form.word_order", "resolution_feedback_code": "resolved.word_order", "mapped_dimension": "production", "social_risk_prior_bp": 2000}
+  ],
+  "bridge_explanations": [{"language": "English", "pattern_code": "single_rice_lexeme", "relation": "possible_interference", "explanation_code": "bridge.english_single_rice", "text": "An English rice label may be a comparison point while Japanese plant, grain, cooked food, and meal distinctions remain separately testable."}]
+}

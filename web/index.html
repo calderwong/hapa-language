@@ -234,6 +234,51 @@
             </section>
           </aside>
         </div>
+
+        <section class="hapa-panel recommendation-inspector" id="why-next" aria-labelledby="why-next-title" aria-busy="true">
+          <div class="recommendation-head">
+            <div>
+              <p class="micro-label">Deterministic preview</p>
+              <h3 id="why-next-title">Why this next?</h3>
+            </div>
+            <div class="recommendation-head-actions">
+              <span class="status-badge" id="recommendation-status">◌ Channeling</span>
+              <button class="hapa-button quiet" id="recommendation-refresh" type="button" disabled>Refresh preview</button>
+            </div>
+          </div>
+          <p class="recommendation-disclosure" id="recommendation-disclosure" role="status" aria-live="polite" aria-atomic="true">The local service will rank eligible Cards after a private profile is available. This preview never writes learning history.</p>
+
+          <div class="obligation-strip" id="recommendation-obligations" aria-label="Fixed evidence obligations">
+            <div><span>R</span><strong>—</strong><small>Review</small></div>
+            <div><span>M</span><strong>—</strong><small>Misconception</small></div>
+            <div><span>E</span><strong>—</strong><small>Evidence gap</small></div>
+            <div><span>T</span><strong>—</strong><small>Fixed total</small></div>
+          </div>
+
+          <div class="recommendation-body">
+            <section class="recommendation-factors" aria-labelledby="factor-controls-title">
+              <div class="panel-heading">
+                <div><p class="micro-label">Adjustable growth lane</p><h4 id="factor-controls-title">Twelve transparent factors</h4></div>
+                <button class="hapa-button quiet" id="recommendation-reset" type="button" disabled>Reset weights</button>
+              </div>
+              <p class="recommendation-note">Weights can reorder only the growth lane. Review, misconception, and evidence obligations stay ahead of adjustable utility.</p>
+              <div class="factor-list" id="recommendation-factor-list"></div>
+            </section>
+
+            <section class="recommendation-bridges" aria-labelledby="bridge-title">
+              <div class="panel-heading"><div><p class="micro-label">Plural transfer context</p><h4 id="bridge-title">Known-language bridges</h4></div></div>
+              <div id="recommendation-bridge-list" class="bridge-list"><p class="empty-copy">No ranked mission is available yet.</p></div>
+              <div class="recommendation-selection" id="recommendation-selection">Lesson-shape evidence is display-only and never changes rank.</div>
+            </section>
+          </div>
+
+          <footer class="recommendation-metadata" aria-label="Recommendation preview metadata">
+            <span>Status <strong id="recommendation-persistence">preview only</strong></span>
+            <span>As of <time id="recommendation-as-of">—</time></span>
+            <span>Policy <code id="recommendation-policy-digest">—</code></span>
+            <span>Projection <code id="recommendation-projection-digest">—</code></span>
+          </footer>
+        </section>
       </section>
 
       <section class="view" id="atlas" data-view="atlas" aria-labelledby="atlas-title" hidden>

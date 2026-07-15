@@ -133,6 +133,48 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 "smoke.practice.v1",
             ),
         )
+        recommendation_before = {
+            "private_count": len(service.storage.events("private")),
+            "public_count": len(service.storage.events("public")),
+            "private_digest": service.storage.projection_digest("private"),
+            "public_digest": service.storage.projection_digest("public"),
+        }
+        policy_result = check(
+            "recommendation_policy", service.recommendation_policy
+        )
+        if policy_result.get("policy", {}).get("factor_count") != 12:
+            checks["recommendation_policy"] = {
+                "ok": False,
+                "status": "factor_contract_mismatch",
+            }
+        recommendation_result = check(
+            "recommendation_preview",
+            lambda: service.recommendation_preview(
+                {
+                    "schema_version": "hapa.language.recommendation-request.v1",
+                    "learner_id": "learner:smoke",
+                    "as_of": "2026-07-15T12:00:00Z",
+                    "limit": 3,
+                    "weights": {},
+                    "dry_run": True,
+                }
+            ),
+        )
+        recommendation_after = {
+            "private_count": len(service.storage.events("private")),
+            "public_count": len(service.storage.events("public")),
+            "private_digest": service.storage.projection_digest("private"),
+            "public_digest": service.storage.projection_digest("public"),
+        }
+        if (
+            recommendation_before != recommendation_after
+            or recommendation_result.get("status") != "computed_not_stored"
+            or len(recommendation_result.get("recommendations", [])) != 3
+        ):
+            checks["recommendation_preview"] = {
+                "ok": False,
+                "status": "preview_persistence_or_shape_mismatch",
+            }
 
         def authority(actor_id: str, role: str, scope: str) -> Dict[str, Any]:
             return {

@@ -405,6 +405,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             )
         elif path == "/v1/learning-intelligence":
             self._write_json(200, self.app_server.service.learning_intelligence())
+        elif path == "/v1/recommendations/policy":
+            self._write_json(200, self.app_server.service.recommendation_policy())
         elif path == "/v1/events/verify":
             result = self.app_server.service.verify_events()
             self._write_json(200 if result["ok"] else 409, result)
@@ -443,6 +445,9 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._authorize(method="POST", host=host, origin=origin)
             command = self._read_json(length)
             service = self.app_server.service
+            if path == "/v1/recommendations/preview":
+                self._write_json(200, service.recommendation_preview(command))
+                return
             sync_actions = {
                 "/v1/sync/init": ("init", True),
                 "/v1/sync/catalog": ("catalog", False),

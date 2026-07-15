@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/recommendation-profile.schema.json",
+  "title": "Hapa Language deterministic recommendation profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "candidate_code",
+    "card_id",
+    "card_version",
+    "truth_status",
+    "static_factors",
+    "goal_affinities",
+    "difficulty_cost",
+    "required_dimensions",
+    "optional_dimensions",
+    "blocked_dimensions",
+    "misconception_rules",
+    "bridge_explanations"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.recommendation-profile.v1"},
+    "candidate_code": {"type": "string", "pattern": "^C[0-9]{2}$"},
+    "card_id": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"},
+    "card_version": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"},
+    "truth_status": {"const": "candidate_curriculum_judgment"},
+    "static_factors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "functional_communicative_leverage",
+        "compositional_leverage",
+        "conceptual_divergence",
+        "transfer_risk",
+        "social_misunderstanding_risk",
+        "cultural_perspective_gain",
+        "emotional_leverage",
+        "evidence_confidence"
+      ],
+      "properties": {
+        "functional_communicative_leverage": {"$ref": "#/$defs/measure"},
+        "compositional_leverage": {"$ref": "#/$defs/measure"},
+        "conceptual_divergence": {"$ref": "#/$defs/measure"},
+        "transfer_risk": {"$ref": "#/$defs/measure"},
+        "social_misunderstanding_risk": {"$ref": "#/$defs/measure"},
+        "cultural_perspective_gain": {"$ref": "#/$defs/measure"},
+        "emotional_leverage": {"$ref": "#/$defs/measure"},
+        "evidence_confidence": {"$ref": "#/$defs/measure"}
+      }
+    },
+    "goal_affinities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notice_meaning_differences",
+        "conversation",
+        "reading_writing",
+        "heritage_reconnection",
+        "travel_daily_life",
+        "teaching_research"
+      ],
+      "properties": {
+        "notice_meaning_differences": {"$ref": "#/$defs/measure"},
+        "conversation": {"$ref": "#/$defs/measure"},
+        "reading_writing": {"$ref": "#/$defs/measure"},
+        "heritage_reconnection": {"$ref": "#/$defs/measure"},
+        "travel_daily_life": {"$ref": "#/$defs/measure"},
+        "teaching_research": {"$ref": "#/$defs/measure"}
+      }
+    },
+    "difficulty_cost": {"$ref": "#/$defs/measure"},
+    "required_dimensions": {"$ref": "#/$defs/dimensions"},
+    "optional_dimensions": {"$ref": "#/$defs/dimensions"},
+    "blocked_dimensions": {"$ref": "#/$defs/dimensions"},
+    "misconception_rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error_domain", "error_code", "resolution_feedback_code", "mapped_dimension", "social_risk_prior_bp"],
+        "properties": {
+          "error_domain": {"enum": ["form", "concept"]},
+          "error_code": {"$ref": "#/$defs/code"},
+          "resolution_feedback_code": {"$ref": "#/$defs/code"},
+          "mapped_dimension": {"$ref": "#/$defs/dimension"},
+          "social_risk_prior_bp": {"$ref": "#/$defs/basisPoints"}
+        }
+      }
+    },
+    "bridge_explanations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["language", "pattern_code", "relation", "explanation_code", "text"],
+        "properties": {
+          "language": {"type": "string", "minLength": 1, "maxLength": 64},
+          "pattern_code": {"$ref": "#/$defs/code"},
+          "relation": {"enum": ["possible_bridge", "possible_influence", "alternative_explanation", "possible_interference"]},
+          "explanation_code": {"$ref": "#/$defs/code"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 500}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "basisPoints": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "code": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+    "dimension": {"enum": ["recognition", "production", "conceptual_interpretation", "confidence", "pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"]},
+    "dimensions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/dimension"}},
+    "measure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_bp", "uncertainty_bp", "basis", "evidence_refs", "review_status"],
+      "properties": {
+        "value_bp": {"$ref": "#/$defs/basisPoints"},
+        "uncertainty_bp": {"$ref": "#/$defs/basisPoints"},
+        "basis": {"type": "string", "minLength": 1},
+        "evidence_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "review_status": {"enum": ["unreviewed", "review_required", "reviewed_candidate"]}
+      }
+    }
+  },
+  "x-hapa-boundaries": {
+    "runtime_derivation": "forbidden",
+    "truth_status": "candidate_curriculum_judgment",
+    "popularity_activity_llm_signals": "forbidden"
+  }
+}

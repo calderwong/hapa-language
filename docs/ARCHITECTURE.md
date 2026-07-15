@@ -49,6 +49,32 @@ Every event has a stable identifier, aggregate identity/version, feed sequence, 
 
 Private learner events use a separate non-exportable feed. Raw attempts, transcripts, recordings, hesitations, mastery evidence, and private notes cannot enter a public outbox. A consented contribution is a new minimized public object, not a flag that exposes its private source.
 
+## Deterministic recommendation projection
+
+Today recommendations are a pure application-core projection over committed
+catalog content, the learner's current private profile/history, and an explicit
+`as_of` instant. `GET /v1/recommendations/policy`,
+`POST /v1/recommendations/preview`, and the equivalent CLI commands call the
+same domain function. Previewing never appends an event, updates a projection,
+or claims that a lesson works.
+
+The ordering key is lexicographic. Fixed review (`R`), misconception (`M`), and
+evidence-gap (`E`) obligations precede the adjustable growth lane. Growth uses
+twelve separately disclosed factors, integer basis-point arithmetic, and
+round-half-up conversion; unknown evidence remains neutral with full
+uncertainty, and interaction cost is explicitly inverted. Candidate codes are
+the final stable tie-breaker. All exact supported matches against the learner's
+known-language set may become bridge context; no primary or pivot language is
+selected.
+
+The committed recommendation catalog is closed over its index, Card, Claim,
+facet-source, and profile-document identities. Projection digests bind the
+policy, request, learner snapshot, normalized claim set, Card content, and
+referenced source content. Any missing, extra, duplicate, unsafe, unsupported,
+or identity-drifting row fails closed. The browser allowlists the returned
+fields, preserves server order, and sends every slider change back to the
+service instead of implementing ranking logic locally.
+
 ## Public publication transaction
 
 1. The core validates a deterministic publication intent and its privacy/license policy.

@@ -9,10 +9,12 @@ raw attempts, transcripts, audio, and video are outside this contract.
 from __future__ import annotations
 
 import copy
+import json
 import math
 import re
 import uuid
-from typing import Any, Dict, List, Mapping, Sequence
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..contracts import (
     fail,
@@ -45,6 +47,25 @@ _EVIDENCE_SOURCES = frozenset(
 _CONTRIBUTION_INTENTS = frozenset({"declined", "considering", "draft_requested"})
 _SAFE_CODE = re.compile(r"^[a-z][a-z0-9._:-]{0,63}$")
 _SAFE_LANGUAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,31}$")
+_UTC_TIMESTAMP = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})(?P<fraction>\.\d{1,6})?Z$"
+)
+_TRACE_FIELDS = frozenset(
+    {
+        "trace_id",
+        "stage_id",
+        "stage_index",
+        "observed_at",
+        "outcome",
+        "dimensions",
+        "form_errors",
+        "concept_errors",
+        "response_language",
+        "contribution_intent",
+        "privacy_class",
+        "export_class",
+    }
+)
 
 
 _STAGE_DEFINITIONS: Sequence[Mapping[str, Any]] = (
@@ -279,9 +300,30 @@ def _safe_codes(value: Any, path: str) -> List[str]:
 
 def _unit_number(value: Any, path: str) -> float:
     number = require_number(value, path)
-    if not math.isfinite(number):
-        fail("finite", path, "must be a finite number")
+    if not math.isfinite(number) or number < 0 or number > 1:
+        fail("unit_interval", path, "must be finite and within [0,1]")
     return number
+
+
+def _canonical_timestamp(value: Any, path: str) -> tuple[str, datetime]:
+    text = require_string(value, path)
+    match = _UTC_TIMESTAMP.fullmatch(text)
+    if match is None:
+        fail("timestamp", path, "must be a canonical UTC timestamp ending in Z")
+    fraction = match.group("fraction")
+    padded = "" if fraction is None else "." + fraction[1:].ljust(6, "0")
+    try:
+        parsed = datetime.fromisoformat(
+            "%sT%s%s+00:00"
+            % (match.group("date"), match.group("time"), padded)
+        ).astimezone(timezone.utc)
+    except ValueError:
+        fail("timestamp", path, "must contain a valid calendar date and time")
+    rendered = parsed.strftime("%Y-%m-%dT%H:%M:%S")
+    if parsed.microsecond:
+        fractional = ("%06d" % parsed.microsecond).rstrip("0").ljust(3, "0")
+        rendered += "." + fractional
+    return rendered + "Z", parsed
 
 
 def normalize_lesson_observation(stage_id: str, value: Any = None) -> Dict[str, Any]:
@@ -358,6 +400,12 @@ def normalize_lesson_observation(stage_id: str, value: Any = None) -> Dict[str, 
     concept_errors = _safe_codes(
         item.get("concept_errors", []), "$.observation.concept_errors"
     )
+    if set(form_errors) & set(concept_errors):
+        fail(
+            "error_taxonomy",
+            "$.observation",
+            "one code cannot be both a form error and a conceptual-framing error",
+        )
     if outcome == "skipped" and (
         form_errors
         or concept_errors
@@ -379,6 +427,198 @@ def normalize_lesson_observation(stage_id: str, value: Any = None) -> Dict[str, 
     }
 
 
+def _evidence_status(
+    dimensions: Mapping[str, Mapping[str, Any]], step_index: int
+) -> str:
+    observed_dimensions = sum(
+        row.get("status") == "observed" for row in dimensions.values()
+    )
+    if step_index == 0:
+        return "not_observed"
+    if step_index == len(LESSON_STAGE_IDS):
+        return (
+            "ready_with_all_dimensions_observed"
+            if observed_dimensions == len(LESSON_DIMENSIONS)
+            else "ready_with_evidence_gaps"
+        )
+    return (
+        "in_progress_with_evidence"
+        if observed_dimensions
+        else "in_progress_with_evidence_gaps"
+    )
+
+
+def _apply_derived_observation(
+    derived: Dict[str, Any],
+    normalized: Mapping[str, Any],
+    stage_id: str,
+) -> None:
+    dimensions = derived["dimensions"]
+    for dimension, value in normalized["dimensions"].items():
+        row = dimensions[dimension]
+        row.update(
+            {
+                "status": "observed",
+                "observations": row["observations"] + 1,
+                "latest_value": value["value"],
+                "latest_evidence_strength": value["evidence_strength"],
+                "latest_source": value["source"],
+                "latest_stage_id": stage_id,
+            }
+        )
+    errors = derived["error_summary"]
+    errors["form"] = _increment_codes(errors["form"], normalized["form_errors"])
+    errors["concept"] = _increment_codes(
+        errors["concept"], normalized["concept_errors"]
+    )
+    if normalized["contribution_intent"] is not None:
+        derived["contribution_intent"] = {
+            "intent": normalized["contribution_intent"],
+            "effect": "none_candidate_proposal_not_created",
+        }
+
+
+def _canonical_state(value: Any, path: str) -> str:
+    try:
+        return json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    except (TypeError, ValueError):
+        fail("lesson_state", path, "must be finite canonical JSON")
+    raise AssertionError("unreachable")
+
+
+def _require_exact_derived_state(
+    state: Mapping[str, Any], derived: Mapping[str, Any]
+) -> None:
+    for field in ("dimensions", "error_summary"):
+        actual = state.get(field)
+        if not isinstance(actual, Mapping) or _canonical_state(
+            actual, "$." + field
+        ) != _canonical_state(derived[field], "$." + field):
+            fail(
+                "lesson_state",
+                "$." + field,
+                "must exactly match the canonical stage trace",
+            )
+    contribution = derived.get("contribution_intent")
+    if contribution is None:
+        if "contribution_intent" in state:
+            fail(
+                "lesson_state",
+                "$.contribution_intent",
+                "must be absent until recorded in the canonical stage trace",
+            )
+    else:
+        actual_contribution = state.get("contribution_intent")
+        if not isinstance(actual_contribution, Mapping) or _canonical_state(
+            actual_contribution, "$.contribution_intent"
+        ) != _canonical_state(contribution, "$.contribution_intent"):
+            fail(
+                "lesson_state",
+                "$.contribution_intent",
+                "must exactly match the canonical stage trace",
+            )
+    if (
+        not isinstance(state.get("evidence_status"), str)
+        or state.get("evidence_status") != derived["evidence_status"]
+    ):
+        fail(
+            "lesson_state",
+            "$.evidence_status",
+            "must exactly match the canonical stage trace",
+        )
+
+
+def _existing_trace_taxonomy(
+    trace: Sequence[Mapping[str, Any]],
+    lesson_id: str,
+    started_at: datetime,
+) -> tuple[set[str], set[str], Optional[datetime], Dict[str, Any]]:
+    """Validate the canonical append-only trace before extending it."""
+
+    form_taxonomy: set[str] = set()
+    concept_taxonomy: set[str] = set()
+    previous_at: Optional[datetime] = None
+    derived: Dict[str, Any] = {
+        "dimensions": initial_dimension_state(),
+        "error_summary": {"form": {}, "concept": {}},
+        "contribution_intent": None,
+    }
+    for index, raw in enumerate(trace):
+        path = "$.stage_trace[%d]" % index
+        row = require_mapping(raw, path)
+        if set(row) != _TRACE_FIELDS:
+            fail("lesson_trace", path, "must contain the exact canonical trace fields")
+        stage_id = LESSON_STAGE_IDS[index]
+        expected_trace_id = "urn:hapa:language:lesson-trace:" + str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                "%s:%d:%s" % (lesson_id, index, stage_id),
+            )
+        )
+        if (
+            row.get("trace_id") != expected_trace_id
+            or row.get("stage_id") != stage_id
+            or isinstance(row.get("stage_index"), bool)
+            or row.get("stage_index") != index
+            or row.get("privacy_class") != "private_learner"
+            or row.get("export_class") != "never"
+        ):
+            fail("lesson_trace", path, "identity, order, or custody is invalid")
+        _observed_text, observed_at = _canonical_timestamp(
+            row.get("observed_at"), path + ".observed_at"
+        )
+        if observed_at < started_at or (
+            previous_at is not None and observed_at < previous_at
+        ):
+            fail("lesson_trace", path + ".observed_at", "must preserve trace time order")
+        previous_at = observed_at
+        normalized = normalize_lesson_observation(
+            stage_id,
+            {
+                key: copy.deepcopy(row[key])
+                for key in (
+                    "outcome",
+                    "dimensions",
+                    "form_errors",
+                    "concept_errors",
+                    "response_language",
+                    "contribution_intent",
+                )
+            },
+        )
+        if any(
+            normalized[key] != row[key]
+            for key in (
+                "outcome",
+                "dimensions",
+                "form_errors",
+                "concept_errors",
+                "response_language",
+                "contribution_intent",
+            )
+        ):
+            fail("lesson_trace", path, "observation fields are not canonical")
+        form_taxonomy.update(normalized["form_errors"])
+        concept_taxonomy.update(normalized["concept_errors"])
+        _apply_derived_observation(derived, normalized, stage_id)
+    if form_taxonomy & concept_taxonomy:
+        fail(
+            "error_taxonomy",
+            "$.stage_trace",
+            "one code cannot change between form and conceptual-framing taxonomies",
+        )
+    derived["evidence_status"] = _evidence_status(
+        derived["dimensions"], len(trace)
+    )
+    return form_taxonomy, concept_taxonomy, previous_at, derived
+
+
 def _increment_codes(current: Mapping[str, Any], values: Sequence[str]) -> Dict[str, int]:
     result = {str(key): int(value) for key, value in current.items()}
     for code in values:
@@ -391,7 +631,8 @@ def advance_lesson_state(
 ) -> Dict[str, Any]:
     """Append one stage trace and derive independent dimension summaries."""
 
-    result = copy.deepcopy(dict(state))
+    source = require_mapping(state, "$")
+    result = copy.deepcopy(dict(source))
     sequence = result.get("sequence")
     index = result.get("step_index")
     if sequence != list(LESSON_STAGE_IDS) or not isinstance(index, int) or isinstance(index, bool):
@@ -399,12 +640,48 @@ def advance_lesson_state(
     if index < 0 or index >= len(LESSON_STAGE_IDS):
         fail("lesson_complete", "$.step_index", "has no remaining stage")
     stage_id = LESSON_STAGE_IDS[index]
+    if result.get("current_stage_id") != stage_id:
+        fail("lesson_state", "$.current_stage_id", "does not match the resumable cursor")
     normalized = normalize_lesson_observation(stage_id, observation)
-    timestamp = require_string(observed_at, "$.observed_at")
+    timestamp, timestamp_value = _canonical_timestamp(observed_at, "$.observed_at")
+    _started_text, started_at = _canonical_timestamp(
+        result.get("started_at"), "$.started_at"
+    )
+    if timestamp_value < started_at:
+        fail("lesson_trace", "$.observed_at", "cannot precede lesson start")
     lesson_id = require_string(result.get("lesson_id"), "$.lesson_id")
     trace = result.setdefault("stage_trace", [])
     if not isinstance(trace, list) or len(trace) != index:
         fail("lesson_trace", "$.stage_trace", "must remain append-only and aligned to the sequence")
+    form_taxonomy, concept_taxonomy, previous_at, derived = _existing_trace_taxonomy(
+        trace, lesson_id, started_at
+    )
+    last_step_at = result.get("last_step_at")
+    if trace:
+        _last_step_text, stored_last_step = _canonical_timestamp(
+            last_step_at, "$.last_step_at"
+        )
+        if stored_last_step != previous_at:
+            fail("lesson_trace", "$.last_step_at", "must equal the final trace time")
+    elif last_step_at is not None:
+        fail("lesson_trace", "$.last_step_at", "cannot exist without a trace")
+    if previous_at is not None and timestamp_value < previous_at:
+        fail("lesson_trace", "$.observed_at", "must not precede the existing trace")
+    _require_exact_derived_state(result, derived)
+    if (
+        set(normalized["form_errors"]) & concept_taxonomy
+        or set(normalized["concept_errors"]) & form_taxonomy
+    ):
+        fail(
+            "error_taxonomy",
+            "$.observation",
+            "one code cannot change between form and conceptual-framing taxonomies",
+        )
+    _apply_derived_observation(derived, normalized, stage_id)
+    next_index = index + 1
+    derived["evidence_status"] = _evidence_status(
+        derived["dimensions"], next_index
+    )
     trace.append(
         {
             "trace_id": "urn:hapa:language:lesson-trace:"
@@ -422,64 +699,67 @@ def advance_lesson_state(
             "export_class": "never",
         }
     )
-    dimensions = result.setdefault("dimensions", initial_dimension_state())
-    if set(dimensions) != set(LESSON_DIMENSIONS):
-        fail("lesson_state", "$.dimensions", "must keep all four dimensions separate")
-    for dimension, value in normalized["dimensions"].items():
-        row = dimensions[dimension]
-        row.update(
-            {
-                "status": "observed",
-                "observations": int(row.get("observations", 0)) + 1,
-                "latest_value": value["value"],
-                "latest_evidence_strength": value["evidence_strength"],
-                "latest_source": value["source"],
-                "latest_stage_id": stage_id,
-            }
+    result["dimensions"] = copy.deepcopy(derived["dimensions"])
+    result["error_summary"] = copy.deepcopy(derived["error_summary"])
+    if derived["contribution_intent"] is None:
+        result.pop("contribution_intent", None)
+    else:
+        result["contribution_intent"] = copy.deepcopy(
+            derived["contribution_intent"]
         )
-    errors = result.setdefault("error_summary", {"form": {}, "concept": {}})
-    errors["form"] = _increment_codes(errors.get("form", {}), normalized["form_errors"])
-    errors["concept"] = _increment_codes(
-        errors.get("concept", {}), normalized["concept_errors"]
-    )
-    if normalized["contribution_intent"] is not None:
-        result["contribution_intent"] = {
-            "intent": normalized["contribution_intent"],
-            "effect": "none_candidate_proposal_not_created",
-        }
-    result["step_index"] = index + 1
+    result["step_index"] = next_index
     result["current_stage_id"] = (
-        LESSON_STAGE_IDS[index + 1] if index + 1 < len(LESSON_STAGE_IDS) else None
+        LESSON_STAGE_IDS[next_index]
+        if next_index < len(LESSON_STAGE_IDS)
+        else None
     )
     result["last_step_at"] = timestamp
-    observed_dimensions = sum(
-        row.get("status") == "observed" for row in dimensions.values()
-    )
-    ready = result["step_index"] == len(LESSON_STAGE_IDS)
-    if ready:
-        result["evidence_status"] = (
-            "ready_with_all_dimensions_observed"
-            if observed_dimensions == len(LESSON_DIMENSIONS)
-            else "ready_with_evidence_gaps"
-        )
-    else:
-        result["evidence_status"] = (
-            "in_progress_with_evidence" if observed_dimensions else "in_progress_with_evidence_gaps"
-        )
+    result["evidence_status"] = derived["evidence_status"]
     return result
 
 
 def completion_summary(state: Mapping[str, Any]) -> Dict[str, Any]:
     """Describe completion evidence without converting observations into mastery."""
 
-    if state.get("step_index") != len(LESSON_STAGE_IDS):
+    state = require_mapping(state, "$")
+    step_index = state.get("step_index")
+    if not isinstance(step_index, int) or isinstance(step_index, bool):
+        fail("lesson_state", "$.step_index", "must be an integer terminal cursor")
+    if step_index != len(LESSON_STAGE_IDS):
         fail("lesson_incomplete", "$.step_index", "all canonical stages must be traversed")
-    dimensions = require_mapping(state.get("dimensions"), "$.dimensions")
+    if state.get("sequence") != list(LESSON_STAGE_IDS):
+        fail("lesson_state", "$.sequence", "must contain the canonical lesson sequence")
+    if "current_stage_id" not in state or state.get("current_stage_id") is not None:
+        fail("lesson_state", "$.current_stage_id", "must be empty after the final stage")
+    lesson_id = require_string(state.get("lesson_id"), "$.lesson_id")
+    trace = state.get("stage_trace")
+    if not isinstance(trace, list) or len(trace) != len(LESSON_STAGE_IDS):
+        fail(
+            "lesson_trace",
+            "$.stage_trace",
+            "must contain every canonical stage exactly once",
+        )
+    _started_text, started_at = _canonical_timestamp(
+        state.get("started_at"), "$.started_at"
+    )
+    _form_taxonomy, _concept_taxonomy, final_observed_at, derived = (
+        _existing_trace_taxonomy(trace, lesson_id, started_at)
+    )
+    _last_step_text, stored_last_step = _canonical_timestamp(
+        state.get("last_step_at"), "$.last_step_at"
+    )
+    if stored_last_step != final_observed_at:
+        fail(
+            "lesson_trace",
+            "$.last_step_at",
+            "must equal the final trace time",
+        )
+    _require_exact_derived_state(state, derived)
+    dimensions = derived["dimensions"]
     observed = [
         name
         for name in LESSON_DIMENSIONS
-        if isinstance(dimensions.get(name), Mapping)
-        and dimensions[name].get("status") == "observed"
+        if dimensions[name].get("status") == "observed"
     ]
     missing = [name for name in LESSON_DIMENSIONS if name not in observed]
     return {

@@ -82,6 +82,35 @@ and `doctor` expose local operational detail. All ten bundled Cards remain
 `candidate_not_accepted_for_teaching`; reading or signing them does not promote
 their epistemic state.
 
+## Deterministic recommendation preview
+
+The policy disclosure and non-storing Today preview are available without an
+idempotency key:
+
+```sh
+hapa-language recommendation policy
+
+hapa-language recommendation preview \
+  --learner-id learner:local \
+  --as-of 2026-07-15T12:00:00Z \
+  --limit 3 \
+  --weight compositional_leverage=2 \
+  --dry-run
+```
+
+`--weight FACTOR=VALUE` may be repeated. Values are from 0 through 2, `limit`
+is 1 through 10, `as_of` is required canonical UTC, and `--dry-run` must remain
+true. The exact request can instead be supplied with `--json` or `--input` using
+schema `hapa.language.recommendation-request.v1`.
+
+The returned order is the service order: due review, coded misconception, and
+supported evidence-gap obligations precede the twelve weighted growth factors.
+The result includes factor/obligation traces and policy, learner-snapshot, and
+projection digests, while leaving both private and public history unchanged.
+Unknown evidence is neutral/full-uncertainty, all exact supported known-language
+matches remain plural bridge context, and lesson selection is display-only.
+See [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
+
 ## Profile onboarding and consent
 
 Onboarding is a private, idempotent profile transition on the shared service:

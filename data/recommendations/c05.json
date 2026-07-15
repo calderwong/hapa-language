@@ -1,0 +1,29 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1", "candidate_code": "C05", "card_id": "hapa://hapa.language/card_manifest/381fcfce-6e71-5d40-9a18-70e27a38ec93", "card_version": "1.0.0", "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 8400, "uncertainty_bp": 3800, "basis": "authored_rubric_expressing_absence_and_longing", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 8200, "uncertainty_bp": 4000, "basis": "authored_rubric_participant_slots_recombine", "evidence_refs": ["hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 9300, "uncertainty_bp": 3000, "basis": "authored_rubric_experiencer_and_missing_participant_perspective", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 8800, "uncertainty_bp": 4000, "basis": "authored_rubric_agent_subject_frame_import_is_plausible", "evidence_refs": ["hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 7600, "uncertainty_bp": 5000, "basis": "authored_rubric_participant_reversal_changes_message", "evidence_refs": ["hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22"], "review_status": "review_required"},
+    "cultural_perspective_gain": {"value_bp": 8200, "uncertainty_bp": 5200, "basis": "authored_rubric_perspective_mapping_without_cultural_essentialism", "evidence_refs": ["hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 9500, "uncertainty_bp": 3200, "basis": "authored_rubric_personal_absence_scenes", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "review_required"},
+    "evidence_confidence": {"value_bp": 5000, "uncertainty_bp": 5200, "basis": "authored_sources_present_with_review_gaps", "evidence_refs": ["hapa://hapa.language/source/80885846-76e6-5d4c-9418-cefe76701a22", "hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9200, "uncertainty_bp": 2800, "basis": "authored_goal_fit_participant_perspective", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "review_required"},
+    "conversation": {"value_bp": 9000, "uncertainty_bp": 3200, "basis": "authored_goal_fit_personal_expression", "evidence_refs": ["hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 7200, "uncertainty_bp": 4800, "basis": "authored_goal_fit_argument_mapping", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 8200, "uncertainty_bp": 6500, "basis": "authored_goal_fit_personal_reconnection_possible_not_assumed", "evidence_refs": ["hapa://hapa.language/claim/dc3d9a30-9253-5b36-82f1-df914b08ed42"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 6500, "uncertainty_bp": 5500, "basis": "authored_goal_fit_social_expression", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "unreviewed"},
+    "teaching_research": {"value_bp": 8800, "uncertainty_bp": 3500, "basis": "authored_goal_fit_argument_structure", "evidence_refs": ["hapa://hapa.language/source/b57a5c2f-5097-5df4-8428-d7cde16950c5"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 5200, "uncertainty_bp": 4000, "basis": "authored_rubric_participant_role_reversal", "evidence_refs": ["hapa://hapa.language/claim/3eca738b-3922-5c69-9805-a4a6cfc58677"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence", "cultural_nuance"], "optional_dimensions": ["pronunciation", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"], "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.agent_frame_import", "resolution_feedback_code": "resolved.participant_perspective", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 8000},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 7600},
+    {"error_domain": "form", "error_code": "form.clitic_role", "resolution_feedback_code": "resolved.clitic_role", "mapped_dimension": "production", "social_risk_prior_bp": 5500}
+  ],
+  "bridge_explanations": [{"language": "English", "pattern_code": "agent_subject_frame", "relation": "possible_interference", "explanation_code": "bridge.english_agent_subject", "text": "An English agent-subject frame may interfere with participant mapping; the hypothesis remains revisable and Card-scoped."}]
+}

@@ -140,6 +140,16 @@ Learning, teaching, and discovery/contribution credits are distinct append-only,
 
 Priority remains inspectable: functional communicative leverage, compositional leverage, conceptual divergence, transfer risk, social-misunderstanding risk, cultural-perspective gain, emotional leverage, personal relevance, evidence confidence, retention gain, bridge strength, and interaction cost stay visible as separate factors.
 
+The Today mission is a deterministic preview, not a stored learning decision.
+Due review, unresolved coded misconception, and supported evidence-gap
+obligations rank before adjustable growth utility. The preview uses one explicit
+time boundary, exact integer basis-point arithmetic, stable candidate-code
+tie-breaking, and no browser-side recomputation. Unknown evidence stays visible
+as neutral/full-uncertainty rather than becoming confidence. All exact supported
+known-language matches are shown as plural bridge context; none is promoted to
+a pivot. Changing a weight can reorder only the growth lane and cannot outrank
+an active fixed obligation.
+
 ## Multimodal behavior
 
 Gesture functions are multi-label. Conventional gestures, spontaneous co-speech gestures, pedagogical mnemonics, pantomime, and signed-language forms remain distinct. Signed languages are languages.
@@ -169,6 +179,8 @@ Separately consented, cohort-safe aggregate evidence may propose a versioned les
 The Hapa Neoblade UI provides:
 
 - Today / Current Mission;
+- resident Why-this-next disclosure with `R/M/E/T`, twelve server-evaluated
+  factor controls, bridge context, and preview/policy digests;
 - Language and Quest Map;
 - Card Library with resident evidence inspector;
 - Hand and Deck Builder;

@@ -227,8 +227,8 @@ def validate_transfer_hypothesis(value: Any) -> Dict[str, Any]:
         fail("revision_state", "$.revision_of", "a revised, rejected, or withdrawn state must name its prior hypothesis")
 
     confidence = require_number(item["confidence"], "$.confidence")
-    if not math.isfinite(confidence):
-        fail("finite", "$.confidence", "must be finite")
+    if not math.isfinite(confidence) or confidence < 0 or confidence > 1:
+        fail("confidence", "$.confidence", "must be finite and within [0,1]")
     evidence_ids = _identifier_list(item["evidence_ids"], "$.evidence_ids", allow_empty=False)
     counterevidence_ids = _identifier_list(item["counterevidence_ids"], "$.counterevidence_ids", allow_empty=True)
     if set(evidence_ids) & set(counterevidence_ids):
@@ -337,6 +337,21 @@ def _validate_lineage(hypotheses: Sequence[Dict[str, Any]]) -> Tuple[Dict[str, D
     return by_id, children
 
 
+def validate_transfer_hypothesis_lineage(
+    values: Sequence[Mapping[str, Any]],
+) -> Tuple[list[Dict[str, Any]], Dict[str, Dict[str, Any]], Dict[str, list[str]]]:
+    """Validate one complete append-only hypothesis collection and its heads."""
+
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        fail("type", "$.transfer_hypotheses", "must be an array of transfer hypotheses")
+    hypotheses = [validate_transfer_hypothesis(value) for value in values]
+    hypothesis_ids = [value["hypothesis_id"] for value in hypotheses]
+    if len(hypothesis_ids) != len(set(hypothesis_ids)):
+        fail("unique", "$.transfer_hypotheses", "must not repeat hypothesis IDs")
+    by_id, children = _validate_lineage(hypotheses)
+    return hypotheses, by_id, children
+
+
 def _lineage_metadata(
     hypothesis_id: str,
     by_id: Mapping[str, Dict[str, Any]],
@@ -386,6 +401,8 @@ def project_learning_trajectory(
     for field in ("learner_id", "card_id"):
         if len({event[field] for event in events}) != 1:
             fail("trajectory_scope", "$.practice_events", "events must share " + field)
+    form_taxonomy = set()
+    concept_taxonomy = set()
     for index, event in enumerate(events):
         overlap = set(event["feedback"]["form_errors"]) & set(event["feedback"]["concept_errors"])
         if overlap:
@@ -394,6 +411,14 @@ def project_learning_trajectory(
                 "$.practice_events[%d].feedback" % index,
                 "one code cannot be both a form error and a conceptual-framing error",
             )
+        form_taxonomy.update(event["feedback"]["form_errors"])
+        concept_taxonomy.update(event["feedback"]["concept_errors"])
+    if form_taxonomy & concept_taxonomy:
+        fail(
+            "error_taxonomy",
+            "$.practice_events",
+            "one code cannot change between form and conceptual-framing taxonomies across events",
+        )
 
     if isinstance(known_languages, (str, bytes)) or not isinstance(known_languages, Sequence):
         fail("type", "$.known_languages", "must be an array of language or variety labels")
@@ -408,11 +433,9 @@ def project_learning_trajectory(
 
     if isinstance(transfer_hypotheses, (str, bytes)) or not isinstance(transfer_hypotheses, Sequence):
         fail("type", "$.transfer_hypotheses", "must be an array of transfer hypotheses")
-    hypotheses = [validate_transfer_hypothesis(value) for value in transfer_hypotheses]
-    hypothesis_ids = [value["hypothesis_id"] for value in hypotheses]
-    if len(hypothesis_ids) != len(set(hypothesis_ids)):
-        fail("unique", "$.transfer_hypotheses", "must not repeat hypothesis IDs")
-    by_id, children = _validate_lineage(hypotheses)
+    hypotheses, by_id, children = validate_transfer_hypothesis_lineage(
+        transfer_hypotheses
+    )
 
     event_by_id = {event["event_id"]: event for event in events}
     event_id_set = set(event_by_id)

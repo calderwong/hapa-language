@@ -52,6 +52,13 @@ from .domain import (
     validate_transfer_hypothesis,
 )
 from .domain.trajectories import TRANSFER_HYPOTHESIS_SCHEMA, TRANSFER_TRUTH_STATUS
+from .domain.recommendations import (
+    RecommendationError,
+    digest as recommendation_digest,
+    policy as recommendation_policy_projection,
+    recommend as project_recommendations,
+    validate_recommendation_catalog,
+)
 from .domain.governance import (
     append_review_action,
     build_curated_view,
@@ -180,6 +187,8 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/learning-intelligence/lesson-revisions/propose", "protected", True, "available"),
     ("POST", "/v1/learning-intelligence/lesson-revisions/review", "protected", True, "available"),
     ("POST", "/v1/learning-intelligence/lesson-selection", "protected", False, "available"),
+    ("GET", "/v1/recommendations/policy", "protected", False, "available"),
+    ("POST", "/v1/recommendations/preview", "protected", False, "available"),
     ("POST", "/v1/trajectories/project", "protected", False, "available"),
     ("POST", "/v1/trajectories/hypotheses/propose", "protected", True, "available"),
     ("POST", "/v1/trajectories/hypotheses/revise", "protected", True, "available"),
@@ -324,6 +333,9 @@ class HapaLanguageService:
         self._source_registry: Dict[str, Any] = {}
         self._summaries: List[Dict[str, Any]] = []
         self._aliases: Dict[str, str] = {}
+        self._recommendation_profiles: Dict[str, Dict[str, Any]] = {}
+        self._recommendation_catalog: Dict[str, Any] = {}
+        self._recommendation_catalog_digest = ""
         self._mutation_lock = threading.RLock()
         self._process_mutation_lock_path = self.state_root / ".mutation.lock"
         self._load_content()
@@ -450,6 +462,47 @@ class HapaLanguageService:
                 if isinstance(alias, str) and alias:
                     aliases[alias] = canonical_code
 
+        try:
+            recommendation_index = _read_json(
+                self._safe_content_path("recommendations/index.json")
+            )
+            raw_profile_entries = recommendation_index.get("profiles")
+            if not isinstance(raw_profile_entries, list):
+                raise RecommendationError(
+                    "recommendation_content_closure_invalid",
+                    "recommendation profile index is invalid",
+                )
+            profile_documents: Dict[str, Any] = {}
+            for entry in raw_profile_entries:
+                if not isinstance(entry, Mapping) or not isinstance(
+                    entry.get("path"), str
+                ):
+                    raise RecommendationError(
+                        "recommendation_content_closure_invalid",
+                        "recommendation profile index entry is invalid",
+                    )
+                path = str(entry["path"])
+                profile_documents[path] = _read_json(self._safe_content_path(path))
+            recommendation_catalog = validate_recommendation_catalog(
+                index=recommendation_index,
+                profile_documents=profile_documents,
+                cards=cards,
+                claims=claims,
+                sources=sources,
+            )
+        except RecommendationError as exc:
+            raise ServiceError(
+                "recommendation_content_closure_invalid",
+                "deterministic recommendation content closure is invalid",
+                503,
+            ) from exc
+        except ServiceError as exc:
+            raise ServiceError(
+                "recommendation_content_closure_invalid",
+                "deterministic recommendation content closure is unavailable",
+                503,
+            ) from exc
+
         self._index = copy.deepcopy(index)
         self._cards = cards
         self._graphs = graphs
@@ -458,11 +511,22 @@ class HapaLanguageService:
         self._source_registry = copy.deepcopy(registry)
         self._summaries = summaries
         self._aliases = aliases
+        self._recommendation_profiles = recommendation_catalog["profiles"]
+        self._recommendation_catalog = recommendation_catalog["catalog"]
+        self._recommendation_catalog_digest = recommendation_catalog[
+            "catalog_digest"
+        ]
 
     def readiness(self) -> Dict[str, Any]:
         checks: Dict[str, Dict[str, Any]] = {
             "content": {
-                "ok": bool(self._cards and self._graphs and self._claims and self._sources),
+                "ok": bool(
+                    self._cards
+                    and self._graphs
+                    and self._claims
+                    and self._sources
+                    and len(self._recommendation_profiles) == len(self._cards)
+                ),
                 "status": "ready" if self._cards else "unavailable",
             }
         }
@@ -492,6 +556,8 @@ class HapaLanguageService:
                 "claims": sum(len(value["claims"]) for value in self._claims.values()),
                 "graph_objects": sum(len(value.get("objects", [])) for value in self._graphs.values()),
                 "sources": len(self._sources),
+                "recommendation_profiles": len(self._recommendation_profiles),
+                "recommendation_catalog_digest": self._recommendation_catalog_digest,
                 "truth_state": "candidate_not_accepted_for_teaching",
             },
             "custody": {
@@ -528,6 +594,20 @@ class HapaLanguageService:
                 "cards": {"auth": "protected", "method": "GET", "path": "/v1/cards", "status": "available"},
                 "graph": {"auth": "protected", "status": "available"},
                 "learning": {"auth": "protected", "status": "available_local_private"},
+                "recommendations": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_local_private",
+                    "policy": "deterministic_evidence_obligation_first",
+                    "factor_count": 12,
+                    "as_of": "caller_supplied_canonical_utc_required",
+                    "persistence": "preview_only_never_stored",
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "available",
+                    },
+                },
                 "transfer_trajectories": {
                     "auth": "protected",
                     "available": True,
@@ -657,6 +737,152 @@ class HapaLanguageService:
         """Return just the Card summaries for in-process callers."""
 
         return copy.deepcopy(self._summaries)
+
+    def recommendation_policy(self) -> Dict[str, Any]:
+        return {"ok": True, "policy": recommendation_policy_projection()}
+
+    def _recommendation_lesson_selections(
+        self, learner_id: str
+    ) -> Dict[str, Dict[str, Any]]:
+        revision_states = self._latest_states(LESSON_REVISION_OBJECT_TYPE)
+        selections: Dict[str, Dict[str, Any]] = {}
+        for code in sorted(self._cards):
+            lesson_version = str(self._cards[code]["identity"]["version"])
+            aggregate_id, _code, _card_id, baseline = self._aggregate_identity(
+                code, lesson_version
+            )
+            aggregate_row = self.storage.projection("public", aggregate_id)
+            eligible: List[Dict[str, Any]] = []
+            if aggregate_row is not None and self._aggregate_is_current(
+                aggregate_row["state"]
+            ):
+                aggregate_version = int(aggregate_row["object_version"])
+                eligible = [
+                    state
+                    for state in revision_states
+                    if state.get("aggregate_id") == aggregate_id
+                    and state.get("aggregate_version") == aggregate_version
+                    and state.get("status") == "reviewed_accepted"
+                    and state.get("accepted_for_later_learners") is True
+                    and learner_id not in state.get("source_learner_ids", [])
+                ]
+            selected = select_lesson_version(baseline, eligible)
+            selected_proposal = next(
+                (
+                    item
+                    for item in eligible
+                    if item.get("proposal_id") == selected.get("proposal_id")
+                ),
+                None,
+            )
+            selections[code] = {
+                "version": selected["version"],
+                "baseline_available": baseline,
+                "proposal_id": selected.get("proposal_id"),
+                "adaptation_label": (
+                    "adapted_from_aggregate_evidence"
+                    if selected_proposal is not None
+                    else "baseline"
+                ),
+                "later_learners_only": selected_proposal is not None,
+                "proven_better": False,
+                "linguistic_truth": False,
+                "cultural_truth": False,
+            }
+        return selections
+
+    @staticmethod
+    def _raise_recommendation_error(exc: RecommendationError) -> None:
+        if exc.code == "profile_required":
+            raise ServiceError(exc.code, exc.message, 409) from exc
+        if exc.code.startswith("recommendation_content"):
+            raise ServiceError(exc.code, exc.message, 503) from exc
+        if exc.code in {
+            "invalid_practice_history",
+            "invalid_lesson_history",
+            "invalid_review_schedule",
+            "invalid_trajectory_history",
+            "invalid_trajectory_confidence",
+            "invalid_error_taxonomy",
+            "profile_contract_mismatch",
+        }:
+            raise ServiceError(exc.code, exc.message, 409) from exc
+        raise ServiceError(exc.code, exc.message, 400) from exc
+
+    def recommendation_preview(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        if not isinstance(command, Mapping):
+            raise ServiceError(
+                "invalid_request", "recommendation preview request is invalid", 400
+            )
+        learner_value = command.get("learner_id")
+        if not isinstance(learner_value, str) or not learner_value.strip():
+            raise ServiceError(
+                "invalid_request", "recommendation learner_id is invalid", 400
+            )
+        learner_id = learner_value.strip()
+        with self._mutation_operation_lock():
+            before = {
+                "private_digest": self.storage.projection_digest("private"),
+                "public_digest": self.storage.projection_digest("public"),
+                "private_events": len(self.storage.events("private")),
+                "public_events": len(self.storage.events("public")),
+            }
+            snapshot_digest = recommendation_digest(
+                {
+                    "schema_version": "hapa.language.recommendation-snapshot.v1",
+                    "learner_id": learner_id,
+                    "catalog_digest": self._recommendation_catalog_digest,
+                    "private_projection_digest": before["private_digest"],
+                    "public_projection_digest": before["public_digest"],
+                }
+            )
+            practices = [
+                self._safe_practice_state(state)
+                for state in self._latest_states("practice")
+            ]
+            lessons = self._latest_states("lesson")
+            try:
+                hypotheses = [
+                    copy.deepcopy(hypothesis)
+                    for chain in self._trajectory_chain_states()
+                    for hypothesis in chain["history"]
+                ]
+            except ServiceError as exc:
+                raise ServiceError(
+                    "invalid_trajectory_history",
+                    "stored transfer trajectory is invalid",
+                    409,
+                ) from exc
+            try:
+                result = project_recommendations(
+                    request=command,
+                    profiles=self._recommendation_profiles,
+                    cards=self._cards,
+                    learner_profile=self.profile(learner_id)["profile"],
+                    practices=practices,
+                    lessons=lessons,
+                    hypotheses=hypotheses,
+                    snapshot_digest=snapshot_digest,
+                    lesson_selections=self._recommendation_lesson_selections(
+                        learner_id
+                    ),
+                )
+            except RecommendationError as exc:
+                self._raise_recommendation_error(exc)
+                raise AssertionError("unreachable")
+            after = {
+                "private_digest": self.storage.projection_digest("private"),
+                "public_digest": self.storage.projection_digest("public"),
+                "private_events": len(self.storage.events("private")),
+                "public_events": len(self.storage.events("public")),
+            }
+            if before != after:
+                raise ServiceError(
+                    "recommendation_snapshot_changed",
+                    "local history changed during recommendation preview",
+                    409,
+                )
+            return result
 
     def card(self, identifier: str) -> Dict[str, Any]:
         code = self._aliases.get(identifier)
@@ -1560,6 +1786,10 @@ class HapaLanguageService:
             return replay
         lesson_id, state, row = self._lesson(command.get("lesson_id"))
         self._expected_version(command, row)
+        if not isinstance(state, Mapping):
+            raise ServiceError(
+                "lesson_state_invalid", "saved lesson cannot complete", 409
+            )
         if state.get("status") != "active":
             raise ServiceError("lesson_not_active", "lesson is not active", 409)
         if state.get("step_index") != len(LESSON_STAGE_IDS):

@@ -1,0 +1,29 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1", "candidate_code": "C04", "card_id": "hapa://hapa.language/card_manifest/febc6b47-debf-5df7-aeb7-d3685da516c3", "card_version": "1.0.0", "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 9000, "uncertainty_bp": 3300, "basis": "authored_rubric_high_frequency_response_functions_without_popularity_signal", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 7400, "uncertainty_bp": 4200, "basis": "authored_rubric_function_changes_across_constructions", "evidence_refs": ["hapa://hapa.language/claim/8cee08bc-af04-55a4-a5db-0d1760810964"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 8800, "uncertainty_bp": 3600, "basis": "authored_rubric_wish_possibility_concession_response_gradient", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 8000, "uncertainty_bp": 4500, "basis": "authored_rubric_single_translation_transfer_is_plausible", "evidence_refs": ["hapa://hapa.language/claim/8cee08bc-af04-55a4-a5db-0d1760810964"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 7800, "uncertainty_bp": 4700, "basis": "authored_rubric_response_force_can_shift_interaction", "evidence_refs": ["hapa://hapa.language/source/14a01e82-e7fb-5190-a54c-dbe47d10a5a3"], "review_status": "review_required"},
+    "cultural_perspective_gain": {"value_bp": 7000, "uncertainty_bp": 5800, "basis": "authored_rubric_pragmatic_gradient_without_national_character_claim", "evidence_refs": ["hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 7600, "uncertainty_bp": 5000, "basis": "authored_rubric_wish_and_response_scenarios", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 4800, "uncertainty_bp": 5400, "basis": "authored_sources_present_with_pragmatic_review_gaps", "evidence_refs": ["hapa://hapa.language/source/14a01e82-e7fb-5190-a54c-dbe47d10a5a3", "hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9400, "uncertainty_bp": 2600, "basis": "authored_goal_fit_pragmatic_gradient", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "review_required"},
+    "conversation": {"value_bp": 9200, "uncertainty_bp": 3000, "basis": "authored_goal_fit_response_functions", "evidence_refs": ["hapa://hapa.language/claim/8cee08bc-af04-55a4-a5db-0d1760810964"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 7000, "uncertainty_bp": 4800, "basis": "authored_goal_fit_contextual_interpretation", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 6000, "uncertainty_bp": 7800, "basis": "authored_goal_fit_unknown_without_learner_context", "evidence_refs": ["hapa://hapa.language/claim/8cee08bc-af04-55a4-a5db-0d1760810964"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 8500, "uncertainty_bp": 4000, "basis": "authored_goal_fit_everyday_responses", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 8600, "uncertainty_bp": 3800, "basis": "authored_goal_fit_polyfunctionality", "evidence_refs": ["hapa://hapa.language/source/d9bcf995-7973-56f5-9f25-fa91919fb811"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 5700, "uncertainty_bp": 4300, "basis": "authored_rubric_four_function_context_shift", "evidence_refs": ["hapa://hapa.language/claim/faf2fe20-01a8-5f81-b0b8-26849fdee8e3"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence", "cultural_nuance"], "optional_dimensions": ["pronunciation", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"], "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.single_magari_translation", "resolution_feedback_code": "resolved.magari_gradient", "mapped_dimension": "cultural_nuance", "social_risk_prior_bp": 7800},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 7800},
+    {"error_domain": "form", "error_code": "form.word_order", "resolution_feedback_code": "resolved.word_order", "mapped_dimension": "production", "social_risk_prior_bp": 3000}
+  ],
+  "bridge_explanations": [{"language": "English", "pattern_code": "single_modal_equivalent", "relation": "possible_interference", "explanation_code": "bridge.english_modal_equivalent", "text": "An English modal or adverb may be a local comparison, while each magari function remains separately coded."}]
+}

@@ -1,0 +1,38 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1",
+  "candidate_code": "C02",
+  "card_id": "hapa://hapa.language/card_manifest/ba95bf03-995a-5c87-aa54-6df1cc9f5b2d",
+  "card_version": "1.0.0",
+  "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 7800, "uncertainty_bp": 4200, "basis": "authored_rubric_containment_and_support_choices_recur", "evidence_refs": ["hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 8600, "uncertainty_bp": 3500, "basis": "authored_rubric_spatial_relations_recombine_with_novel_objects", "evidence_refs": ["hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 8200, "uncertainty_bp": 4000, "basis": "authored_rubric_support_and_tight_fit_split_simple_containment", "evidence_refs": ["hapa://hapa.language/claim/9bbf2c86-2fcf-5fce-8e76-bb06e2916a45"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 7600, "uncertainty_bp": 5000, "basis": "authored_rubric_one_preposition_mapping_is_plausible_not_observed", "evidence_refs": ["hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 4200, "uncertainty_bp": 6000, "basis": "authored_rubric_primary_risk_is_referential_not_social", "evidence_refs": ["hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b"], "review_status": "unreviewed"},
+    "cultural_perspective_gain": {"value_bp": 7200, "uncertainty_bp": 5500, "basis": "authored_rubric_cross_language_spatial_partition_is_candidate_only", "evidence_refs": ["hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 3500, "uncertainty_bp": 8000, "basis": "authored_rubric_object_sorting_has_limited_emotional_basis", "evidence_refs": ["hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 5200, "uncertainty_bp": 4800, "basis": "authored_sources_present_with_documented_review_gaps", "evidence_refs": ["hapa://hapa.language/source/19dccfcd-ce60-5bcf-ac13-7f711dc2772b", "hapa://hapa.language/source/1a6a48dc-68fe-5202-a2a6-bcc30fb9308e", "hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9200, "uncertainty_bp": 2800, "basis": "authored_goal_fit_discovery_contrast", "evidence_refs": ["hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96"], "review_status": "review_required"},
+    "conversation": {"value_bp": 6500, "uncertainty_bp": 5000, "basis": "authored_goal_fit_spatial_reference", "evidence_refs": ["hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0"], "review_status": "unreviewed"},
+    "reading_writing": {"value_bp": 5800, "uncertainty_bp": 5600, "basis": "authored_goal_fit_form_meaning_mapping", "evidence_refs": ["hapa://hapa.language/claim/9bbf2c86-2fcf-5fce-8e76-bb06e2916a45"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 5000, "uncertainty_bp": 8500, "basis": "authored_goal_fit_unknown_without_learner_context", "evidence_refs": ["hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 7200, "uncertainty_bp": 5200, "basis": "authored_goal_fit_everyday_object_location", "evidence_refs": ["hapa://hapa.language/claim/b563d533-f9f9-51b2-b40f-7defb241daa0"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 8500, "uncertainty_bp": 3500, "basis": "authored_goal_fit_cross_language_partition_inquiry", "evidence_refs": ["hapa://hapa.language/source/e7a1567a-3144-53da-ae3d-c5c9ed54ded6"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 4400, "uncertainty_bp": 4200, "basis": "authored_rubric_multi_relation_discovery_lab", "evidence_refs": ["hapa://hapa.language/claim/f9a1f018-823f-565e-97a1-025076159c96"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence"],
+  "optional_dimensions": ["pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"],
+  "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.container_support", "resolution_feedback_code": "resolved.container_support", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 4300},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 4300},
+    {"error_domain": "form", "error_code": "form.word_order", "resolution_feedback_code": "resolved.word_order", "mapped_dimension": "production", "social_risk_prior_bp": 2500}
+  ],
+  "bridge_explanations": [
+    {"language": "English", "pattern_code": "in_on_partition", "relation": "possible_interference", "explanation_code": "bridge.english_in_on", "text": "An English in/on partition may be compared with support and fit cues without assuming one-to-one equivalence."},
+    {"language": "Korean", "pattern_code": "containment_support_partition", "relation": "possible_bridge", "explanation_code": "bridge.korean_containment_support", "text": "A Korean spatial relation may be a bridge for noticing support and fit while each Card contrast stays independently testable."}
+  ]
+}

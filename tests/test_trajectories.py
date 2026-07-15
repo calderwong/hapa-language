@@ -157,6 +157,14 @@ def complete_cross_session_events(card_id):
 
 
 class TrajectoryContractTests(unittest.TestCase):
+    def test_hypothesis_confidence_fails_closed_outside_unit_interval(self):
+        base = hypothesis("card:c05", "practice:01")
+        for confidence in (-0.01, 1.01, float("inf"), float("nan")):
+            invalid = copy.deepcopy(base)
+            invalid["confidence"] = confidence
+            with self.assertRaises(ContractError):
+                validate_transfer_hypothesis(invalid)
+
     @classmethod
     def setUpClass(cls):
         cls.c01 = json.loads((ROOT / "data" / "cards" / "c01.json").read_text(encoding="utf-8"))
@@ -522,6 +530,27 @@ class TrajectoryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "error_taxonomy"):
             project_learning_trajectory(
                 [blurred],
+                [],
+                known_languages=[],
+                target_language="Italiano",
+            )
+        form_event = practice_event(
+            self.c05_id,
+            "error_or_hesitation",
+            4,
+            form_errors=["taxonomy.cross_event"],
+            concept_errors=[],
+        )
+        concept_event = practice_event(
+            self.c05_id,
+            "revised_interpretation",
+            5,
+            form_errors=[],
+            concept_errors=["taxonomy.cross_event"],
+        )
+        with self.assertRaisesRegex(ContractError, "error_taxonomy"):
+            project_learning_trajectory(
+                [form_event, concept_event],
                 [],
                 known_languages=[],
                 target_language="Italiano",

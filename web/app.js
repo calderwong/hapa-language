@@ -746,8 +746,27 @@
     governanceCases: "/v1/governance/review-cases",
     governanceOpen: "/v1/governance/review-cases/open",
     governanceActions: "/v1/governance/review-cases/actions",
-    governanceCuratedView: "/v1/governance/curated-views/project"
+    governanceCuratedView: "/v1/governance/curated-views/project",
+    recommendationPolicy: "/v1/recommendations/policy",
+    recommendationPreview: "/v1/recommendations/preview"
   });
+  const RECOMMENDATION_FACTORS = Object.freeze([
+    { key: "functional_communicative_leverage", label: "Functional leverage" },
+    { key: "compositional_leverage", label: "Compositional leverage" },
+    { key: "conceptual_divergence", label: "Conceptual divergence" },
+    { key: "transfer_risk", label: "Transfer risk" },
+    { key: "social_misunderstanding_risk", label: "Social misunderstanding risk" },
+    { key: "cultural_perspective_gain", label: "Cultural perspective gain" },
+    { key: "emotional_leverage", label: "Emotional leverage" },
+    { key: "personal_relevance", label: "Personal relevance" },
+    { key: "evidence_confidence", label: "Evidence confidence" },
+    { key: "retention_gain", label: "Retention gain" },
+    { key: "bridge_strength", label: "Bridge strength" },
+    { key: "interaction_cost", label: "Interaction cost" }
+  ]);
+  const RECOMMENDATION_FACTOR_KEYS = new Set(RECOMMENDATION_FACTORS.map((factor) => factor.key));
+  const RECOMMENDATION_ACTIONS = new Set(["review_due", "resolve_coded_error", "close_evidence_gap", "begin_growth_mission"]);
+  const RECOMMENDATION_REQUEST_SCHEMA = "hapa.language.recommendation-request.v1";
   const LESSON_PHASES = Object.freeze([
     { key: "scene_elicitation", label: "Scene elicitation" },
     { key: "transfer_detection", label: "Your meaning map" },
@@ -863,7 +882,17 @@
     governanceTargets: new Map(),
     governanceCuratedView: null,
     governanceStale: null,
-    governanceReceipt: null
+    governanceReceipt: null,
+    recommendationPolicy: null,
+    recommendationProjection: null,
+    recommendationWeights: {},
+    recommendationAsOf: null,
+    recommendationBusy: false,
+    recommendationRequestSerial: 0,
+    recommendationTimer: null,
+    missionCode: null,
+    missionRecommendation: null,
+    missionPinned: false
   };
   const idempotencyKeys = new WeakMap();
   let voiceRuntime = blankVoiceRuntime(null);
@@ -1175,10 +1204,9 @@
       status.textContent = "Private profile saved. Opening today’s mission.";
       showApplication(result.profile);
       renderCards();
-      if (state.cards.length) {
-        populateMission(state.cards[0]);
-        selectCard(state.cards[0]);
-      }
+      state.recommendationAsOf = new Date().toISOString();
+      state.missionPinned = false;
+      await refreshRecommendations(false);
       byId("main-content").focus({ preventScroll: true });
     } catch (error) {
       status.dataset.state = "error";
@@ -3370,7 +3398,6 @@
     const cached = state.detailByCard.get(graphKey(card));
     if (cached) {
       renderDetail(cached);
-      populateMission(cached.card);
       return;
     }
     const selectedCode = graphKey(card);
@@ -3400,25 +3427,510 @@
     };
     state.detailByCard.set(selectedCode, bundle);
     renderDetail(bundle);
-    populateMission(fullCard);
     if (!detail) {
       toast("Full evidence details are unavailable. The partial Card summary remains visible.", false);
     }
   }
 
-  function populateMission(card) {
-    if (!card) return;
-    setText("mission-code", cardCode(card) + " · CURRENT MISSION");
-    setText("mission-title", cardTitle(card));
-    setText("mission-outcome", card.intended_outcome || "Inspect this candidate Card before beginning a private attempt.");
-    setText("mission-duration", card.lesson && card.lesson.duration_minutes ? card.lesson.duration_minutes + " min" : "Not supplied");
-    setText("mission-languages", cardLanguages(card));
-    setText("mission-evidence", availability(card));
-    setText("mission-provenance", "Candidate hypothesis · evidence and community review gaps remain visible");
-    byId("mission-truth").textContent = "◐ Candidate only";
-    byId("mission-card").dataset.state = "idle";
+  function recommendationText(value, maximum) {
+    return typeof value === "string" && value.length <= maximum ? value : null;
+  }
+
+  function recommendationNumber(value, minimum, maximum) {
+    return typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= maximum ? value : null;
+  }
+
+  function recommendationDigest(value) {
+    return typeof value === "string" && /^[a-f0-9]{64}$/.test(value) ? value : null;
+  }
+
+  function normalizeRecommendationPolicy(payload) {
+    const body = payload && payload.ok === true && payload.policy && typeof payload.policy === "object" ? payload.policy : payload;
+    const expected = RECOMMENDATION_FACTORS.map((factor) => factor.key);
+    const factors = body && Array.isArray(body.factors) ? body.factors : [];
+    if (
+      !body || body.factor_count !== expected.length || factors.length !== expected.length ||
+      !factors.every((factor, index) => factor === expected[index]) ||
+      recommendationNumber(body.default_weight, 0, 2) == null ||
+      !recommendationDigest(body.policy_digest)
+    ) return null;
+    return {
+      policyVersion: recommendationText(body.policy_version, 160),
+      policyDigest: body.policy_digest,
+      factors: factors.slice(),
+      defaultWeight: body.default_weight,
+      persistence: recommendationText(body.persistence, 80),
+      ordering: recommendationText(body.ordering, 120),
+      truthStatus: recommendationText(body.truth_status, 120)
+    };
+  }
+
+  function normalizeRecommendationFactor(value) {
+    if (!value || !RECOMMENDATION_FACTOR_KEYS.has(value.name)) return null;
+    const interval = Array.isArray(value.interval) && value.interval.length === 2
+      ? value.interval.map((item) => recommendationNumber(item, 0, 1))
+      : [null, null];
+    const numbers = [value.value, value.uncertainty, value.effective_value].map((item) => recommendationNumber(item, 0, 1));
+    const weight = recommendationNumber(value.weight, 0, 2);
+    if (numbers.some((item) => item == null) || interval.some((item) => item == null) || weight == null) return null;
+    return {
+      name: value.name,
+      value: numbers[0],
+      uncertainty: numbers[1],
+      interval,
+      weight,
+      effectiveValue: numbers[2],
+      basis: recommendationText(value.basis, 160),
+      reviewStatus: recommendationText(value.review_status, 120),
+      evidenceDebt: recommendationText(value.evidence_debt, 120),
+      truthStatus: recommendationText(value.truth_status, 120)
+    };
+  }
+
+  function normalizeRecommendationBridge(value) {
+    if (!value || typeof value !== "object") return null;
+    const language = recommendationText(value.language, 120);
+    const relation = recommendationText(value.relation, 96);
+    const explanationCode = recommendationText(value.explanation_code, 96);
+    const confidence = recommendationNumber(value.confidence, 0, 1);
+    if (!language || !relation || !explanationCode || confidence == null) return null;
+    return {
+      language,
+      relation,
+      learnerPosition: recommendationText(value.learner_position, 96),
+      confidence,
+      evidenceCount: Number.isInteger(value.evidence_count) && value.evidence_count >= 0 ? value.evidence_count : 0,
+      counterevidenceCount: Number.isInteger(value.counterevidence_count) && value.counterevidence_count >= 0 ? value.counterevidence_count : 0,
+      explanationCode,
+      text: value.text == null ? null : recommendationText(value.text, 500),
+      truthStatus: recommendationText(value.truth_status, 120)
+    };
+  }
+
+  function normalizeRecommendationRow(value, allowedCodes) {
+    if (!value || typeof value !== "object") return null;
+    const code = recommendationText(value.candidate_code, 96);
+    const actionName = recommendationText(value.action, 96);
+    const obligations = value.obligations && typeof value.obligations === "object" ? value.obligations : {};
+    const growth = value.growth && typeof value.growth === "object" ? value.growth : {};
+    if (!code || !allowedCodes.has(code) || !RECOMMENDATION_ACTIONS.has(actionName) || !Number.isInteger(value.rank) || value.rank < 1) return null;
+    const lanes = ["review", "misconception", "evidence_gap", "total"].map((key) => Number.isInteger(obligations[key]) && obligations[key] >= 0 && obligations[key] <= 3 ? obligations[key] : null);
+    const utility = recommendationNumber(growth.utility, 0, 1);
+    if (lanes.some((lane) => lane == null) || utility == null) return null;
+    const factors = Array.isArray(value.factors) ? value.factors.map(normalizeRecommendationFactor).filter(Boolean) : [];
+    if (factors.length !== RECOMMENDATION_FACTORS.length || new Set(factors.map((factor) => factor.name)).size !== RECOMMENDATION_FACTORS.length) return null;
+    const selection = value.lesson_selection && typeof value.lesson_selection === "object" ? value.lesson_selection : {};
+    return {
+      rank: value.rank,
+      candidateCode: code,
+      title: recommendationText(value.title, 240),
+      languages: Array.isArray(value.languages)
+        ? value.languages.map((language) => recommendationText(language, 64)).filter(Boolean).slice(0, 12)
+        : [],
+      intendedOutcome: value.intended_outcome == null ? null : recommendationText(value.intended_outcome, 1200),
+      durationMinutes: recommendationNumber(value.duration_minutes, 0, 240),
+      action: actionName,
+      obligations: {
+        review: lanes[0], misconception: lanes[1], evidenceGap: lanes[2], total: lanes[3],
+        earliestDueAt: value.obligations.earliest_unsatisfied_due_at == null ? null : recommendationText(value.obligations.earliest_unsatisfied_due_at, 40),
+        openErrorOccurrences: Number.isInteger(obligations.open_error_occurrences) && obligations.open_error_occurrences >= 0 ? obligations.open_error_occurrences : 0,
+        requiredDimensionGapCount: Array.isArray(obligations.required_dimension_gaps) ? obligations.required_dimension_gaps.length : 0,
+        possibleInterferenceCurrent: obligations.possible_interference_current === true
+      },
+      growthUtility: utility,
+      factors,
+      bridges: Array.isArray(value.known_language_bridges) ? value.known_language_bridges.map(normalizeRecommendationBridge).filter(Boolean) : [],
+      truthStatus: recommendationText(value.truth_status, 120),
+      lessonSelection: {
+        adaptationLabel: recommendationText(selection.adaptation_label, 96),
+        laterLearnersOnly: selection.later_learners_only === true,
+        rankEffect: selection.rank_effect === "none" ? "none" : null,
+        provenBetter: selection.proven_better === true,
+        linguisticTruth: selection.linguistic_truth === true,
+        culturalTruth: selection.cultural_truth === true
+      }
+    };
+  }
+
+  function normalizeRecommendationProjection(payload) {
+    const allowedCodes = new Set(state.cards.map(cardCode));
+    const recommendations = payload && Array.isArray(payload.recommendations)
+      ? payload.recommendations.map((row) => normalizeRecommendationRow(row, allowedCodes)).filter(Boolean)
+      : [];
+    if (
+      !payload || payload.ok !== true || payload.dry_run !== true || payload.status !== "computed_not_stored" ||
+      payload.live_history_unchanged !== true || payload.persistence !== "none_preview_only" ||
+      !recommendationDigest(payload.snapshot_digest) || !recommendationDigest(payload.projection_digest) ||
+      typeof payload.as_of !== "string" || recommendations.length !== payload.recommendation_count
+    ) return null;
+    const weights = {};
+    for (const factor of RECOMMENDATION_FACTORS) {
+      const weight = payload.weights && recommendationNumber(payload.weights[factor.key], 0, 2);
+      if (weight == null) return null;
+      weights[factor.key] = weight;
+    }
+    return {
+      status: payload.status,
+      asOf: payload.as_of,
+      snapshotDigest: payload.snapshot_digest,
+      projectionDigest: payload.projection_digest,
+      weights,
+      recommendations,
+      candidateCount: Number.isInteger(payload.candidate_count) ? payload.candidate_count : recommendations.length,
+      persistence: payload.persistence,
+      liveHistoryUnchanged: true,
+      policy: normalizeRecommendationPolicy(payload.policy)
+    };
+  }
+
+  function recommendationCard(row) {
+    if (!row) return null;
+    return state.cards.find((card) => cardCode(card) === row.candidateCode) || null;
+  }
+
+  function recommendationActionLabel(actionName) {
+    return {
+      review_due: "Review due",
+      resolve_coded_error: "Resolve coded error",
+      close_evidence_gap: "Close evidence gap",
+      begin_growth_mission: "Growth mission"
+    }[actionName] || "Candidate mission";
+  }
+
+  function recommendationActionButton(actionName) {
+    return {
+      review_due: "Open review schedule",
+      resolve_coded_error: "Begin repair mission",
+      close_evidence_gap: "Begin evidence mission",
+      begin_growth_mission: "Begin mission"
+    }[actionName] || "Begin mission";
+  }
+
+  function recommendationFactorLabel(name) {
+    const factor = RECOMMENDATION_FACTORS.find((item) => item.key === name);
+    return factor ? factor.label : humanize(name);
+  }
+
+  function currentRecommendation() {
+    const rows = state.recommendationProjection && state.recommendationProjection.recommendations || [];
+    return rows.find((row) => row.candidateCode === state.missionCode) || null;
+  }
+
+  function setRecommendationStatus(kind, label) {
+    const badge = byId("recommendation-status");
+    badge.textContent = label;
+    badge.classList.toggle("success", kind === "success");
+    badge.classList.toggle("warning", kind === "warning" || kind === "error");
+  }
+
+  function renderRecommendationDeck() {
+    const root = byId("deck-slots");
+    const rows = state.recommendationProjection && state.recommendationProjection.recommendations || [];
+    root.replaceChildren();
+    setText("deck-count", rows.length + " / 3");
+    if (!rows.length) {
+      root.append(element("p", "deck-slot", state.recommendationBusy ? "Computing server-ranked missions…" : "No recommendation preview is available."));
+      return;
+    }
+    rows.forEach((row) => {
+      const card = recommendationCard(row);
+      if (!card) return;
+      const button = element("button", "deck-slot deck-card");
+      button.type = "button";
+      button.setAttribute("aria-pressed", row.candidateCode === state.missionCode ? "true" : "false");
+      button.append(
+        element("span", "deck-rank", "#" + row.rank + " · " + row.candidateCode),
+        element("strong", "", cardTitle(card)),
+        element("small", "", recommendationActionLabel(row.action) + " · growth " + row.growthUtility.toFixed(4))
+      );
+      button.addEventListener("click", () => chooseRecommendedMission(row, true));
+      root.append(button);
+    });
+  }
+
+  function renderRecommendationObligations(row) {
+    const root = byId("recommendation-obligations");
+    root.replaceChildren();
+    const lanes = [
+      ["R", "Review", row && row.obligations.review],
+      ["M", "Misconception", row && row.obligations.misconception],
+      ["E", "Evidence gap", row && row.obligations.evidenceGap],
+      ["T", "Fixed total", row && row.obligations.total]
+    ];
+    lanes.forEach(([code, label, value]) => {
+      const cell = element("div");
+      if (typeof value === "number" && value > 0) cell.dataset.active = "true";
+      cell.append(element("span", "", code), element("strong", "", typeof value === "number" ? value : "—"), element("small", "", label));
+      root.append(cell);
+    });
+  }
+
+  function scheduleRecommendationPreview() {
+    if (state.recommendationTimer) window.clearTimeout(state.recommendationTimer);
+    state.recommendationTimer = window.setTimeout(() => {
+      state.recommendationTimer = null;
+      refreshRecommendations(false);
+    }, 180);
+  }
+
+  function renderRecommendationFactors(row) {
+    const root = byId("recommendation-factor-list");
+    root.replaceChildren();
+    const factorRows = new Map((row && row.factors || []).map((factor) => [factor.name, factor]));
+    const order = state.recommendationPolicy && state.recommendationPolicy.factors || [];
+    order.forEach((name) => {
+      const factor = factorRows.get(name);
+      const weight = Object.prototype.hasOwnProperty.call(state.recommendationWeights, name) ? state.recommendationWeights[name] : 1;
+      const wrapper = element("label", "factor-control");
+      const heading = element("span", "factor-heading");
+      heading.append(element("strong", "", recommendationFactorLabel(name)), element("output", "", "Weight " + Number(weight).toFixed(1)));
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = "0";
+      input.max = "2";
+      input.step = "0.1";
+      input.value = String(weight);
+      input.dataset.recommendationWeight = name;
+      input.disabled = state.recommendationBusy || !state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.recommendationPreview);
+      input.setAttribute("aria-label", recommendationFactorLabel(name) + " weight");
+      input.setAttribute("aria-valuemin", "0");
+      input.setAttribute("aria-valuemax", "2");
+      input.setAttribute("aria-valuenow", String(weight));
+      input.setAttribute("aria-valuetext", "Weight " + Number(weight).toFixed(1) + " of 2");
+      const readout = element("small", "factor-readout", factor
+        ? "Value " + factor.value.toFixed(4) + " · uncertainty " + factor.uncertainty.toFixed(4) + " · " + humanize(factor.evidenceDebt)
+        : "Awaiting a computed server projection");
+      input.addEventListener("input", () => {
+        state.recommendationWeights[name] = Number(input.value);
+        heading.querySelector("output").textContent = "Weight " + Number(input.value).toFixed(1);
+        input.setAttribute("aria-valuenow", input.value);
+        input.setAttribute("aria-valuetext", "Weight " + Number(input.value).toFixed(1) + " of 2");
+        setRecommendationStatus("warning", "↻ Recomputing");
+        byId("recommendation-disclosure").textContent = "Sending the changed weight to the local service. The browser does not calculate or sort recommendations.";
+        scheduleRecommendationPreview();
+      });
+      wrapper.append(heading, input, readout);
+      root.append(wrapper);
+    });
+  }
+
+  function renderRecommendationBridges(row) {
+    const root = byId("recommendation-bridge-list");
+    root.replaceChildren();
+    const bridges = row && row.bridges || [];
+    if (!bridges.length) {
+      root.append(element("p", "empty-copy", "No current, supported known-language bridge was returned. Unknown bridge evidence remains unknown."));
+    } else {
+      bridges.slice(0, 4).forEach((bridge) => {
+        const item = element("article", "bridge-record");
+        item.append(
+          element("strong", "", bridge.language + " · " + humanize(bridge.relation)),
+          element("p", "", bridge.text || "A coded bridge exists, but an authored explanation is unavailable."),
+          element("small", "", "Revisable hypothesis · confidence " + bridge.confidence.toFixed(4) + " · evidence " + bridge.evidenceCount + " / counterevidence " + bridge.counterevidenceCount)
+        );
+        root.append(item);
+      });
+    }
+    const selection = row && row.lessonSelection;
+    byId("recommendation-selection").textContent = selection && selection.adaptationLabel
+      ? humanize(selection.adaptationLabel) + " lesson shape · later learners only: " + (selection.laterLearnersOnly ? "yes" : "no") + " · rank effect: none · not a linguistic or cultural truth claim"
+      : "Lesson-shape evidence is display-only and never changes rank.";
+  }
+
+  function renderRecommendationMetadata() {
+    const projection = state.recommendationProjection;
+    const policy = state.recommendationPolicy || projection && projection.policy;
+    setText("recommendation-persistence", projection ? "computed, not stored" : "preview only");
+    setText("recommendation-as-of", projection && projection.asOf || state.recommendationAsOf);
+    const time = byId("recommendation-as-of");
+    if (projection && projection.asOf) time.setAttribute("datetime", projection.asOf);
+    else time.removeAttribute("datetime");
+    setText("recommendation-policy-digest", policy && policy.policyDigest);
+    setText("recommendation-projection-digest", projection && projection.projectionDigest);
+  }
+
+  function populateMission(card, row) {
+    if (!card || !row) return;
+    setText("mission-code", row.candidateCode + " · #" + row.rank + " SERVER ORDER");
+    setText("mission-title", row.title || cardTitle(card));
+    setText("mission-outcome", row.intendedOutcome || card.intended_outcome || "Inspect this candidate Card before beginning a private attempt.");
+    setText("mission-duration", row.durationMinutes != null ? row.durationMinutes + " min" : card.lesson && card.lesson.duration_minutes ? card.lesson.duration_minutes + " min" : "Not supplied");
+    setText("mission-languages", row.languages.length ? row.languages.join(" · ") : cardLanguages(card));
+    setText("mission-evidence", "R" + row.obligations.review + " · M" + row.obligations.misconception + " · E" + row.obligations.evidenceGap);
+    setText("mission-provenance", "Candidate curriculum judgment · deterministic preview only · live history unchanged");
+    byId("mission-truth").textContent = "◐ " + recommendationActionLabel(row.action);
+    byId("mission-truth").classList.toggle("warning", row.obligations.total > 0);
+    byId("mission-card").dataset.state = row.obligations.total > 0 ? "attention" : "idle";
     populateLessonLaunch(card);
     populateContributionContext(card);
+    updateLessonStartControls();
+  }
+
+  function chooseRecommendedMission(row, pinned) {
+    const card = recommendationCard(row);
+    if (!card) return;
+    state.missionCode = row.candidateCode;
+    state.missionRecommendation = row;
+    state.missionPinned = Boolean(pinned);
+    populateMission(card, row);
+    renderRecommendationDeck();
+    renderRecommendationObligations(row);
+    renderRecommendationFactors(row);
+    renderRecommendationBridges(row);
+  }
+
+  function renderRecommendationProjection() {
+    const focusedWeight = document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.recommendationWeight
+      : null;
+    const rows = state.recommendationProjection && state.recommendationProjection.recommendations || [];
+    let row = rows.find((item) => item.candidateCode === state.missionCode) || null;
+    if (state.recommendationProjection) setRecommendationStatus("success", "◆ Computed, not stored");
+    if (!row && rows.length) {
+      row = rows[0];
+      state.missionPinned = false;
+    }
+    if (row) {
+      state.missionCode = row.candidateCode;
+      state.missionRecommendation = row;
+      populateMission(recommendationCard(row), row);
+      byId("recommendation-disclosure").textContent = "Server order is shown unchanged. Fixed evidence obligations precede the twelve adjustable growth factors; changing a slider creates another non-storing preview.";
+    } else {
+      state.missionCode = null;
+      state.missionRecommendation = null;
+      setText("mission-code", "NO ELIGIBLE MISSION");
+      setText("mission-title", "No recommendation was returned");
+      setText("mission-outcome", "The interface does not substitute the first library Card when the deterministic preview is empty.");
+      setText("mission-duration", "—");
+      setText("mission-languages", "—");
+      setText("mission-evidence", "No projection");
+      setText("mission-provenance", "No teaching or ranking claim is inferred.");
+      byId("mission-truth").textContent = "○ Empty preview";
+      byId("mission-card").dataset.state = "blocked";
+      updateLessonStartControls();
+    }
+    renderRecommendationDeck();
+    renderRecommendationObligations(row);
+    renderRecommendationFactors(row);
+    renderRecommendationBridges(row);
+    renderRecommendationMetadata();
+    byId("why-next").setAttribute("aria-busy", "false");
+    byId("recommendation-refresh").disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.recommendationPreview);
+    byId("recommendation-reset").disabled = !state.recommendationPolicy || !state.recommendationProjection;
+    if (focusedWeight && RECOMMENDATION_FACTOR_KEYS.has(focusedWeight)) {
+      const restored = byId("recommendation-factor-list").querySelector('[data-recommendation-weight="' + focusedWeight + '"]');
+      if (restored) restored.focus({ preventScroll: true });
+    }
+  }
+
+  function showRecommendationFailure(message) {
+    state.recommendationProjection = null;
+    state.missionCode = null;
+    state.missionRecommendation = null;
+    state.missionPinned = false;
+    setRecommendationStatus("error", "! Preview unavailable");
+    byId("recommendation-disclosure").textContent = message;
+    setText("mission-code", "PREVIEW UNAVAILABLE");
+    setText("mission-title", "Today’s mission is not inferred");
+    setText("mission-outcome", "Retry the protected deterministic preview. The library remains available for inspection, but no first-Card fallback becomes the mission.");
+    setText("mission-duration", "—");
+    setText("mission-languages", "—");
+    setText("mission-evidence", "Unavailable");
+    setText("mission-provenance", "No ranking claim is shown while the preview contract is unavailable.");
+    byId("mission-truth").textContent = "! No projection";
+    byId("mission-card").dataset.state = "blocked";
+    renderRecommendationDeck();
+    renderRecommendationObligations(null);
+    renderRecommendationFactors(null);
+    renderRecommendationBridges(null);
+    renderRecommendationMetadata();
+    updateLessonStartControls();
+    byId("why-next").setAttribute("aria-busy", "false");
+    byId("recommendation-refresh").disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.recommendationPreview);
+    byId("recommendation-reset").disabled = !state.recommendationPolicy;
+  }
+
+  function recommendationRequest() {
+    const weights = {};
+    RECOMMENDATION_FACTORS.forEach((factor) => { weights[factor.key] = state.recommendationWeights[factor.key]; });
+    return {
+      schema_version: RECOMMENDATION_REQUEST_SCHEMA,
+      learner_id: state.profile && typeof state.profile.learner_id === "string" ? state.profile.learner_id : "learner:local",
+      as_of: state.recommendationAsOf,
+      limit: 3,
+      weights,
+      dry_run: true
+    };
+  }
+
+  async function refreshRecommendations(newAsOf) {
+    if (!state.profile || state.profile.onboarding_complete !== true) {
+      showRecommendationFailure("Finish the private profile before requesting a recommendation preview.");
+      return;
+    }
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.recommendationPreview)) {
+      showRecommendationFailure("A fresh same-origin session with the advertised preview route is required. No mission is inferred.");
+      return;
+    }
+    if (newAsOf || !state.recommendationAsOf) state.recommendationAsOf = new Date().toISOString();
+    if (!state.recommendationPolicy) {
+      try { state.recommendationPolicy = normalizeRecommendationPolicy(await requestJson(ROUTES.recommendationPolicy)); }
+      catch (_error) { state.recommendationPolicy = null; }
+    }
+    if (!state.recommendationPolicy) {
+      showRecommendationFailure("The protected recommendation policy could not be verified. No mission is inferred.");
+      return;
+    }
+    RECOMMENDATION_FACTORS.forEach((factor) => {
+      if (!Object.prototype.hasOwnProperty.call(state.recommendationWeights, factor.key)) state.recommendationWeights[factor.key] = state.recommendationPolicy.defaultWeight;
+    });
+    const serial = ++state.recommendationRequestSerial;
+    state.recommendationBusy = true;
+    byId("why-next").setAttribute("aria-busy", "true");
+    byId("recommendation-refresh").disabled = true;
+    byId("recommendation-reset").disabled = true;
+    setRecommendationStatus("warning", "◌ Computing");
+    try {
+      const payload = await requestJson(ROUTES.recommendationPreview, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf },
+        body: JSON.stringify(recommendationRequest())
+      });
+      if (serial !== state.recommendationRequestSerial) return;
+      const projection = normalizeRecommendationProjection(payload);
+      if (!projection) throw new Error("invalid_recommendation_projection");
+      state.recommendationProjection = projection;
+      state.recommendationWeights = Object.assign({}, projection.weights);
+      if (!state.missionPinned || !projection.recommendations.some((row) => row.candidateCode === state.missionCode)) {
+        state.missionCode = projection.recommendations[0] ? projection.recommendations[0].candidateCode : null;
+        state.missionPinned = false;
+      }
+      state.recommendationBusy = false;
+      renderRecommendationProjection();
+    } catch (error) {
+      if (serial !== state.recommendationRequestSerial) return;
+      state.recommendationBusy = false;
+      const detail = error && error.detail ? String(error.detail) : "The deterministic preview response was unavailable or invalid.";
+      showRecommendationFailure(detail + " No local history was changed.");
+    }
+  }
+
+  function handleMissionAction() {
+    if (state.lesson && !state.lesson.completed) {
+      beginLesson();
+      return;
+    }
+    const row = currentRecommendation();
+    if (!row) {
+      toast("No computed mission is available yet.", false);
+      return;
+    }
+    if (row.action === "review_due") {
+      navigateToView("character", true);
+      refreshLearningStatus(true);
+      return;
+    }
+    beginLesson();
   }
 
   function navigateToView(name, focusMain) {
@@ -3453,9 +3965,8 @@
   }
 
   function selectedLessonCard() {
-    if (state.selectedBundle && state.selectedBundle.card) return state.selectedBundle.card;
-    if (state.cards[state.selectedIndex]) return state.cards[state.selectedIndex];
-    return state.cards[0] || null;
+    const row = currentRecommendation();
+    return recommendationCard(row);
   }
 
   async function resolvedLessonBundle(card) {
@@ -3585,9 +4096,25 @@
   function updateLessonStartControls() {
     const active = state.lesson && !state.lesson.completed;
     all("[data-lesson-start]").forEach((button) => {
-      button.textContent = active ? "Return to active lesson" : (button.id === "mission-start-button" ? "Begin mission" : "Begin private lesson");
-      button.disabled = active ? !state.authorized : !lessonMutationBundleReady();
-      if (!active && !lessonMutationBundleReady()) button.title = lessonCapabilityBlockMessage();
+      const mission = button.id === "mission-start-button";
+      const row = mission ? currentRecommendation() : null;
+      if (active) {
+        button.textContent = "Return to active lesson";
+        button.disabled = !state.authorized;
+        button.removeAttribute("title");
+        return;
+      }
+      if (mission) {
+        button.textContent = row ? recommendationActionButton(row.action) : "No computed mission";
+        button.disabled = !row || (row.action === "review_due" ? !state.authorized : !lessonMutationBundleReady());
+        if (!row) button.title = "A valid deterministic preview must select the mission.";
+        else if (row.action !== "review_due" && !lessonMutationBundleReady()) button.title = lessonCapabilityBlockMessage();
+        else button.removeAttribute("title");
+        return;
+      }
+      button.textContent = "Begin private lesson";
+      button.disabled = !lessonMutationBundleReady();
+      if (!lessonMutationBundleReady()) button.title = lessonCapabilityBlockMessage();
       else button.removeAttribute("title");
     });
   }
@@ -5341,6 +5868,8 @@
     else if (resumable) recoveryNote = "Private checkpoints can be inspected read-only, but lesson launch and continuation are paused because the complete protected mutation bundle is unavailable.";
     setText("lesson-resume-note", recoveryNote);
     byId("review-refresh-button").disabled = !state.authorized;
+    byId("recommendation-refresh").disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.recommendationPreview);
+    byId("recommendation-reset").disabled = !state.recommendationPolicy || !state.recommendationProjection;
     updateLessonStartControls();
   }
 
@@ -5392,6 +5921,17 @@
     state.governanceTargets.clear();
     state.governanceCuratedView = null;
     state.governanceStale = null;
+    if (state.recommendationTimer) window.clearTimeout(state.recommendationTimer);
+    state.recommendationTimer = null;
+    state.recommendationRequestSerial += 1;
+    state.recommendationPolicy = null;
+    state.recommendationProjection = null;
+    state.recommendationWeights = {};
+    state.recommendationAsOf = null;
+    state.recommendationBusy = false;
+    state.missionCode = null;
+    state.missionRecommendation = null;
+    state.missionPinned = false;
     runtime("unauthorized", "Session required");
     showLibraryState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session.", true);
     byId("card-grid").replaceChildren();
@@ -5407,6 +5947,7 @@
     renderLearningProgress(null);
     renderReviewQueue(null, true);
     capabilityPaths({});
+    showRecommendationFailure("Reconnect to the protected local service before requesting a private preview. No mission is inferred.");
     populateContributionContext(null);
     renderContributionLedger(null, { status: 401 });
     renderGovernanceCases();
@@ -5431,7 +5972,8 @@
         requestJson(ROUTES.progress).catch(() => null),
         requestJson(ROUTES.reviews).catch(() => null),
         requestJson(ROUTES.contributions).then((payload) => ({ payload })).catch((error) => ({ error })),
-        requestJson(ROUTES.governanceCases).then((payload) => ({ payload })).catch((error) => ({ error }))
+        requestJson(ROUTES.governanceCases).then((payload) => ({ payload })).catch((error) => ({ error })),
+        requestJson(ROUTES.recommendationPolicy).catch(() => null)
       ]);
       state.authorized = true;
       updateStatus(results[0]);
@@ -5443,8 +5985,20 @@
       state.detailByCard.clear();
       state.selectedBundle = null;
       state.selectedIndex = -1;
+      if (state.recommendationTimer) window.clearTimeout(state.recommendationTimer);
+      state.recommendationTimer = null;
+      state.recommendationRequestSerial += 1;
+      state.recommendationProjection = null;
+      state.recommendationAsOf = null;
+      state.missionCode = null;
+      state.missionRecommendation = null;
+      state.missionPinned = false;
       capabilityPaths(results[2]);
       state.profile = results[3] && results[3].profile ? results[3].profile : null;
+      state.recommendationPolicy = normalizeRecommendationPolicy(results[9]);
+      if (state.recommendationPolicy) RECOMMENDATION_FACTORS.forEach((factor) => {
+        if (!Object.prototype.hasOwnProperty.call(state.recommendationWeights, factor.key)) state.recommendationWeights[factor.key] = state.recommendationPolicy.defaultWeight;
+      });
       renderLearningProgress(results[5]);
       renderReviewQueue(results[6], !results[6]);
       renderContributionLedger(results[7].payload || null, results[7].error || null);
@@ -5473,12 +6027,12 @@
       } else {
         showApplication(state.profile);
         if (state.cards.length) {
-          populateMission(state.cards[0]);
-          await selectCard(state.cards[0]);
+          await refreshRecommendations(true);
           if (state.lesson) renderLessonStage(false);
         } else {
           showLibraryState("empty", "Empty library", "The authorized service returned no Cards.", false);
           resetInspector("○ Empty", "The authorized service returned no Card to inspect.");
+          showRecommendationFailure("The authorized service returned no eligible Card catalog. No mission is inferred.");
         }
       }
     } catch (error) {
@@ -5531,7 +6085,17 @@
 
   function bindActions() {
     all("button[data-endpoint]:not([data-lesson-start])").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
-    all("[data-lesson-start]").forEach((button) => button.addEventListener("click", beginLesson));
+    all("[data-lesson-start]").forEach((button) => button.addEventListener("click", button.id === "mission-start-button" ? handleMissionAction : beginLesson));
+    byId("recommendation-refresh").addEventListener("click", () => {
+      state.missionPinned = false;
+      refreshRecommendations(true);
+    });
+    byId("recommendation-reset").addEventListener("click", () => {
+      if (!state.recommendationPolicy) return;
+      state.recommendationPolicy.factors.forEach((name) => { state.recommendationWeights[name] = state.recommendationPolicy.defaultWeight; });
+      state.missionPinned = false;
+      refreshRecommendations(false);
+    });
     byId("lesson-back-button").addEventListener("click", previousLessonPhase);
     byId("lesson-next-button").addEventListener("click", advanceLesson);
     byId("lesson-retry-button").addEventListener("click", () => {

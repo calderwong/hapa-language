@@ -171,6 +171,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     _payload_arguments(learning_select)
 
+    recommendation = commands.add_parser(
+        "recommendation", help="inspect policy or preview Today quests"
+    )
+    recommendation_actions = recommendation.add_subparsers(
+        dest="recommendation_action", required=True
+    )
+    recommendation_actions.add_parser(
+        "policy", help="show the deterministic recommendation policy"
+    )
+    recommendation_preview = recommendation_actions.add_parser(
+        "preview", help="compute a non-storing recommendation preview"
+    )
+    _payload_arguments(recommendation_preview)
+    recommendation_preview.add_argument("--learner-id")
+    recommendation_preview.add_argument("--as-of")
+    recommendation_preview.add_argument("--limit", type=int)
+    recommendation_preview.add_argument(
+        "--weight", action="append", dest="recommendation_weights", metavar="FACTOR=VALUE"
+    )
+    recommendation_preview.add_argument("--dry-run", action="store_true", default=None)
+
     trajectory = commands.add_parser(
         "trajectory", help="project or revise private transfer trajectories"
     )
@@ -376,6 +397,28 @@ def _payload(args: argparse.Namespace, stdin: TextIO) -> Dict[str, Any]:
 
 def _json_field(raw: Optional[str], name: str) -> Optional[Dict[str, Any]]:
     return None if raw is None else _json_object(raw, source=name)
+
+
+def _recommendation_weight_map(values: Optional[Sequence[str]]) -> Optional[Dict[str, Any]]:
+    if values is None:
+        return None
+    result: Dict[str, Any] = {}
+    for raw in values:
+        name, separator, encoded = raw.partition("=")
+        if not separator or not name or not encoded or name in result:
+            raise CliError(
+                "invalid_weights",
+                "--weight must use one unique FACTOR=VALUE pair",
+                400,
+            )
+        try:
+            number = json.loads(encoded, parse_constant=_reject_nonfinite)
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise CliError("invalid_weights", "--weight value is not valid JSON", 400) from exc
+        if isinstance(number, bool) or not isinstance(number, (int, float)):
+            raise CliError("invalid_weights", "--weight value must be numeric", 400)
+        result[name] = number
+    return result
 
 
 def _merge_payload(base: Mapping[str, Any], **values: Any) -> Dict[str, Any]:
@@ -806,6 +849,25 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             "review": service.lesson_revision_review,
         }[args.learning_action]
         return method(value, key)
+    if command == "recommendation":
+        if args.recommendation_action == "policy":
+            return service.recommendation_policy()
+        value = _merge_payload(
+            _payload(args, stdin),
+            schema_version=(
+                "hapa.language.recommendation-request.v1"
+                if args.json_payload is None and args.input_path is None
+                else None
+            ),
+            learner_id=args.learner_id,
+            as_of=args.as_of,
+            limit=args.limit,
+            weights=_recommendation_weight_map(args.recommendation_weights),
+            dry_run=args.dry_run,
+        )
+        if args.json_payload is None and args.input_path is None and "weights" not in value:
+            value["weights"] = {}
+        return service.recommendation_preview(value)
     if command == "trajectory":
         supplied = _payload(args, stdin)
         if args.trajectory_action == "project":

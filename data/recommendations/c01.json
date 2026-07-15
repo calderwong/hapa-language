@@ -1,0 +1,39 @@
+{
+  "schema_version": "hapa.language.recommendation-profile.v1",
+  "candidate_code": "C01",
+  "card_id": "hapa://hapa.language/card_manifest/65481ae8-2aa6-5018-8a5b-6e748c49f12f",
+  "card_version": "1.0.0",
+  "truth_status": "candidate_curriculum_judgment",
+  "static_factors": {
+    "functional_communicative_leverage": {"value_bp": 8200, "uncertainty_bp": 3500, "basis": "authored_rubric_deictic_choice_recurs_in_interaction", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "review_required"},
+    "compositional_leverage": {"value_bp": 6500, "uncertainty_bp": 4200, "basis": "authored_rubric_contrast_recombines_across_discourse_scenes", "evidence_refs": ["hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f"], "review_status": "review_required"},
+    "conceptual_divergence": {"value_bp": 9000, "uncertainty_bp": 3000, "basis": "authored_rubric_attention_memory_and_territory_exceed_distance_rule", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "review_required"},
+    "transfer_risk": {"value_bp": 7000, "uncertainty_bp": 4500, "basis": "authored_rubric_distance_only_transfer_is_plausible_not_observed", "evidence_refs": ["hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f"], "review_status": "review_required"},
+    "social_misunderstanding_risk": {"value_bp": 6800, "uncertainty_bp": 5000, "basis": "authored_rubric_deictic_choice_can_frame_interactional_territory", "evidence_refs": ["hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68"], "review_status": "review_required"},
+    "cultural_perspective_gain": {"value_bp": 8800, "uncertainty_bp": 4500, "basis": "authored_rubric_attention_and_shared_memory_are_visible_competing_hypotheses", "evidence_refs": ["hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"], "review_status": "review_required"},
+    "emotional_leverage": {"value_bp": 6000, "uncertainty_bp": 6500, "basis": "authored_rubric_shared_memory_may_support_personal_scenes", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "unreviewed"},
+    "evidence_confidence": {"value_bp": 4500, "uncertainty_bp": 5000, "basis": "authored_sources_present_with_documented_community_and_corpus_gaps", "evidence_refs": ["hapa://hapa.language/source/103d069c-50b2-555c-9066-fb97508edf68", "hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"], "review_status": "review_required"}
+  },
+  "goal_affinities": {
+    "notice_meaning_differences": {"value_bp": 9500, "uncertainty_bp": 2500, "basis": "authored_goal_fit_explicit_contrast_testing", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "review_required"},
+    "conversation": {"value_bp": 8500, "uncertainty_bp": 3500, "basis": "authored_goal_fit_interactional_reference", "evidence_refs": ["hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f"], "review_status": "review_required"},
+    "reading_writing": {"value_bp": 6000, "uncertainty_bp": 5000, "basis": "authored_goal_fit_discourse_reference", "evidence_refs": ["hapa://hapa.language/claim/b5de810e-3eea-5b95-8122-bc7f89fa776f"], "review_status": "unreviewed"},
+    "heritage_reconnection": {"value_bp": 6500, "uncertainty_bp": 7000, "basis": "authored_goal_fit_possible_not_assumed", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "unreviewed"},
+    "travel_daily_life": {"value_bp": 7800, "uncertainty_bp": 4500, "basis": "authored_goal_fit_everyday_reference", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "review_required"},
+    "teaching_research": {"value_bp": 9000, "uncertainty_bp": 3000, "basis": "authored_goal_fit_competing_analysis_inspection", "evidence_refs": ["hapa://hapa.language/source/a103cf58-8917-5280-b9ce-1eb85350e695"], "review_status": "review_required"}
+  },
+  "difficulty_cost": {"value_bp": 4800, "uncertainty_bp": 3500, "basis": "authored_rubric_three_way_scene_resorting", "evidence_refs": ["hapa://hapa.language/claim/c2c77ba7-b2d9-57b3-9d85-d69028945d73"], "review_status": "review_required"},
+  "required_dimensions": ["recognition", "production", "conceptual_interpretation", "confidence"],
+  "optional_dimensions": ["pronunciation", "cultural_nuance", "gesture_observation", "gesture_interpretation", "gesture_imitation", "gesture_context_production", "retention", "teach_back"],
+  "blocked_dimensions": [],
+  "misconception_rules": [
+    {"error_domain": "concept", "error_code": "concept.distance_only_rule", "resolution_feedback_code": "resolved.distance_with_attention", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 7600},
+    {"error_domain": "concept", "error_code": "concept.frame_selection", "resolution_feedback_code": "resolved.frame_selection", "mapped_dimension": "conceptual_interpretation", "social_risk_prior_bp": 7000},
+    {"error_domain": "form", "error_code": "form.deictic_series_selection", "resolution_feedback_code": "resolved.deictic_series_selection", "mapped_dimension": "production", "social_risk_prior_bp": 5200},
+    {"error_domain": "form", "error_code": "form.word_order", "resolution_feedback_code": "resolved.word_order", "mapped_dimension": "production", "social_risk_prior_bp": 3000}
+  ],
+  "bridge_explanations": [
+    {"language": "English", "pattern_code": "distance_demonstrative_frame", "relation": "possible_interference", "explanation_code": "bridge.english_distance_only", "text": "An English distance contrast may be a comparison point, while attention and shared memory remain separate candidate explanations."},
+    {"language": "Korean", "pattern_code": "deictic_attention_frame", "relation": "possible_bridge", "explanation_code": "bridge.korean_deictic_attention", "text": "A Korean deictic pattern may provide a bridge for testing attention without treating the systems as equivalent."}
+  ]
+}

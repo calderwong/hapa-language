@@ -17,6 +17,9 @@ is the sole unauthenticated capability response and is deliberately constant.
 - Every stored mutation requires `Idempotency-Key` (1–128 letters, numbers,
   `.`, `_`, `:`, or `-`). Replaying the same operation/key returns the same event
   receipt with `idempotent: true`; reusing it for a different command is `409`.
+- Non-storing POST projections still require same-origin CSRF in the browser,
+  but do not require an `Idempotency-Key`; the browser does not send one because
+  there is no mutation to replay.
 - JSON bodies use `Content-Type: application/json`, are bounded to 512 KiB, and
   reject duplicate keys and non-finite numbers. Transfer-Encoding is rejected.
 - Credentials are never accepted in the URL. Host and Origin must be the exact
@@ -56,6 +59,8 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/profile/onboarding` | bearer or session + CSRF | yes | available, local-private |
 | POST | `/v1/profile/consent` | bearer or session + CSRF | yes | available, local-private |
 | GET | `/v1/progress` | bearer or session | no | available, local-private |
+| GET | `/v1/recommendations/policy` | bearer or session | no | available; deterministic policy disclosure |
+| POST | `/v1/recommendations/preview` | bearer or session + CSRF | no | available; computed, never stored |
 | GET | `/v1/lessons/{lesson}` | bearer or session | no | available, local-private resume projection |
 | POST | `/v1/lessons/start` | bearer or session + CSRF | yes | available |
 | POST | `/v1/lessons/step` | bearer or session + CSRF | yes | available |
@@ -101,6 +106,40 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
 and singular `/v1/lesson/*` resolve to the same service operations; the table
 above is the canonical contract.
+
+## Recommendation policy and preview
+
+`GET /v1/recommendations/policy` returns the policy version and digest, exact
+twelve-factor order, fixed obligation lanes, weight bounds, neutral/full-
+uncertainty rule, integer arithmetic, stable tie-break, persistence statement,
+and excluded input classes. It is a disclosure endpoint, not learner state.
+
+`POST /v1/recommendations/preview` accepts exactly this body shape:
+
+```json
+{
+  "schema_version": "hapa.language.recommendation-request.v1",
+  "learner_id": "learner:local",
+  "as_of": "2026-07-15T12:00:00Z",
+  "limit": 3,
+  "weights": {
+    "compositional_leverage": 2.0
+  },
+  "dry_run": true
+}
+```
+
+`as_of` is required and canonical UTC, `limit` is an integer from 1 through
+10, every supplied weight is from 0 through 2, and unknown fields are rejected.
+The response preserves server order and includes the effective weights,
+`R/M/E/T` obligation trace, per-factor value/uncertainty/effective value,
+supported known-language bridge context, display-only lesson selection,
+snapshot/policy/projection digests, and `live_history_unchanged: true`. It never
+returns raw attempts, transcripts, private evidence payloads, aggregate cohort
+inputs, or a teaching-effectiveness claim. Bounded hypothesis/evidence trace
+identifiers may appear only in the authenticated local API/CLI projection; the
+browser drops them from its allowlisted state. See
+[RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the ordering and closure contract.
 
 ## Mutation receipts and custody
 
