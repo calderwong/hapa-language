@@ -813,8 +813,11 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .doc-card { min-height: 190px; display: flex; flex-direction: column; gap: .65rem; padding: 1rem; text-decoration: none; transition: border-color var(--hapa-t-hover), transform var(--hapa-t-hover), box-shadow var(--hapa-t-hover); }
 .doc-card:hover { transform: translateY(-2px); border-color: var(--hc-accent); box-shadow: 0 0 18px color-mix(in srgb, var(--hc-accent) 12%, transparent); }
 .doc-card strong { font-size: 1rem; }.doc-card > span:last-child { color: var(--hapa-muted); font-size: .8rem; }
-.toast-region { position: fixed; z-index: 120; right: 1rem; bottom: 1rem; width: min(370px, calc(100vw - 2rem)); display: grid; gap: .5rem; }
-.toast { padding: .8rem 1rem; color: var(--hapa-ink); border: 1px solid var(--hapa-neon-red); border-radius: 8px; background: rgba(45,12,24,.96); box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+.toast-region { position: fixed; z-index: 120; right: 1rem; bottom: 1rem; width: min(370px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); display: grid; gap: .5rem; overflow: auto; }
+.toast { display: flex; align-items: flex-start; gap: .7rem; padding: .8rem 1rem; color: var(--hapa-ink); border: 1px solid var(--hapa-neon-red); border-radius: 8px; background: rgba(45,12,24,.96); box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+.toast-message { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.toast-dismiss { min-width: 42px; min-height: 42px; padding: .42rem .65rem; color: var(--hapa-ink); border: 1px solid var(--hapa-neon-red); border-radius: 6px; background: rgba(2,4,10,.55); cursor: pointer; font: 800 .58rem var(--hapa-mono); letter-spacing: .06em; text-transform: uppercase; }
+.toast-dismiss:hover { color: var(--hapa-bg-deep); background: var(--hapa-neon-red); }
 .toast.success { border-color: var(--hapa-neon-green); background: rgba(9,38,23,.96); }
 
 /* First-run profile setup ------------------------------------------------ */
@@ -1254,7 +1257,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .state-light { background: currentColor; }
   .brand-sigil, .eyebrow, .text-link { color: LinkText; }
   .choice-card:has(input:checked), .option-panel > label:has(input:checked), .onboarding-progress li[aria-current="step"] span { border: 3px solid Highlight; color: HighlightText; background: Highlight; }
-  .recovery-fact-grid div, .recovery-truth-grid div, .recovery-list-item, .recovery-stale-gate { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .recovery-fact-grid div, .recovery-truth-grid div, .recovery-list-item, .recovery-stale-gate, .toast, .toast-dismiss { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .recovery-list-item[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
   .hapa-button.danger { color: ButtonText; background: ButtonFace; border: 2px solid CanvasText; }
   :focus-visible { outline: 3px solid Highlight; }

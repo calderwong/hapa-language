@@ -616,7 +616,7 @@
               <button class="hapa-button quiet" id="contribution-refresh" type="button">Refresh</button>
             </div>
             <div class="collection-state contribution-ledger-state" id="contribution-ledger-state"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading proposals</strong><p>Requesting the protected contribution ledger.</p></div></div>
-            <div class="contribution-list" id="contribution-list" role="listbox" aria-label="Private candidate proposals" aria-busy="true"></div>
+            <div class="contribution-list" id="contribution-list" role="listbox" aria-label="Private candidate proposals" aria-orientation="vertical" aria-busy="true"></div>
             <article class="contribution-receipt" id="contribution-receipt" aria-labelledby="contribution-receipt-title" tabindex="-1">
               <p class="micro-label">Selected receipt</p><h4 id="contribution-receipt-title">No proposal selected</h4>
               <p id="contribution-receipt-copy">Save or select a candidate to inspect its private status and receipt. A list record without a current-page receipt is labeled honestly.</p>
@@ -644,7 +644,7 @@
               <div class="review-resident-actions"><span class="count-chip" id="review-case-count">0 cases</span><button class="hapa-button quiet" id="review-refresh" type="button">Refresh</button></div>
             </div>
             <div class="collection-state review-case-state" id="review-case-state" role="status" aria-live="polite"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading review cases</strong><p>Requesting the authenticated local-private case ledger.</p></div></div>
-            <div class="review-case-list" id="review-case-list" role="listbox" aria-label="Evidence review cases" aria-busy="true"></div>
+            <div class="review-case-list" id="review-case-list" role="listbox" aria-label="Evidence review cases" aria-orientation="vertical" aria-busy="true"></div>
 
             <form class="review-open-form" id="review-open-form" data-endpoint="/v1/governance/review-cases/open" aria-labelledby="review-open-title" novalidate>
               <div class="review-subheading"><div><p class="micro-label">Open deterministic case</p><h4 id="review-open-title">Choose an exact target</h4></div><span class="status-badge"><span aria-hidden="true">○</span> One per version</span></div>
@@ -826,7 +826,7 @@
               <label for="conflict-ref-search"><span>Filter exact references</span><input id="conflict-ref-search" type="search" maxlength="160" autocomplete="off" spellcheck="false" placeholder="kind, ID, version, or digest"></label>
               <div class="conflict-ref-catalog" id="conflict-ref-catalog" role="list" aria-label="Committed exact artifact references"><p>No protected reference catalog loaded.</p></div>
             </details>
-            <div class="conflict-list" id="conflict-list" role="listbox" aria-label="Lineage conflict records" aria-busy="true">
+            <div class="conflict-list" id="conflict-list" role="listbox" aria-label="Lineage conflict records" aria-orientation="vertical" aria-busy="true">
               <div class="conflict-empty"><span aria-hidden="true">◌</span><p>Waiting for the protected conflict projection.</p></div>
             </div>
           </aside>
@@ -944,7 +944,7 @@
           <section class="hapa-panel recovery-list-panel" aria-labelledby="recovery-list-title">
             <div class="panel-heading"><div><p class="micro-label">02 / Retained snapshots</p><h3 id="recovery-list-title">Inspectable local records</h3></div><span class="status-badge" id="recovery-summary">◌ Loading</span></div>
             <div class="collection-state" id="recovery-empty"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading retained snapshots</strong><p>No recovery state is inferred until the protected read completes.</p></div></div>
-            <div id="recovery-list" class="recovery-list" role="listbox" aria-label="Retained peer snapshots"></div>
+            <div id="recovery-list" class="recovery-list" role="listbox" aria-label="Retained peer snapshots" aria-orientation="vertical"></div>
           </section>
           <section class="hapa-panel recovery-detail-panel" id="recovery-detail" tabindex="-1" aria-labelledby="recovery-detail-title">
             <p class="micro-label">03 / Exact snapshot</p><h3 id="recovery-detail-title">Choose a retained snapshot</h3>
@@ -953,7 +953,7 @@
             <section aria-labelledby="recovery-conditions-title"><h4 id="recovery-conditions-title">Conditions</h4><ul id="recovery-conditions" class="plain-list"><li>No snapshot selected.</li></ul></section>
             <section aria-labelledby="recovery-labels-title"><h4 id="recovery-labels-title">Exact labels</h4><ul id="recovery-labels" class="plain-list"><li>No exact digest labels returned.</li></ul></section>
             <div id="recovery-stale-gate" class="recovery-stale-gate" role="alert" tabindex="-1" hidden><strong>↻ Replica changed</strong><p id="recovery-stale-copy">All recovery mutations are paused until exact state is refreshed and reviewed.</p></div>
-            <div id="recovery-actions" class="recovery-actions" aria-label="Local peer-cache recovery actions">
+            <div id="recovery-actions" class="recovery-actions" role="group" aria-label="Local peer-cache recovery actions">
               <button class="hapa-button secondary" id="recovery-verify" type="button" disabled>Verify local custody</button>
               <button class="hapa-button secondary" id="recovery-materialize" type="button" disabled>Materialize locally</button>
               <button class="hapa-button secondary" id="recovery-retry" type="button" disabled>Retry prior local command</button>
@@ -987,6 +987,6 @@
     </main>
   </div>
 
-  <div class="toast-region" id="toast-region" aria-live="assertive" aria-atomic="true"></div>
+  <div class="toast-region" id="toast-region" role="region" aria-label="Notifications"></div>
 </body>
 </html>

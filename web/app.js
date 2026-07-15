@@ -1668,10 +1668,23 @@
   }
 
   function toast(message, success) {
-    const node = element("div", success ? "toast success" : "toast", message);
+    const region = byId("toast-region");
+    if (success) all(".toast.success", region).forEach((current) => current.remove());
+    const node = element("div", success ? "toast hapa-toast success" : "toast hapa-toast");
+    node.dataset.intent = success ? "success" : "danger";
     node.setAttribute("role", success ? "status" : "alert");
-    byId("toast-region").replaceChildren(node);
-    window.setTimeout(() => node.remove(), 6500);
+    node.setAttribute("aria-live", success ? "polite" : "assertive");
+    node.setAttribute("aria-atomic", "true");
+    node.append(element("span", "toast-message", message));
+    if (!success) {
+      const dismiss = element("button", "toast-dismiss", "Dismiss");
+      dismiss.type = "button";
+      dismiss.setAttribute("aria-label", "Dismiss error notification");
+      dismiss.addEventListener("click", () => node.remove());
+      node.append(dismiss);
+    }
+    region.append(node);
+    if (success) window.setTimeout(() => { if (node.isConnected) node.remove(); }, 6500);
   }
 
   function newIdempotencyKey(prefix) {
@@ -2560,6 +2573,7 @@
       button.id = "contribution-option-" + index;
       button.dataset.contributionId = contributionId(contribution);
       button.setAttribute("role", "option");
+      button.setAttribute("aria-controls", "contribution-receipt");
       button.append(
         element("span", "proposal-kind", humanize(proposal.kind || "candidate")),
         element("strong", "", proposal.statement || contribution.candidate_code || "Candidate proposal"),
@@ -2914,6 +2928,7 @@
       button.dataset.reviewCaseId = item.id;
       button.dataset.terminal = item.projection.terminal ? "true" : "false";
       button.setAttribute("role", "option");
+      button.setAttribute("aria-controls", "review-detail");
       const header = element("header");
       header.append(element("span", "review-case-kind", humanize(item.target.kind) + " · " + item.target.cardId), element("span", "review-case-status", governanceStatusLabel(item)));
       button.append(header, element("strong", "", item.target.id), element("small", "", "v" + item.target.version + " · head " + item.resume.expectedVersion + " · " + item.actions.length + " action" + (item.actions.length === 1 ? "" : "s")));
@@ -3741,6 +3756,7 @@
       button.dataset.granularity = "standard";
       button.dataset.state = cardId(card) === cardId(state.cards[state.selectedIndex] || {}) ? "selected" : "idle";
       button.setAttribute("aria-pressed", button.dataset.state === "selected" ? "true" : "false");
+      button.setAttribute("aria-controls", "evidence-inspector");
       const sources = sourcesForCard(card);
       const gaps = evidenceGaps(card);
       const fields = [...new Set(graphObjects(card).map((object) => object.kind).filter(Boolean))];
@@ -4158,6 +4174,7 @@
     }
     root.setAttribute("aria-busy", "false");
     const entries = conflictListEntries();
+    const selectedVisible = entries.some((entry) => entry.artifactId && entry.artifactId === state.conflictSelectedArtifactId);
     const filter = contributionValue("conflict-filter") || "all";
     setText("conflict-count", entries.length + " shown");
     if (!entries.length) {
@@ -4178,6 +4195,8 @@
       button.dataset.conflictEntryKey = entry.key;
       const selected = Boolean(entry.artifactId && entry.artifactId === state.conflictSelectedArtifactId);
       button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.setAttribute("aria-controls", "conflict-detail");
+      button.tabIndex = selected || (!selectedVisible && root.children.length === 0) ? 0 : -1;
       const header = element("header");
       if (entry.kind === "conflict") {
         header.append(element("strong", "", entry.conflict.id), element("span", "status-badge warning", "! " + entry.conflict.activeHeads.length + " source heads"));
@@ -7333,6 +7352,7 @@
       button.dataset.granularity = "mini";
       button.dataset.state = concept.code === state.portfolioCardCode ? "selected" : "idle";
       button.setAttribute("aria-pressed", button.dataset.state === "selected" ? "true" : "false");
+      button.setAttribute("aria-controls", "portfolio-dossier");
       button.append(element("span", "portfolio-concept-code", concept.code), element("strong", "", concept.title));
       const meta = element("span", "portfolio-concept-meta");
       meta.append(
@@ -7553,8 +7573,9 @@
     renderPortfolioConceptList(model);
     renderPortfolioLanguageSummary(model);
     renderPortfolioDossier(model);
+    const dossier = byId("portfolio-dossier");
+    dossier.scrollTop = 0;
     if (reveal && window.matchMedia("(max-width: 1100px)").matches) {
-      const dossier = byId("portfolio-dossier");
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       dossier.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
       dossier.focus({ preventScroll: true });
@@ -7753,13 +7774,16 @@
       return;
     }
     setRecoveryEmpty("ready", "", "", true);
-    model.records.forEach((record) => {
+    model.records.forEach((record, index) => {
       const button = element("button", "recovery-list-item");
       button.type = "button";
+      button.id = "recovery-option-" + index;
       button.dataset.recoveryDigest = record.snapshotDigest;
       const selected = record.snapshotDigest === state.recoverySelectedDigest && record.replicaVersion === state.recoverySelectedVersion;
       button.setAttribute("role", "option");
       button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.setAttribute("aria-controls", "recovery-detail");
+      button.tabIndex = selected ? 0 : -1;
       button.append(
         element("strong", "", record.state + " · replica v" + record.replicaVersion + " / current v" + record.replicaCurrentVersion),
         element("span", "", record.replicaId),
@@ -7776,6 +7800,7 @@
   }
 
   function renderRecoveryDetail(record) {
+    byId("recovery-detail").scrollTop = 0;
     const truth = byId("recovery-truth");
     const conditions = byId("recovery-conditions");
     const labels = byId("recovery-labels");
@@ -7843,6 +7868,18 @@
     state.recoverySelectedDigest = summary.snapshotDigest;
     state.recoverySelectedVersion = summary.replicaVersion;
     renderRecoveryList();
+    renderRecoveryDetail(null);
+    const detail = byId("recovery-detail");
+    detail.setAttribute("aria-busy", "true");
+    setText("recovery-detail-title", "Loading exact retained snapshot");
+    setText("recovery-detail-copy", "Reading the selected content-addressed record. No custody, materialization, publication, or acknowledgement state is inferred while this read is pending.");
+    const revealDetail = () => {
+      if (!focus) return;
+      const stacked = window.matchMedia("(max-width: 1120px)").matches;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (stacked) detail.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      detail.focus({ preventScroll: !stacked });
+    };
     const serial = ++state.recoveryDetailSerial;
     try {
       const path = ROUTES.recoverySnapshots + "/" + encodeURIComponent(digest);
@@ -7852,19 +7889,16 @@
       if (serial !== state.recoveryDetailSerial || state.recoverySelectedDigest !== digest) return false;
       if (!record || record.snapshotDigest !== digest || record.replicaVersion !== summary.replicaVersion) throw new Error("invalid_recovery_detail");
       renderRecoveryDetail(record);
-      if (focus) {
-        const detail = byId("recovery-detail");
-        const stacked = window.matchMedia("(max-width: 1120px)").matches;
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (stacked) detail.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
-        detail.focus({ preventScroll: !stacked });
-      }
+      detail.setAttribute("aria-busy", "false");
+      revealDetail();
       return true;
     } catch (error) {
       if (serial === state.recoveryDetailSerial && state.recoverySelectedDigest === digest) {
+        detail.setAttribute("aria-busy", "false");
         renderRecoveryDetail(null);
         setText("recovery-detail-title", error.status === 404 ? "Retained snapshot not found" : "Snapshot detail unavailable");
         setText("recovery-detail-copy", "The exact detail read failed. No recovery action, custody, publication, or acknowledgement state is inferred.");
+        revealDetail();
       }
       return false;
     }
@@ -8391,7 +8425,9 @@
       else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
       const artifactId = buttons[index].dataset.conflictArtifactId;
       if (artifactId) selectConflictArtifact(artifactId, false);
-      buttons[index].focus();
+      const selected = all(".conflict-list-item", event.currentTarget)
+        .find((button) => button.dataset.conflictArtifactId === artifactId);
+      if (selected) selected.focus();
       event.preventDefault();
     });
     byId("conflict-action-form").addEventListener("submit", (event) => { event.preventDefault(); submitConflictAction(); });
