@@ -112,7 +112,7 @@ python3 benchmarks/run_performance.py --profile default
 shasum -a 256 docs/audits/2026-07-15-performance-scale.json
 ```
 
-Focused result: 7 tests passed in 10.027 seconds. The focused suite computes and
+Focused result: 7 tests passed in 10.056 seconds. The focused suite computes and
 asserts all three published default fixture identities, verifies closed-manifest
 coverage, and exercises the quick gate. The final default report passed all 35
 checks, including the three pinned identities.
