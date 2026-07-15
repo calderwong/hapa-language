@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tempfile
@@ -141,11 +142,18 @@ def _parser() -> argparse.ArgumentParser:
 
     practice = commands.add_parser("practice", help="record private practice evidence")
     _mutation_arguments(practice)
+    practice.add_argument("--action", choices=("record", "reverse_credit"))
     practice.add_argument("--card-id")
     practice.add_argument("--learner-id")
     practice.add_argument("--lesson-id")
     practice.add_argument("--stage")
     practice.add_argument("--mastery", help="JSON object of mastery dimensions")
+    practice.add_argument("--attempt", help="bounded JSON attempt object")
+    practice.add_argument("--feedback", help="bounded JSON coded feedback object")
+    practice.add_argument("--expected-lesson-version", type=int)
+    practice.add_argument("--reversal-of")
+    practice.add_argument("--reason-code")
+    practice.add_argument("--expected-credit-version", type=int)
 
     reviews = commands.add_parser("reviews", help="list the delayed review queue")
     reviews.add_argument("--learner-id", default="learner:local")
@@ -343,7 +351,10 @@ _PLAN_FIELDS = {
     "lesson.start": ("candidate_code", "status", "step_index", "current_stage_id", "evidence_status", "truth_state"),
     "lesson.step": ("candidate_code", "status", "step_index", "current_stage_id", "evidence_status", "truth_state"),
     "lesson.complete": ("candidate_code", "status", "step_index", "completion_quality", "evidence_status", "truth_state"),
-    "practice.record": ("candidate_code", "privacy_class", "export_class"),
+    "practice.record": (
+        "record_type", "candidate_code", "privacy_class", "export_class",
+        "credit_status", "credit_delta",
+    ),
     "contribution.propose": ("candidate_code", "status", "accepted_for_teaching"),
     "contribution.review": ("candidate_code", "status", "accepted_for_teaching"),
 }
@@ -401,6 +412,8 @@ def _redacted_plan(
     for field in _PLAN_FIELDS[operation]:
         value = safe_state.get(field)
         if isinstance(value, (str, int, bool)) and not isinstance(value, float):
+            plan[field] = value
+        elif field == "credit_delta" and isinstance(value, float) and math.isfinite(value):
             plan[field] = value
     return plan
 
@@ -654,11 +667,18 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "practice":
         value = _merge_payload(
             _payload(args, stdin),
+            action=args.action,
             card_id=args.card_id,
             learner_id=args.learner_id,
             lesson_id=args.lesson_id,
             stage=args.stage,
             mastery=_json_field(args.mastery, "--mastery"),
+            attempt=_json_field(args.attempt, "--attempt"),
+            feedback=_json_field(args.feedback, "--feedback"),
+            expected_lesson_version=args.expected_lesson_version,
+            reversal_of=args.reversal_of,
+            reason_code=args.reason_code,
+            expected_credit_version=args.expected_credit_version,
         )
         return _mutation(service, args, "practice.record", value)
     if command == "reviews":

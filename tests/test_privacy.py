@@ -6,12 +6,55 @@ from hapa_language.domain import apply_credit_events, derive_aggregate_evidence,
 
 
 def learner_event(number=1):
-    return {"event_id": "private-event-%d" % number, "learner_id": "learner-%d" % number, "card_id": "card-c01", "lesson_version": "1.0.0", "stage": "novel_application", "observed_at": "2026-07-14T12:00:00Z", "mastery": {"recognition": {"value": 0.5 + number / 100.0, "evidence_strength": 0.6}, "production": {"value": 0.4, "evidence_strength": 0.5}}, "form_errors": [{"kind": "form"}], "concept_errors": [{"kind": "concept"}], "private_evidence": {"raw_transcript": "HAPA_PRIVATE_CANARY_%d" % number, "hesitation_pattern": [1, 2]}, "consent": {"contribution": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None}, "aggregate_research": {"allowed": True, "scope": ["lesson-effectiveness"], "recorded_at": "2026-07-14T12:01:00Z", "revoked_at": None}}, "retention": {"policy": "local_until_deleted", "delete_after": None, "withdrawal_state": "active"}, "export_class": "never", "extensions": {}}
+    mastery = {
+        name: {
+            "value": 0.5 + number / 100.0,
+            "evidence_strength": 0.6,
+            "evidence_source": "direct_observation",
+            "uncertainty": 0.4,
+            "source_stage": "novel_application",
+            "observed": True,
+            "mastery_claimed": False,
+        }
+        for name in ("recognition", "production", "conceptual_interpretation", "confidence")
+    }
+    return {
+        "schema_version": "hapa.language.practice-evidence.v2",
+        "event_id": "private-event-%d" % number,
+        "learner_id": "learner-%d" % number,
+        "card_id": "card-c01",
+        "lesson_id": None,
+        "lesson_version": "1.0.0",
+        "stage": "novel_application",
+        "observed_at": "2026-07-14T12:00:00Z",
+        "attempt": {
+            "cue_id": "cue.%d" % number,
+            "response_mode": "typed",
+            "response_present": True,
+            "intervention": {"kind": "none", "applied": False},
+            "outcome": "successful",
+        },
+        "feedback": {
+            "codes": ["feedback.observed"],
+            "form_errors": ["form.word_order"],
+            "concept_errors": ["concept.frame_selection"],
+        },
+        "mastery": mastery,
+        "private_evidence": {"raw_transcript": "HAPA_PRIVATE_CANARY_%d" % number, "hesitation_pattern": [1, 2]},
+        "consent": {
+            "contribution": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
+            "aggregate_research": {"allowed": True, "scope": ["lesson-effectiveness"], "recorded_at": "2026-07-14T12:01:00Z", "revoked_at": None},
+        },
+        "retention": {"policy": "local_until_deleted", "delete_after": None, "withdrawal_state": "active"},
+        "privacy_class": "private_learner",
+        "export_class": "never",
+        "extensions": {},
+    }
 
 
 class PrivacyContractTests(unittest.TestCase):
     def test_private_event_keeps_error_classes_separate(self):
-        event = validate_learner_event(learner_event()); self.assertEqual(event["export_class"], "never"); self.assertNotEqual(event["form_errors"], event["concept_errors"])
+        event = validate_learner_event(learner_event()); self.assertEqual(event["export_class"], "never"); self.assertNotEqual(event["feedback"]["form_errors"], event["feedback"]["concept_errors"])
 
     def test_raw_attempt_cannot_be_relabeled_public(self):
         event = learner_event(); event["export_class"] = "public_feed"
@@ -21,7 +64,7 @@ class PrivacyContractTests(unittest.TestCase):
         events = [learner_event(number) for number in range(1, 6)]; aggregate = derive_aggregate_evidence(events); rendered = repr(aggregate)
         self.assertEqual(aggregate["cohort_size"], 5); self.assertNotIn("learner-", rendered); self.assertNotIn("HAPA_PRIVATE_CANARY", rendered)
         with self.assertRaisesRegex(ContractError, "cohort_safety"): derive_aggregate_evidence(events[:4])
-        revoked = copy.deepcopy(events); revoked[0]["consent"]["aggregate_research"]["revoked_at"] = "2026-07-14T13:00:00Z"
+        revoked = copy.deepcopy(events); revoked[0]["consent"]["aggregate_research"]["allowed"] = False; revoked[0]["consent"]["aggregate_research"]["revoked_at"] = "2026-07-14T13:00:00Z"
         with self.assertRaisesRegex(ContractError, "aggregate_consent"): derive_aggregate_evidence(revoked)
 
     def test_credit_ledgers_are_separate_idempotent_and_reversible(self):

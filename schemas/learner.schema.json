@@ -1,14 +1,315 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://hapa.local/schemas/hapa-language/learner.schema.json",
-  "title": "Private Hapa Language learner event",
+  "title": "Private Hapa Language practice evidence v2",
+  "description": "Accountable learner-owned practice evidence. This schema validates contract shape and local attestations; it does not establish independent verification, mastery, pedagogy, or cultural truth.",
+  "$comment": "Pre-v2 private projections remain append-only local history and may be read as uncredited legacy observations. They are never relabeled as v2 evidence or granted v2 learning credit. Every new write uses this exact v2 contract.",
+  "x-hapa-migration": {
+    "legacy_read": "safe_uncredited_projection_only",
+    "legacy_rewrite": "forbidden",
+    "new_write": "hapa.language.practice-evidence.v2"
+  },
   "type": "object",
   "additionalProperties": false,
-  "required": ["event_id", "learner_id", "card_id", "lesson_version", "stage", "observed_at", "mastery", "form_errors", "concept_errors", "private_evidence", "consent", "retention", "export_class", "extensions"],
+  "required": [
+    "schema_version",
+    "event_id",
+    "learner_id",
+    "card_id",
+    "lesson_id",
+    "lesson_version",
+    "stage",
+    "observed_at",
+    "attempt",
+    "feedback",
+    "mastery",
+    "private_evidence",
+    "consent",
+    "retention",
+    "privacy_class",
+    "export_class",
+    "extensions"
+  ],
   "properties": {
-    "event_id": {"type": "string", "minLength": 1}, "learner_id": {"type": "string", "minLength": 1}, "card_id": {"type": "string", "minLength": 1}, "lesson_version": {"type": "string", "minLength": 1},
-    "stage": {"enum": ["initial_interpretation", "attempt", "error_or_hesitation", "intervention", "revised_interpretation", "novel_application", "delayed_recall", "spontaneous_use"]},
-    "observed_at": {"type": "string"}, "mastery": {"type": "object"}, "form_errors": {"type": "array"}, "concept_errors": {"type": "array"}, "private_evidence": {"type": "object"},
-    "consent": {"type": "object", "required": ["contribution", "aggregate_research"]}, "retention": {"type": "object", "required": ["policy", "delete_after", "withdrawal_state"]}, "export_class": {"enum": ["never", "private_backup"]}, "extensions": {"type": "object"}
+    "schema_version": {"const": "hapa.language.practice-evidence.v2"},
+    "event_id": {"$ref": "#/$defs/identifier"},
+    "learner_id": {"$ref": "#/$defs/identifier"},
+    "card_id": {"$ref": "#/$defs/identifier"},
+    "lesson_id": {
+      "anyOf": [
+        {"$ref": "#/$defs/identifier"},
+        {"type": "null"}
+      ]
+    },
+    "lesson_version": {"type": "string", "minLength": 1, "maxLength": 128},
+    "stage": {"$ref": "#/$defs/trajectoryStage"},
+    "observed_at": {"$ref": "#/$defs/timestamp"},
+    "attempt": {"$ref": "#/$defs/attempt"},
+    "feedback": {"$ref": "#/$defs/feedback"},
+    "mastery": {"$ref": "#/$defs/mastery"},
+    "private_evidence": {
+      "type": "object",
+      "description": "Finite JSON stored only in the private learner ledger. Runtime validation also enforces a 64 KiB serialized limit."
+    },
+    "consent": {"$ref": "#/$defs/consent"},
+    "retention": {"$ref": "#/$defs/retention"},
+    "privacy_class": {"const": "private_learner"},
+    "export_class": {"enum": ["never", "private_backup"]},
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?:x-[a-z0-9][a-z0-9._-]*|[a-z0-9]+(?:\\.[a-z0-9-]+)+)$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "retention": {
+            "properties": {"withdrawal_state": {"const": "deleted"}},
+            "required": ["withdrawal_state"]
+          }
+        }
+      },
+      "then": {"properties": {"private_evidence": {"maxProperties": 0}}}
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/-]{1,200}$"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.:-]{0,63}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "nullableTimestamp": {
+      "anyOf": [
+        {"$ref": "#/$defs/timestamp"},
+        {"type": "null"}
+      ]
+    },
+    "trajectoryStage": {
+      "enum": [
+        "initial_interpretation",
+        "confidence",
+        "attempt",
+        "error_or_hesitation",
+        "intervention",
+        "revised_interpretation",
+        "novel_application",
+        "delayed_recall",
+        "spontaneous_use"
+      ]
+    },
+    "codedArray": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/code"}
+    },
+    "intervention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "applied"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/code"},
+        "applied": {"type": "boolean"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"applied": {"const": true}}},
+          "then": {"properties": {"kind": {"not": {"const": "none"}}}},
+          "else": {"properties": {"kind": {"const": "none"}}}
+        }
+      ]
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cue_id", "response_mode", "response_present", "intervention", "outcome"],
+      "properties": {
+        "cue_id": {"$ref": "#/$defs/code"},
+        "response_mode": {"enum": ["none", "selection", "typed", "spoken", "signed", "gesture", "mixed"]},
+        "response_present": {"type": "boolean"},
+        "intervention": {"$ref": "#/$defs/intervention"},
+        "outcome": {"enum": ["not_observed", "skipped", "incorrect", "partial", "successful"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"response_present": {"const": true}}},
+          "then": {"properties": {"response_mode": {"not": {"const": "none"}}}},
+          "else": {
+            "properties": {
+              "response_mode": {"const": "none"},
+              "outcome": {"enum": ["not_observed", "skipped", "incorrect"]}
+            }
+          }
+        }
+      ]
+    },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codes", "form_errors", "concept_errors"],
+      "properties": {
+        "codes": {"$ref": "#/$defs/codedArray"},
+        "form_errors": {"$ref": "#/$defs/codedArray"},
+        "concept_errors": {"$ref": "#/$defs/codedArray"}
+      }
+    },
+    "masteryRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "evidence_strength",
+        "evidence_source",
+        "uncertainty",
+        "source_stage",
+        "observed",
+        "mastery_claimed"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {"type": "number", "minimum": 0, "maximum": 1},
+            {"type": "null"}
+          ]
+        },
+        "evidence_strength": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_source": {
+          "enum": [
+            "unobserved",
+            "self_report",
+            "learner_action",
+            "coded_lesson_observation",
+            "direct_observation",
+            "delayed_recall",
+            "verified_retest"
+          ]
+        },
+        "uncertainty": {"type": "number", "minimum": 0, "maximum": 1},
+        "source_stage": {
+          "anyOf": [
+            {"$ref": "#/$defs/trajectoryStage"},
+            {"type": "null"}
+          ]
+        },
+        "observed": {"type": "boolean"},
+        "mastery_claimed": {"const": false}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"observed": {"const": true}}},
+          "then": {
+            "properties": {
+              "value": {"type": "number", "minimum": 0, "maximum": 1},
+              "evidence_strength": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+              "evidence_source": {"not": {"const": "unobserved"}},
+              "source_stage": {"$ref": "#/$defs/trajectoryStage"}
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {"const": null},
+              "evidence_strength": {"const": 0},
+              "evidence_source": {"const": "unobserved"}
+            }
+          }
+        }
+      ]
+    },
+    "mastery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recognition", "production", "conceptual_interpretation", "confidence"],
+      "properties": {
+        "recognition": {"$ref": "#/$defs/masteryRow"},
+        "production": {"$ref": "#/$defs/masteryRow"},
+        "conceptual_interpretation": {"$ref": "#/$defs/masteryRow"},
+        "confidence": {"$ref": "#/$defs/masteryRow"},
+        "pronunciation": {"$ref": "#/$defs/masteryRow"},
+        "cultural_nuance": {"$ref": "#/$defs/masteryRow"},
+        "gesture_observation": {"$ref": "#/$defs/masteryRow"},
+        "gesture_interpretation": {"$ref": "#/$defs/masteryRow"},
+        "gesture_imitation": {"$ref": "#/$defs/masteryRow"},
+        "gesture_context_production": {"$ref": "#/$defs/masteryRow"},
+        "retention": {"$ref": "#/$defs/masteryRow"},
+        "teach_back": {"$ref": "#/$defs/masteryRow"}
+      }
+    },
+    "consentRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed", "scope", "recorded_at", "revoked_at"],
+      "properties": {
+        "allowed": {"type": "boolean"},
+        "scope": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "recorded_at": {"$ref": "#/$defs/nullableTimestamp"},
+        "revoked_at": {"$ref": "#/$defs/nullableTimestamp"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"allowed": {"const": true}}},
+          "then": {
+            "properties": {
+              "scope": {"minItems": 1},
+              "recorded_at": {"$ref": "#/$defs/timestamp"},
+              "revoked_at": {"type": "null"}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"revoked_at": {"type": "string"}},
+            "required": ["revoked_at"]
+          },
+          "then": {
+            "properties": {
+              "allowed": {"const": false},
+              "recorded_at": {"$ref": "#/$defs/timestamp"}
+            }
+          }
+        }
+      ]
+    },
+    "consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contribution", "aggregate_research"],
+      "properties": {
+        "contribution": {"$ref": "#/$defs/consentRecord"},
+        "aggregate_research": {"$ref": "#/$defs/consentRecord"}
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "delete_after", "withdrawal_state"],
+      "properties": {
+        "policy": {"enum": ["local_until_deleted", "delete_after"]},
+        "delete_after": {"$ref": "#/$defs/nullableTimestamp"},
+        "withdrawal_state": {"enum": ["active", "withdrawn", "deletion_requested", "deleted"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"policy": {"const": "delete_after"}}},
+          "then": {"properties": {"delete_after": {"$ref": "#/$defs/timestamp"}}},
+          "else": {"properties": {"delete_after": {"type": "null"}}}
+        }
+      ]
+    }
   }
 }

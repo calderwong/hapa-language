@@ -143,8 +143,7 @@ hapa-language lesson complete \
   --idempotency-key lesson-complete-2026-07-15-001
 
 hapa-language practice \
-  --card-id C01 \
-  --mastery '{"meaning":"emerging","form":"unobserved"}' \
+  --json '{"card_id":"C01","stage":"novel_application","attempt":{"cue_id":"final.application","response_mode":"typed","response_present":true,"intervention":{"kind":"none","applied":false},"outcome":"successful"},"mastery":{"recognition":{"value":0.8,"evidence_strength":0.8,"evidence_source":"learner_action","uncertainty":0.2,"source_stage":"novel_application","observed":true,"mastery_claimed":false},"production":{"value":0.8,"evidence_strength":0.8,"evidence_source":"learner_action","uncertainty":0.2,"source_stage":"novel_application","observed":true,"mastery_claimed":false},"conceptual_interpretation":{"value":0.8,"evidence_strength":0.8,"evidence_source":"learner_action","uncertainty":0.2,"source_stage":"novel_application","observed":true,"mastery_claimed":false},"confidence":{"value":0.7,"evidence_strength":0.6,"evidence_source":"learner_action","uncertainty":0.4,"source_stage":"confidence","observed":true,"mastery_claimed":false}}}' \
   --idempotency-key practice-2026-07-15-001
 ```
 
@@ -155,6 +154,15 @@ Completion before all nine stages fails with `lesson_incomplete`. Observations
 are optional and bounded; omission records an evidence gap. See
 [LESSON_ENGINE.md](LESSON_ENGINE.md) for the evidence schema, privacy boundary,
 and stable errors.
+
+Practice keeps recognition, production, conceptual interpretation, and
+confidence separate; supports coded attempt/feedback plus optional
+pronunciation/cultural/gesture evidence; and stores raw material only in the
+private ledger. The service derives an explicit accepted or zero-credit receipt
+and never awards clicks. Reverse an accepted receipt with
+`--action reverse_credit --reversal-of 'practice:…' --reason-code
+learner.withdrawal --idempotency-key ...`. Full schemas and Character Sheet
+semantics are in [PRACTICE_EVIDENCE.md](PRACTICE_EVIDENCE.md).
 
 Add `--dry-run` to any profile, lesson, practice, or contribution mutation to
 run the exact service transition against a transactionally copied, temporary

@@ -92,7 +92,29 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 {
                     "card_id": "C01",
                     "learner_id": "learner:smoke",
-                    "mastery": {"meaning": "emerging", "form": "unobserved"},
+                    "stage": "novel_application",
+                    "attempt": {
+                        "cue_id": "smoke.practice",
+                        "response_mode": "typed",
+                        "response_present": True,
+                        "intervention": {"kind": "none", "applied": False},
+                        "outcome": "successful",
+                    },
+                    "mastery": {
+                        name: {
+                            "value": 0.75,
+                            "evidence_strength": 0.8,
+                            "evidence_source": "learner_action",
+                            "uncertainty": 0.2,
+                            "source_stage": "novel_application",
+                            "observed": True,
+                            "mastery_claimed": False,
+                        }
+                        for name in (
+                            "recognition", "production",
+                            "conceptual_interpretation", "confidence",
+                        )
+                    },
                 },
                 "smoke.practice.v1",
             ),

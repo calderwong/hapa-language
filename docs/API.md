@@ -108,6 +108,18 @@ Practice evidence, learner progress, and review schedules remain private and
 review may produce `reviewed_candidate`; it never sets
 `accepted_for_teaching`. Authors cannot accept their own proposals.
 
+`POST /v1/practice` records the strict private
+`hapa.language.practice-evidence.v2` contract or appends an exact one-time
+learning-credit reversal. The server validates Card/lesson/learner references,
+derives credit only from bounded credit-eligible local attestations, and omits raw
+`private_evidence` from responses. `GET /v1/progress` rebuilds a Character Sheet
+with separate recognition, production, conceptual-interpretation, and
+confidence dimensions plus uncertainty, trajectory, form/concept errors, and
+reversible learning totals. See [PRACTICE_EVIDENCE.md](PRACTICE_EVIDENCE.md) for
+the request, receipt, reversal, and custody contracts.
+Receipt truth labels explicitly state `independent_verification: false` and
+`pedagogical_proof: false`; a source enum is not an authenticated observer.
+
 New lessons use the canonical nine-stage scene-first sequence documented in
 [LESSON_ENGINE.md](LESSON_ENGINE.md). `GET /v1/lessons/{lesson}` returns the
 saved private projection plus a resume cursor. A step may include the bounded

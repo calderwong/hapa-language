@@ -14,6 +14,21 @@ from hapa_language.storage import StorageError
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def verified_mastery(value=0.75, strength=0.8):
+    return {
+        name: {
+            "value": value,
+            "evidence_strength": strength,
+            "evidence_source": "learner_action",
+            "uncertainty": round(1 - strength, 4),
+            "source_stage": "novel_application",
+            "observed": True,
+            "mastery_claimed": False,
+        }
+        for name in ("recognition", "production", "conceptual_interpretation", "confidence")
+    }
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -143,12 +158,20 @@ class CliTests(unittest.TestCase):
 
         code, practice, _, _ = self.invoke(
             "practice",
-            "--card-id",
-            "C01",
-            "--learner-id",
-            "learner:cli",
-            "--mastery",
-            '{"meaning":"emerging","form":"unobserved"}',
+            "--json",
+            json.dumps({
+                "card_id": "C01",
+                "learner_id": "learner:cli",
+                "stage": "novel_application",
+                "attempt": {
+                    "cue_id": "cli.practice",
+                    "response_mode": "typed",
+                    "response_present": True,
+                    "intervention": {"kind": "none", "applied": False},
+                    "outcome": "successful",
+                },
+                "mastery": verified_mastery(),
+            }),
             "--idempotency-key",
             "cli.practice.1",
         )
@@ -373,8 +396,8 @@ class CliTests(unittest.TestCase):
         payload = {
             "card_id": "C01",
             "learner_id": "learner:private-person",
-            "stage": canary,
-            "mastery": {"meaning": "emerging"},
+            "stage": "novel_application",
+            "mastery": verified_mastery(),
             "private_evidence": {"raw_transcript": canary},
         }
         before = self.private_event_count()

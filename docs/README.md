@@ -17,6 +17,7 @@
 - [Loopback API](API.md)
 - [JSON CLI](CLI.md)
 - [Scene-first lesson engine](LESSON_ENGINE.md)
+- [Private practice evidence and learning credit](PRACTICE_EVIDENCE.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
 
 Feature-parity, security, governance, peer-sync, packaging, and release guides are completed alongside their board gates. No placeholder guide is evidence that a capability exists.

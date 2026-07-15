@@ -35,6 +35,7 @@ Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANG
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
+- [Private practice evidence and reversible learning credit](docs/PRACTICE_EVIDENCE.md)
 - [Documentation index](docs/README.md)
 
 ## Hapa custody

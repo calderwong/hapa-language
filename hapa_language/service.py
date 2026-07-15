@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import fcntl
 import json
+import math
 import os
 import re
 import sqlite3
@@ -26,6 +27,9 @@ from .backup import BackupError, BackupManager
 from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, project_root
 from .contracts import ContractError
 from .domain import (
+    MASTERY_DIMENSIONS,
+    TRAJECTORY_STAGES,
+    apply_credit_events,
     LESSON_DIMENSIONS,
     LESSON_STAGE_IDS,
     advance_lesson_state,
@@ -36,6 +40,13 @@ from .domain import (
     validate_card_manifest,
     validate_claim,
     validate_meaning_graph,
+    validate_learner_event,
+)
+from .domain.learning import (
+    CORE_MASTERY_DIMENSIONS,
+    CREDIT_ELIGIBLE_ATTESTATION_SOURCES,
+    LEARNER_EVENT_SCHEMA,
+    TRAJECTORY_STAGE_ORDER,
 )
 from .events import GENESIS_DIGEST, create_event, sha256_hex, utc_now
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
@@ -782,31 +793,276 @@ class HapaLanguageService:
         result["consent"] = result.pop("state")
         return result
 
+    @staticmethod
+    def _canonical_practice_stage(value: Any, *, default: str = "attempt") -> str:
+        stage = default if value is None else value
+        aliases = {
+            "lesson_player_completion": "novel_application",
+            "scene_elicitation": "initial_interpretation",
+            "transfer_detection": "attempt",
+            "contrast_construal": "revised_interpretation",
+            "forms": "intervention",
+            "residual": "revised_interpretation",
+            "production": "novel_application",
+            "teach_back": "novel_application",
+            "contribution_invitation": "novel_application",
+            "delayed_review_handoff": "delayed_recall",
+        }
+        if not isinstance(stage, str):
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        canonical = aliases.get(stage, stage)
+        if canonical not in TRAJECTORY_STAGES:
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        return canonical
+
+    @classmethod
+    def _normalize_practice_mastery(
+        cls, value: Any, *, event_stage: str
+    ) -> Dict[str, Dict[str, Any]]:
+        if value is None:
+            raw: Mapping[str, Any] = {}
+        elif isinstance(value, Mapping):
+            raw = value
+        else:
+            raise ServiceError("invalid_practice", "mastery must be an object", 400)
+        aliases = {"interpretation": "conceptual_interpretation"}
+        source_aliases = {"facilitator_observation": "direct_observation"}
+        v2_fields = {
+            "value", "evidence_strength", "evidence_source", "uncertainty",
+            "source_stage", "observed", "mastery_claimed",
+        }
+        adapter_fields = {
+            "value", "rating", "evidence_strength", "evidence_kind",
+            "source_stage", "mastery_claimed",
+        }
+        normalized: Dict[str, Dict[str, Any]] = {}
+        for supplied_name, supplied_row in raw.items():
+            name = aliases.get(str(supplied_name), str(supplied_name))
+            if name not in MASTERY_DIMENSIONS or name in normalized or not isinstance(supplied_row, Mapping):
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            row = dict(supplied_row)
+            if set(row) - (v2_fields | adapter_fields):
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            if set(v2_fields).issubset(row):
+                normalized[name] = {field: copy.deepcopy(row[field]) for field in v2_fields}
+                continue
+            value_number = row.get("value")
+            strength = row.get("evidence_strength", 0)
+            if value_number is not None and (
+                isinstance(value_number, bool)
+                or not isinstance(value_number, (int, float))
+                or not math.isfinite(float(value_number))
+                or not 0 <= float(value_number) <= 1
+            ):
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            if (
+                isinstance(strength, bool)
+                or not isinstance(strength, (int, float))
+                or not math.isfinite(float(strength))
+                or not 0 <= float(strength) <= 1
+            ):
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            if "rating" in row and row["rating"] not in {
+                "not_recorded", "not_yet", "with_support", "independent",
+            }:
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            source = source_aliases.get(row.get("evidence_kind"), row.get("evidence_kind"))
+            observed = (
+                value_number is not None
+                and isinstance(strength, (int, float))
+                and not isinstance(strength, bool)
+                and float(strength) > 0
+            )
+            if source is None:
+                source = "self_report" if observed else "unobserved"
+            if not observed:
+                value_number = None
+                strength = 0
+                source = "unobserved"
+            source_stage = row.get("source_stage")
+            canonical_source_stage = (
+                event_stage
+                if source_stage is None
+                else cls._canonical_practice_stage(source_stage, default=event_stage)
+            )
+            uncertainty = 1.0 if not observed else max(0.0, min(1.0, 1.0 - float(strength)))
+            normalized[name] = {
+                "value": value_number,
+                "evidence_strength": strength,
+                "evidence_source": source,
+                "uncertainty": uncertainty,
+                "source_stage": canonical_source_stage,
+                "observed": observed,
+                "mastery_claimed": row.get("mastery_claimed", False),
+            }
+        for name in CORE_MASTERY_DIMENSIONS:
+            normalized.setdefault(
+                name,
+                {
+                    "value": None,
+                    "evidence_strength": 0,
+                    "evidence_source": "unobserved",
+                    "uncertainty": 1.0,
+                    "source_stage": event_stage,
+                    "observed": False,
+                    "mastery_claimed": False,
+                },
+            )
+        return normalized
+
+    @staticmethod
+    def _safe_practice_state(state: Mapping[str, Any]) -> Dict[str, Any]:
+        safe = copy.deepcopy(dict(state))
+        safe.pop("private_evidence", None)
+        consent = safe.pop("consent", None)
+        retention = safe.pop("retention", None)
+        if isinstance(consent, Mapping):
+            safe["consent_status"] = {
+                purpose: {
+                    "allowed": record.get("allowed") is True,
+                    "revoked": bool(record.get("revoked_at")),
+                }
+                for purpose, record in sorted(consent.items())
+                if isinstance(record, Mapping)
+            }
+        if isinstance(retention, Mapping):
+            safe["retention_status"] = {
+                "policy": retention.get("policy"),
+                "delete_after": retention.get("delete_after"),
+                "withdrawal_state": retention.get("withdrawal_state"),
+            }
+        safe["evidence_custody"] = "private_learner_non_exportable"
+        return safe
+
+    @staticmethod
+    def _dimension_summary(rows: List[Tuple[str, Mapping[str, Any]]]) -> Dict[str, Any]:
+        observed = [(event_id, row) for event_id, row in rows if row.get("observed") is True]
+        if not observed:
+            return {
+                "observation_count": 0,
+                "evidence_weighted_value": None,
+                "mean_evidence_strength": 0.0,
+                "mean_uncertainty": 1.0,
+                "uncertainty_range": [1.0, 1.0],
+                "evidence_sources": [],
+                "evidence_ids": [],
+                "latest": None,
+                "mastery_claimed": False,
+            }
+        strengths = [float(row["evidence_strength"]) for _event_id, row in observed]
+        uncertainties = [float(row["uncertainty"]) for _event_id, row in observed]
+        weighted = sum(float(row["value"]) * float(row["evidence_strength"]) for _event_id, row in observed)
+        total_strength = sum(strengths)
+        latest_id, latest_row = observed[-1]
+        return {
+            "observation_count": len(observed),
+            "evidence_weighted_value": round(weighted / total_strength, 4) if total_strength else None,
+            "mean_evidence_strength": round(sum(strengths) / len(strengths), 4),
+            "mean_uncertainty": round(sum(uncertainties) / len(uncertainties), 4),
+            "uncertainty_range": [round(min(uncertainties), 4), round(max(uncertainties), 4)],
+            "evidence_sources": sorted({str(row["evidence_source"]) for _event_id, row in observed}),
+            "evidence_ids": [event_id for event_id, _row in observed],
+            "latest": {
+                "evidence_id": latest_id,
+                "value": latest_row["value"],
+                "evidence_strength": latest_row["evidence_strength"],
+                "evidence_source": latest_row["evidence_source"],
+                "uncertainty": latest_row["uncertainty"],
+                "source_stage": latest_row["source_stage"],
+                "mastery_claimed": False,
+            },
+            "mastery_claimed": False,
+        }
+
     def progress(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")
-        practices = [
-            item for item in self._latest_states("practice") if item.get("learner_id") == learner
-        ]
-        lessons = [
-            item for item in self._latest_states("lesson") if item.get("learner_id") == learner
-        ]
+        practices = [item for item in self._latest_states("practice") if item.get("learner_id") == learner]
+        reversals = [item for item in self._latest_states("practice_credit") if item.get("learner_id") == learner]
+        lessons = [item for item in self._latest_states("lesson") if item.get("learner_id") == learner]
         practices.sort(key=lambda item: (str(item.get("recorded_at", "")), str(item.get("practice_id", ""))))
-        lessons.sort(
-            key=lambda item: (
-                str(item.get("completed_at") or item.get("last_step_at") or item.get("started_at", "")),
-                str(item.get("lesson_id", "")),
-            )
+        reversals.sort(key=lambda item: (str(item.get("recorded_at", "")), str(item.get("reversal_id", ""))))
+        lessons.sort(key=lambda item: (str(item.get("completed_at") or item.get("last_step_at") or item.get("started_at", "")), str(item.get("lesson_id", ""))))
+
+        overall_rows: Dict[str, List[Tuple[str, Mapping[str, Any]]]] = {name: [] for name in sorted(MASTERY_DIMENSIONS)}
+        card_rows: Dict[str, Dict[str, List[Tuple[str, Mapping[str, Any]]]]] = {}
+        stages: set[str] = set()
+        form_counts: Dict[str, int] = {}
+        concept_counts: Dict[str, int] = {}
+        for item in practices:
+            practice_id = str(item.get("practice_id", ""))
+            card_code = str(item.get("candidate_code", "unknown"))
+            per_card = card_rows.setdefault(card_code, {name: [] for name in sorted(MASTERY_DIMENSIONS)})
+            for name, row in item.get("mastery", {}).items():
+                if name in overall_rows and isinstance(row, Mapping):
+                    overall_rows[name].append((practice_id, row))
+                    per_card[name].append((practice_id, row))
+            stage = item.get("stage")
+            if isinstance(stage, str) and stage in TRAJECTORY_STAGES:
+                stages.add(stage)
+            feedback = item.get("feedback", {})
+            if isinstance(feedback, Mapping):
+                for code in feedback.get("form_errors", []):
+                    form_counts[str(code)] = form_counts.get(str(code), 0) + 1
+                for code in feedback.get("concept_errors", []):
+                    concept_counts[str(code)] = concept_counts.get(str(code), 0) + 1
+        credit_events = [item["credit_event"] for item in practices + reversals if isinstance(item.get("credit_event"), Mapping)]
+        try:
+            ledger = apply_credit_events(credit_events)
+        except ContractError as exc:
+            raise ServiceError("practice_ledger_invalid", "stored practice ledger is invalid", 500) from exc
+        overall = {name: self._dimension_summary(overall_rows[name]) for name in sorted(overall_rows)}
+        cards = {
+            code: {name: self._dimension_summary(rows[name]) for name in sorted(rows)}
+            for code, rows in sorted(card_rows.items())
+        }
+        legacy_practices = sum(
+            item.get("schema_version") != LEARNER_EVENT_SCHEMA for item in practices
+        )
+        latest_mastery = (
+            copy.deepcopy(practices[-1].get("mastery", {}))
+            if practices and practices[-1].get("schema_version") == LEARNER_EVENT_SCHEMA
+            else {}
         )
         return {
             "ok": True,
             "progress": {
                 "learner_id": learner,
                 "practice_events": len(practices),
+                "legacy_uncredited_practice_events": legacy_practices,
                 "lessons_started": len(lessons),
                 "lessons_completed": sum(item.get("status") == "completed" for item in lessons),
-                "latest_mastery": copy.deepcopy(practices[-1].get("mastery", {})) if practices else {},
+                "latest_mastery": latest_mastery,
                 "latest_lesson_dimensions": copy.deepcopy(lessons[-1].get("dimensions", {})) if lessons else {},
                 "latest_lesson_evidence_status": lessons[-1].get("evidence_status") if lessons else None,
+                "character_sheet": {
+                    "schema_version": "hapa.language.character-sheet.v1",
+                    "dimensions": overall,
+                    "cards": cards,
+                    "trajectory": {
+                        "observed_stages": [stage for stage in TRAJECTORY_STAGE_ORDER if stage in stages],
+                        "unobserved_stages": [stage for stage in TRAJECTORY_STAGE_ORDER if stage not in stages],
+                        "coverage": round(len(stages) / len(TRAJECTORY_STAGE_ORDER), 4),
+                    },
+                    "error_evidence": {
+                        "form": dict(sorted(form_counts.items())),
+                        "concept": dict(sorted(concept_counts.items())),
+                    },
+                    "learning_credit": {
+                        "total": ledger["totals"]["learning"],
+                        "accepted_receipts": len(ledger["accepted"]),
+                        "ignored_receipts": len(ledger["ignored"]),
+                        "reversals": sum(item.get("reversal_of") is not None for item in ledger["accepted"]),
+                        "evidence_derived": True,
+                        "reversible": True,
+                        "basis": "schema_validated_local_attestation",
+                        "independent_verification": False,
+                        "pedagogical_proof": False,
+                    },
+                    "xp": ledger["totals"]["learning"],
+                    "xp_policy": "evidence_derived_reversible_no_vanity_rewards",
+                    "uncertainty_preserved": True,
+                    "legacy_migration": "safe_uncredited_projection_only",
+                },
                 "truth_state": "private_observation_not_pedagogical_proof",
             },
         }
@@ -1037,33 +1293,308 @@ class HapaLanguageService:
         result["lesson"] = result.pop("state")
         return result
 
-    def practice(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
-        code = self._code(command.get("card_id"))
-        learner = self._text(command.get("learner_id", "learner:local"), "learner_id")
-        mastery = command.get("mastery", {})
-        if not isinstance(mastery, Mapping):
-            raise ServiceError("invalid_practice", "mastery must be an object", 400)
-        practice_id = "practice:" + str(
-            uuid.uuid5(uuid.NAMESPACE_URL, "practice:" + idempotency_key)
+    @staticmethod
+    def _practice_credit(
+        practice_id: str,
+        idempotency_key: str,
+        mastery: Mapping[str, Mapping[str, Any]],
+        attempt: Mapping[str, Any],
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        reasons: List[str] = []
+        if attempt.get("response_present") is not True:
+            reasons.append("no_coded_response")
+        if attempt.get("outcome") not in {"partial", "successful"}:
+            reasons.append("outcome_not_creditable")
+        for name in CORE_MASTERY_DIMENSIONS:
+            row = mastery[name]
+            if row.get("observed") is not True:
+                reasons.append("core_dimension_unobserved")
+            elif row.get("evidence_source") not in CREDIT_ELIGIBLE_ATTESTATION_SOURCES:
+                reasons.append("source_not_verifiable")
+            elif float(row.get("evidence_strength", 0)) <= 0:
+                reasons.append("evidence_strength_zero")
+        delta = 0.0
+        if not reasons:
+            dimensions = ("recognition", "production", "conceptual_interpretation")
+            evidence_value = sum(
+                float(mastery[name]["value"]) * float(mastery[name]["evidence_strength"])
+                for name in dimensions
+            ) / len(dimensions)
+            outcome_factor = 1.0 if attempt["outcome"] == "successful" else 0.5
+            delta = round(evidence_value * 10.0 * outcome_factor, 4)
+            if delta <= 0:
+                reasons.append("evidence_value_zero")
+                delta = 0.0
+        credit_event_id = "credit:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "practice-credit:" + idempotency_key))
+        credit_event = {
+            "event_id": credit_event_id,
+            "idempotency_key": "practice-credit:" + idempotency_key,
+            "kind": "learning",
+            "delta": delta,
+            "evidence_ids": [practice_id],
+            "reversal_of": None,
+            "verified": delta > 0,
+            "in_scope": True,
+        }
+        receipt = {
+            "schema_version": "hapa.language.learning-credit-receipt.v1",
+            "credit_event_id": credit_event_id,
+            "status": "accepted" if delta > 0 else "zero_credit",
+            "delta": delta,
+            "reason_codes": sorted(set(reasons)) if reasons else ["schema_validated_creditable_attestation"],
+            "policy": "evidence_derived_reversible_no_vanity_rewards",
+            "reversible": delta > 0,
+            "basis": "schema_validated_local_attestation",
+            "independent_verification": False,
+            "pedagogical_proof": False,
+        }
+        return credit_event, receipt
+
+    def _record_practice(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        allowed = {
+            "action", "card_id", "learner_id", "lesson_id", "expected_lesson_version",
+            "stage", "attempt", "mastery", "feedback", "form_errors", "concept_errors",
+            "private_evidence", "consent", "retention",
+        }
+        if set(command) - allowed:
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        replay = self._replay("practice.recorded", idempotency_key, command)
+        if replay is not None:
+            replay["practice"] = self._safe_practice_state(replay.pop("state"))
+            return replay
+
+        lesson_id = command.get("lesson_id")
+        lesson_state: Optional[Dict[str, Any]] = None
+        lesson_row: Optional[Dict[str, Any]] = None
+        if lesson_id is not None:
+            lesson_id, lesson_state, lesson_row = self._lesson(lesson_id)
+            expected = command.get("expected_lesson_version")
+            if expected is not None and (
+                isinstance(expected, bool) or not isinstance(expected, int) or expected < 1
+            ):
+                raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+            if expected is not None and expected != lesson_row.get("object_version"):
+                raise ServiceError("stale_version", "stored version has changed", 409)
+
+        supplied_card = command.get("card_id")
+        if lesson_state is not None:
+            code = str(lesson_state["candidate_code"])
+            if supplied_card is not None and self._code(supplied_card) != code:
+                raise ServiceError("practice_reference_mismatch", "practice references do not match", 409)
+        else:
+            code = self._code(supplied_card)
+        supplied_learner = command.get("learner_id")
+        if lesson_state is not None:
+            learner = self._text(lesson_state["learner_id"], "learner_id")
+            if supplied_learner is not None and self._text(supplied_learner, "learner_id") != learner:
+                raise ServiceError("practice_reference_mismatch", "practice references do not match", 409)
+        else:
+            learner = self._text(supplied_learner or "learner:local", "learner_id")
+
+        stage = self._canonical_practice_stage(command.get("stage"))
+        mastery = self._normalize_practice_mastery(command.get("mastery"), event_stage=stage)
+        observed_count = sum(mastery[name].get("observed") is True for name in CORE_MASTERY_DIMENSIONS)
+        raw_attempt = command.get("attempt")
+        if raw_attempt is None:
+            attempt = {
+                "cue_id": stage,
+                "response_mode": "mixed" if observed_count else "none",
+                "response_present": observed_count > 0,
+                "intervention": {"kind": "none", "applied": False},
+                "outcome": "successful" if observed_count == len(CORE_MASTERY_DIMENSIONS) else ("partial" if observed_count else "not_observed"),
+            }
+        elif isinstance(raw_attempt, Mapping):
+            attempt = copy.deepcopy(dict(raw_attempt))
+        else:
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        if command.get("feedback") is not None and (
+            "form_errors" in command or "concept_errors" in command
+        ):
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        if command.get("feedback") is None:
+            feedback = {
+                "codes": [],
+                "form_errors": copy.deepcopy(command.get("form_errors", [])),
+                "concept_errors": copy.deepcopy(command.get("concept_errors", [])),
+            }
+        elif isinstance(command.get("feedback"), Mapping):
+            feedback = copy.deepcopy(dict(command["feedback"]))
+        else:
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        private_evidence = command.get("private_evidence", {})
+        if not isinstance(private_evidence, Mapping):
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        consent = command.get(
+            "consent",
+            {
+                "contribution": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
+                "aggregate_research": {"allowed": False, "scope": [], "recorded_at": None, "revoked_at": None},
+            },
         )
-        state = {
-            "practice_id": practice_id,
+        retention = command.get(
+            "retention",
+            {"policy": "local_until_deleted", "delete_after": None, "withdrawal_state": "active"},
+        )
+        practice_id = "practice:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "practice:" + idempotency_key))
+        card = self._cards[code]
+        canonical_event = {
+            "schema_version": LEARNER_EVENT_SCHEMA,
+            "event_id": practice_id,
             "learner_id": learner,
+            "card_id": card["identity"]["global_id"],
+            "lesson_id": lesson_id,
+            "lesson_version": lesson_state["lesson_version"] if lesson_state is not None else card["identity"]["version"],
+            "stage": stage,
+            "observed_at": utc_now(),
+            "attempt": attempt,
+            "feedback": feedback,
+            "mastery": mastery,
+            "private_evidence": copy.deepcopy(dict(private_evidence)),
+            "consent": copy.deepcopy(consent),
+            "retention": copy.deepcopy(retention),
+            "privacy_class": "private_learner",
+            "export_class": "never",
+            "extensions": {},
+        }
+        try:
+            evidence = validate_learner_event(canonical_event)
+        except ContractError as exc:
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400) from exc
+        credit_event, credit_receipt = self._practice_credit(
+            practice_id, idempotency_key, evidence["mastery"], evidence["attempt"]
+        )
+        profile = self.storage.projection("private", self._profile_id(learner))
+        state = {
+            "schema_version": evidence["schema_version"],
+            "record_type": "practice_evidence",
+            "practice_id": practice_id,
+            "event_id": evidence["event_id"],
+            "learner_id": evidence["learner_id"],
+            "learner_ref_status": "local_profile" if profile is not None else "local_unprofiled",
             "candidate_code": code,
-            "card_id": self._cards[code]["identity"]["global_id"],
-            "lesson_id": command.get("lesson_id"),
-            "stage": command.get("stage", "attempt"),
-            "mastery": copy.deepcopy(dict(mastery)),
-            "form_errors": copy.deepcopy(command.get("form_errors", [])),
-            "concept_errors": copy.deepcopy(command.get("concept_errors", [])),
-            "private_evidence": copy.deepcopy(command.get("private_evidence", {})),
+            "card_id": evidence["card_id"],
+            "lesson_id": evidence["lesson_id"],
+            "lesson_version": evidence["lesson_version"],
+            "stage": evidence["stage"],
+            "attempt": evidence["attempt"],
+            "feedback": evidence["feedback"],
+            "mastery": evidence["mastery"],
+            "private_evidence": evidence["private_evidence"],
+            "consent": evidence["consent"],
+            "retention": evidence["retention"],
+            "credit_event": credit_event,
+            "credit_receipt": credit_receipt,
+            "credit_status": credit_receipt["status"],
+            "credit_delta": credit_receipt["delta"],
+            "observed_at": evidence["observed_at"],
+            "recorded_at": evidence["observed_at"],
+            "privacy_class": evidence["privacy_class"],
+            "export_class": evidence["export_class"],
+            "truth_state": "private_observation_not_pedagogical_proof",
+            "extensions": evidence["extensions"],
+        }
+        result = self._mutate(
+            "practice.recorded", idempotency_key, practice_id, "practice", state,
+            actor_id=learner, idempotency_payload=command, expected_object_version=0,
+        )
+        result["practice"] = self._safe_practice_state(result.pop("state"))
+        return result
+
+    def _reverse_practice_credit(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        allowed = {"action", "reversal_of", "learner_id", "reason_code", "expected_credit_version"}
+        if set(command) - allowed:
+            raise ServiceError("invalid_practice_reversal", "practice credit reversal is invalid", 400)
+        replay = self._replay("practice.credit_reversed", idempotency_key, command)
+        if replay is not None:
+            replay["practice"] = self._safe_practice_state(replay.pop("state"))
+            return replay
+        reversal_of = command.get("reversal_of")
+        reason_code = command.get("reason_code")
+        if not isinstance(reversal_of, str) or not reversal_of or not isinstance(reason_code, str) or not re.fullmatch(r"[a-z][a-z0-9_.:-]{0,63}", reason_code):
+            raise ServiceError("invalid_practice_reversal", "practice credit reversal is invalid", 400)
+        original = next(
+            (
+                item for item in self._latest_states("practice")
+                if item.get("practice_id") == reversal_of
+                or item.get("credit_event", {}).get("event_id") == reversal_of
+            ),
+            None,
+        )
+        if original is None:
+            raise ServiceError("practice_credit_not_found", "practice credit was not found", 404)
+        original_credit = original.get("credit_event", {})
+        if original_credit.get("delta", 0) <= 0 or original.get("credit_status") != "accepted":
+            raise ServiceError("practice_credit_not_reversible", "practice credit is not reversible", 409)
+        learner = self._text(command.get("learner_id", original.get("learner_id")), "learner_id")
+        if learner != original.get("learner_id"):
+            raise ServiceError("practice_reference_mismatch", "practice references do not match", 409)
+        original_row = self.storage.projection("private", str(original["practice_id"]))
+        expected = command.get("expected_credit_version")
+        if expected is not None and (
+            isinstance(expected, bool) or not isinstance(expected, int) or expected < 1
+        ):
+            raise ServiceError("invalid_practice_reversal", "practice credit reversal is invalid", 400)
+        if expected is not None and (original_row is None or expected != original_row.get("object_version")):
+            raise ServiceError("stale_version", "stored version has changed", 409)
+        reversal_id = "practice-credit-reversal:" + str(original_credit["event_id"])
+        if self.storage.projection("private", reversal_id) is not None:
+            raise ServiceError("practice_credit_already_reversed", "practice credit was already reversed", 409)
+        credit_event = {
+            "event_id": "credit-reversal:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "practice-credit-reversal:" + idempotency_key)),
+            "idempotency_key": "practice-credit-reversal:" + idempotency_key,
+            "kind": "learning",
+            "delta": -float(original_credit["delta"]),
+            "evidence_ids": ["reversal:" + str(original["practice_id"])],
+            "reversal_of": original_credit["event_id"],
+            "verified": True,
+            "in_scope": True,
+        }
+        state = {
+            "schema_version": "hapa.language.learning-credit-reversal.v1",
+            "record_type": "credit_reversal",
+            "reversal_id": reversal_id,
+            "reversal_of": original_credit["event_id"],
+            "practice_id": original["practice_id"],
+            "learner_id": learner,
+            "candidate_code": original["candidate_code"],
+            "card_id": original["card_id"],
+            "lesson_id": original.get("lesson_id"),
+            "reason_code": reason_code,
+            "credit_event": credit_event,
+            "credit_receipt": {
+                "schema_version": "hapa.language.learning-credit-receipt.v1",
+                "credit_event_id": credit_event["event_id"],
+                "status": "reversed",
+                "delta": credit_event["delta"],
+                "reason_codes": [reason_code],
+                "policy": "exact_one_time_inverse",
+                "reversible": False,
+                "basis": "reversal_of_schema_validated_local_attestation",
+                "independent_verification": False,
+                "pedagogical_proof": False,
+            },
+            "credit_status": "reversed",
+            "credit_delta": credit_event["delta"],
             "recorded_at": utc_now(),
             "privacy_class": "private_learner",
             "export_class": "never",
         }
-        result = self._mutate("practice.recorded", idempotency_key, practice_id, "practice", state, actor_id=learner, idempotency_payload=command)
-        result["practice"] = result.pop("state")
+        result = self._mutate(
+            "practice.credit_reversed", idempotency_key, reversal_id, "practice_credit", state,
+            actor_id=learner, idempotency_payload=command, expected_object_version=0,
+        )
+        result["practice"] = self._safe_practice_state(result.pop("state"))
         return result
+
+    def practice(self, command: Mapping[str, Any], idempotency_key: str) -> Dict[str, Any]:
+        if not isinstance(command, Mapping):
+            raise ServiceError("invalid_practice_evidence", "practice evidence is invalid", 400)
+        action = command.get("action", "record")
+        if action == "record":
+            return self._record_practice(command, idempotency_key)
+        if action == "reverse_credit":
+            return self._reverse_practice_credit(command, idempotency_key)
+        raise ServiceError("invalid_practice_action", "practice action is unsupported", 400)
 
     def reviews(self, learner_id: str = "learner:local") -> Dict[str, Any]:
         learner = self._text(learner_id, "learner_id")
