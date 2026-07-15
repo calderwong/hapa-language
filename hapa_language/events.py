@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .constants import SCHEMA_VERSION, project_root
+from .constants import SCHEMA_VERSION, asset_root
 
 
 GENESIS_DIGEST = "0" * 64
@@ -370,7 +370,7 @@ class IdentitySidecar:
     ) -> None:
         self.state_root = Path(state_root).expanduser().resolve()
         self.script_path = Path(
-            script_path or (project_root() / "sidecar" / "identity.mjs")
+            script_path or (asset_root("sidecar") / "identity.mjs")
         ).resolve()
         self.node_binary = node_binary or shutil.which("node") or "node"
         self.timeout_seconds = timeout_seconds
@@ -468,4 +468,3 @@ def ordered_chain(events: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]
         if event.get("feed_sequence") != expected:
             raise EventError("feed sequence is not contiguous")
     return result
-

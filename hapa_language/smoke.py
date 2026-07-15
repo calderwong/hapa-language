@@ -18,7 +18,7 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
     while receipts remain fresh implementation evidence.
     """
 
-    from .constants import project_root
+    from .constants import asset_root
     from .events import canonical_json
     from .service import HapaLanguageService
     from .storage import scan_public_payload
@@ -66,7 +66,7 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
             )
             return {"ok": False}
 
-    committed_data_root = (project_root() / "data").resolve()
+    committed_data_root = asset_root("data").resolve()
     selected_data_root = (data_root or committed_data_root).resolve()
     data_custody = (
         "committed_repository_data"

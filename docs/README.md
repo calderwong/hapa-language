@@ -30,6 +30,7 @@
 - [Artifact conflicts, lineage, and resident workbench](CONFLICTS_AND_LINEAGE.md)
 - [Golden cross-surface fixtures](GOLDEN_FIXTURES.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
+- [Packaging, launcher, lifecycle, and rollback](PACKAGING_AND_LIFECYCLE.md)
 - [Prototype 0.1 performance contract](PERFORMANCE.md)
 - [Neoblade design audit](DESIGN_AUDIT.md)
 

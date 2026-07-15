@@ -618,3 +618,22 @@ URL. Do not log, commit, or send it to another host.
 
 Stop the foreground server with Ctrl-C. It binds only to a literal loopback
 address and shares the API's session, CSRF, origin, and request-hardening rules.
+
+For the macOS/local background lifecycle, use:
+
+```sh
+hapa-language launch --open
+hapa-language server status
+hapa-language server bootstrap
+hapa-language server stop
+hapa-language server repair
+```
+
+`launch` starts only after readiness passes, or reuses the exact managed loopback process. It prints a
+one-time browser bootstrap but stores only an authority-free owner-readable
+runtime receipt. `server status`, bootstrap renewal, and stop prove the opaque
+instance before sending bearer authority, then compare protected status instead
+of trusting a PID file alone. `server repair` removes only a locked,
+still-matching dead receipt.
+See [PACKAGING_AND_LIFECYCLE.md](PACKAGING_AND_LIFECYCLE.md) for clean-wheel,
+code-slot rollback, and macOS launcher evidence.

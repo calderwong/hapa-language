@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, TextIO, Tuple
 
 from . import NODE_ID, ORIGIN_NAMESPACE, __version__
-from .constants import CONTRACT_VERSION, DEFAULT_HOST, DEFAULT_PORT, project_root
+from .constants import CONTRACT_VERSION, DEFAULT_HOST, DEFAULT_PORT, asset_root
 
 
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
@@ -409,6 +409,22 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("doctor", help="run local dependency and custody diagnostics")
     commands.add_parser("smoke", help="run the canonical isolated smoke flow")
     commands.add_parser("init", help="initialize and verify local state")
+
+    launch = commands.add_parser(
+        "launch", help="start or reuse the managed local UI/API in the background"
+    )
+    launch.add_argument("--host", default=DEFAULT_HOST)
+    launch.add_argument("--port", type=int, default=DEFAULT_PORT)
+    launch.add_argument(
+        "--open", action="store_true", dest="open_browser", help="open the clean local URL"
+    )
+
+    server = commands.add_parser("server", help="inspect or stop the managed local server")
+    server_actions = server.add_subparsers(dest="server_action", required=True)
+    server_actions.add_parser("status", help="authenticate and inspect the managed process")
+    server_actions.add_parser("bootstrap", help="issue fresh one-time browser authority")
+    server_actions.add_parser("stop", help="authenticate and gracefully stop the managed process")
+    server_actions.add_parser("repair", help="remove only a locked, proven-stale runtime receipt")
 
     for name in ("serve", "bootstrap"):
         serve = commands.add_parser(
@@ -825,6 +841,21 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
         return HapaLanguageService.health()
     if command in {"serve", "bootstrap"}:
         return _serve(args, stdout)
+    if command == "launch":
+        from .lifecycle import launch
+
+        return launch(
+            state_root=args.state_root,
+            data_root=args.data_root,
+            host=args.host,
+            port=args.port,
+            open_browser=args.open_browser,
+        )
+    if command == "server":
+        from . import lifecycle
+
+        action = getattr(lifecycle, args.server_action)
+        return action(args.state_root)
 
     service = _service(args)
     if command == "status":
@@ -1201,7 +1232,7 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "smoke":
         from .smoke import run_smoke
 
-        return run_smoke(data_root=Path(args.data_root).expanduser() if args.data_root else project_root() / "data")
+        return run_smoke(data_root=Path(args.data_root).expanduser() if args.data_root else asset_root("data"))
     if command == "init":
         readiness = service.readiness()
         return {

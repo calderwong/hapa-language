@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
 from . import __version__
 from .backup import BackupError, BackupManager
-from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, project_root
+from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, asset_root
 from .contracts import ContractError
 from .domain import (
     MASTERY_DIMENSIONS,
@@ -273,6 +273,9 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/create", "protected", True, "available"),
     ("POST", "/v1/backup/verify", "protected", False, "available"),
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
+    ("GET", "/v1/server/status", "protected", False, "available"),
+    ("POST", "/v1/server/bootstrap", "protected", False, "available"),
+    ("POST", "/v1/server/stop", "protected", False, "available"),
 )
 
 RECOVERY_ROUTE_PATHS = frozenset(
@@ -375,7 +378,7 @@ class HapaLanguageService:
         sync_runtime: Any = AUTO_ADAPTER,
         identity_signer: Optional[Any] = None,
     ) -> None:
-        self.data_root = Path(data_root or (project_root() / "data")).expanduser().resolve()
+        self.data_root = Path(data_root or asset_root("data")).expanduser().resolve()
         if not self.data_root.is_dir() or self.data_root.is_symlink():
             raise ServiceError("content_unavailable", "content directory is unavailable", 503)
 

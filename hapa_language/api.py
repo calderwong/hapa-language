@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import hmac
+import hashlib
 import os
 import re
 import socket
 import stat
+import threading
+import time
+import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +26,7 @@ from .auth import (
     validate_request_origin,
 )
 from .constants import DEFAULT_HOST, DEFAULT_PORT
-from .constants import project_root
+from .constants import asset_root
 from .service import HapaLanguageService, RecoveryServiceError, ServiceError
 from .storage import StorageError
 
@@ -92,6 +97,7 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
         auth_manager: Optional[AuthManager] = None,
         state_root: Optional[Union[str, Path]] = None,
         data_root: Optional[Union[str, Path]] = None,
+        lifecycle_info: Optional[Mapping[str, Any]] = None,
     ) -> None:
         host, port = server_address
         normalized = require_literal_loopback(host)
@@ -108,6 +114,15 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
         super().__init__((normalized, port), HapaLanguageRequestHandler)
         self.bind_host = normalized
         self.bind_port = int(self.server_address[1])
+        supplied_lifecycle = dict(lifecycle_info or {})
+        self._lifecycle_instance_id = str(
+            supplied_lifecycle.get("instance_id")
+            or ("urn:hapa:language:server:" + str(uuid.uuid4()))
+        )
+        self._lifecycle_managed = supplied_lifecycle.get("managed") is True
+        self._lifecycle_started_at = time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
+        )
         try:
             self.auth_manager = auth_manager or AuthManager(
                 root, host=self.bind_host, port=self.bind_port
@@ -129,6 +144,33 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
 
     def create_bootstrap(self) -> str:
         return self.auth_manager.create_bootstrap()
+
+    def lifecycle_status(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "schema_version": "hapa.language.server-lifecycle.v1",
+            "status": "running",
+            "managed": self._lifecycle_managed,
+            "instance_id": self._lifecycle_instance_id,
+            "pid": os.getpid(),
+            "host": self.bind_host,
+            "port": self.bind_port,
+            "started_at": self._lifecycle_started_at,
+        }
+
+    def request_shutdown(self, instance_id: Any) -> Dict[str, Any]:
+        if instance_id != self._lifecycle_instance_id:
+            raise RequestError(
+                "server_instance_mismatch",
+                "server instance does not match the live process",
+                409,
+            )
+        threading.Timer(0.05, self.shutdown).start()
+        return {
+            "ok": True,
+            "status": "stopping",
+            "instance_id": self._lifecycle_instance_id,
+        }
 
 
 class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
@@ -199,7 +241,7 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         selected = files.get(path)
         if selected is None:
             return False
-        file_path = project_root() / "web" / selected[0]
+        file_path = asset_root("web") / selected[0]
         try:
             if file_path.is_symlink() or not file_path.is_file():
                 raise OSError("static asset unavailable")
@@ -212,6 +254,37 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(encoded) if self.command != "HEAD" else 0))
         for name, item in SECURITY_HEADERS.items():
             self.send_header(name, STATIC_CSP if name == "Content-Security-Policy" else item)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(encoded)
+        return True
+
+    def _write_doc(self, path: str) -> bool:
+        if path == "/docs":
+            selected = "README.md"
+        elif path.startswith("/docs/"):
+            selected = path[len("/docs/") :]
+        else:
+            return False
+        if (
+            not selected
+            or selected != Path(selected).name
+            or not selected.endswith(".md")
+        ):
+            return False
+        file_path = asset_root("docs") / selected
+        try:
+            if file_path.is_symlink() or not file_path.is_file():
+                return False
+            encoded = file_path.read_bytes()
+        except OSError:
+            self._write_error("documentation_unavailable", "documentation is unavailable", 503)
+            return True
+        self.send_response_only(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded) if self.command != "HEAD" else 0))
+        for name, item in SECURITY_HEADERS.items():
+            self.send_header(name, item)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(encoded)
@@ -357,7 +430,7 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         try:
             path, host, origin, length = self._metadata()
-            if method == "GET":
+            if method in {"GET", "HEAD"}:
                 self._get(path, host, origin)
             elif method == "POST":
                 self._post(path, host, origin, length)
@@ -380,7 +453,30 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_error("internal_error", "request could not be completed", 500, close=True)
 
     def _get(self, path: str, host: Optional[str], origin: Optional[str]) -> None:
+        if path == "/runtime/instance":
+            challenge = self._single_header("X-Hapa-Challenge")
+            if not isinstance(challenge, str) or not re.fullmatch(
+                r"[0-9a-f]{64}", challenge
+            ):
+                self._write_error("not_found", "resource was not found", 404)
+                return
+            self._write_json(
+                200,
+                {
+                    "ok": True,
+                    "schema_version": "hapa.language.server-instance-probe.v1",
+                    "proof": hmac.new(
+                        self.app_server._lifecycle_instance_id.encode("utf-8"),
+                        challenge.encode("ascii"),
+                        hashlib.sha256,
+                    ).hexdigest(),
+                },
+                body=self.command != "HEAD",
+            )
+            return
         if self._write_static(path):
+            return
+        if self._write_doc(path):
             return
         if path == "/health":
             self._write_json(200, self.app_server.service.health())
@@ -394,6 +490,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.health())
         elif path == "/v1/status":
             self._write_json(200, self.app_server.service.status())
+        elif path == "/v1/server/status":
+            self._write_json(200, self.app_server.lifecycle_status())
         elif path == "/v1/readiness":
             result = self.app_server.service.readiness()
             self._write_json(200 if result["ok"] else 503, result)
@@ -494,6 +592,30 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._authorize(method="POST", host=host, origin=origin)
             command = self._read_json(length)
             service = self.app_server.service
+            if path == "/v1/server/bootstrap":
+                if command:
+                    raise RequestError("invalid_request", "server bootstrap command must be empty", 400)
+                value = self.app_server.lifecycle_status()
+                value.update(
+                    {
+                        "bootstrap": self.app_server.create_bootstrap(),
+                        "bootstrap_scope": "one_time_in_memory_browser_exchange",
+                        "url": "http://%s:%d/"
+                        % (self.app_server.bind_host, self.app_server.bind_port),
+                    }
+                )
+                self._write_json(200, value)
+                return
+            if path == "/v1/server/stop":
+                if set(command) != {"instance_id"}:
+                    raise RequestError(
+                        "invalid_request",
+                        "server stop command requires only instance_id",
+                        400,
+                    )
+                result = self.app_server.request_shutdown(command.get("instance_id"))
+                self._write_json(202, result)
+                return
             if path == "/v1/recommendations/preview":
                 self._write_json(200, service.recommendation_preview(command))
                 return
@@ -760,6 +882,7 @@ def create_server(
     auth_manager: Optional[AuthManager] = None,
     state_root: Optional[Union[str, Path]] = None,
     data_root: Optional[Union[str, Path]] = None,
+    lifecycle_info: Optional[Mapping[str, Any]] = None,
 ) -> HapaLanguageHTTPServer:
     return HapaLanguageHTTPServer(
         (host, port),
@@ -767,6 +890,7 @@ def create_server(
         auth_manager=auth_manager,
         state_root=state_root,
         data_root=data_root,
+        lifecycle_info=lifecycle_info,
     )
 
 

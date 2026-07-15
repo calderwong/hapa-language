@@ -116,6 +116,9 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/create` | bearer or session + CSRF | yes | available; explicit plaintext/private-data acknowledgement |
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
+| GET | `/v1/server/status` | bearer or session | no | exact live process instance |
+| POST | `/v1/server/bootstrap` | bearer or session + CSRF | no | fresh one-time browser bootstrap |
+| POST | `/v1/server/stop` | bearer or session + CSRF | no (runtime lifecycle effect) | graceful stop for exact instance ID |
 
 `{card}` accepts a candidate code (`C01`), native UUID, or encoded global Card
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,

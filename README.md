@@ -29,8 +29,15 @@ only then to acknowledged by a verified Hypercore receipt. See
 ```sh
 python3 -m hapa_language doctor
 python3 -m hapa_language init
-python3 -m hapa_language serve
+python3 -m hapa_language launch --open
 ```
+
+On macOS, `bin/Hapa Language.command` provides the same managed launch by
+double-click. It opens a clean loopback URL and prints one-time browser
+authority for the UI claim form; it never puts authority in that URL. Inspect
+or stop the exact authenticated process with `hapa-language server status` and
+`hapa-language server stop`. See
+[Packaging and lifecycle](docs/PACKAGING_AND_LIFECYCLE.md).
 
 In a second terminal:
 
@@ -46,6 +53,7 @@ Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANG
 - [Canonical product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Packaging, launcher, lifecycle, and rollback](docs/PACKAGING_AND_LIFECYCLE.md)
 - [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
 - [Private practice evidence and reversible learning credit](docs/PRACTICE_EVIDENCE.md)
 - [Deterministic recommendations](docs/RECOMMENDATIONS.md)

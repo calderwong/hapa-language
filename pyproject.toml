@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools==58.0.4", "wheel==0.37.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -23,6 +23,9 @@ hapa-language = "hapa_language.cli:main"
 
 [tool.setuptools]
 include-package-data = true
+
+[tool.setuptools.package-data]
+hapa_language = ["_assets/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["hapa_language*"]

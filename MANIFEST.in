@@ -1,0 +1,9 @@
+include LICENSE README.md package-assets.txt
+recursive-include data *.json
+recursive-include web *.html *.css *.js
+recursive-include schemas *.json *.jsonld
+recursive-include docs *.md *.json *.png
+recursive-include sidecar *.mjs package.json package-lock.json
+recursive-include bin *.command
+prune sidecar/node_modules
+global-exclude .DS_Store *.py[cod] __pycache__

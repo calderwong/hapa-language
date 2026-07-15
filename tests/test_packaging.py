@@ -1,0 +1,309 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class CleanWheelTests(unittest.TestCase):
+    def test_macos_launcher_is_executable_and_contains_no_authority(self):
+        launcher = ROOT / "bin" / "Hapa Language.command"
+        self.assertTrue(launcher.stat().st_mode & 0o111)
+        source = launcher.read_text(encoding="utf-8")
+        self.assertIn("hapa-language launch --open", source)
+        self.assertIn("python3 -m hapa_language launch --open", source)
+        for prohibited in ("bootstrap=", "Bearer ", "access_token", "api-token"):
+            self.assertNotIn(prohibited, source)
+
+    def test_wheel_metadata_entrypoint_assets_and_isolated_runtime(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            wheelhouse = work / "wheelhouse"
+            wheelhouse.mkdir()
+            frontend = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import json,setuptools,wheel; print(json.dumps([setuptools.__version__,wheel.__version__]))",
+                ],
+                cwd=str(ROOT),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(frontend.returncode, 0, frontend.stdout + frontend.stderr)
+            self.assertEqual(json.loads(frontend.stdout), ["58.0.4", "0.37.0"])
+            build = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "wheel",
+                    ".",
+                    "--no-build-isolation",
+                    "--no-deps",
+                    "--wheel-dir",
+                    str(wheelhouse),
+                ],
+                cwd=str(ROOT),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            wheels = list(wheelhouse.glob("hapa_language-0.1.0-*.whl"))
+            self.assertEqual(len(wheels), 1)
+            wheel = wheels[0]
+            with zipfile.ZipFile(str(wheel)) as archive:
+                names = set(archive.namelist())
+                metadata_name = next(
+                    name for name in names if name.endswith(".dist-info/METADATA")
+                )
+                metadata = archive.read(metadata_name).decode("utf-8")
+                entry_points = archive.read(
+                    next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
+                ).decode("utf-8")
+            self.assertIn("Name: hapa-language", metadata)
+            self.assertIn("Version: 0.1.0", metadata)
+            self.assertIn("hapa-language = hapa_language.cli:main", entry_points)
+            manifest_rows = (ROOT / "package-assets.txt").read_text(
+                encoding="utf-8"
+            ).splitlines()
+            expected_assets = {
+                "hapa_language/_assets/" + row for row in manifest_rows
+            }
+            actual_assets = {
+                name
+                for name in names
+                if name.startswith("hapa_language/_assets/")
+                and not name.endswith("/")
+            }
+            self.assertEqual(actual_assets, expected_assets)
+            required = {
+                "hapa_language/_assets/data/index.json",
+                "hapa_language/_assets/web/index.html",
+                "hapa_language/_assets/schemas/card-manifest.schema.json",
+                "hapa_language/_assets/docs/PRODUCT_REQUIREMENTS.md",
+                "hapa_language/_assets/sidecar/package-lock.json",
+                "hapa_language/_assets/sidecar/identity.mjs",
+                "hapa_language/_assets/bin/Hapa Language.command",
+            }
+            self.assertTrue(required.issubset(names), sorted(required - names))
+            self.assertFalse(any("node_modules" in name for name in names))
+            self.assertFalse(
+                any(
+                    marker in name
+                    for name in names
+                    for marker in (".env", ".DS_Store", "__pycache__")
+                )
+            )
+
+            target = work / "installed"
+            install = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-deps",
+                    "--target",
+                    str(target),
+                    str(wheel),
+                ],
+                cwd=str(work),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(install.returncode, 0, install.stdout + install.stderr)
+            entrypoint = target / "bin" / "hapa-language"
+            self.assertTrue(entrypoint.is_file())
+            packaged_launcher = (
+                target
+                / "hapa_language"
+                / "_assets"
+                / "bin"
+                / "Hapa Language.command"
+            )
+            self.assertTrue(packaged_launcher.stat().st_mode & 0o111)
+            packaged_launcher_source = packaged_launcher.read_text(encoding="utf-8")
+            self.assertIn("hapa-language launch --open", packaged_launcher_source)
+            for prohibited in ("bootstrap=", "Bearer ", "access_token", "api-token"):
+                self.assertNotIn(prohibited, packaged_launcher_source)
+
+            environment = dict(os.environ)
+            environment["PYTHONPATH"] = str(target)
+            state_root = work / "state"
+            about = subprocess.run(
+                [str(entrypoint), "--state-root", str(state_root), "about"],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(about.returncode, 0, about.stdout + about.stderr)
+            result = json.loads(about.stdout)
+            self.assertEqual(result["version"], "0.1.0")
+
+            smoke = subprocess.run(
+                [str(entrypoint), "--state-root", str(work / "smoke-state"), "smoke"],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(smoke.returncode, 0, smoke.stdout + smoke.stderr)
+            smoke_result = json.loads(smoke.stdout)
+            self.assertTrue(smoke_result["ok"])
+            self.assertTrue(smoke_result["isolated_state"])
+
+            probe = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import http.client,threading; "
+                        "from hapa_language.api import create_server; "
+                        "from hapa_language.constants import asset_root; "
+                        "assert asset_root('data').name == 'data'; "
+                        "s=create_server(port=0,state_root=r'%s'); "
+                        "t=threading.Thread(target=s.serve_forever,daemon=True);t.start(); "
+                        "c=http.client.HTTPConnection('127.0.0.1',s.bind_port,timeout=3); "
+                        "c.request('GET','/docs/PRODUCT_REQUIREMENTS.md',headers={'Host':'127.0.0.1:%%d'%%s.bind_port}); "
+                        "r=c.getresponse(); body=r.read(); assert r.status==200 and b'canonical product requirements' in body; "
+                        "c.close(); c=http.client.HTTPConnection('127.0.0.1',s.bind_port,timeout=3); "
+                        "c.request('HEAD','/docs/PRODUCT_REQUIREMENTS.md',headers={'Host':'127.0.0.1:%%d'%%s.bind_port}); "
+                        "r=c.getresponse(); assert r.status==200 and r.read()==b''; "
+                        "c.close(); s.shutdown(); s.server_close()"
+                    )
+                    % state_root,
+                ],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+
+            durable_state = work / "durable-state"
+            seed = subprocess.run(
+                [
+                    str(entrypoint),
+                    "--state-root",
+                    str(durable_state),
+                    "profile",
+                    "onboard",
+                    "--learner-id",
+                    "learner:package",
+                    "--known-language",
+                    "ja",
+                    "--goal",
+                    "notice_meaning_differences",
+                    "--privacy-acknowledged",
+                    "--idempotency-key",
+                    "package.slot.seed",
+                ],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(seed.returncode, 0, seed.stdout + seed.stderr)
+            seeded_result = json.loads(seed.stdout)
+            seeded = {
+                "digest": seeded_result["receipt"]["digest"],
+                "profile": seeded_result["profile"],
+            }
+
+            launched = subprocess.run(
+                [
+                    str(entrypoint),
+                    "--state-root",
+                    str(durable_state),
+                    "launch",
+                    "--port",
+                    "0",
+                ],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
+            self.assertEqual(json.loads(launched.stdout)["status"], "running")
+            stopped = subprocess.run(
+                [str(entrypoint), "--state-root", str(durable_state), "server", "stop"],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+
+            second_target = work / "installed-next"
+            second_install = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-deps",
+                    "--target",
+                    str(second_target),
+                    str(wheel),
+                ],
+                cwd=str(work),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(
+                second_install.returncode,
+                0,
+                second_install.stdout + second_install.stderr,
+            )
+
+            def read_slot(selected_target):
+                selected_environment = dict(os.environ)
+                selected_environment["PYTHONPATH"] = str(selected_target)
+                read = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        (
+                            "import json; from hapa_language.service import HapaLanguageService; "
+                            "s=HapaLanguageService(state_root=r'%s',sync_runtime=None); "
+                            "e=s.storage.events('private'); "
+                            "print(json.dumps({'digest':e[0]['digest'],'profile':s.profile('learner:package')['profile']},sort_keys=True))"
+                        )
+                        % durable_state,
+                    ],
+                    cwd=str(work),
+                    env=selected_environment,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(read.returncode, 0, read.stdout + read.stderr)
+                return json.loads(read.stdout)
+
+            upgraded = read_slot(second_target)
+            rolled_back = read_slot(target)
+            self.assertEqual(upgraded, seeded)
+            self.assertEqual(rolled_back, seeded)
+
+
+if __name__ == "__main__":
+    unittest.main()

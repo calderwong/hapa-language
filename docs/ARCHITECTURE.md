@@ -39,7 +39,15 @@ The app remains useful when Node or Hypercore is unavailable. Local Cards, lesso
 | `data/` | Redistributable candidate Cards and source registry |
 | `tests/` | Unit, schema, API, CLI, replay, privacy, and parity proof |
 | `docs/` | Product, architecture, operations, content, governance, and audit records |
-| `bin/` | Launcher and deterministic smoke entry points |
+| `bin/` | macOS managed launcher entry point |
+
+An installed wheel resolves immutable application resources from
+`hapa_language/_assets`; a source checkout resolves the same canonical root
+directories above. The build includes data, web, schemas, docs, and pinned
+sidecar sources/lock, but excludes platform-specific `node_modules`. Managed
+launchers keep an authority-free, owner-only runtime receipt outside the code
+install and authenticate lifecycle actions against an exact live instance. See
+[Packaging and lifecycle](PACKAGING_AND_LIFECYCLE.md).
 
 ## Storage and event flow
 

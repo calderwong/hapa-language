@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from .constants import SCHEMA_VERSION, project_root
+from .constants import SCHEMA_VERSION, asset_root
 from .domain.conflicts import (
     LINEAGE_AGGREGATE_TYPE,
     LINEAGE_EVENT_TYPE,
@@ -1373,7 +1373,7 @@ class HypercoreSidecar:
         # it to an attacker-chosen location.
         self.state_root = Path(state_root).expanduser().absolute()
         self.script_path = Path(
-            script_path or (project_root() / "sidecar" / "hypercore.mjs")
+            script_path or (asset_root("sidecar") / "hypercore.mjs")
         ).resolve()
         self.node_binary = node_binary or shutil.which("node") or "node"
         self.timeout_seconds = float(timeout_seconds)
