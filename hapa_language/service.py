@@ -77,13 +77,22 @@ from .events import (
     GENESIS_DIGEST,
     IdentitySidecar,
     IdentitySidecarError,
+    canonical_json,
     create_event,
     sha256_hex,
     utc_now,
 )
+from .domain.conflicts import (
+    CONFLICT_PROJECTION_SCHEMA,
+    create_lineage_action,
+    create_lineage_receipt,
+    project_artifact_conflicts,
+    validate_artifact_ref,
+)
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
 from .mutation_lock import CrossProcessMutationLock, MutationLockError
 from .storage import Storage, StorageError, scan_public_payload
+from .sync import PeerSyncError, build_artifact_lineage_event
 from .sync_runtime import AUTO_ADAPTER, PeerSyncRuntime, SyncRuntimeError
 
 
@@ -108,6 +117,25 @@ LEARNING_WITHDRAWAL_OBJECT_TYPE = "aggregate_research_withdrawal"
 LESSON_REVISION_OBJECT_TYPE = "lesson_revision"
 LEARNING_AGGREGATE_FEED = "hapa.language.aggregate-research.local"
 LEARNING_MINIMUM_COHORT = 5
+LINEAGE_ACTION_COMMAND_SCHEMA = "hapa.language.lineage-action-command.v1"
+LINEAGE_WORKBENCH_SCHEMA = "hapa.language.lineage-workbench.v1"
+LINEAGE_ACTION_LIST_SCHEMA = "hapa.language.lineage-action-list.v1"
+LINEAGE_CONFLICT_DETAIL_SCHEMA = "hapa.language.lineage-conflict-detail.v1"
+LINEAGE_TRUST_REGISTRY_SCHEMA = "hapa.language.lineage-trust-registry.v1"
+LINEAGE_ACTION_OBJECT_TYPE = "artifact_lineage_action"
+LINEAGE_TRUST_OBJECT_TYPE = "artifact_lineage_trust"
+LINEAGE_FEED_PREFIX = "hapa.language.artifact-lineage."
+LINEAGE_ACTION_COMMANDS = frozenset(
+    {"fork", "cite", "compatible_merge", "supersede", "retract"}
+)
+LINEAGE_TRUST_STATES = frozenset({"trusted", "blocked"})
+LINEAGE_KEY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$")
+LINEAGE_ARTIFACT_ID_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,1023}$"
+)
+LINEAGE_REASON_PATTERN = re.compile(
+    r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+)
 GOVERNANCE_SCOPE_LIST_FIELDS = (
     "languages",
     "regions",
@@ -213,6 +241,13 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/sync/inspect", "protected", False, "runtime"),
     ("POST", "/v1/sync/push", "protected", True, "runtime"),
     ("POST", "/v1/sync/pull", "protected", True, "runtime"),
+    ("GET", "/v1/lineage/conflicts", "protected", False, "available"),
+    ("GET", "/v1/lineage/conflicts/{artifact_id}", "protected", False, "available"),
+    ("GET", "/v1/lineage/actions", "protected", False, "available"),
+    ("POST", "/v1/lineage/actions", "protected", True, "available"),
+    ("POST", "/v1/lineage/publish", "protected", True, "available"),
+    ("GET", "/v1/lineage/trust", "protected", False, "available"),
+    ("POST", "/v1/lineage/trust", "protected", True, "available"),
     ("GET", "/v1/backup/status", "protected", False, "available"),
     ("POST", "/v1/backup/create", "protected", True, "available"),
     ("POST", "/v1/backup/verify", "protected", False, "available"),
@@ -665,6 +700,34 @@ class HapaLanguageService:
                         "browser_ui": "available",
                     },
                 },
+                "lineage_workbench": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available",
+                    "actions": [
+                        "fork",
+                        "cite",
+                        "compatible_merge",
+                        "supersede",
+                        "retract",
+                    ],
+                    "compatible_merge": "presentation_mvr_only",
+                    "knowledge_merge": "set_union_no_last_write_wins",
+                    "custody_states": [
+                        "local_private",
+                        "local_unacknowledged",
+                        "acknowledged",
+                    ],
+                    "peer_replicas": "observations_not_local_origin_ledger",
+                    "peer_observation_materialization": "phase_a_reconstruction_only",
+                    "trust_basis": "exact_signing_key_only_no_cultural_authority",
+                    "push_available": sync.get("available") is True,
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "available",
+                    },
+                },
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
                 "publication": {
                     "auth": "protected",
@@ -947,14 +1010,998 @@ class HapaLanguageService:
         }
 
     def _latest_states(self, object_type: str) -> List[Dict[str, Any]]:
-        states: Dict[str, Dict[str, Any]] = {}
+        states: Dict[str, Tuple[Tuple[int, str, int, str], Dict[str, Any]]] = {}
         for event in self.storage.events("private"):
             projection = event.get("payload", {}).get("projection", {})
             if projection.get("object_type") == object_type:
-                states[str(projection.get("object_id"))] = copy.deepcopy(
-                    dict(projection.get("state", {}))
+                object_id = str(projection.get("object_id"))
+                version = projection.get("version")
+                if not isinstance(version, int) or isinstance(version, bool):
+                    continue
+                order = (
+                    version,
+                    str(event.get("feed_id", "")),
+                    int(event.get("feed_sequence", -1)),
+                    str(event.get("event_id", "")),
                 )
-        return [states[key] for key in sorted(states)]
+                if object_id not in states or order > states[object_id][0]:
+                    states[object_id] = (
+                        order,
+                        copy.deepcopy(dict(projection.get("state", {}))),
+                    )
+        return [states[key][1] for key in sorted(states)]
+
+    @staticmethod
+    def _lineage_artifact_ref(value: Mapping[str, Any]) -> Dict[str, Any]:
+        identity = value.get("identity")
+        if not isinstance(identity, Mapping):
+            raise ServiceError(
+                "lineage_content_unavailable",
+                "an indexed lineage artifact is unavailable",
+                503,
+            )
+        try:
+            return validate_artifact_ref(
+                {
+                    "artifact_kind": identity.get("entity_kind"),
+                    "artifact_id": identity.get("global_id"),
+                    "version": identity.get("version"),
+                    "digest": sha256_hex(canonical_json(value)),
+                }
+            )
+        except (ContractError, TypeError, ValueError) as exc:
+            raise ServiceError(
+                "lineage_content_unavailable",
+                "an indexed lineage artifact is unavailable",
+                503,
+            ) from exc
+
+    def _lineage_card_closure(
+        self, identifier: Any
+    ) -> Tuple[str, str, str, List[Dict[str, Any]], List[Dict[str, Any]]]:
+        code = self._code(identifier)
+        card = self._cards[code]
+        identity = card["identity"]
+        card_id = str(identity["global_id"])
+        card_version = str(identity["version"])
+        refs = card.get("graph_refs", {})
+        wanted_graph = {
+            str(item)
+            for role in (
+                "focal",
+                "contrast",
+                "frame",
+                "construal",
+                "construction",
+                "form",
+                "residual",
+            )
+            for item in refs.get(role, [])
+        }
+        wanted_claims = {str(item) for item in refs.get("claim", [])}
+        wanted_sources = {
+            str(item)
+            for role in ("source", "evidence")
+            for item in refs.get(role, [])
+        }
+        available: List[Dict[str, Any]] = [self._lineage_artifact_ref(card)]
+        evidence: List[Dict[str, Any]] = []
+        for value in self._graphs[code].get("objects", []):
+            artifact_id = value.get("identity", {}).get("global_id")
+            if artifact_id in wanted_graph:
+                available.append(self._lineage_artifact_ref(value))
+        for value in self._claims[code].get("claims", []):
+            artifact_id = value.get("identity", {}).get("global_id")
+            if artifact_id in wanted_claims:
+                ref = self._lineage_artifact_ref(value)
+                available.append(ref)
+                evidence.append(ref)
+        for artifact_id in sorted(wanted_sources):
+            value = self._sources.get(artifact_id)
+            if value is None:
+                raise ServiceError(
+                    "lineage_content_unavailable",
+                    "an indexed lineage artifact is unavailable",
+                    503,
+                )
+            ref = self._lineage_artifact_ref(value)
+            available.append(ref)
+            evidence.append(ref)
+        unique_available = {
+            canonical_json(item): item for item in available
+        }
+        unique_evidence = {canonical_json(item): item for item in evidence}
+        return (
+            code,
+            card_id,
+            card_version,
+            [unique_available[key] for key in sorted(unique_available)],
+            [unique_evidence[key] for key in sorted(unique_evidence)],
+        )
+
+    def _lineage_available_artifacts(self) -> List[Dict[str, Any]]:
+        available: Dict[str, Dict[str, Any]] = {}
+        for code in sorted(self._cards):
+            for ref in self._lineage_card_closure(code)[3]:
+                available[canonical_json(ref)] = ref
+        return [available[key] for key in sorted(available)]
+
+    def _lineage_action_states(self) -> List[Dict[str, Any]]:
+        return self._latest_states(LINEAGE_ACTION_OBJECT_TYPE)
+
+    def _lineage_projection(self) -> Dict[str, Any]:
+        receipts = [
+            copy.deepcopy(state["receipt"])
+            for state in self._lineage_action_states()
+            if isinstance(state.get("receipt"), Mapping)
+        ]
+        return project_artifact_conflicts(
+            receipts,
+            available_artifacts=self._lineage_available_artifacts(),
+        )
+
+    def _lineage_publication(self, state: Mapping[str, Any]) -> Dict[str, Any]:
+        event_id = state.get("public_event_id")
+        if not isinstance(event_id, str) or not event_id:
+            receipt = state.get("receipt")
+            receipt_digest = (
+                receipt.get("receipt_digest")
+                if isinstance(receipt, Mapping)
+                else None
+            )
+            if (
+                not isinstance(receipt_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", receipt_digest) is None
+            ):
+                return {
+                    "state": "not_queued",
+                    "acknowledged": False,
+                    "event_id": None,
+                    "intent_id": None,
+                    "receipt": None,
+                }
+            candidate = (
+                "urn:hapa:language:event:artifact-lineage:" + receipt_digest
+            )
+            public_event = next(
+                (
+                    event
+                    for event in self.storage.events("public")
+                    if event.get("event_id") == candidate
+                ),
+                None,
+            )
+            if public_event is None:
+                return {
+                    "state": "not_queued",
+                    "acknowledged": False,
+                    "event_id": None,
+                    "intent_id": None,
+                    "receipt": None,
+                }
+            if canonical_json(public_event.get("payload")) != canonical_json(receipt):
+                raise ServiceError(
+                    "lineage_publication_conflict",
+                    "lineage publication conflicts with public history",
+                    409,
+                )
+            event_id = candidate
+        try:
+            stored = self.storage.publication_state(event_id)
+        except StorageError as exc:
+            raise ServiceError(
+                "publication_state_unavailable",
+                "lineage publication state is unavailable",
+                503,
+            ) from exc
+        acknowledged = stored.get("acknowledged") is True
+        receipt = None
+        if acknowledged:
+            receipt = {
+                "feed_key": stored.get("feed_key"),
+                "block_index": stored.get("block_index"),
+                "feed_length": stored.get("feed_length"),
+                "event_id": event_id,
+                "digest": stored.get("event_digest"),
+            }
+        return {
+            "state": "acknowledged" if acknowledged else "local_unacknowledged",
+            "acknowledged": acknowledged,
+            "event_id": event_id,
+            "intent_id": stored.get("intent_id"),
+            "receipt": receipt,
+        }
+
+    def _lineage_record(self, state: Mapping[str, Any]) -> Dict[str, Any]:
+        publication = self._lineage_publication(state)
+        custody = (
+            "local_private"
+            if publication["state"] == "not_queued"
+            else publication["state"]
+        )
+        return {
+            "action_id": state.get("action_id"),
+            "version": state.get("version"),
+            "custody_state": custody,
+            "action": copy.deepcopy(state.get("action")),
+            "receipt": copy.deepcopy(state.get("receipt")),
+            "public_event_id": publication["event_id"],
+            "publication": publication,
+        }
+
+    def _lineage_records(self) -> List[Dict[str, Any]]:
+        records = [self._lineage_record(state) for state in self._lineage_action_states()]
+        records.sort(key=lambda item: str(item.get("action_id")))
+        return records
+
+    @staticmethod
+    def _lineage_custody_summary(
+        records: List[Mapping[str, Any]], *, peer_observed: int = 0
+    ) -> Dict[str, int]:
+        result = {
+            "local_private": 0,
+            "local_unacknowledged": 0,
+            "acknowledged": 0,
+            "peer_observed": peer_observed,
+        }
+        for record in records:
+            custody = record.get("custody_state")
+            if custody in result and custody != "peer_observed":
+                result[str(custody)] += 1
+        return result
+
+    def lineage_actions(self) -> Dict[str, Any]:
+        projection = self._lineage_projection()
+        records = self._lineage_records()
+        return {
+            "ok": True,
+            "schema_version": LINEAGE_ACTION_LIST_SCHEMA,
+            "projection_digest": projection["projection_digest"],
+            "count": len(records),
+            "actions": records,
+            "custody_summary": self._lineage_custody_summary(records),
+            "peer_observation_status": "not_materialized_by_resident_workbench",
+        }
+
+    def lineage_conflicts(self) -> Dict[str, Any]:
+        projection = self._lineage_projection()
+        records = self._lineage_records()
+        if not projection["receipts"]:
+            status = "empty"
+        elif projection["conflicts"]:
+            status = "conflicted"
+        elif projection["pending_refs"] or projection["quarantine"]:
+            status = "partial"
+        else:
+            status = "ready"
+        return {
+            "ok": True,
+            "schema_version": LINEAGE_WORKBENCH_SCHEMA,
+            "status": status,
+            "projection_digest": projection["projection_digest"],
+            "merge_policy": copy.deepcopy(projection["merge_policy"]),
+            "custody_summary": self._lineage_custody_summary(records),
+            "conflict_count": len(projection["conflicts"]),
+            "conflicts": copy.deepcopy(projection["conflicts"]),
+            "pending_ref_count": len(projection["pending_refs"]),
+            "quarantine_count": len(projection["quarantine"]),
+            "available_artifact_refs": self._lineage_available_artifacts(),
+            "peer_observation_status": "not_materialized_by_resident_workbench",
+        }
+
+    def lineage_conflict(self, artifact_id: Any) -> Dict[str, Any]:
+        if (
+            not isinstance(artifact_id, str)
+            or LINEAGE_ARTIFACT_ID_PATTERN.fullmatch(artifact_id) is None
+        ):
+            raise ServiceError(
+                "invalid_artifact_id", "artifact identity is invalid", 400
+            )
+        projection = self._lineage_projection()
+        conflicts = [
+            copy.deepcopy(conflict)
+            for conflict in projection["conflicts"]
+            if any(
+                ref.get("artifact_id") == artifact_id
+                for ref in conflict.get("artifact_refs", [])
+            )
+        ]
+        artifacts = [
+            copy.deepcopy(artifact)
+            for artifact in projection["artifacts"]
+            if artifact.get("ref", {}).get("artifact_id") == artifact_id
+        ]
+        pending = [
+            copy.deepcopy(item)
+            for item in projection["pending_refs"]
+            if item.get("ref", {}).get("artifact_id") == artifact_id
+        ]
+        relation_ids = set()
+        relations = []
+        for relation in projection["relations"]:
+            refs = list(relation.get("inputs", []))
+            if isinstance(relation.get("result"), Mapping):
+                refs.append(relation["result"])
+            if any(ref.get("artifact_id") == artifact_id for ref in refs):
+                relations.append(copy.deepcopy(relation))
+                relation_ids.add(relation.get("action_id"))
+        records = [
+            record
+            for record in self._lineage_records()
+            if record.get("action_id") in relation_ids
+        ]
+        if not (conflicts or artifacts or pending or relations):
+            raise ServiceError(
+                "artifact_not_found", "lineage artifact was not found", 404
+            )
+        card_ids = {
+            record.get("action", {}).get("card_id")
+            for record in records
+            if isinstance(record.get("action"), Mapping)
+        }
+        registers = [
+            copy.deepcopy(item)
+            for item in projection["presentation_registers"]
+            if item.get("card_id") in card_ids
+        ]
+        return {
+            "ok": True,
+            "schema_version": LINEAGE_CONFLICT_DETAIL_SCHEMA,
+            "artifact_id": artifact_id,
+            "projection_digest": projection["projection_digest"],
+            "conflict_count": len(conflicts),
+            "conflicts": conflicts,
+            "artifacts": artifacts,
+            "relations": relations,
+            "actions": records,
+            "presentation_registers": registers,
+            "pending_refs": pending,
+            "custody_summary": self._lineage_custody_summary(records),
+            "peer_observation_status": "not_materialized_by_resident_workbench",
+        }
+
+    @staticmethod
+    def _lineage_command(value: Mapping[str, Any]) -> Dict[str, Any]:
+        if not isinstance(value, Mapping):
+            raise ServiceError(
+                "invalid_lineage_action", "lineage action command is invalid", 400
+            )
+        allowed = {
+            "schema_version",
+            "action",
+            "actor_id",
+            "card_id",
+            "card_version",
+            "inputs",
+            "result",
+            "scope",
+            "evidence_refs",
+            "governance_ref",
+            "presentation",
+            "expected_projection_digest",
+        }
+        required = {
+            "schema_version",
+            "action",
+            "actor_id",
+            "card_id",
+            "card_version",
+            "inputs",
+            "expected_projection_digest",
+        }
+        if set(value) - allowed or required - set(value):
+            raise ServiceError(
+                "invalid_lineage_action", "lineage action command is invalid", 400
+            )
+        command = copy.deepcopy(dict(value))
+        command.setdefault("result", None)
+        command.setdefault("scope", None)
+        command.setdefault("evidence_refs", [])
+        command.setdefault("governance_ref", None)
+        command.setdefault("presentation", None)
+        if (
+            command["schema_version"] != LINEAGE_ACTION_COMMAND_SCHEMA
+            or command["action"] not in LINEAGE_ACTION_COMMANDS
+            or not isinstance(command["expected_projection_digest"], str)
+            or re.fullmatch(r"[0-9a-f]{64}", command["expected_projection_digest"])
+            is None
+        ):
+            raise ServiceError(
+                "invalid_lineage_action", "lineage action command is invalid", 400
+            )
+        if scan_public_payload(command):
+            raise ServiceError(
+                "lineage_privacy_violation",
+                "lineage action contains prohibited private data",
+                400,
+            )
+        return command
+
+    def lineage_action_create(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        request = self._lineage_command(command)
+        key = self._validated_idempotency_key(idempotency_key)
+        with self._mutation_operation_lock():
+            replay = self._replay("lineage.action", key, request)
+            if replay is not None:
+                replay_state = replay.get("state")
+                action_id = (
+                    replay_state.get("action_id")
+                    if isinstance(replay_state, Mapping)
+                    else None
+                )
+                replay_action = (
+                    replay_state.get("action")
+                    if isinstance(replay_state, Mapping)
+                    else None
+                )
+                if (
+                    not isinstance(action_id, str)
+                    or not action_id.startswith(
+                        "urn:hapa:language:lineage-action:"
+                    )
+                    or LINEAGE_ARTIFACT_ID_PATTERN.fullmatch(action_id) is None
+                    or not isinstance(replay_action, Mapping)
+                    or replay_action.get("action_id") != action_id
+                ):
+                    raise ServiceError(
+                        "lineage_state_unavailable",
+                        "stored lineage action is unavailable",
+                        503,
+                    )
+                latest = self.storage.projection("private", action_id)
+                if latest is None:
+                    raise ServiceError(
+                        "lineage_state_unavailable",
+                        "stored lineage action is unavailable",
+                        503,
+                    )
+                record = self._lineage_record(latest["state"])
+                projection = self._lineage_projection()
+                return {
+                    "ok": True,
+                    "status": "created",
+                    "record": record,
+                    "projection_digest": projection["projection_digest"],
+                    "conflict_count": len(projection["conflicts"]),
+                    "mutation_receipt": copy.deepcopy(replay["receipt"]),
+                }
+            projection = self._lineage_projection()
+            if request["expected_projection_digest"] != projection["projection_digest"]:
+                raise ServiceError(
+                    "stale_projection", "lineage projection has changed", 409
+                )
+            code, canonical_card_id, card_version, closure, evidence = (
+                self._lineage_card_closure(request["card_id"])
+            )
+            del code
+            if request["card_version"] != card_version:
+                raise ServiceError(
+                    "stale_card_version", "Card version has changed", 409
+                )
+            try:
+                inputs = [
+                    validate_artifact_ref(item)
+                    for item in request["inputs"]
+                ]
+                result = (
+                    None
+                    if request["result"] is None
+                    else validate_artifact_ref(request["result"])
+                )
+                evidence_refs = [
+                    validate_artifact_ref(item)
+                    for item in request["evidence_refs"]
+                ]
+                governance_ref = (
+                    None
+                    if request["governance_ref"] is None
+                    else validate_artifact_ref(request["governance_ref"])
+                )
+            except (ContractError, TypeError, ValueError) as exc:
+                raise ServiceError(
+                    "invalid_lineage_action", "lineage action command is invalid", 400
+                ) from exc
+            permitted = {canonical_json(item) for item in closure}
+            local_results: Dict[str, str] = {}
+            for state in self._lineage_action_states():
+                action = state.get("action")
+                if not isinstance(action, Mapping):
+                    continue
+                produced = action.get("result")
+                if (
+                    action.get("card_id") == canonical_card_id
+                    and action.get("card_version") == card_version
+                    and isinstance(produced, Mapping)
+                ):
+                    produced_key = canonical_json(produced)
+                    permitted.add(produced_key)
+                    local_results[produced_key] = str(
+                        state.get("receipt", {}).get("origin_key", "")
+                    )
+            input_keys = {canonical_json(item) for item in inputs}
+            if not input_keys.issubset(permitted):
+                raise ServiceError(
+                    "lineage_reference_outside_card",
+                    "lineage input is outside the exact Card closure",
+                    409,
+                )
+            evidence_keys = {canonical_json(item) for item in evidence}
+            cited_keys = {canonical_json(item) for item in evidence_refs}
+            if not cited_keys.issubset(evidence_keys) or (
+                request["action"] == "cite"
+                and not input_keys.issubset(evidence_keys)
+            ):
+                raise ServiceError(
+                    "lineage_evidence_outside_card",
+                    "lineage evidence is outside the exact Card Claim and Source closure",
+                    409,
+                )
+            lifecycle = {
+                canonical_json(item["ref"]): item["lifecycle"]
+                for item in projection["artifacts"]
+            }
+            if any(lifecycle.get(item) in {"retracted", "withdrawn"} for item in input_keys):
+                raise ServiceError(
+                    "inactive_lineage_head", "lineage input is terminal", 409
+                )
+            if result is not None and canonical_json(result) in permitted:
+                raise ServiceError(
+                    "lineage_result_exists", "lineage result already exists", 409
+                )
+            try:
+                identity = self._identity_signer.identity()
+                key_id = identity.get("key_id")
+                if not isinstance(key_id, str) or LINEAGE_KEY_PATTERN.fullmatch(key_id) is None:
+                    raise IdentitySidecarError("invalid identity")
+            except Exception as exc:
+                raise ServiceError(
+                    "signing_identity_unavailable",
+                    "lineage action requires an available signing identity",
+                    503,
+                ) from exc
+            action_scope = canonical_json(
+                {
+                    "idempotency_key": key,
+                    "origin_key": key_id,
+                }
+            )
+            action_id = "urn:hapa:language:lineage-action:" + str(
+                uuid.uuid5(
+                    uuid.NAMESPACE_URL,
+                    "hapa-language:lineage.action:" + action_scope,
+                )
+            )
+            if request["action"] == "retract" and any(
+                local_results.get(item) != key_id for item in input_keys
+            ):
+                raise ServiceError(
+                    "terminal_origin_denied",
+                    "only the exact artifact origin may retract it",
+                    409,
+                )
+            exact_action = "merge" if request["action"] == "compatible_merge" else request["action"]
+            strategy = "presentation_mvr" if request["action"] == "compatible_merge" else None
+            expected_heads = (
+                inputs
+                if exact_action in {"fork", "merge", "supersede", "retract"}
+                else []
+            )
+            try:
+                action = create_lineage_action(
+                    action_id=action_id,
+                    action=exact_action,
+                    strategy=strategy,
+                    actor_ref={
+                        "actor_id": request["actor_id"],
+                        "key_id": key_id,
+                    },
+                    card_id=canonical_card_id,
+                    card_version=card_version,
+                    inputs=inputs,
+                    result=result,
+                    expected_heads=expected_heads,
+                    occurred_at=utc_now(),
+                    scope=request["scope"],
+                    evidence_refs=evidence_refs,
+                    governance_ref=governance_ref,
+                    presentation=request["presentation"],
+                )
+                receipt = create_lineage_receipt(action, origin_key=key_id)
+            except (ContractError, TypeError, ValueError) as exc:
+                raise ServiceError(
+                    "invalid_lineage_action", "lineage action command is invalid", 400
+                ) from exc
+            if scan_public_payload(receipt):
+                raise ServiceError(
+                    "lineage_privacy_violation",
+                    "lineage action contains prohibited private data",
+                    400,
+                )
+            state = {
+                "schema_version": "hapa.language.lineage-action-record.v1",
+                "action_id": action_id,
+                "action": action,
+                "receipt": receipt,
+                "public_event_id": None,
+                "privacy_class": "local_private",
+                "export_class": "never",
+            }
+            mutation = self._mutate(
+                "lineage.action",
+                key,
+                action_id,
+                LINEAGE_ACTION_OBJECT_TYPE,
+                state,
+                actor_id=request["actor_id"],
+                idempotency_payload=request,
+                expected_object_version=0,
+                _operation_lock_held=True,
+            )
+            record = self._lineage_record(mutation["state"])
+            next_projection = self._lineage_projection()
+            return {
+                "ok": True,
+                "status": "created",
+                "record": record,
+                "projection_digest": next_projection["projection_digest"],
+                "conflict_count": len(next_projection["conflicts"]),
+                "mutation_receipt": mutation["receipt"],
+            }
+
+    @staticmethod
+    def _lineage_publish_command(value: Mapping[str, Any]) -> Dict[str, Any]:
+        if not isinstance(value, Mapping):
+            raise ServiceError(
+                "invalid_lineage_publish", "lineage publish command is invalid", 400
+            )
+        allowed = {
+            "action_id",
+            "expected_version",
+            "mode",
+            "audience",
+            "license",
+            "identity_mode",
+        }
+        if set(value) - allowed or not {
+            "action_id",
+            "expected_version",
+        }.issubset(value):
+            raise ServiceError(
+                "invalid_lineage_publish", "lineage publish command is invalid", 400
+            )
+        command = copy.deepcopy(dict(value))
+        command.setdefault("mode", "queue")
+        command.setdefault("audience", "public")
+        command.setdefault("license", "CC-BY-4.0")
+        command.setdefault("identity_mode", "signed_origin")
+        action_id = command["action_id"]
+        version = command["expected_version"]
+        if (
+            not isinstance(action_id, str)
+            or not action_id.startswith("urn:hapa:language:lineage-action:")
+            or LINEAGE_ARTIFACT_ID_PATTERN.fullmatch(action_id) is None
+            or not isinstance(version, int)
+            or isinstance(version, bool)
+            or version < 1
+            or command["mode"] not in {"queue", "push"}
+            or command["audience"] != "public"
+            or command["license"] != "CC-BY-4.0"
+            or command["identity_mode"] != "signed_origin"
+            or scan_public_payload(command)
+        ):
+            raise ServiceError(
+                "invalid_lineage_publish", "lineage publish command is invalid", 400
+            )
+        return command
+
+    def _lineage_action_projection(self, action_id: str) -> Dict[str, Any]:
+        projected = self.storage.projection("private", action_id)
+        if (
+            projected is None
+            or projected.get("object_type") != LINEAGE_ACTION_OBJECT_TYPE
+            or not isinstance(projected.get("state"), Mapping)
+        ):
+            raise ServiceError(
+                "lineage_action_not_found", "lineage action was not found", 404
+            )
+        return projected
+
+    def _lineage_queue_publication(
+        self,
+        state: Mapping[str, Any],
+        *,
+        audience: str,
+        license_id: str,
+        identity_mode: str,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        receipt = state.get("receipt")
+        if not isinstance(receipt, Mapping):
+            raise ServiceError(
+                "lineage_state_unavailable",
+                "stored lineage action is unavailable",
+                503,
+            )
+        origin_key = receipt.get("origin_key")
+        if not isinstance(origin_key, str):
+            raise ServiceError(
+                "lineage_state_unavailable",
+                "stored lineage action is unavailable",
+                503,
+            )
+        feed_id = LINEAGE_FEED_PREFIX + sha256_hex(origin_key)[:24]
+        expected_event_id = (
+            "urn:hapa:language:event:artifact-lineage:"
+            + str(receipt.get("receipt_digest"))
+        )
+        public_events = self.storage.events("public")
+        existing = next(
+            (
+                item
+                for item in public_events
+                if item.get("event_id") == expected_event_id
+            ),
+            None,
+        )
+        if existing is not None:
+            if (
+                canonical_json(existing.get("payload")) != canonical_json(receipt)
+                or existing.get("key_id") != origin_key
+                or existing.get("feed_id") != feed_id
+            ):
+                raise ServiceError(
+                    "lineage_publication_conflict",
+                    "lineage publication conflicts with public history",
+                    409,
+                )
+            event = existing
+        else:
+            feed_events = self.storage.events("public", feed_id=feed_id)
+            previous = feed_events[-1]["digest"] if feed_events else GENESIS_DIGEST
+            try:
+                event = build_artifact_lineage_event(
+                    action=receipt["action"],
+                    signer=self._identity_signer,
+                    feed_id=feed_id,
+                    feed_sequence=len(feed_events),
+                    previous_digest=previous,
+                    event_id=expected_event_id,
+                )
+            except (PeerSyncError, IdentitySidecarError, ContractError) as exc:
+                raise ServiceError(
+                    "signing_identity_unavailable",
+                    "lineage publication requires its exact origin signing identity",
+                    503,
+                ) from exc
+            if scan_public_payload(event):
+                raise ServiceError(
+                    "lineage_privacy_violation",
+                    "lineage publication contains prohibited private data",
+                    400,
+                )
+            try:
+                appended = self.storage.append_event(
+                    "public", event, verifier=self._identity_signer
+                )
+            except StorageError as exc:
+                raise ServiceError(
+                    "storage_unavailable", "lineage publication could not be stored", 503
+                ) from exc
+            if not appended.accepted or appended.quarantined:
+                raise ServiceError(
+                    "lineage_publication_conflict",
+                    "lineage publication conflicts with public history",
+                    409,
+                )
+        intent_id = (
+            "urn:hapa:language:publication:artifact-lineage:"
+            + str(receipt.get("receipt_digest"))
+        )
+        try:
+            publication = self.storage.queue_publication(
+                expected_event_id,
+                audience=audience,
+                license_id=license_id,
+                identity_mode=identity_mode,
+                intent_id=intent_id,
+            )
+        except StorageError as exc:
+            raise ServiceError(
+                "lineage_publication_conflict",
+                "lineage publication intent conflicts with stored policy",
+                409,
+            ) from exc
+        return copy.deepcopy(event), copy.deepcopy(publication)
+
+    def lineage_publish(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        request = self._lineage_publish_command(command)
+        key = self._validated_idempotency_key(idempotency_key)
+        action_id = request["action_id"]
+        replay_receipt: Optional[Mapping[str, Any]] = None
+        with self._mutation_operation_lock():
+            replay = self._replay("lineage.publish", key, request)
+            projected = self._lineage_action_projection(action_id)
+            if replay is not None:
+                replay_receipt = replay["receipt"]
+                state = projected["state"]
+                event_id = state.get("public_event_id")
+                if not isinstance(event_id, str):
+                    raise ServiceError(
+                        "lineage_state_unavailable",
+                        "stored lineage publication is unavailable",
+                        503,
+                    )
+            else:
+                actual_version = int(projected["object_version"])
+                if actual_version != request["expected_version"]:
+                    raise ServiceError(
+                        "stale_version", "stored lineage action version has changed", 409
+                    )
+                state = copy.deepcopy(dict(projected["state"]))
+                event, _publication = self._lineage_queue_publication(
+                    state,
+                    audience=request["audience"],
+                    license_id=request["license"],
+                    identity_mode=request["identity_mode"],
+                )
+                event_id = str(event["event_id"])
+                state["public_event_id"] = event_id
+                mutation = self._mutate(
+                    "lineage.publish",
+                    key,
+                    action_id,
+                    LINEAGE_ACTION_OBJECT_TYPE,
+                    state,
+                    actor_id="local-publisher",
+                    idempotency_payload=request,
+                    expected_object_version=actual_version,
+                    _operation_lock_held=True,
+                )
+                replay_receipt = mutation["receipt"]
+        if request["mode"] == "push":
+            internal_key = "lineage.push." + sha256_hex(
+                key + ":" + str(event_id)
+            )[:48]
+            pushed = self.sync_push({"event_id": event_id}, internal_key)
+            if pushed.get("acknowledged") is not True:
+                raise ServiceError(
+                    "publication_receipt_unavailable",
+                    "lineage publication has no verified acknowledgement receipt",
+                    503,
+                )
+        latest = self._lineage_action_projection(action_id)
+        record = self._lineage_record(latest["state"])
+        return {
+            "ok": True,
+            "status": (
+                "acknowledged"
+                if record["publication"]["acknowledged"]
+                else "queued"
+            ),
+            "record": record,
+            "publication": copy.deepcopy(record["publication"]),
+            "mutation_receipt": copy.deepcopy(replay_receipt),
+        }
+
+    def lineage_trust(self) -> Dict[str, Any]:
+        states = []
+        for state in self._latest_states(LINEAGE_TRUST_OBJECT_TYPE):
+            states.append(
+                {
+                    "key_id": state.get("key_id"),
+                    "state": state.get("state"),
+                    "reason_code": state.get("reason_code"),
+                    "version": state.get("version"),
+                    "updated_at": state.get("updated_at"),
+                }
+            )
+        states.sort(key=lambda item: str(item.get("key_id")))
+        digest = sha256_hex(canonical_json(states))
+        return {
+            "ok": True,
+            "schema_version": LINEAGE_TRUST_REGISTRY_SCHEMA,
+            "policy": {
+                "basis": "exact_signing_key_only",
+                "unknown": "quarantine",
+                "aliases": "never_authoritative",
+                "feed_ids": "observational_not_trust_bearers",
+                "cultural_authority": "not_inferred",
+            },
+            "count": len(states),
+            "states": states,
+            "digest": digest,
+        }
+
+    @staticmethod
+    def _lineage_trust_command(value: Mapping[str, Any]) -> Dict[str, Any]:
+        if not isinstance(value, Mapping) or set(value) != {
+            "key_id",
+            "state",
+            "reason_code",
+            "expected_version",
+        }:
+            raise ServiceError(
+                "invalid_lineage_trust", "lineage trust command is invalid", 400
+            )
+        command = copy.deepcopy(dict(value))
+        version = command["expected_version"]
+        if (
+            not isinstance(command["key_id"], str)
+            or LINEAGE_KEY_PATTERN.fullmatch(command["key_id"]) is None
+            or command["state"] not in LINEAGE_TRUST_STATES
+            or not isinstance(command["reason_code"], str)
+            or len(command["reason_code"]) > 128
+            or LINEAGE_REASON_PATTERN.fullmatch(command["reason_code"]) is None
+            or not isinstance(version, int)
+            or isinstance(version, bool)
+            or version < 0
+            or scan_public_payload(command)
+        ):
+            raise ServiceError(
+                "invalid_lineage_trust", "lineage trust command is invalid", 400
+            )
+        return command
+
+    def lineage_trust_set(
+        self, command: Mapping[str, Any], idempotency_key: str
+    ) -> Dict[str, Any]:
+        request = self._lineage_trust_command(command)
+        key = self._validated_idempotency_key(idempotency_key)
+        object_id = "lineage-trust:" + sha256_hex(request["key_id"])
+        with self._mutation_operation_lock():
+            replay = self._replay("lineage.trust", key, request)
+            if replay is not None:
+                projected = self.storage.projection("private", object_id)
+                if projected is None:
+                    raise ServiceError(
+                        "lineage_trust_unavailable",
+                        "stored lineage trust state is unavailable",
+                        503,
+                    )
+                trust = copy.deepcopy(projected["state"])
+                mutation_receipt = replay["receipt"]
+            else:
+                state = {
+                    "schema_version": "hapa.language.lineage-trust-record.v1",
+                    "key_id": request["key_id"],
+                    "state": request["state"],
+                    "reason_code": request["reason_code"],
+                    "updated_at": utc_now(),
+                    "privacy_class": "local_private",
+                    "export_class": "never",
+                }
+                mutation = self._mutate(
+                    "lineage.trust",
+                    key,
+                    object_id,
+                    LINEAGE_TRUST_OBJECT_TYPE,
+                    state,
+                    actor_id="local-operator",
+                    idempotency_payload=request,
+                    expected_object_version=request["expected_version"],
+                    _operation_lock_held=True,
+                )
+                trust = mutation["state"]
+                mutation_receipt = mutation["receipt"]
+        return {
+            "ok": True,
+            "status": "updated",
+            "trust": {
+                name: copy.deepcopy(trust.get(name))
+                for name in (
+                    "key_id",
+                    "state",
+                    "reason_code",
+                    "version",
+                    "updated_at",
+                )
+            },
+            "registry": self.lineage_trust(),
+            "mutation_receipt": mutation_receipt,
+        }
 
     @contextmanager
     def _mutation_operation_lock(self) -> Iterator[None]:
@@ -1036,7 +2083,7 @@ class HapaLanguageService:
             version = 1 if current is None else int(current["object_version"]) + 1
             next_state = copy.deepcopy(dict(state))
             next_state["version"] = version
-            feed_events = [item for item in events if item.get("feed_id") == feed_id]
+            feed_events = self.storage.events("private", feed_id=feed_id)
             previous = feed_events[-1]["digest"] if feed_events else GENESIS_DIGEST
             event = create_event(
                 event_type=operation,
@@ -2425,7 +3472,9 @@ class HapaLanguageService:
                     "aggregate publication contains prohibited private data",
                     409,
                 )
-            feed_events = [item for item in events if item.get("feed_id") == LEARNING_AGGREGATE_FEED]
+            feed_events = self.storage.events(
+                "public", feed_id=LEARNING_AGGREGATE_FEED
+            )
             previous = feed_events[-1]["digest"] if feed_events else GENESIS_DIGEST
             try:
                 event = create_event(

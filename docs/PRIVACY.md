@@ -83,6 +83,21 @@ retain only bounded facts and an observed-input SHA-256 fingerprint, never the
 unsafe rejected body. Exact byte inputs are fingerprinted before classification;
 parsed mappings can commit only to canonical object identity.
 
+The resident workbench stores a newly created lineage action in the private
+ledger with `export_class: never`. Only its already minimized, recursively
+scanned receipt can cross the public boundary. Queueing that receipt produces a
+signed public event plus an outbox intent and is labelled
+`local_unacknowledged`; availability or an attempted network call is not an
+acknowledgement. Only a verified immutable Hypercore receipt moves custody to
+`acknowledged`. A deterministic receipt-derived event ID lets reads recover the
+queued truth after an interrupted pointer update without exposing or copying
+the private event.
+
+Peer trust decisions are also local-private and non-exportable. They pin an
+exact signing-key ID only. They do not bind actor aliases, feed labels, or
+cultural authority, and a pulled replica remains observed peer material rather
+than becoming a locally originated public event.
+
 These are structural controls, not semantic privacy classification. The seven
 scope lists are intentionally human-readable public publication channels, and
 an opaque token can still encode a name, address, or other sensitive fact. No

@@ -721,6 +721,493 @@
   });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  const ACTIONS = Object.freeze([
+    { key: "fork", label: "Fork", epistemic: true },
+    { key: "cite", label: "Cite", epistemic: true },
+    { key: "compatible_merge", label: "Compatible presentation merge", epistemic: false },
+    { key: "supersede", label: "Scoped supersession", epistemic: true },
+    { key: "retract", label: "Retract exact artifact", epistemic: true }
+  ]);
+  const ACTION_KEYS = new Set(ACTIONS.map((item) => item.key));
+  const CUSTODY_STATES = new Set(["local_private", "local_unacknowledged", "acknowledged"]);
+  const SCOPE_FIELDS = Object.freeze([
+    "languages", "regions", "communities", "age_groups", "registers",
+    "interaction_contexts", "media"
+  ]);
+  const OPAQUE = /^[A-Za-z0-9][A-Za-z0-9:._/-]*$/;
+  const KIND = /^[a-z][a-z0-9_]{1,63}$/;
+  const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  const HEX = /^[0-9a-f]{64}$/;
+  const REASON = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
+  const CANONICAL_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+  const PRESENTATION_CHOICES = Object.freeze({
+    card_form: new Set(["chip", "mini", "standard", "detail", "hero"]),
+    density: new Set(["compact", "comfortable", "expanded"]),
+    media_visibility: new Set(["auto", "visible", "hidden"])
+  });
+
+  function object(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+
+  function text(value, fallback, limit) {
+    const result = typeof value === "string" ? value.trim() : "";
+    const bounded = result && Array.from(result).length <= (limit || 1024) ? result : "";
+    return bounded || (fallback === undefined ? "" : fallback);
+  }
+
+  function publicLabel(value, limit) {
+    if (typeof value !== "string" || !value || !value.trim() || Array.from(value).length > (limit || 256)) return "";
+    for (const scalar of Array.from(value)) {
+      const point = scalar.codePointAt(0);
+      if (point <= 0x1f || (point >= 0x7f && point <= 0x9f) || (point >= 0xd800 && point <= 0xdfff)) return "";
+    }
+    return value;
+  }
+
+  function publicLabels(value, limit) {
+    const seen = new Set();
+    return (Array.isArray(value) ? value : []).slice(0, limit || 64).map((item) => publicLabel(item, 256)).filter((item) => {
+      if (!item || seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+  }
+
+  function opaque(value, limit) {
+    const result = text(value, "", limit || 1024);
+    return OPAQUE.test(result) ? result : "";
+  }
+
+  function digest(value) {
+    const result = text(value, "", 64);
+    return HEX.test(result) ? result : "";
+  }
+
+  function version(value) {
+    const result = text(value, "", 128);
+    return SEMVER.test(result) ? result : "";
+  }
+
+  function strings(value, limit) {
+    const seen = new Set();
+    return (Array.isArray(value) ? value : []).slice(0, limit || 64).map((item) => text(item, "", 256)).filter((item) => {
+      if (!item || seen.has(item)) return false;
+      seen.add(item);
+      return true;
+    });
+  }
+
+  function scope(value) {
+    if (value == null) return null;
+    const source = object(value);
+    const result = Object.fromEntries(SCOPE_FIELDS.map((field) => [field, publicLabels(source[field])]));
+    const time = object(source.time);
+    result.time = {
+      start: time.start == null ? null : text(time.start, "", 32),
+      end: time.end == null ? null : text(time.end, "", 32)
+    };
+    return result;
+  }
+
+  function artifactRef(value) {
+    const source = object(value);
+    const kind = text(source.artifact_kind || source.kind, "", 64);
+    const id = opaque(source.artifact_id || source.id, 1024);
+    const refVersion = source.version == null ? null : version(source.version);
+    const refDigest = digest(source.digest);
+    if (!KIND.test(kind) || !id || (!refVersion && source.version != null) || !refDigest) return null;
+    return { kind, id, version: refVersion, digest: refDigest };
+  }
+
+  function refs(value, limit) {
+    return (Array.isArray(value) ? value : []).slice(0, limit || 128).map(artifactRef).filter(Boolean);
+  }
+
+  function mergePolicy(value) {
+    const source = object(value);
+    return {
+      knowledge: source.knowledge === "set_union_no_last_write_wins" ? source.knowledge : "unavailable",
+      presentation: source.presentation === "multi_value_register_allowlist" ? source.presentation : "unavailable",
+      epistemicResolution: source.epistemic_resolution === "explicit_actions_only" ? source.epistemic_resolution : "unavailable"
+    };
+  }
+
+  function custodySummary(value) {
+    const source = object(value);
+    return {
+      localPrivate: Math.max(0, Number.isInteger(source.local_private) ? source.local_private : 0),
+      localUnacknowledged: Math.max(0, Number.isInteger(source.local_unacknowledged) ? source.local_unacknowledged : 0),
+      acknowledged: Math.max(0, Number.isInteger(source.acknowledged) ? source.acknowledged : 0),
+      peerObserved: Math.max(0, Number.isInteger(source.peer_observed) ? source.peer_observed : 0)
+    };
+  }
+
+  function conflict(value) {
+    const source = object(value);
+    const id = opaque(source.conflict_id, 512);
+    if (!id) return null;
+    return {
+      id,
+      artifactRefs: refs(source.artifact_refs),
+      activeHeads: refs(source.active_heads),
+      reasons: strings(source.reasons),
+      settled: source.settled === true
+    };
+  }
+
+  function relation(value) {
+    const source = object(value);
+    const action = ["fork", "cite", "merge", "supersede", "retract", "withdraw", "compensate"].includes(source.action) ? source.action : "unavailable";
+    return {
+      actionId: opaque(source.action_id, 512),
+      action,
+      strategy: ["explicit_synthesis", "presentation_mvr"].includes(source.strategy) ? source.strategy : null,
+      inputs: refs(source.inputs),
+      result: source.result == null ? null : artifactRef(source.result),
+      relationScope: scope(source.scope),
+      effective: source.effective === true,
+      compensatedBy: strings(source.compensated_by)
+    };
+  }
+
+  function presentationRegister(value) {
+    const source = object(value);
+    return {
+      cardId: opaque(source.card_id, 1024),
+      cardVersion: version(source.card_version),
+      field: ["presentation.card_form", "presentation.density", "presentation.collapsed_sections", "presentation.media_visibility"].includes(source.field) ? source.field : "unavailable",
+      strategy: source.strategy === "multi_value_register" ? source.strategy : "unavailable",
+      epistemicResolution: source.epistemic_resolution === "none" ? "none" : "unavailable",
+      values: (Array.isArray(source.values) ? source.values : []).slice(0, 64).map((item) => {
+        const row = object(item);
+        const raw = Array.isArray(row.value) ? strings(row.value) : opaque(row.value, 128);
+        return { value: raw, actionId: opaque(row.action_id, 512), originKey: opaque(row.origin_key, 256) };
+      })
+    };
+  }
+
+  function pendingRef(value) {
+    const source = object(value);
+    const ref = artifactRef(source.ref);
+    return ref ? { ref, roles: strings(source.roles) } : null;
+  }
+
+  function normalizedAction(value) {
+    const source = object(value);
+    const actionName = ["fork", "cite", "merge", "supersede", "retract", "withdraw", "compensate"].includes(source.action) ? source.action : "unavailable";
+    const actor = object(source.actor_ref);
+    const publication = object(source.publication);
+    const inverse = source.inverse == null ? null : object(source.inverse);
+    return {
+      actionId: opaque(source.action_id, 512),
+      action: actionName,
+      strategy: ["explicit_synthesis", "presentation_mvr"].includes(source.strategy) ? source.strategy : null,
+      occurredAt: text(source.occurred_at, "Time unavailable", 40),
+      actorId: opaque(actor.actor_id, 512),
+      keyId: opaque(actor.key_id, 256),
+      cardId: opaque(source.card_id, 1024),
+      cardVersion: version(source.card_version),
+      inputs: refs(source.inputs),
+      result: source.result == null ? null : artifactRef(source.result),
+      expectedHeads: refs(source.expected_heads),
+      actionScope: scope(source.scope),
+      evidenceRefs: refs(source.evidence_refs),
+      governanceRef: source.governance_ref == null ? null : artifactRef(source.governance_ref),
+      presentation: source.presentation == null ? null : presentation(source.presentation),
+      publication: {
+        privacyClass: ["public_knowledge", "public_contribution"].includes(publication.privacy_class) ? publication.privacy_class : "unavailable",
+        exportClass: publication.export_class === "public_feed" ? publication.export_class : "unavailable",
+        payloadPolicy: publication.payload_policy === "receipt_only" ? publication.payload_policy : "unavailable",
+        acknowledgementState: publication.acknowledgement_state === "pending" ? "pending" : "unavailable"
+      },
+      requestDigest: digest(source.request_digest),
+      inverse: inverse ? {
+        action: inverse.action === "compensate" ? "compensate" : "unavailable",
+        compensatesActionId: opaque(inverse.compensates_action_id, 512),
+        available: inverse.available === true
+      } : null
+    };
+  }
+
+  function receipt(value) {
+    const source = object(value);
+    const tombstone = source.tombstone == null ? null : object(source.tombstone);
+    return {
+      receiptId: opaque(source.receipt_id, 512),
+      originKey: opaque(source.origin_key, 256),
+      digest: digest(source.receipt_digest),
+      tombstone: tombstone ? {
+        state: ["retracted", "withdrawn"].includes(tombstone.state) ? tombstone.state : "unavailable",
+        target: artifactRef(tombstone.target),
+        protectedPayloadRetained: tombstone.protected_payload_retained === true
+      } : null
+    };
+  }
+
+  function publication(value) {
+    const source = object(value);
+    const acknowledgement = source.receipt == null ? null : object(source.receipt);
+    return {
+      state: ["not_queued", "local_unacknowledged", "acknowledged"].includes(source.state) ? source.state : "unavailable",
+      acknowledged: source.acknowledged === true,
+      eventId: source.event_id == null ? null : opaque(source.event_id, 512),
+      intentId: source.intent_id == null ? null : opaque(source.intent_id, 512),
+      receipt: acknowledgement ? {
+        feedKey: opaque(acknowledgement.feed_key, 256),
+        blockIndex: Number.isInteger(acknowledgement.block_index) ? acknowledgement.block_index : null,
+        feedLength: Number.isInteger(acknowledgement.feed_length) ? acknowledgement.feed_length : null,
+        eventId: opaque(acknowledgement.event_id, 512),
+        digest: digest(acknowledgement.digest)
+      } : null
+    };
+  }
+
+  function record(value) {
+    const source = object(value);
+    const actionSource = source.action && typeof source.action === "object" ? source.action : source;
+    const action = normalizedAction(actionSource);
+    if (!action.actionId) return null;
+    const custody = CUSTODY_STATES.has(source.custody_state) ? source.custody_state : "unavailable";
+    return {
+      actionId: opaque(source.action_id, 512) || action.actionId,
+      version: Number.isInteger(source.version) && source.version > 0 ? source.version : null,
+      custody,
+      action,
+      receipt: receipt(source.receipt),
+      publicEventId: source.public_event_id == null ? null : opaque(source.public_event_id, 512),
+      publication: publication(source.publication)
+    };
+  }
+
+  function listing(value) {
+    const source = object(value);
+    return {
+      status: ["empty", "ready", "conflicted", "partial"].includes(source.status) ? source.status : "partial",
+      projectionDigest: digest(source.projection_digest),
+      mergePolicy: mergePolicy(source.merge_policy),
+      custody: custodySummary(source.custody_summary),
+      conflictCount: Math.max(0, Number.isInteger(source.conflict_count) ? source.conflict_count : 0),
+      conflicts: (Array.isArray(source.conflicts) ? source.conflicts : []).map(conflict).filter(Boolean),
+      availableArtifactRefs: refs(source.available_artifact_refs, 512),
+      pendingRefCount: Math.max(0, Number.isInteger(source.pending_ref_count) ? source.pending_ref_count : 0),
+      quarantineCount: Math.max(0, Number.isInteger(source.quarantine_count) ? source.quarantine_count : 0)
+    };
+  }
+
+  function detail(value) {
+    const source = object(value);
+    const artifactId = opaque(source.artifact_id, 1024);
+    if (!artifactId) return null;
+    return {
+      artifactId,
+      projectionDigest: digest(source.projection_digest),
+      conflicts: (Array.isArray(source.conflicts) ? source.conflicts : []).map(conflict).filter(Boolean),
+      artifacts: (Array.isArray(source.artifacts) ? source.artifacts : []).slice(0, 256).map((item) => {
+        const row = object(item);
+        const ref = artifactRef(row.ref);
+        return ref ? { ref, lifecycle: ["active", "retracted", "withdrawn"].includes(row.lifecycle) ? row.lifecycle : "unavailable", terminalActionIds: strings(row.terminal_action_ids) } : null;
+      }).filter(Boolean),
+      relations: (Array.isArray(source.relations) ? source.relations : []).map(relation),
+      actions: (Array.isArray(source.actions) ? source.actions : []).map(record).filter(Boolean),
+      presentationRegisters: (Array.isArray(source.presentation_registers) ? source.presentation_registers : []).map(presentationRegister),
+      pendingRefs: (Array.isArray(source.pending_refs) ? source.pending_refs : []).map(pendingRef).filter(Boolean),
+      custody: custodySummary(source.custody_summary)
+    };
+  }
+
+  function actionList(value) {
+    const source = object(value);
+    return {
+      projectionDigest: digest(source.projection_digest),
+      records: (Array.isArray(source.actions) ? source.actions : []).map(record).filter(Boolean),
+      custody: custodySummary(source.custody_summary)
+    };
+  }
+
+  function trustRegistry(value) {
+    const source = object(value);
+    const policy = object(source.policy);
+    return {
+      policy: {
+        basis: policy.basis === "exact_signing_key_only" ? policy.basis : "unavailable",
+        unknown: policy.unknown === "quarantine" ? policy.unknown : "unavailable",
+        aliases: policy.aliases === "never_authoritative" ? policy.aliases : "unavailable"
+      },
+      states: (Array.isArray(source.states) ? source.states : []).slice(0, 1024).map((item) => {
+        const row = object(item);
+        return {
+          keyId: opaque(row.key_id, 256),
+          state: ["trusted", "blocked"].includes(row.state) ? row.state : "unavailable",
+          reasonCode: REASON.test(text(row.reason_code, "", 128)) ? row.reason_code : "unavailable",
+          version: Number.isInteger(row.version) && row.version >= 1 ? row.version : null,
+          updatedAt: text(row.updated_at, "Time unavailable", 40)
+        };
+      }).filter((item) => item.keyId),
+      digest: digest(source.digest)
+    };
+  }
+
+  function parseReference(value) {
+    const parts = String(value || "").split("|").map((item) => item.trim());
+    if (parts.length !== 4) return null;
+    return artifactRef({ artifact_kind: parts[0], artifact_id: parts[1], version: parts[2] === "null" ? null : parts[2], digest: parts[3] });
+  }
+
+  function parseReferences(value, limit) {
+    const lines = String(value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    if (lines.length > (limit || 64)) return null;
+    const result = lines.map(parseReference);
+    return result.every(Boolean) ? result : null;
+  }
+
+  function wireRef(value) {
+    return value ? { artifact_kind: value.kind, artifact_id: value.id, version: value.version, digest: value.digest } : null;
+  }
+
+  function wireScope(value) {
+    if (value == null) return null;
+    const source = object(value);
+    const expected = new Set(SCOPE_FIELDS.concat(["time"]));
+    if (Object.keys(source).length !== expected.size || Object.keys(source).some((field) => !expected.has(field))) return null;
+    const result = {};
+    for (const field of SCOPE_FIELDS) {
+      if (!Array.isArray(source[field]) || source[field].length > 64) return null;
+      const labels = source[field].map((item) => publicLabel(item, 256));
+      if (labels.some((item) => !item) || new Set(labels).size !== labels.length) return null;
+      result[field] = labels;
+    }
+    const time = object(source.time);
+    if (Object.keys(time).length !== 2 || !("start" in time) || !("end" in time)) return null;
+    for (const field of ["start", "end"]) {
+      if (time[field] != null && (typeof time[field] !== "string" || !CANONICAL_UTC.test(time[field]) || Number.isNaN(Date.parse(time[field])))) return null;
+    }
+    if (time.start && time.end && Date.parse(time.start) > Date.parse(time.end)) return null;
+    result.time = { start: time.start == null ? null : time.start, end: time.end == null ? null : time.end };
+    return result;
+  }
+
+  function presentation(value) {
+    const source = object(value);
+    const keys = Object.keys(source);
+    if (!keys.length || keys.some((key) => !["card_form", "density", "collapsed_sections", "media_visibility"].includes(key))) return null;
+    const result = {};
+    for (const key of keys.sort()) {
+      if (key === "collapsed_sections") {
+        if (!Array.isArray(source[key]) || !source[key].length || source[key].length > 64) return null;
+        const sections = source[key].map((item) => opaque(item, 128));
+        if (sections.some((item) => !item) || new Set(sections).size !== sections.length) return null;
+        result[key] = sections;
+      } else {
+        const item = text(source[key], "", 32);
+        if (!PRESENTATION_CHOICES[key].has(item)) return null;
+        result[key] = item;
+      }
+    }
+    return result;
+  }
+
+  function actionCommand(value) {
+    const source = object(value);
+    const action = text(source.action, "", 64);
+    const inputs = Array.isArray(source.inputs) ? source.inputs.map(artifactRef) : [];
+    const result = source.result == null ? null : artifactRef(source.result);
+    const evidence = Array.isArray(source.evidence_refs) ? source.evidence_refs.map(artifactRef) : [];
+    const governance = source.governance_ref == null ? null : artifactRef(source.governance_ref);
+    const commandScope = source.scope == null ? null : wireScope(source.scope);
+    const commandPresentation = source.presentation == null ? null : presentation(source.presentation);
+    if (!ACTION_KEYS.has(action) || !inputs.length || inputs.some((item) => !item) || evidence.some((item) => !item) || (source.result != null && !result) || (source.governance_ref != null && !governance)) return null;
+    if ((source.scope != null && !commandScope) || (source.presentation != null && !commandPresentation)) return null;
+    if (action === "fork" && (inputs.length !== 1 || !result)) return null;
+    if (action === "cite" && result) return null;
+    if (action === "compatible_merge" && (inputs.length < 2 || result || !source.presentation)) return null;
+    if (action === "supersede" && (!result || !source.scope)) return null;
+    if (action === "retract" && (inputs.length !== 1 || result)) return null;
+    if (action !== "compatible_merge" && source.presentation != null) return null;
+    const actorId = opaque(source.actor_id, 512);
+    const cardId = opaque(source.card_id, 1024);
+    const cardVersion = version(source.card_version);
+    const projectionDigest = digest(source.expected_projection_digest);
+    if (!actorId || !cardId || !cardVersion || !projectionDigest) return null;
+    return {
+      schema_version: "hapa.language.lineage-action-command.v1",
+      action,
+      actor_id: actorId,
+      card_id: cardId,
+      card_version: cardVersion,
+      inputs: inputs.map(wireRef),
+      result: wireRef(result),
+      scope: commandScope,
+      evidence_refs: evidence.map(wireRef),
+      governance_ref: wireRef(governance),
+      presentation: action === "compatible_merge" ? commandPresentation : null,
+      expected_projection_digest: projectionDigest
+    };
+  }
+
+  function publicationCommand(value) {
+    const source = object(value);
+    const actionId = opaque(source.action_id, 512);
+    const expectedVersion = Number(source.expected_version);
+    const mode = ["queue", "push"].includes(source.mode) ? source.mode : "";
+    if (!actionId || !Number.isInteger(expectedVersion) || expectedVersion < 1 || !mode) return null;
+    return { action_id: actionId, expected_version: expectedVersion, mode, audience: "public", license: "CC-BY-4.0", identity_mode: "signed_origin" };
+  }
+
+  function trustCommand(value) {
+    const source = object(value);
+    const keyId = opaque(source.key_id, 256);
+    const state = ["trusted", "blocked"].includes(source.state) ? source.state : "";
+    const reasonCode = text(source.reason_code, "", 128);
+    const expectedVersion = Number(source.expected_version);
+    if (!keyId || !state || !REASON.test(reasonCode) || !Number.isInteger(expectedVersion) || expectedVersion < 0) return null;
+    return { key_id: keyId, state, reason_code: reasonCode, expected_version: expectedVersion };
+  }
+
+  function canonical(value) {
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+    return JSON.stringify(value);
+  }
+
+  async function key(prefix, value) {
+    const bytes = new TextEncoder().encode(canonical(value));
+    const hash = await global.crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return prefix + ":" + hex;
+  }
+
+  function routeAvailable(routes, method, path) {
+    return (Array.isArray(routes) ? routes : []).some((route) => {
+      if (!route || route.method !== method || !String(route.status || "").startsWith("available")) return false;
+      if (route.path === path) return true;
+      return method === "GET" && path.startsWith("/v1/lineage/conflicts/") && route.path === "/v1/lineage/conflicts/{artifact_id}";
+    });
+  }
+
+  function mutationReady(authority, endpoint, readPath) {
+    const source = object(authority);
+    const paths = source.capabilityPaths instanceof Set ? source.capabilityPaths : new Set(source.capabilityPaths || []);
+    return Boolean(source.authorized && source.csrf && paths.has(endpoint) && (!readPath || routeAvailable(source.routes, "GET", readPath)));
+  }
+
+  function custodyLabel(value) {
+    if (value === "local_private") return "Local private · no publication intent";
+    if (value === "local_unacknowledged") return "Local unacknowledged · queued or pushed without verified receipt";
+    if (value === "acknowledged") return "Acknowledged · exact immutable feed receipt verified";
+    return "Custody unavailable · no publication state inferred";
+  }
+
+  global.HapaConflict = Object.freeze({
+    ACTIONS, SCOPE_FIELDS, actionCommand, actionList, artifactRef, canonical, conflict,
+    custodyLabel, detail, key, listing, mutationReady, parseReference, parseReferences,
+    publicationCommand, record, routeAvailable, scope, trustCommand, trustRegistry
+  });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -747,6 +1234,10 @@
     governanceOpen: "/v1/governance/review-cases/open",
     governanceActions: "/v1/governance/review-cases/actions",
     governanceCuratedView: "/v1/governance/curated-views/project",
+    lineageConflicts: "/v1/lineage/conflicts",
+    lineageActions: "/v1/lineage/actions",
+    lineagePublish: "/v1/lineage/publish",
+    lineageTrust: "/v1/lineage/trust",
     recommendationPolicy: "/v1/recommendations/policy",
     recommendationPreview: "/v1/recommendations/preview"
   });
@@ -837,7 +1328,7 @@
     { pattern: /accepted_for_teaching/i, label: "self-promotion marker" },
     { pattern: /\b(?:csrf|bearer)\s*[:=_-]\s*[a-z0-9._-]{6,}/i, label: "credential-like token" }
   ]);
-  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "sources", "sync", "privacy", "docs", "settings"]);
+  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "conflicts", "sources", "sync", "privacy", "docs", "settings"]);
   const state = {
     csrf: null,
     cards: [],
@@ -883,6 +1374,15 @@
     governanceCuratedView: null,
     governanceStale: null,
     governanceReceipt: null,
+    conflictListing: null,
+    conflictDetails: new Map(),
+    conflictActions: [],
+    conflictTrust: null,
+    conflictSelectedArtifactId: null,
+    conflictLoaded: false,
+    conflictFailed: false,
+    conflictStale: null,
+    conflictPushAvailable: false,
     recommendationPolicy: null,
     recommendationProjection: null,
     recommendationWeights: {},
@@ -3091,6 +3591,810 @@
     if (!bundle.claimsResolved) dissentBlock.append(element("strong", "", "◇ Dissent response unavailable"), element("p", "", "The protected claim response could not be read, so no agreement or disagreement state is inferred."));
     else dissentBlock.append(element("strong", "", dissent.length ? "! Explicit dissent returned" : "○ No explicit dissent returned"), element("p", "", dissent.length ? dissent.length + " competing, retracting, disputed, or disagreement claim" + (dissent.length === 1 ? " is" : "s are") + " present. No claim is silently promoted over another." : "No disagreement assertion was returned. This is not evidence of consensus, and no source is treated as the single authority."));
     root.append(dissentBlock);
+  }
+
+  function conflictApi() {
+    return window.HapaConflict && typeof window.HapaConflict.listing === "function" ? window.HapaConflict : null;
+  }
+
+  function conflictCanRead(path) {
+    const api = conflictApi();
+    return Boolean(api && state.authorized && api.routeAvailable(state.routeInventory, "GET", path || ROUTES.lineageConflicts));
+  }
+
+  function conflictMutationReady(endpoint) {
+    const api = conflictApi();
+    return Boolean(api && api.mutationReady({
+      authorized: state.authorized,
+      csrf: state.csrf,
+      capabilityPaths: state.capabilityPaths,
+      routes: state.routeInventory
+    }, endpoint, ROUTES.lineageConflicts));
+  }
+
+  function setConflictWorkbenchState(kind, heading, copy, retry) {
+    const panel = byId("conflict-workbench-state");
+    const consoleNode = byId("conflict-console");
+    if (!panel || !consoleNode) return;
+    const hidden = kind === "ready";
+    panel.hidden = hidden;
+    consoleNode.setAttribute("aria-busy", kind === "loading" ? "true" : "false");
+    if (hidden) return;
+    panel.dataset.state = kind;
+    panel.replaceChildren();
+    const symbols = { loading: "◌", empty: "○", error: "!", unauthorized: "×", offline: "◇", partial: "◐", stale: "↻" };
+    const symbol = element("span", "state-symbol", symbols[kind] || "◌");
+    symbol.setAttribute("aria-hidden", "true");
+    const message = element("div");
+    message.append(element("strong", "", heading), element("p", "", copy));
+    panel.append(symbol, message);
+    if (retry) {
+      const button = element("button", "hapa-button secondary", "Retry conflict ledger");
+      button.type = "button";
+      button.addEventListener("click", () => refreshConflictWorkbench(false));
+      panel.append(button);
+    }
+  }
+
+  function conflictRefText(ref) {
+    if (!ref) return "Reference unavailable";
+    return ref.kind + " · " + ref.id + " · " + (ref.version == null ? "digest-anchored" : "v" + ref.version) + " · " + ref.digest;
+  }
+
+  function conflictWireRefText(ref) {
+    return ref.kind + " | " + ref.id + " | " + (ref.version == null ? "null" : ref.version) + " | " + ref.digest;
+  }
+
+  function appendConflictFormRef(id, ref) {
+    const control = byId(id);
+    if (!control || !ref) return false;
+    const line = conflictWireRefText(ref);
+    const lines = String(control.value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    if (lines.includes(line)) return true;
+    const next = lines.concat([line]).join("\n");
+    if (lines.length >= 64 || (control.maxLength > 0 && next.length > control.maxLength)) {
+      toast("The bounded reference field is full. Remove an exact ref before adding another.", false);
+      return false;
+    }
+    control.value = next;
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+
+  function renderConflictRefCatalog() {
+    const root = byId("conflict-ref-catalog");
+    if (!root) return;
+    root.replaceChildren();
+    if (!state.conflictLoaded) {
+      setText("conflict-ref-count", "— refs");
+      root.append(element("p", "", "Loading protected committed references…"));
+      return;
+    }
+    const refs = state.conflictListing ? state.conflictListing.availableArtifactRefs : [];
+    const query = conflictFormValue("conflict-ref-search").toLocaleLowerCase();
+    const visible = refs.filter((ref) => !query || conflictRefText(ref).toLocaleLowerCase().includes(query));
+    setText("conflict-ref-count", visible.length + " / " + refs.length + " refs");
+    if (!refs.length) {
+      root.append(element("p", "", "No committed reference catalog was returned. Exact IDs and digests are not invented."));
+      return;
+    }
+    if (!visible.length) {
+      root.append(element("p", "", "No committed exact reference matches this filter."));
+      return;
+    }
+    visible.forEach((ref) => {
+      const recordNode = element("article", "conflict-ref-record");
+      recordNode.setAttribute("role", "listitem");
+      recordNode.append(element("strong", "", humanize(ref.kind)), element("p", "", ref.id), element("code", "", (ref.version == null ? "version null" : "v" + ref.version) + " · " + ref.digest));
+      const actions = element("div", "button-row");
+      const input = element("button", "hapa-button quiet", ref.kind === "card_manifest" ? "Use Card + input" : "Add input");
+      input.type = "button";
+      input.addEventListener("click", () => {
+        if (ref.kind === "card_manifest") {
+          byId("conflict-card-id").value = ref.id;
+          byId("conflict-card-version").value = ref.version || "";
+        }
+        appendConflictFormRef("conflict-input-refs", ref);
+        updateConflictActionState();
+        byId("conflict-input-refs").focus();
+      });
+      actions.append(input);
+      if (["claim", "source", "evidence"].includes(ref.kind)) {
+        const evidence = element("button", "hapa-button quiet", "Add evidence");
+        evidence.type = "button";
+        evidence.addEventListener("click", () => {
+          appendConflictFormRef("conflict-evidence-refs", ref);
+          byId("conflict-evidence-refs").focus();
+        });
+        actions.append(evidence);
+      }
+      recordNode.append(actions);
+      root.append(recordNode);
+    });
+  }
+
+  function conflictScopeText(value) {
+    if (!value) return "No scoped relation returned";
+    const parts = [];
+    value.languages.forEach((item) => parts.push("language " + item));
+    value.communities.forEach((item) => parts.push("community " + item));
+    value.regions.forEach((item) => parts.push("region " + item));
+    value.registers.forEach((item) => parts.push("register " + item));
+    value.interaction_contexts.forEach((item) => parts.push("context " + item));
+    if (value.time && (value.time.start || value.time.end)) parts.push("time " + (value.time.start || "open") + " → " + (value.time.end || "open"));
+    return parts.length ? parts.join(" · ") : "Explicit empty scope · no broader context inferred";
+  }
+
+  function conflictPrimaryArtifact(item) {
+    if (!item) return null;
+    if (item.activeHeads && item.activeHeads[0]) return item.activeHeads[0].id;
+    if (item.artifactRefs && item.artifactRefs[0]) return item.artifactRefs[0].id;
+    if (item.action) {
+      if (item.action.result) return item.action.result.id;
+      if (item.action.inputs[0]) return item.action.inputs[0].id;
+    }
+    return null;
+  }
+
+  function conflictListEntries() {
+    const listing = state.conflictListing;
+    const conflicts = listing ? listing.conflicts.map((item) => ({ kind: "conflict", key: item.id, artifactId: conflictPrimaryArtifact(item), conflict: item })) : [];
+    const actions = state.conflictActions.map((item) => ({ kind: "action", key: item.actionId, artifactId: conflictPrimaryArtifact(item), record: item }));
+    const filter = contributionValue("conflict-filter") || "all";
+    if (filter === "unsettled") return conflicts.filter((item) => !item.conflict.settled);
+    if (filter === "terminal") return actions.filter((item) => item.record.action.action === "retract" || item.record.receipt.tombstone);
+    if (["pending_refs", "quarantine"].includes(filter)) return [];
+    return conflicts.concat(actions);
+  }
+
+  function appendConflictRefChips(root, values, className) {
+    const chips = element("div", className || "conflict-ref-chips");
+    (values || []).forEach((ref) => chips.append(element("span", "", conflictRefText(ref))));
+    if (!values || !values.length) chips.append(element("span", "", "No exact references returned"));
+    root.append(chips);
+  }
+
+  function renderConflictList() {
+    const root = byId("conflict-list");
+    if (!root) return;
+    root.replaceChildren();
+    renderConflictRefCatalog();
+    const listing = state.conflictListing;
+    if (!state.conflictLoaded) {
+      root.append(element("div", "conflict-empty", "Loading protected lineage records…"));
+      root.setAttribute("aria-busy", "true");
+      setText("conflict-count", "— records");
+      return;
+    }
+    root.setAttribute("aria-busy", "false");
+    const entries = conflictListEntries();
+    const filter = contributionValue("conflict-filter") || "all";
+    setText("conflict-count", entries.length + " shown");
+    if (!entries.length) {
+      let copy = "No lineage conflicts or actions were returned. Empty is not consensus.";
+      if (filter === "pending_refs") copy = (listing ? listing.pendingRefCount : 0) + " pending reference fact(s) are reported in aggregate; select All lineage records and inspect exact artifact detail for source closure.";
+      if (filter === "quarantine") copy = (listing ? listing.quarantineCount : 0) + " quarantined receipt fact(s) are reported. Unsafe bodies are never rendered; inspect server diagnostics for minimized fingerprints.";
+      const empty = element("div", "conflict-empty");
+      const symbol = element("span", "", "○");
+      symbol.setAttribute("aria-hidden", "true");
+      empty.append(symbol, element("p", "", copy));
+      root.append(empty);
+    }
+    entries.forEach((entry) => {
+      const button = element("button", "conflict-list-item");
+      button.type = "button";
+      button.setAttribute("role", "option");
+      button.dataset.conflictArtifactId = entry.artifactId || "";
+      button.dataset.conflictEntryKey = entry.key;
+      const selected = Boolean(entry.artifactId && entry.artifactId === state.conflictSelectedArtifactId);
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      const header = element("header");
+      if (entry.kind === "conflict") {
+        header.append(element("strong", "", entry.conflict.id), element("span", "status-badge warning", "! " + entry.conflict.activeHeads.length + " source heads"));
+        button.append(header, element("small", "", entry.conflict.reasons.map(humanize).join(" · ") || "Reason unavailable"));
+        appendConflictRefChips(button, entry.conflict.activeHeads);
+      } else {
+        header.append(element("strong", "", entry.record.actionId), element("span", "status-badge", humanize(entry.record.custody)));
+        button.append(header, element("small", "", humanize(entry.record.action.action) + " · v" + (entry.record.version || "—") + " · " + conflictPrimaryArtifact(entry.record)));
+        const chips = element("div", "conflict-action-chips");
+        chips.append(element("span", "", entry.record.action.strategy === "presentation_mvr" ? "Presentation only · epistemic none" : "Explicit epistemic lineage"));
+        button.append(chips);
+      }
+      root.append(button);
+    });
+    const custody = listing ? listing.custody : { localPrivate: 0, localUnacknowledged: 0, acknowledged: 0, peerObserved: 0 };
+    byId("conflict-custody-summary").textContent = "◆ " + custody.localPrivate + " private · " + custody.localUnacknowledged + " unacknowledged · " + custody.acknowledged + " acknowledged";
+    populateConflictPublishActions();
+  }
+
+  function appendConflictFacts(root, values) {
+    const facts = element("dl", "conflict-fact-grid");
+    values.forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value));
+      facts.append(row);
+    });
+    root.append(facts);
+  }
+
+  function appendConflictRecord(root, record) {
+    const article = element("article", "conflict-record");
+    const header = element("header");
+    header.append(element("h5", "", record.actionId), element("span", "status-badge", humanize(record.custody)));
+    article.append(header, element("p", "", (record.action.strategy === "presentation_mvr" ? "Presentation-compatible merge · display only · epistemic_resolution none" : "Explicit " + humanize(record.action.action) + " lineage · no input erased")));
+    const facts = element("dl");
+    [
+      ["Actor / signing key", (record.action.actorId || "unavailable") + " / " + (record.action.keyId || "unavailable")],
+      ["Card", (record.action.cardId || "unavailable") + " · v" + (record.action.cardVersion || "—")],
+      ["Occurred", record.action.occurredAt],
+      ["Custody", conflictApi().custodyLabel(record.custody)],
+      ["Request digest", record.action.requestDigest || "unavailable"],
+      ["Receipt", record.receipt.receiptId || "unavailable"],
+      ["Receipt digest", record.receipt.digest || "unavailable"],
+      ["Origin key", record.receipt.originKey || "unavailable"]
+    ].forEach(([label, value]) => {
+      const row = element("div");
+      row.append(element("dt", "", label), element("dd", "", value));
+      facts.append(row);
+    });
+    article.append(facts);
+    const sourceHeading = element("p", "micro-label", "Inputs / exact source heads");
+    article.append(sourceHeading);
+    appendConflictRefChips(article, record.action.expectedHeads.length ? record.action.expectedHeads : record.action.inputs);
+    if (record.action.evidenceRefs.length || record.action.governanceRef || record.action.action === "cite") {
+      const citations = element("div", "conflict-section");
+      citations.append(element("h4", "", "Citations, evidence & governance"));
+      appendConflictRefChips(citations, record.action.evidenceRefs.concat(record.action.governanceRef ? [record.action.governanceRef] : []));
+      article.append(citations);
+    }
+    const inverse = element("p", "", record.action.inverse && record.action.inverse.available
+      ? "Inverse available: compensate " + record.action.inverse.compensatesActionId + ". Compensation appends; it never rewrites history."
+      : "No inverse advertised. Terminal retraction remains visible and cannot be undone in place.");
+    article.append(inverse);
+    if (record.receipt.tombstone) article.append(element("p", "", "Tombstone " + humanize(record.receipt.tombstone.state) + " · protected payload retained: " + record.receipt.tombstone.protectedPayloadRetained + " · history remains."));
+    if (record.publication.receipt) article.append(element("p", "", "Acknowledgement receipt: feed " + record.publication.receipt.feedKey + " · block " + record.publication.receipt.blockIndex + " / length " + record.publication.receipt.feedLength + " · digest " + record.publication.receipt.digest));
+    root.append(article);
+  }
+
+  function renderConflictDetail(model) {
+    const root = byId("conflict-detail");
+    if (!root) return;
+    root.replaceChildren();
+    if (!model) {
+      const empty = element("div", "conflict-detail-empty");
+      const symbol = element("span", "", "⫯");
+      symbol.setAttribute("aria-hidden", "true");
+      const copy = element("div");
+      copy.append(element("p", "micro-label", "02 / Exact lineage"), element("h3", "", "Choose a conflict or lineage record"), element("p", "", "No artifact, winner, trust, acknowledgement, or consensus is inferred without an exact protected detail response."));
+      empty.append(symbol, copy);
+      root.append(empty);
+      return;
+    }
+    const heading = element("header", "conflict-detail-head");
+    const copy = element("div");
+    copy.append(element("p", "micro-label", "02 / Exact artifact lineage"), element("h3", "", model.artifactId), element("p", "", "Projection " + (model.projectionDigest || "digest unavailable")));
+    copy.querySelector("h3").id = "conflict-detail-title";
+    heading.append(copy, element("span", "status-badge warning", model.conflicts.length ? "! " + model.conflicts.length + " unresolved conflict(s)" : "○ No conflict returned"));
+    root.append(heading);
+    const truth = element("div", "conflict-truth-banner");
+    const symbol = element("span", "", "⫯");
+    symbol.setAttribute("aria-hidden", "true");
+    const truthCopy = element("div");
+    truthCopy.append(element("strong", "", "Concurrent cultural claims remain co-present"), element("p", "", "Branch position, transport trust, and receipt custody are technical facts. None certifies cultural authority or makes the latest arrival true."));
+    truth.append(symbol, truthCopy);
+    root.append(truth);
+    appendConflictFacts(root, [
+      ["Conflicts", model.conflicts.length], ["Artifact states", model.artifacts.length], ["Relations", model.relations.length],
+      ["Actions / receipts", model.actions.length], ["Presentation registers", model.presentationRegisters.length], ["Pending refs", model.pendingRefs.length]
+    ]);
+    if (model.conflicts.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Concurrent branches · no winner"));
+      const grid = element("div", "conflict-branch-grid");
+      model.conflicts.forEach((item) => {
+        const recordNode = element("article", "conflict-record");
+        recordNode.append(element("h5", "", item.id), element("p", "", item.reasons.map(humanize).join(" · ") + " · settled: " + item.settled));
+        recordNode.append(element("p", "micro-label", "Active source heads"));
+        appendConflictRefChips(recordNode, item.activeHeads);
+        recordNode.append(element("p", "micro-label", "All visible variants"));
+        appendConflictRefChips(recordNode, item.artifactRefs);
+        grid.append(recordNode);
+      });
+      section.append(grid);
+      root.append(section);
+    }
+    if (model.artifacts.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Lifecycle, retraction & provenance"));
+      const grid = element("div", "conflict-branch-grid");
+      model.artifacts.forEach((item) => {
+        const recordNode = element("article", "conflict-record");
+        recordNode.append(element("h5", "", conflictRefText(item.ref)), element("p", "", "Lifecycle: " + humanize(item.lifecycle) + ". Terminal actions: " + (item.terminalActionIds.join(", ") || "none returned") + ". Retraction never deletes lineage history."));
+        grid.append(recordNode);
+      });
+      section.append(grid);
+      root.append(section);
+    }
+    if (model.relations.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Forks, citations, synthesis & supersession"));
+      const grid = element("div", "conflict-branch-grid");
+      model.relations.forEach((item) => {
+        const recordNode = element("article", "conflict-record");
+        const presentationOnly = item.strategy === "presentation_mvr";
+        recordNode.append(element("h5", "", item.actionId || "Action unavailable"), element("p", "", presentationOnly ? "Presentation-compatible multi-value register · epistemic_resolution none" : humanize(item.action) + " · explicit epistemic lineage · inputs remain visible"));
+        appendConflictRefChips(recordNode, item.inputs);
+        recordNode.append(element("p", "", item.result ? "Result: " + conflictRefText(item.result) : "No result artifact · relationship or presentation operation only"));
+        recordNode.append(element("p", "", conflictScopeText(item.relationScope)));
+        if (item.compensatedBy.length) recordNode.append(element("p", "", "Compensated by: " + item.compensatedBy.join(", ") + " · history preserved"));
+        grid.append(recordNode);
+      });
+      section.append(grid);
+      root.append(section);
+    }
+    if (model.presentationRegisters.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Presentation-compatible values · never epistemic settlement"));
+      model.presentationRegisters.forEach((item) => {
+        const recordNode = element("article", "conflict-record");
+        recordNode.append(element("h5", "", item.field), element("p", "", item.strategy + " · epistemic_resolution " + item.epistemicResolution));
+        item.values.forEach((value) => recordNode.append(element("p", "", JSON.stringify(value.value) + " · action " + value.actionId + " · origin " + value.originKey)));
+        section.append(recordNode);
+      });
+      root.append(section);
+    }
+    if (model.actions.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Append-only actions, receipts, citations & inverse"));
+      const grid = element("div", "conflict-branch-grid");
+      model.actions.forEach((record) => appendConflictRecord(grid, record));
+      section.append(grid);
+      root.append(section);
+    }
+    if (model.pendingRefs.length) {
+      const section = element("section", "conflict-section");
+      section.append(element("h4", "", "Pending source / citation closure"));
+      model.pendingRefs.forEach((item) => section.append(element("p", "", conflictRefText(item.ref) + " · roles " + item.roles.join(", "))));
+      root.append(section);
+    }
+  }
+
+  async function selectConflictArtifact(artifactId, focus) {
+    const id = String(artifactId || "");
+    if (!id) return;
+    state.conflictSelectedArtifactId = id;
+    renderConflictList();
+    const cached = state.conflictDetails.get(id);
+    if (cached) renderConflictDetail(cached);
+    else {
+      const root = byId("conflict-detail");
+      root.replaceChildren(element("div", "conflict-empty", "Loading exact artifact lineage…"));
+      try {
+        const path = ROUTES.lineageConflicts + "/" + encodeURIComponent(id);
+        if (!conflictCanRead(path)) throw Object.assign(new Error("detail_route_unavailable"), { code: "capability_unavailable" });
+        const model = conflictApi().detail(await requestJson(path));
+        if (!model) throw new Error("invalid_lineage_detail");
+        state.conflictDetails.set(id, model);
+        if (state.conflictSelectedArtifactId === id) renderConflictDetail(model);
+      } catch (error) {
+        if (state.conflictSelectedArtifactId === id) {
+          const unavailable = element("div", "conflict-detail-empty");
+          const symbol = element("span", "", error.status === 401 || error.status === 403 ? "×" : "!");
+          symbol.setAttribute("aria-hidden", "true");
+          const copy = element("div");
+          copy.append(element("h3", "", error.status === 404 ? "Artifact lineage not found" : error.status === 401 || error.status === 403 ? "Lineage detail unauthorized" : "Lineage detail unavailable"), element("p", "", "No branch, source head, receipt, or custody is inferred from the failed exact-detail route."));
+          unavailable.append(symbol, copy);
+          root.replaceChildren(unavailable);
+        }
+      }
+    }
+    if (focus) {
+      const detailNode = byId("conflict-detail");
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      detailNode.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      detailNode.focus({ preventScroll: true });
+    }
+  }
+
+  async function refreshConflictWorkbench(silent) {
+    const api = conflictApi();
+    if (!api || !state.authorized || !conflictCanRead()) {
+      state.conflictListing = null;
+      state.conflictActions = [];
+      state.conflictTrust = null;
+      state.conflictLoaded = true;
+      state.conflictFailed = true;
+      renderConflictList();
+      renderConflictDetail(null);
+      renderConflictTrustRegistry();
+      updateConflictAvailability();
+      return;
+    }
+    const preserved = state.conflictSelectedArtifactId;
+    state.conflictLoaded = false;
+    setConflictWorkbenchState("loading", "Loading lineage conflicts", "Reading current protected projection, local actions, receipts, and exact-key trust registry.", false);
+    renderConflictList();
+    try {
+      const results = await Promise.allSettled([
+        requestJson(ROUTES.lineageConflicts), requestJson(ROUTES.lineageActions), requestJson(ROUTES.lineageTrust)
+      ]);
+      if (results[0].status !== "fulfilled") throw results[0].reason;
+      state.conflictListing = api.listing(results[0].value);
+      state.conflictActions = results[1].status === "fulfilled" ? api.actionList(results[1].value).records : [];
+      state.conflictTrust = results[2].status === "fulfilled" ? api.trustRegistry(results[2].value) : null;
+      state.conflictLoaded = true;
+      state.conflictFailed = false;
+      state.conflictDetails.clear();
+      const candidateIds = state.conflictListing.conflicts.map(conflictPrimaryArtifact).concat(state.conflictActions.map(conflictPrimaryArtifact)).filter(Boolean);
+      state.conflictSelectedArtifactId = candidateIds.includes(preserved) ? preserved : null;
+      renderConflictList();
+      renderConflictDetail(null);
+      renderConflictTrustRegistry();
+      const partial = results.slice(1).some((item) => item.status === "rejected") || state.conflictListing.status === "partial";
+      if (partial) setConflictWorkbenchState("partial", "Partial lineage workbench · degraded", "The conflict projection is readable, but action receipts or technical trust are unavailable. Missing state is not inferred; mutation controls remain capability-gated.", true);
+      else if (!candidateIds.length) setConflictWorkbenchState("empty", "No lineage records", "The protected projection returned no conflicts or actions. Empty is not consensus and no cultural winner is inferred.", false);
+      else setConflictWorkbenchState("ready", "Lineage ready", "Current exact projection loaded.", false);
+      if (state.conflictSelectedArtifactId) await selectConflictArtifact(state.conflictSelectedArtifactId, false);
+      if (!silent) toast("Lineage conflicts refreshed from the protected local workbench.", true);
+    } catch (error) {
+      state.conflictListing = null;
+      state.conflictActions = [];
+      state.conflictTrust = null;
+      state.conflictLoaded = true;
+      state.conflictFailed = true;
+      state.conflictSelectedArtifactId = null;
+      renderConflictList();
+      renderConflictDetail(null);
+      renderConflictTrustRegistry();
+      const unauthorized = error.status === 401 || error.status === 403;
+      setConflictWorkbenchState(unauthorized ? "unauthorized" : navigator.onLine ? "error" : "offline", unauthorized ? "Conflict ledger unauthorized" : navigator.onLine ? "Conflict ledger unavailable" : "Offline", unauthorized ? "Reconnect through the protected local service. No lineage or publication authority is inferred." : "Retry the protected conflict route. Existing browser content is not presented as current lineage truth.", true);
+      if (!silent) toast("The conflict ledger is unavailable; no lineage state was inferred.", false);
+    } finally {
+      updateConflictAvailability();
+    }
+  }
+
+  function conflictFormValue(id) {
+    const control = byId(id);
+    return control ? String(control.value || "").trim() : "";
+  }
+
+  function conflictPublicLabels(id) {
+    const rawItems = conflictFormValue(id).split(/[\n,]+/).map((item) => item.trim()).filter(Boolean);
+    if (rawItems.length > 64) return null;
+    const seen = new Set();
+    const result = [];
+    for (const item of rawItems) {
+      const scalars = Array.from(item);
+      const invalidScalar = scalars.some((scalar) => {
+        const point = scalar.codePointAt(0);
+        return point <= 0x1f || (point >= 0x7f && point <= 0x9f) || (point >= 0xd800 && point <= 0xdfff);
+      });
+      if (scalars.length > 256 || invalidScalar) return null;
+      if (seen.has(item)) continue;
+      seen.add(item);
+      result.push(item);
+    }
+    return result;
+  }
+
+  function conflictFormScope() {
+    const fields = [
+      ["languages", "conflict-scope-languages"], ["regions", "conflict-scope-regions"],
+      ["communities", "conflict-scope-communities"], ["age_groups", "conflict-scope-age-groups"],
+      ["registers", "conflict-scope-registers"], ["interaction_contexts", "conflict-scope-contexts"],
+      ["media", "conflict-scope-media"]
+    ];
+    const value = Object.fromEntries(fields.map(([field, id]) => [field, conflictPublicLabels(id)]));
+    if (fields.some(([field]) => value[field] == null)) return false;
+    const start = conflictFormValue("conflict-scope-start") || null;
+    const end = conflictFormValue("conflict-scope-end") || null;
+    const canonicalUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+    if ((start && (!canonicalUtc.test(start) || Number.isNaN(Date.parse(start)))) || (end && (!canonicalUtc.test(end) || Number.isNaN(Date.parse(end)))) || (start && end && Date.parse(start) > Date.parse(end))) return false;
+    value.time = { start, end };
+    return Object.values(value).some((item) => Array.isArray(item) ? item.length : item.start || item.end) ? value : null;
+  }
+
+  function conflictPresentationValue() {
+    const field = conflictFormValue("conflict-presentation-field");
+    const key = field.split(".").pop();
+    const raw = conflictFormValue("conflict-presentation-value");
+    if (!raw || !["card_form", "density", "collapsed_sections", "media_visibility"].includes(key)) return null;
+    if (key === "collapsed_sections") {
+      const sections = conflictPublicLabels("conflict-presentation-value");
+      if (!sections || !sections.length || sections.some((item) => Array.from(item).length > 128 || !/^[A-Za-z0-9][A-Za-z0-9:._/-]*$/.test(item))) return null;
+      return { [key]: sections };
+    }
+    const choices = {
+      card_form: ["chip", "mini", "standard", "detail", "hero"],
+      density: ["compact", "comfortable", "expanded"],
+      media_visibility: ["auto", "visible", "hidden"]
+    };
+    return choices[key].includes(raw) ? { [key]: raw } : null;
+  }
+
+  function conflictActionCommand() {
+    const api = conflictApi();
+    if (!api || !state.conflictListing) return null;
+    const inputRefs = api.parseReferences(conflictFormValue("conflict-input-refs"));
+    const evidenceRefs = api.parseReferences(conflictFormValue("conflict-evidence-refs"));
+    const resultText = conflictFormValue("conflict-result-ref");
+    const governanceText = conflictFormValue("conflict-governance-ref");
+    const resultRef = resultText ? api.parseReference(resultText) : null;
+    const governanceRef = governanceText ? api.parseReference(governanceText) : null;
+    const action = conflictFormValue("conflict-action-kind");
+    const formScope = conflictFormScope();
+    const formPresentation = action === "compatible_merge" ? conflictPresentationValue() : null;
+    if (inputRefs == null || evidenceRefs == null || (resultText && !resultRef) || (governanceText && !governanceRef) || formScope === false || (action === "compatible_merge" && !formPresentation)) return null;
+    return api.actionCommand({
+      action,
+      actor_id: conflictFormValue("conflict-actor-id"),
+      card_id: conflictFormValue("conflict-card-id"),
+      card_version: conflictFormValue("conflict-card-version"),
+      inputs: inputRefs,
+      result: resultRef,
+      scope: formScope,
+      evidence_refs: evidenceRefs,
+      governance_ref: governanceRef,
+      presentation: formPresentation,
+      expected_projection_digest: state.conflictListing.projectionDigest
+    });
+  }
+
+  function updateConflictActionFields() {
+    const action = conflictFormValue("conflict-action-kind") || "fork";
+    const compatible = action === "compatible_merge";
+    const retract = action === "retract";
+    byId("conflict-presentation-fields").hidden = !compatible;
+    byId("conflict-presentation-fields").disabled = !compatible;
+    byId("conflict-terminal-fields").hidden = !retract;
+    byId("conflict-terminal-fields").disabled = !retract;
+    byId("conflict-result-ref").required = ["fork", "supersede"].includes(action);
+    byId("conflict-presentation-value").required = compatible;
+    setText("conflict-action-boundary", compatible ? "Presentation-compatible · epistemic_resolution none" : action === "cite" ? "Citation relation · no settlement" : action === "retract" ? "Terminal serving state · history remains" : "Epistemic branch · explicit relation only");
+  }
+
+  function updateConflictActionState() {
+    updateConflictActionFields();
+    const button = byId("conflict-action-submit");
+    if (!button) return;
+    let issue = null;
+    if (!conflictMutationReady(ROUTES.lineageActions)) issue = conflictCanRead() ? "Read-only lineage projection. The protected action route or page-scoped CSRF authority is unavailable." : "Protected lineage read and action routes are required.";
+    else if (!state.conflictListing || !state.conflictListing.projectionDigest) issue = "Load a current exact projection digest before constructing an action.";
+    else if (!conflictActionCommand()) issue = "Complete the exact action shape: canonical refs, required result/scope, bounded IDs, and current projection digest.";
+    else if (!byId("conflict-publication-review").checked) issue = "Acknowledge semantic review of every public label and reference.";
+    else if (conflictFormValue("conflict-action-kind") === "retract" && !byId("conflict-retract-review").checked) issue = "Confirm terminal retraction while preserving visible history.";
+    else if (state.conflictStale) issue = "Projection head changed. Rebase this draft to current source heads or discard it.";
+    else if (!byId("conflict-action-form").checkValidity()) issue = "Complete every required bounded field.";
+    button.disabled = Boolean(issue);
+    const status = byId("conflict-action-state");
+    status.dataset.state = issue ? state.conflictStale ? "stale" : "idle" : "ready";
+    status.textContent = issue || "Ready to append one exact local-private action. An identical retry uses the same deterministic key.";
+    updateConflictPublishState();
+    updateConflictTrustState();
+  }
+
+  function showConflictStale(error) {
+    state.conflictStale = { code: error.code || "stale_projection", detail: error.detail || "The projection head changed before append." };
+    byId("conflict-stale-gate").hidden = false;
+    setText("conflict-stale-copy", state.conflictStale.detail + " Rebase refreshes the exact projection digest while preserving the visible draft; discard clears unsaved fields.");
+    byId("conflict-stale-gate").focus({ preventScroll: false });
+    updateConflictActionState();
+  }
+
+  async function rebaseConflictDraft() {
+    await refreshConflictWorkbench(true);
+    state.conflictStale = null;
+    byId("conflict-stale-gate").hidden = true;
+    byId("conflict-action-state").textContent = "Draft rebased to the current projection digest. Recheck every source head before appending.";
+    byId("conflict-action-state").dataset.state = "stale";
+    updateConflictActionState();
+  }
+
+  function discardConflictDraft() {
+    byId("conflict-action-form").reset();
+    state.conflictStale = null;
+    byId("conflict-stale-gate").hidden = true;
+    byId("conflict-action-state").textContent = "Draft discarded. No local action was appended.";
+    byId("conflict-action-state").dataset.state = "success";
+    updateConflictActionState();
+  }
+
+  async function submitConflictAction() {
+    const command = conflictActionCommand();
+    const form = byId("conflict-action-form");
+    if (!command || state.conflictStale || !conflictMutationReady(ROUTES.lineageActions)) {
+      updateConflictActionState();
+      return;
+    }
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      updateConflictActionState();
+      return;
+    }
+    const button = byId("conflict-action-submit");
+    button.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    byId("conflict-action-state").dataset.state = "working";
+    byId("conflict-action-state").textContent = "Appending one exact local-private lineage action…";
+    try {
+      const key = await conflictApi().key("lineage-action", command);
+      const payload = await mutateJson(ROUTES.lineageActions, command, key);
+      await refreshConflictWorkbench(true);
+      const artifactId = payload && payload.record ? conflictPrimaryArtifact(conflictApi().record(payload.record)) : null;
+      if (artifactId) await selectConflictArtifact(artifactId, false);
+      form.reset();
+      byId("conflict-action-state").dataset.state = "success";
+      byId("conflict-action-state").textContent = "Local-private lineage action appended. It is not queued, acknowledged, consensus, or cultural validation.";
+      toast("Exact local-private lineage action appended.", true);
+    } catch (error) {
+      if (error.code === "stale_projection" || error.code === "stale_version") showConflictStale(error);
+      else {
+        byId("conflict-action-state").dataset.state = "error";
+        byId("conflict-action-state").textContent = error.detail || "Action not acknowledged. The visible draft remains unsaved and available for retry.";
+        toast("Lineage action was not acknowledged; no append is claimed.", false);
+      }
+    } finally {
+      form.removeAttribute("aria-busy");
+      updateConflictActionState();
+    }
+  }
+
+  function populateConflictPublishActions() {
+    const select = byId("conflict-publish-action");
+    if (!select) return;
+    const preserved = select.value;
+    select.replaceChildren(new Option("No publishable action selected", ""));
+    state.conflictActions.forEach((record) => {
+      const option = new Option(record.actionId + " · " + humanize(record.custody) + " · v" + (record.version || "—"), record.actionId);
+      select.append(option);
+    });
+    if (state.conflictActions.some((record) => record.actionId === preserved)) select.value = preserved;
+    updateConflictPublishState();
+  }
+
+  function selectedConflictActionRecord() {
+    const id = conflictFormValue("conflict-publish-action");
+    return state.conflictActions.find((record) => record.actionId === id) || null;
+  }
+
+  function updateConflictPublishState() {
+    const button = byId("conflict-publish-submit");
+    if (!button) return;
+    const record = selectedConflictActionRecord();
+    const mode = conflictFormValue("conflict-publish-mode") || "queue";
+    const ready = conflictMutationReady(ROUTES.lineagePublish) && record && record.version && byId("conflict-publish-review").checked && (mode !== "push" || (navigator.onLine && state.conflictPushAvailable));
+    button.disabled = !ready;
+    const status = byId("conflict-publish-state");
+    if (!conflictMutationReady(ROUTES.lineagePublish)) status.textContent = conflictCanRead() ? "Read-only actions. Publication capability or CSRF authority is unavailable." : "Protected lineage authority required.";
+    else if (!record) status.textContent = "Choose an exact local action receipt.";
+    else if (!byId("conflict-publish-review").checked) status.textContent = "Acknowledge that outbox intent is not peer acknowledgement or validation.";
+    else if (mode === "push" && !state.conflictPushAvailable) status.textContent = "Push unavailable. The resident did not advertise a live Hypercore acknowledgement path; no acknowledgement can be claimed.";
+    else if (mode === "push" && !navigator.onLine) status.textContent = "Offline. A verified push cannot be attempted; no acknowledgement is inferred.";
+    else status.textContent = mode === "queue" ? "Ready to queue a receipt-only intent as local_unacknowledged." : "Ready to push; acknowledged is shown only if the service returns an exact immutable receipt.";
+  }
+
+  async function submitConflictPublish() {
+    const record = selectedConflictActionRecord();
+    const command = record && conflictApi().publicationCommand({ action_id: record.actionId, expected_version: record.version, mode: conflictFormValue("conflict-publish-mode") });
+    if (!command || !conflictMutationReady(ROUTES.lineagePublish) || !byId("conflict-publish-review").checked || (command.mode === "push" && (!navigator.onLine || !state.conflictPushAvailable))) {
+      updateConflictPublishState();
+      return;
+    }
+    const button = byId("conflict-publish-submit");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    byId("conflict-publish-state").textContent = command.mode === "queue" ? "Queueing receipt-only intent…" : "Pushing receipt and verifying acknowledgement…";
+    try {
+      const key = await conflictApi().key("lineage-publish", command);
+      const payload = await mutateJson(ROUTES.lineagePublish, command, key);
+      const acknowledged = payload && payload.status === "acknowledged" && payload.publication && payload.publication.acknowledged === true && payload.publication.receipt;
+      byId("conflict-publish-state").dataset.state = "success";
+      byId("conflict-publish-state").textContent = acknowledged ? "Acknowledged from exact immutable feed receipt. This remains transport custody, not cultural truth." : "Receipt queued as local_unacknowledged. No peer acknowledgement, consensus, or validation is claimed.";
+      await refreshConflictWorkbench(true);
+      toast(acknowledged ? "Exact feed acknowledgement verified." : "Receipt queued; acknowledgement remains pending.", true);
+    } catch (error) {
+      byId("conflict-publish-state").dataset.state = "error";
+      byId("conflict-publish-state").textContent = error.detail || "Publication operation failed. Custody remains at the last verified state.";
+      toast("Publication custody did not advance without a verified response.", false);
+    } finally {
+      button.removeAttribute("aria-busy");
+      updateConflictPublishState();
+    }
+  }
+
+  function renderConflictTrustRegistry() {
+    const root = byId("conflict-trust-registry");
+    if (!root) return;
+    root.replaceChildren();
+    const registry = state.conflictTrust;
+    if (!registry) {
+      root.append(element("p", "", "Protected exact-key trust registry unavailable. No signing key or authority state is inferred."));
+      return;
+    }
+    const policy = element("p", "conflict-trust-policy", "Policy · " + humanize(registry.policy.basis) + " · unknown keys " + humanize(registry.policy.unknown) + " · aliases " + humanize(registry.policy.aliases) + ". Cultural authority is never inferred.");
+    root.append(policy);
+    if (!registry.states.length) {
+      root.append(element("p", "", "No exact signing-key states returned. Unknown keys remain quarantined."));
+      return;
+    }
+    registry.states.forEach((item) => {
+      const row = element("article", "conflict-trust-record");
+      row.setAttribute("role", "listitem");
+      const heading = element("div");
+      heading.append(element("strong", "", item.keyId), element("span", "status-badge", humanize(item.state)));
+      const use = element("button", "hapa-button quiet", "Use exact key");
+      use.type = "button";
+      use.addEventListener("click", () => {
+        byId("conflict-trust-key").value = item.keyId;
+        byId("conflict-trust-version").value = String(item.version == null ? 0 : item.version);
+        updateConflictTrustState();
+        byId("conflict-trust-decision").focus();
+      });
+      row.append(heading, element("p", "", "Reason " + item.reasonCode + " · version " + (item.version == null ? "unavailable" : item.version) + " · " + item.updatedAt), use);
+      root.append(row);
+    });
+  }
+
+  function updateConflictTrustState() {
+    const button = byId("conflict-trust-submit");
+    if (!button) return;
+    const command = conflictApi() && conflictApi().trustCommand({
+      key_id: conflictFormValue("conflict-trust-key"),
+      state: conflictFormValue("conflict-trust-decision"),
+      reason_code: conflictFormValue("conflict-trust-reason"),
+      expected_version: conflictFormValue("conflict-trust-version")
+    });
+    const ready = conflictMutationReady(ROUTES.lineageTrust) && command && byId("conflict-trust-review").checked;
+    button.disabled = !ready;
+    const status = byId("conflict-trust-state");
+    if (!conflictMutationReady(ROUTES.lineageTrust)) status.textContent = conflictCanRead() ? "Read-only trust registry. Exact-key mutation authority is unavailable." : "Protected trust registry required.";
+    else if (!command) status.textContent = "Enter an exact opaque key ID, technical state, reason code, and current version.";
+    else if (!byId("conflict-trust-review").checked) status.textContent = "Acknowledge that technical key trust is not cultural authority.";
+    else status.textContent = "Ready to update exact signing-key trust. Aliases remain non-authoritative.";
+  }
+
+  async function submitConflictTrust() {
+    const command = conflictApi() && conflictApi().trustCommand({
+      key_id: conflictFormValue("conflict-trust-key"),
+      state: conflictFormValue("conflict-trust-decision"),
+      reason_code: conflictFormValue("conflict-trust-reason"),
+      expected_version: conflictFormValue("conflict-trust-version")
+    });
+    if (!command || !conflictMutationReady(ROUTES.lineageTrust) || !byId("conflict-trust-review").checked) {
+      updateConflictTrustState();
+      return;
+    }
+    const button = byId("conflict-trust-submit");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    byId("conflict-trust-state").textContent = "Updating exact signing-key trust…";
+    try {
+      const key = await conflictApi().key("lineage-trust", command);
+      const payload = await mutateJson(ROUTES.lineageTrust, command, key);
+      state.conflictTrust = conflictApi().trustRegistry(payload && payload.registry);
+      renderConflictTrustRegistry();
+      byId("conflict-trust-state").dataset.state = "success";
+      byId("conflict-trust-state").textContent = "Technical key state updated. No cultural authority or claim truth was certified.";
+      byId("conflict-trust-version").value = String(payload && payload.trust && payload.trust.version || command.expected_version + 1);
+      toast("Exact signing-key trust updated.", true);
+    } catch (error) {
+      byId("conflict-trust-state").dataset.state = "error";
+      byId("conflict-trust-state").textContent = error.detail || "Trust registry update failed. No technical trust state is claimed.";
+      toast("Signing-key trust was not updated.", false);
+    } finally {
+      button.removeAttribute("aria-busy");
+      updateConflictTrustState();
+    }
+  }
+
+  function updateConflictAvailability() {
+    const read = conflictCanRead();
+    byId("conflict-refresh").disabled = !read;
+    if (!state.authorized) setConflictWorkbenchState("unauthorized", "Conflict ledger unauthorized", "Reconnect through the protected local Hapa service. No branch, receipt, trust, or custody is inferred.", true);
+    else if (!navigator.onLine) setConflictWorkbenchState("offline", "Offline", "Local cached browser content is not presented as current lineage truth. Queue, push, and trust mutations are paused.", true);
+    else if (!read && state.conflictLoaded) setConflictWorkbenchState("error", "Conflict route unavailable", "The service did not advertise the protected conflict read route. No lineage state is inferred.", true);
+    updateConflictActionState();
   }
 
   function multimodalApi() {
@@ -5849,6 +7153,7 @@
     state.capabilityPaths.clear();
     const capabilities = payload && payload.capabilities;
     state.voiceCapability = capabilities && capabilities.voice_pronunciation || null;
+    state.conflictPushAvailable = Boolean(capabilities && capabilities.lineage_workbench && capabilities.lineage_workbench.push_available === true);
     if (capabilities && typeof capabilities === "object") Object.values(capabilities).forEach((item) => {
       if (item && item.status === "available" && item.method === "POST" && typeof item.path === "string") state.capabilityPaths.add(item.path);
     });
@@ -5860,6 +7165,10 @@
     all("[data-endpoint]").forEach((control) => { control.disabled = !state.authorized || !state.csrf || !state.capabilityPaths.has(control.dataset.endpoint); });
     updateContributionAvailability();
     updateGovernanceAvailability();
+    updateConflictAvailability();
+    const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
+    conflictPushOption.disabled = !state.conflictPushAvailable;
+    conflictPushOption.textContent = state.conflictPushAvailable ? "Push and verify · acknowledge only from receipt" : "Push unavailable · resident has no Hypercore acknowledgement path";
     const resumable = advertisedRoute("GET", ROUTES.lessons + "{lesson}");
     byId("lesson-resume-form").hidden = !resumable;
     let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
@@ -5921,6 +7230,15 @@
     state.governanceTargets.clear();
     state.governanceCuratedView = null;
     state.governanceStale = null;
+    state.conflictListing = null;
+    state.conflictDetails.clear();
+    state.conflictActions = [];
+    state.conflictTrust = null;
+    state.conflictSelectedArtifactId = null;
+    state.conflictLoaded = true;
+    state.conflictFailed = true;
+    state.conflictStale = null;
+    state.conflictPushAvailable = false;
     if (state.recommendationTimer) window.clearTimeout(state.recommendationTimer);
     state.recommendationTimer = null;
     state.recommendationRequestSerial += 1;
@@ -5953,6 +7271,10 @@
     renderGovernanceCases();
     renderGovernanceCuratedView(null);
     updateGovernanceAvailability();
+    renderConflictList();
+    renderConflictDetail(null);
+    renderConflictTrustRegistry();
+    updateConflictAvailability();
     showOnboardingState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session. No profile choices can be saved without authority.", true);
   }
 
@@ -6018,6 +7340,7 @@
       renderGovernanceCases();
       renderGovernanceCuratedView(state.governanceCuratedView);
       updateGovernanceAvailability();
+      await refreshConflictWorkbench(true);
       populateCardFilterOptions();
       renderSourceRegistry();
       renderCards();
@@ -6256,6 +7579,41 @@
     byId("review-curation-form").addEventListener("submit", (event) => { event.preventDefault(); projectGovernanceView(); });
     byId("review-curation-form").addEventListener("input", updateGovernanceCurationState);
     byId("review-curation-form").addEventListener("change", updateGovernanceCurationState);
+    byId("conflict-refresh").addEventListener("click", () => refreshConflictWorkbench(false));
+    byId("conflict-state-retry").addEventListener("click", () => refreshConflictWorkbench(false));
+    byId("conflict-filter").addEventListener("change", renderConflictList);
+    byId("conflict-ref-search").addEventListener("input", renderConflictRefCatalog);
+    byId("conflict-list").addEventListener("click", (event) => {
+      const button = event.target.closest(".conflict-list-item");
+      if (button && button.dataset.conflictArtifactId) selectConflictArtifact(button.dataset.conflictArtifactId, true);
+    });
+    byId("conflict-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const buttons = all(".conflict-list-item", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest(".conflict-list-item");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      const artifactId = buttons[index].dataset.conflictArtifactId;
+      if (artifactId) selectConflictArtifact(artifactId, false);
+      buttons[index].focus();
+      event.preventDefault();
+    });
+    byId("conflict-action-form").addEventListener("submit", (event) => { event.preventDefault(); submitConflictAction(); });
+    byId("conflict-action-form").addEventListener("input", updateConflictActionState);
+    byId("conflict-action-form").addEventListener("change", updateConflictActionState);
+    byId("conflict-rebase").addEventListener("click", rebaseConflictDraft);
+    byId("conflict-discard").addEventListener("click", discardConflictDraft);
+    byId("conflict-publish-action").addEventListener("change", updateConflictPublishState);
+    byId("conflict-publish-mode").addEventListener("change", updateConflictPublishState);
+    byId("conflict-publish-review").addEventListener("change", updateConflictPublishState);
+    byId("conflict-publish-submit").addEventListener("click", submitConflictPublish);
+    ["conflict-trust-key", "conflict-trust-reason", "conflict-trust-version"].forEach((id) => byId(id).addEventListener("input", updateConflictTrustState));
+    byId("conflict-trust-decision").addEventListener("change", updateConflictTrustState);
+    byId("conflict-trust-review").addEventListener("change", updateConflictTrustState);
+    byId("conflict-trust-submit").addEventListener("click", submitConflictTrust);
     byId("refresh-button").addEventListener("click", load);
     byId("reconnect-button").addEventListener("click", () => location.reload());
     byId("card-search").addEventListener("input", renderCards);
@@ -6285,6 +7643,8 @@
       const lessonVisible = !byId("practice").hidden && state.lesson && !state.lesson.completed;
       const contributionVisible = !byId("contribute").hidden;
       const governanceVisible = !byId("review").hidden;
+      const conflictVisible = !byId("conflicts").hidden;
+      if (conflictVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("conflict-action-form").requestSubmit(); return; }
       if (governanceVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("review-action-form").requestSubmit(); return; }
       if (contributionVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("contribution-form").requestSubmit(); return; }
       if (lessonVisible && event.altKey && event.key === "ArrowLeft") { event.preventDefault(); previousLessonPhase(); return; }
@@ -6314,6 +7674,13 @@
         event.preventDefault();
         return;
       }
+      if (event.key === "Escape" && conflictVisible) {
+        const selected = document.querySelector('.conflict-list-item[aria-selected="true"]');
+        if (selected) selected.focus();
+        else byId("conflict-detail").focus();
+        event.preventDefault();
+        return;
+      }
       if (event.key === "Escape" && state.selectedIndex >= 0) {
         const selected = document.querySelector('.library-card[aria-pressed="true"]');
         if (selected) selected.focus();
@@ -6336,6 +7703,7 @@
         if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
       } else syncVoiceUi();
       updateGovernanceAvailability();
+      updateConflictAvailability();
     };
     window.addEventListener("online", () => { update(); load(); });
     window.addEventListener("offline", update);

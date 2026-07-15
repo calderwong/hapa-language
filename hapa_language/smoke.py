@@ -681,6 +681,142 @@ def run_smoke(*, data_root: Optional[Path] = None) -> Dict[str, Any]:
                 "ok": before_rebuild == after_rebuild,
                 "status": "passed" if before_rebuild == after_rebuild else "failed",
             }
+
+        lineage_empty = check("lineage_workbench", service.lineage_conflicts)
+        lineage_root = next(
+            (
+                ref
+                for ref in lineage_empty.get("available_artifact_refs", [])
+                if ref.get("artifact_kind") == "card_manifest"
+                and ref.get("artifact_id")
+                == service._cards["C01"]["identity"]["global_id"]
+            ),
+            None,
+        )
+        if lineage_root is not None:
+            def fork_command(suffix: str, digest: str) -> Dict[str, Any]:
+                return {
+                    "schema_version": "hapa.language.lineage-action-command.v1",
+                    "action": "fork",
+                    "actor_id": "actor:smoke:lineage",
+                    "card_id": lineage_root["artifact_id"],
+                    "card_version": lineage_root["version"],
+                    "inputs": [lineage_root],
+                    "result": {
+                        "artifact_kind": lineage_root["artifact_kind"],
+                        "artifact_id": "urn:hapa:language:smoke-branch:" + suffix,
+                        "version": "1.0.0",
+                        "digest": digest * 64,
+                    },
+                    "expected_projection_digest": service.lineage_conflicts()[
+                        "projection_digest"
+                    ],
+                }
+
+            lineage_first = check(
+                "lineage_fork_one",
+                lambda: service.lineage_action_create(
+                    fork_command("one", "8"), "smoke.lineage.fork.one.v1"
+                ),
+            )
+            lineage_second = check(
+                "lineage_fork_two",
+                lambda: service.lineage_action_create(
+                    fork_command("two", "9"), "smoke.lineage.fork.two.v1"
+                ),
+            )
+            first_ref = lineage_first.get("record", {}).get("action", {}).get("result")
+            second_ref = lineage_second.get("record", {}).get("action", {}).get("result")
+            if isinstance(first_ref, Mapping) and isinstance(second_ref, Mapping):
+                check(
+                    "lineage_compatible_merge",
+                    lambda: service.lineage_action_create(
+                        {
+                            "schema_version": "hapa.language.lineage-action-command.v1",
+                            "action": "compatible_merge",
+                            "actor_id": "actor:smoke:lineage",
+                            "card_id": lineage_root["artifact_id"],
+                            "card_version": lineage_root["version"],
+                            "inputs": [first_ref, second_ref],
+                            "result": None,
+                            "presentation": {"density": "comfortable"},
+                            "expected_projection_digest": service.lineage_conflicts()[
+                                "projection_digest"
+                            ],
+                        },
+                        "smoke.lineage.merge.v1",
+                    ),
+                )
+                check(
+                    "lineage_retract",
+                    lambda: service.lineage_action_create(
+                        {
+                            "schema_version": "hapa.language.lineage-action-command.v1",
+                            "action": "retract",
+                            "actor_id": "actor:smoke:lineage",
+                            "card_id": lineage_root["artifact_id"],
+                            "card_version": lineage_root["version"],
+                            "inputs": [first_ref],
+                            "result": None,
+                            "expected_projection_digest": service.lineage_conflicts()[
+                                "projection_digest"
+                            ],
+                        },
+                        "smoke.lineage.retract.v1",
+                    ),
+                )
+                lineage_projection = check(
+                    "lineage_projection", service.lineage_conflicts
+                )
+                detail = check(
+                    "lineage_detail",
+                    lambda: service.lineage_conflict(first_ref["artifact_id"]),
+                )
+                lineage_plural_ok = (
+                    lineage_projection.get("conflict_count") == 1
+                    and bool(detail.get("presentation_registers"))
+                    and any(
+                        item.get("lifecycle") == "retracted"
+                        for item in detail.get("artifacts", [])
+                    )
+                )
+                checks["lineage_plural_truth"] = {
+                    "ok": lineage_plural_ok,
+                    "status": "passed" if lineage_plural_ok else "failed",
+                }
+                published = check(
+                    "lineage_publish_queue",
+                    lambda: service.lineage_publish(
+                        {
+                            "action_id": lineage_first["record"]["action_id"],
+                            "expected_version": 1,
+                            "mode": "queue",
+                        },
+                        "smoke.lineage.publish.v1",
+                    ),
+                )
+                lineage_custody_ok = (
+                    published.get("record", {}).get("custody_state")
+                    == "local_unacknowledged"
+                    and published.get("publication", {}).get("acknowledged")
+                    is False
+                )
+                checks["lineage_custody"] = {
+                    "ok": lineage_custody_ok,
+                    "status": "passed" if lineage_custody_ok else "failed",
+                }
+            check(
+                "lineage_trust",
+                lambda: service.lineage_trust_set(
+                    {
+                        "key_id": "peer:smoke-key",
+                        "state": "trusted",
+                        "reason_code": "manual_review",
+                        "expected_version": 0,
+                    },
+                    "smoke.lineage.trust.v1",
+                ),
+            )
         exported = check("jsonld_export", lambda: service.export_jsonld(["C01"]))
         bundle = exported.get("bundle")
         if bundle:

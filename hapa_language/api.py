@@ -407,6 +407,19 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.learning_intelligence())
         elif path == "/v1/recommendations/policy":
             self._write_json(200, self.app_server.service.recommendation_policy())
+        elif path == "/v1/lineage/conflicts":
+            self._write_json(200, self.app_server.service.lineage_conflicts())
+        elif path.startswith("/v1/lineage/conflicts/") and path != "/v1/lineage/conflicts/":
+            self._write_json(
+                200,
+                self.app_server.service.lineage_conflict(
+                    path[len("/v1/lineage/conflicts/") :]
+                ),
+            )
+        elif path == "/v1/lineage/actions":
+            self._write_json(200, self.app_server.service.lineage_actions())
+        elif path == "/v1/lineage/trust":
+            self._write_json(200, self.app_server.service.lineage_trust())
         elif path == "/v1/events/verify":
             result = self.app_server.service.verify_events()
             self._write_json(200 if result["ok"] else 409, result)
@@ -447,6 +460,28 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             service = self.app_server.service
             if path == "/v1/recommendations/preview":
                 self._write_json(200, service.recommendation_preview(command))
+                return
+            if path == "/v1/lineage/actions":
+                self._write_json(
+                    200,
+                    service.lineage_action_create(
+                        command, self._idempotency_key()
+                    ),
+                )
+                return
+            if path == "/v1/lineage/publish":
+                self._write_json(
+                    200,
+                    service.lineage_publish(command, self._idempotency_key()),
+                )
+                return
+            if path == "/v1/lineage/trust":
+                self._write_json(
+                    200,
+                    service.lineage_trust_set(
+                        command, self._idempotency_key()
+                    ),
+                )
                 return
             sync_actions = {
                 "/v1/sync/init": ("init", True),

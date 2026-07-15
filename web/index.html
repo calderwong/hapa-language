@@ -172,6 +172,7 @@
         <a class="nav-link" href="#character" data-view-link="character"><span aria-hidden="true">◎</span><span>Character Sheet</span></a>
         <a class="nav-link" href="#contribute" data-view-link="contribute"><span aria-hidden="true">✦</span><span>Contribution Studio</span></a>
         <a class="nav-link" href="#review" data-view-link="review"><span aria-hidden="true">⚖</span><span>Evidence Review</span></a>
+        <a class="nav-link" href="#conflicts" data-view-link="conflicts"><span aria-hidden="true">⫯</span><span>Lineage &amp; Conflicts</span></a>
 
         <p class="nav-group-label">System</p>
         <a class="nav-link" href="#sources" data-view-link="sources"><span aria-hidden="true">≡</span><span>Sources</span></a>
@@ -753,6 +754,152 @@
           </form>
           <div class="review-curated-result" id="review-curated-result" aria-live="polite">
             <div class="review-empty"><span aria-hidden="true">◇</span><p>No curated projection requested. No consensus or teaching status is inferred.</p></div>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="conflicts" data-view="conflicts" aria-labelledby="conflict-workbench-title" hidden>
+        <div class="view-heading conflict-view-heading">
+          <div>
+            <p class="eyebrow">Lineage / Plural knowledge / Publication custody</p>
+            <h2 id="conflict-workbench-title">Conflict &amp; Lineage Workbench</h2>
+            <p class="lede">Concurrent cultural claims remain visible together. Explicit lineage actions may connect, cite, synthesize, supersede, retract, or compensate a branch; arrival order never chooses a winner.</p>
+          </div>
+          <span class="status-badge" id="conflict-custody-summary"><span aria-hidden="true">◌</span> Checking custody</span>
+        </div>
+
+        <section class="conflict-policy-grid" aria-label="Conflict merge policy">
+          <article class="hapa-panel conflict-policy-card" data-policy="knowledge">
+            <p class="micro-label">Epistemic branches</p>
+            <h3>Set union · no last-write-wins</h3>
+            <p>Forks and competing cultural claims coexist until an explicit action adds a relationship. A synthesis never erases its inputs.</p>
+          </article>
+          <article class="hapa-panel conflict-policy-card" data-policy="presentation">
+            <p class="micro-label">Presentation-compatible</p>
+            <h3>Multi-value register allowlist</h3>
+            <p>Only Card form, density, collapsed sections, and media visibility may merge as presentation values. Epistemic resolution remains <code>none</code>.</p>
+          </article>
+          <article class="hapa-panel conflict-policy-card" data-policy="custody">
+            <p class="micro-label">Publication truth</p>
+            <h3>Intent is not acknowledgement</h3>
+            <p><code>local_private</code> → <code>local_unacknowledged</code> → <code>acknowledged</code>. Only a verified feed receipt may cross the final boundary.</p>
+          </article>
+        </section>
+
+        <div class="collection-state conflict-workbench-state" id="conflict-workbench-state" role="status" aria-live="polite" aria-atomic="true">
+          <span class="state-symbol" aria-hidden="true">◌</span>
+          <div><strong>Loading lineage conflicts</strong><p>Reading protected local projections, exact source heads, receipts, and publication custody.</p></div>
+          <button class="hapa-button secondary" id="conflict-state-retry" type="button" hidden>Retry conflict ledger</button>
+        </div>
+
+        <div class="conflict-console" id="conflict-console" aria-busy="true">
+          <aside class="conflict-master hapa-panel" aria-labelledby="conflict-list-title">
+            <div class="conflict-resident">
+              <div>
+                <p class="micro-label">01 / Concurrent branches</p>
+                <h3 id="conflict-list-title">Visible conflicts</h3>
+              </div>
+              <button class="hapa-button quiet" id="conflict-refresh" type="button" disabled>Refresh</button>
+            </div>
+            <div class="conflict-filter-row">
+              <label for="conflict-filter"><span>Show</span><select id="conflict-filter"><option value="all">All lineage records</option><option value="unsettled">Unsettled conflicts</option><option value="pending_refs">Pending references</option><option value="terminal">Retracted / withdrawn</option><option value="quarantine">Quarantined receipts</option></select></label>
+              <output id="conflict-count" for="conflict-filter">— records</output>
+            </div>
+            <details class="conflict-ref-catalog-panel">
+              <summary>Committed reference catalog <span id="conflict-ref-count">— refs</span></summary>
+              <p>Exact resident-committed IDs, versions, and digests only. Adding one never bypasses the service’s Card-closure, evidence, lifecycle, or current-head checks.</p>
+              <label for="conflict-ref-search"><span>Filter exact references</span><input id="conflict-ref-search" type="search" maxlength="160" autocomplete="off" spellcheck="false" placeholder="kind, ID, version, or digest"></label>
+              <div class="conflict-ref-catalog" id="conflict-ref-catalog" role="list" aria-label="Committed exact artifact references"><p>No protected reference catalog loaded.</p></div>
+            </details>
+            <div class="conflict-list" id="conflict-list" role="listbox" aria-label="Lineage conflict records" aria-busy="true">
+              <div class="conflict-empty"><span aria-hidden="true">◌</span><p>Waiting for the protected conflict projection.</p></div>
+            </div>
+          </aside>
+
+          <article class="conflict-detail hapa-panel" id="conflict-detail" tabindex="-1" aria-labelledby="conflict-detail-title">
+            <div class="conflict-detail-empty">
+              <span aria-hidden="true">⫯</span>
+              <div><p class="micro-label">02 / Exact lineage</p><h3 id="conflict-detail-title">Choose a conflict or lineage record</h3><p>Forks, citations, synthesis, supersession, retraction, provenance, source heads, trust, receipts, inverse actions, and custody will remain independently inspectable.</p></div>
+            </div>
+          </article>
+        </div>
+
+        <section class="conflict-action-deck" aria-labelledby="conflict-action-title">
+          <form class="hapa-panel conflict-action-form" id="conflict-action-form" novalidate>
+            <div class="conflict-action-heading">
+              <div><p class="micro-label">03 / Append-only action</p><h3 id="conflict-action-title">Add an exact lineage action</h3></div>
+              <span class="status-badge">Local draft · not published</span>
+            </div>
+            <p class="operator-note">Actions append relationships; they never rewrite receipts or silently collapse cultural disagreement. Every identifier and reference is bounded before submission.</p>
+            <div class="conflict-form-grid">
+              <label for="conflict-action-kind"><span>Action</span><select id="conflict-action-kind" required><option value="fork">Fork</option><option value="cite">Cite</option><option value="compatible_merge">Compatible presentation merge</option><option value="supersede">Scoped supersession</option><option value="retract">Retract exact origin-owned artifact</option></select></label>
+              <div class="conflict-derived-field"><span>Resolution boundary</span><strong id="conflict-action-boundary">Epistemic branch · explicit relation only</strong><small>Compatible merge is presentation-only and always preserves <code>epistemic_resolution: none</code>.</small></div>
+              <label for="conflict-actor-id"><span>Actor ID</span><input id="conflict-actor-id" type="text" maxlength="160" autocomplete="off" spellcheck="false" placeholder="actor:community-steward" required></label>
+              <label for="conflict-card-id"><span>Card ID</span><input id="conflict-card-id" type="text" maxlength="256" autocomplete="off" spellcheck="false" placeholder="C01" required></label>
+              <label for="conflict-card-version"><span>Card version</span><input id="conflict-card-version" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="1.0.0" required></label>
+              <div class="conflict-derived-field"><span>Signing identity</span><strong>Derived by local service</strong><small>The browser never accepts or persists a signing key.</small></div>
+            </div>
+
+            <details class="conflict-form-section" open>
+              <summary>Artifact references <span>One exact ref per line</span></summary>
+              <p>Use <code>kind | artifact_id | version-or-null | sha256</code>. Input order is canonicalized only by the service contract; this form will not invent or reorder source heads.</p>
+              <label for="conflict-input-refs"><span>Inputs / expected source heads</span><textarea id="conflict-input-refs" rows="4" maxlength="8192" spellcheck="false" placeholder="claim | urn:hapa:claim:one | 1.0.0 | 64-lowercase-hex" required></textarea></label>
+              <div class="conflict-form-grid">
+                <label for="conflict-result-ref"><span>Result ref <em>when required</em></span><input id="conflict-result-ref" type="text" maxlength="2200" autocomplete="off" spellcheck="false" placeholder="claim | urn:hapa:claim:fork | 1.1.0 | sha256"></label>
+                <label for="conflict-governance-ref"><span>Governance ref <em>optional</em></span><input id="conflict-governance-ref" type="text" maxlength="2200" autocomplete="off" spellcheck="false" placeholder="governance_receipt | receipt:id | 1.0.0 | sha256"></label>
+              </div>
+              <label for="conflict-evidence-refs"><span>Evidence refs <em>optional, one per line</em></span><textarea id="conflict-evidence-refs" rows="2" maxlength="8192" spellcheck="false"></textarea></label>
+            </details>
+
+            <details class="conflict-form-section">
+              <summary>Scoped cultural relation <span>Public labels require semantic review</span></summary>
+              <div class="conflict-form-grid">
+                <label for="conflict-scope-languages"><span>Languages</span><input id="conflict-scope-languages" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-communities"><span>Communities</span><input id="conflict-scope-communities" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-regions"><span>Regions</span><input id="conflict-scope-regions" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-age-groups"><span>Age groups</span><input id="conflict-scope-age-groups" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-registers"><span>Registers</span><input id="conflict-scope-registers" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-contexts"><span>Interaction contexts</span><input id="conflict-scope-contexts" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-media"><span>Media</span><input id="conflict-scope-media" type="text" maxlength="1024" autocomplete="off"></label>
+                <label for="conflict-scope-start"><span>Scope start UTC</span><input id="conflict-scope-start" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="2026-07-15T00:00:00Z"></label>
+                <label for="conflict-scope-end"><span>Scope end UTC</span><input id="conflict-scope-end" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="2026-12-31T23:59:59Z"></label>
+              </div>
+            </details>
+
+            <div class="conflict-conditional-grid">
+              <fieldset id="conflict-presentation-fields"><legend>Presentation MVR allowlist</legend><label for="conflict-presentation-field"><span>Field</span><select id="conflict-presentation-field"><option value="presentation.card_form">Card form</option><option value="presentation.density">Density</option><option value="presentation.collapsed_sections">Collapsed sections</option><option value="presentation.media_visibility">Media visibility</option></select></label><label for="conflict-presentation-value"><span>Bounded value</span><input id="conflict-presentation-value" type="text" maxlength="512" autocomplete="off" spellcheck="false"></label><p>Layout compatibility only · epistemic disagreement remains visible.</p></fieldset>
+              <fieldset id="conflict-terminal-fields"><legend>Retraction boundary</legend><label class="checkbox-label"><input id="conflict-retract-review" type="checkbox"><span>I intend to append a terminal retraction for the exact origin-owned artifact. History, citations, receipt, and provenance remain visible.</span></label><p>Retraction has no inverse in the browser workbench. It never deletes prior bytes or rewrites cultural history.</p></fieldset>
+            </div>
+
+            <label class="checkbox-label conflict-publication-review"><input id="conflict-publication-review" type="checkbox" required><span>I reviewed every public scope label and exact reference. This action stays <code>local_private</code> until a separate publish request, and stays <code>local_unacknowledged</code> until a verified acknowledgement.</span></label>
+            <div class="conflict-stale-gate" id="conflict-stale-gate" role="alert" tabindex="-1" hidden><span aria-hidden="true">↻</span><div><strong>Projection head changed</strong><p id="conflict-stale-copy">Refresh the exact source heads before appending. The visible draft has not been saved.</p><div class="button-row"><button class="hapa-button secondary" id="conflict-rebase" type="button">Rebase draft to current heads</button><button class="hapa-button quiet" id="conflict-discard" type="button">Discard draft</button></div></div></div>
+            <div class="conflict-submit-bar"><p id="conflict-action-state" data-state="idle" role="status" aria-live="polite">Select a current source head and complete the bounded action contract.</p><button class="hapa-button primary" id="conflict-action-submit" type="submit" disabled>Append local action</button></div>
+          </form>
+
+          <div class="conflict-custody-column">
+            <section class="hapa-panel conflict-publish-panel" aria-labelledby="conflict-publish-title">
+              <p class="micro-label">04 / Publication intent</p><h3 id="conflict-publish-title">Move a receipt to the public outbox</h3>
+              <p>Publishing exposes a minimized receipt only. It does not expose referenced artifact payloads and does not claim peer acknowledgement.</p>
+              <label for="conflict-publish-action"><span>Local action</span><select id="conflict-publish-action"><option value="">No publishable action selected</option></select></label>
+              <label for="conflict-publish-mode"><span>Mode</span><select id="conflict-publish-mode"><option value="queue">Queue receipt · remain unacknowledged</option><option value="push" disabled>Push unavailable · resident capability required</option></select></label>
+              <dl class="conflict-custody-ledger"><div><dt>Before</dt><dd><code>local_private</code></dd></div><div><dt>After intent</dt><dd><code>local_unacknowledged</code></dd></div><div><dt>After verified receipt</dt><dd><code>acknowledged</code></dd></div></dl>
+              <label class="checkbox-label"><input id="conflict-publish-review" type="checkbox"><span>I understand public outbox intent is not acknowledgement, consensus, or validation.</span></label>
+              <button class="hapa-button secondary" id="conflict-publish-submit" type="button" disabled>Publish receipt-only intent</button>
+              <p id="conflict-publish-state" class="conflict-operation-state" role="status" aria-live="polite">No publication request sent.</p>
+            </section>
+
+            <section class="hapa-panel conflict-trust-panel" aria-labelledby="conflict-trust-title">
+              <p class="micro-label">05 / Signing-key trust</p><h3 id="conflict-trust-title">Trust a technical key, never a cultural claim</h3>
+              <p>The registry is exact-key only. Aliases are never authoritative and an unknown key is quarantined. Technical trust never proves community authority, cultural truth, or teaching fitness.</p>
+              <div id="conflict-trust-registry" class="conflict-trust-registry" role="list" aria-label="Exact signing-key trust registry"><p>No protected trust registry loaded.</p></div>
+              <label for="conflict-trust-key"><span>Exact key ID</span><input id="conflict-trust-key" type="text" maxlength="256" autocomplete="off" spellcheck="false" required></label>
+              <label for="conflict-trust-decision"><span>Technical state</span><select id="conflict-trust-decision"><option value="trusted">Trusted signing key</option><option value="blocked">Blocked signing key</option></select></label>
+              <label for="conflict-trust-reason"><span>Reason code</span><input id="conflict-trust-reason" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="verified_out_of_band" required></label>
+              <label for="conflict-trust-version"><span>Expected version</span><input id="conflict-trust-version" type="number" min="0" step="1" value="0" required></label>
+              <label class="checkbox-label"><input id="conflict-trust-review" type="checkbox"><span>I am recording transport/signing trust only; I am not certifying the actor’s cultural authority or the referenced claim.</span></label>
+              <button class="hapa-button secondary" id="conflict-trust-submit" type="button" disabled>Update key trust</button>
+              <p id="conflict-trust-state" class="conflict-operation-state" role="status" aria-live="polite">No key-trust mutation sent.</p>
+            </section>
           </div>
         </section>
       </section>

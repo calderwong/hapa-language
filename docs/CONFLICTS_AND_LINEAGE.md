@@ -1,6 +1,6 @@
 # Artifact conflicts, lineage, and explicit convergence
 
-Status: implemented Phase A domain, interchange, and Hypercore boundary  
+Status: implemented Phase A domain/transport and Phase B resident workbench
 Public payload: `hapa.language.artifact-lineage.v1` / `artifact_lineage`  
 Feed event: `peer.artifact_lineage.published`
 
@@ -152,6 +152,66 @@ closure check.
 This is technical lineage and custody. It does not prove that an actor's claim,
 scope, authority, synthesis, or governance reference is correct.
 
+## Resident conflict workbench
+
+The protected service, API, CLI, and browser workbench share one projection and
+one mutation path. `GET /v1/lineage/conflicts` returns the current projection
+digest, unresolved conflicts, the exact merge policy, available committed
+ArtifactRefs, and distinct custody-state counts. Detail is addressed by exact
+artifact identity at `GET /v1/lineage/conflicts/{artifact_id}`;
+`GET /v1/lineage/actions` returns exact actions and receipts. The resident 0.1
+view materializes local action receipts only. Its reserved `peer_observed`
+counter is zero and `peer_observation_status` says resident peer material is
+not materialized; explicit peer-event reconstruction remains the Phase A API
+described below.
+
+The resident mutation vocabulary is intentionally narrower than the portable
+Phase A receipt vocabulary:
+
+| Resident command | Phase A action | Resident guarantee |
+| --- | --- | --- |
+| `fork` | `fork` | preserve both root and branch |
+| `cite` | `cite` | exact Claim/Source closure for the selected Card |
+| `compatible_merge` | `merge` + `presentation_mvr` | typed presentation metadata only; no result or epistemic settlement |
+| `supersede` | `supersede` | advancing version and explicit full scope |
+| `retract` | `retract` | exact local origin only; terminal and payload-free |
+
+Portable `explicit_synthesis`, `withdraw`, and `compensate` receipts remain
+fully visible to the Phase A projector. They are not silently translated into
+resident `compatible_merge` actions.
+
+`POST /v1/lineage/actions` first compares the caller's
+`expected_projection_digest` with the complete current view. Inputs must be an
+exact committed artifact in that Card's closure or a result already produced
+for that exact Card/version. Citation inputs and every `evidence_ref` must be an
+exact Claim or Source in the selected Card's closure. A foreign Card/source,
+stale projection, inactive terminal input, changed idempotency payload, private
+canary, prose identity, or invalid Unicode fails before either ledger changes.
+
+Action creation is `local_private`: its event is in the non-exportable private
+ledger, while the contained receipt is the minimized object intended for
+publication. `POST /v1/lineage/publish` supports two explicit modes:
+
+- `queue` signs and stores the exact receipt-only public event and durable
+  outbox intent, then reports `local_unacknowledged`;
+- `push` additionally requests the existing verified Hypercore append path and
+  reports `acknowledged` only after SQLite accepts its immutable receipt.
+
+The three values `local_private`, `local_unacknowledged`, and `acknowledged`
+are never inferred from network availability. If a process stops after the
+public event/outbox commit but before the private pointer update, reads recover
+the deterministic event ID from the exact receipt digest and report
+`local_unacknowledged`; retry heals the pointer without a duplicate event or
+intent.
+
+`GET`/`POST /v1/lineage/trust` stores local-private pins for exact signing-key
+IDs. Unknown keys quarantine. Actor aliases and feed names are observational,
+never trust bearers, and a technical trust pin never implies cultural,
+linguistic, teaching, or governance authority. Pulled peer replicas remain
+observations for explicit Phase A reconstruction and are never inserted into
+the local origin ledger. Automatic resident replica discovery/materialization
+is not claimed in 0.1.
+
 ## Receipt-only withdrawal
 
 Retraction and withdrawal tombstones contain only state, the exact target
@@ -207,7 +267,9 @@ python3 -m unittest \
   tests.test_conflicts \
   tests.test_conflict_sync \
   tests.test_conflict_hypercore \
-  tests.test_conflict_interchange -v
+  tests.test_conflict_interchange \
+  tests.test_lineage_workbench \
+  tests.test_lineage_surfaces -v
 ```
 
 The real Hypercore test initializes a lineage origin feed, appends two signed

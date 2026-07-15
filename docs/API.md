@@ -84,6 +84,13 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/governance/review-cases/open` | bearer or session + CSRF | yes, except `dry_run` | available; one deterministic case per exact target version |
 | POST | `/v1/governance/review-cases/actions` | bearer or session + CSRF | yes, except `dry_run` | available; one of seven scoped actions |
 | POST | `/v1/governance/curated-views/project` | bearer or session + CSRF | no | available; local projection, not consensus |
+| GET | `/v1/lineage/conflicts` | bearer or session | no | available; plural conflict workbench |
+| GET | `/v1/lineage/conflicts/{artifact_id}` | bearer or session | no | available; exact artifact detail |
+| GET | `/v1/lineage/actions` | bearer or session | no | available; exact action/receipt custody |
+| POST | `/v1/lineage/actions` | bearer or session + CSRF | yes | available; local-private action with projection CAS |
+| POST | `/v1/lineage/publish` | bearer or session + CSRF | yes | available queue; push depends on sync runtime |
+| GET | `/v1/lineage/trust` | bearer or session | no | available; local-private exact-key registry |
+| POST | `/v1/lineage/trust` | bearer or session + CSRF | yes | available; exact-key trust CAS |
 | GET | `/v1/events/verify` | bearer or session | no | available |
 | GET | `/v1/interchange/export` | bearer or session | no | available |
 | POST | `/v1/interchange/import/verify` | bearer or session + CSRF | no (`dry_run: true`) | available |
@@ -106,6 +113,106 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
 and singular `/v1/lesson/*` resolve to the same service operations; the table
 above is the canonical contract.
+
+## Artifact lineage workbench
+
+`GET /v1/lineage/conflicts` returns
+`hapa.language.lineage-workbench.v1`. Its `projection_digest` is the compare-and-
+set token for the next action. `status` is `empty`, `ready`, `conflicted`, or
+`partial`; conflicts remain plural and never select a linguistic or cultural
+winner. `custody_summary` separately counts `local_private`,
+`local_unacknowledged`, and `acknowledged`. Its `peer_observed` member is a
+reserved zero in the 0.1 resident workbench, and
+`peer_observation_status: not_materialized_by_resident_workbench` makes that
+limit machine-visible. Phase A reconstruction accepts explicit verified peer
+observations, but the resident service does not claim automatic replica
+discovery. Available committed ArtifactRefs are returned so a caller can name
+an exact immutable input. Detail and action-list responses use the same
+projection digest and custody records.
+
+Create an action with `Idempotency-Key`:
+
+```json
+{
+  "schema_version": "hapa.language.lineage-action-command.v1",
+  "action": "fork",
+  "actor_id": "actor:local-curator",
+  "card_id": "hapa://hapa.language/card_manifest/…",
+  "card_version": "1.0.0",
+  "inputs": [
+    {
+      "artifact_kind": "claim",
+      "artifact_id": "hapa://hapa.language/claim/…",
+      "version": "1.0.0",
+      "digest": "64-lowercase-hex"
+    }
+  ],
+  "result": {
+    "artifact_kind": "claim",
+    "artifact_id": "urn:hapa:language:claim-branch:…",
+    "version": "1.0.0",
+    "digest": "64-lowercase-hex"
+  },
+  "scope": null,
+  "evidence_refs": [],
+  "governance_ref": null,
+  "presentation": null,
+  "expected_projection_digest": "64-lowercase-hex"
+}
+```
+
+The action enum is `fork`, `cite`, `compatible_merge`, `supersede`, and
+`retract`. `compatible_merge` maps only to `merge/presentation_mvr`, requires
+one or more typed presentation fields (`card_form`, `density`,
+`collapsed_sections`, or `media_visibility`), requires at least two inputs, and
+forbids a result. It cannot merge Claim content, evidence, scope, authority, or
+any other epistemic field. The core derives the action ID, exact local signing
+key, time, expected heads, canonical request digest, inverse declaration, and
+receipt. Citations and evidence must resolve inside the selected Card's exact
+Claim/Source closure.
+
+The response record contains the exact Phase A `action` and `receipt`, private
+object `version`, `public_event_id`, `custody_state`, and publication object.
+Action creation returns `local_private`. Queue or push it with another
+idempotent command:
+
+```json
+{
+  "action_id": "urn:hapa:language:lineage-action:…",
+  "expected_version": 1,
+  "mode": "queue",
+  "audience": "public",
+  "license": "CC-BY-4.0",
+  "identity_mode": "signed_origin"
+}
+```
+
+The last three policy fields default to the exact values shown. `queue` creates
+only a signed receipt-only public event and durable outbox intent, returning
+`local_unacknowledged`. `push` uses the existing Hypercore publication path and
+returns `acknowledged` only after the exact event ID/digest receipt is verified
+and recorded. A failed push leaves the truthful queued state. Crash recovery
+reconciles the deterministic event ID from the receipt digest, so a committed
+outbox can never be mislabeled private merely because its pointer update was
+interrupted.
+
+Exact signing-key trust is local-private:
+
+```json
+{
+  "key_id": "peer:exact-signing-key",
+  "state": "trusted",
+  "reason_code": "manual_review",
+  "expected_version": 0
+}
+```
+
+`state` is `trusted` or `blocked`; absence means `unknown` and quarantined.
+Trust does not attach to actor aliases or feed names and does not certify
+cultural authority. Stable conflict responses include `stale_projection`,
+`stale_version`, `idempotency_conflict`, `lineage_reference_outside_card`,
+`lineage_evidence_outside_card`, `inactive_lineage_head`, and
+`terminal_origin_denied`; unsafe input is never echoed.
 
 ## Recommendation policy and preview
 

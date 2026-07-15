@@ -18,6 +18,12 @@ always precede the twelve adjustable growth factors; the browser displays the
 returned order and never calculates a fallback rank. See
 [Deterministic recommendations](docs/RECOMMENDATIONS.md).
 
+The conflict workbench preserves every cultural branch and exposes exact
+fork/citation/presentation-merge/supersession/retraction receipts across the
+web, API, and CLI. Publication visibly moves from local-private to queued and
+only then to acknowledged by a verified Hypercore receipt. See
+[Artifact conflicts and lineage](docs/CONFLICTS_AND_LINEAGE.md).
+
 ## Quick start
 
 ```sh
@@ -43,6 +49,7 @@ Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANG
 - [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
 - [Private practice evidence and reversible learning credit](docs/PRACTICE_EVIDENCE.md)
 - [Deterministic recommendations](docs/RECOMMENDATIONS.md)
+- [Artifact conflicts and lineage](docs/CONFLICTS_AND_LINEAGE.md)
 - [Documentation index](docs/README.md)
 
 ## Hapa custody

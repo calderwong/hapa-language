@@ -413,6 +413,65 @@ Claims, dissent, unresolved decisions, and exclusions and is explicitly
 and `act`; it uses copied ledgers and does not require an idempotency key. Full
 semantics and stable guardrails are in [GOVERNANCE.md](GOVERNANCE.md).
 
+## Artifact lineage workbench
+
+The CLI calls the same conflict projection and mutations as the API and browser:
+
+```sh
+hapa-language lineage conflicts
+hapa-language lineage actions
+hapa-language lineage conflict 'urn:hapa:language:claim-branch:…'
+```
+
+Copy `projection_digest` and exact ArtifactRefs from the workbench, then append
+a local-private action:
+
+```sh
+hapa-language lineage act \
+  --input lineage-action.json \
+  --idempotency-key lineage-fork-001
+```
+
+`lineage-action.json` uses
+`schema_version: hapa.language.lineage-action-command.v1` and action
+`fork`, `cite`, `compatible_merge`, `supersede`, or `retract`. It includes the
+actor and exact Card ID/version, exact `inputs`, optional exact `result`, scope,
+evidence/governance references, typed presentation operation, and
+`expected_projection_digest`. The core derives the origin key, action ID,
+expected heads, inverse, and receipt. Citation inputs and evidence must match
+the selected Card's exact Claim/Source closure.
+
+`compatible_merge` is presentation-only. It becomes Phase A
+`merge/presentation_mvr`, takes at least two inputs and typed presentation
+metadata, and has no result. It never settles or rewrites epistemic branches.
+
+Queue the minimized receipt-only public event:
+
+```sh
+hapa-language lineage publish \
+  --json '{"action_id":"urn:hapa:language:lineage-action:…","expected_version":1,"mode":"queue"}' \
+  --idempotency-key lineage-publish-001
+```
+
+Queue mode returns `local_unacknowledged`; `mode: push` requests the verified
+Hypercore path and returns `acknowledged` only after its immutable receipt is
+recorded. If the runtime is unavailable or append fails, the durable queued
+state remains truthful. `--dry-run` supports queue mode only and operates on
+copied ledgers.
+
+List or update exact signing-key trust:
+
+```sh
+hapa-language lineage trust
+hapa-language lineage trust \
+  --json '{"key_id":"peer:exact-key","state":"trusted","reason_code":"manual_review","expected_version":0}' \
+  --idempotency-key lineage-trust-001
+```
+
+Trust is local-private and non-exportable. Unknown keys quarantine; actor/feed
+aliases never inherit trust, and a key pin never claims cultural authority.
+See [CONFLICTS_AND_LINEAGE.md](CONFLICTS_AND_LINEAGE.md).
+
 ## JSON-LD interchange
 
 Export all Cards to standard output, or select Cards and atomically create a

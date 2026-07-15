@@ -26,6 +26,7 @@
 - [Conceptual transfer and learning trajectories](TRANSFER_TRAJECTORIES.md)
 - [Hypercore adapter integration](HYPERCORE_ADAPTER.md)
 - [Peer sync protocol and selective bundles](PEER_SYNC.md)
+- [Artifact conflicts, lineage, and resident workbench](CONFLICTS_AND_LINEAGE.md)
 - [Golden cross-surface fixtures](GOLDEN_FIXTURES.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)
 - [Neoblade design audit](DESIGN_AUDIT.md)

@@ -287,6 +287,58 @@ def _parser() -> argparse.ArgumentParser:
     governance_view.add_argument("--scope", help="full eight-field scope JSON")
     governance_view.add_argument("--curator", help="declared curator actor JSON")
 
+    lineage = commands.add_parser(
+        "lineage", help="inspect and act on exact artifact lineage conflicts"
+    )
+    lineage_actions = lineage.add_subparsers(
+        dest="lineage_action", required=True
+    )
+    lineage_actions.add_parser("conflicts", help="list the shared conflict workbench")
+    lineage_conflict = lineage_actions.add_parser(
+        "conflict", help="show lineage detail for one exact artifact identity"
+    )
+    lineage_conflict.add_argument("artifact_id")
+    lineage_actions.add_parser("actions", help="list local lineage action records")
+    lineage_act = lineage_actions.add_parser(
+        "act", help="append one exact local-private lineage action"
+    )
+    _mutation_arguments(lineage_act)
+    lineage_act.add_argument(
+        "--action",
+        dest="lineage_kind",
+        choices=("fork", "cite", "compatible_merge", "supersede", "retract"),
+    )
+    lineage_act.add_argument("--actor-id")
+    lineage_act.add_argument("--card-id")
+    lineage_act.add_argument("--card-version")
+    lineage_act.add_argument("--inputs", help="JSON array of exact ArtifactRefs")
+    lineage_act.add_argument("--result", help="JSON exact result ArtifactRef or null")
+    lineage_act.add_argument("--scope", help="JSON exact lineage scope")
+    lineage_act.add_argument("--evidence-refs", help="JSON array of exact evidence ArtifactRefs")
+    lineage_act.add_argument("--governance-ref", help="JSON exact governance ArtifactRef")
+    lineage_act.add_argument("--presentation", help="JSON typed presentation operations")
+    lineage_act.add_argument("--expected-projection-digest")
+    lineage_publish = lineage_actions.add_parser(
+        "publish", help="queue or push one receipt-only lineage event"
+    )
+    _mutation_arguments(lineage_publish)
+    lineage_publish.add_argument("--action-id")
+    lineage_publish.add_argument("--expected-version", type=int)
+    lineage_publish.add_argument("--mode", choices=("queue", "push"))
+    lineage_publish.add_argument("--audience")
+    lineage_publish.add_argument("--license", dest="license_id")
+    lineage_publish.add_argument("--identity-mode")
+    lineage_trust = lineage_actions.add_parser(
+        "trust", help="list or update exact signing-key trust"
+    )
+    _mutation_arguments(lineage_trust)
+    lineage_trust.add_argument("--key-id")
+    lineage_trust.add_argument(
+        "--state", dest="trust_state", choices=("trusted", "blocked")
+    )
+    lineage_trust.add_argument("--reason-code")
+    lineage_trust.add_argument("--expected-version", type=int)
+
     events = commands.add_parser("events", help="verify event history")
     event_actions = events.add_subparsers(dest="events_action", required=True)
     event_actions.add_parser("verify")
@@ -472,6 +524,9 @@ _MUTATION_METHODS = {
     "contribution.review": "contribution_review",
     "governance.open": "governance_review_case_open",
     "governance.action": "governance_review_action_append",
+    "lineage.action": "lineage_action_create",
+    "lineage.publish": "lineage_publish",
+    "lineage.trust": "lineage_trust_set",
 }
 
 _MUTATION_RESULTS = {
@@ -485,6 +540,9 @@ _MUTATION_RESULTS = {
     "contribution.review": ("contribution", "contribution"),
     "governance.open": ("review_case", "review_case"),
     "governance.action": ("review_case", "review_case"),
+    "lineage.action": ("record", "artifact_lineage_action"),
+    "lineage.publish": ("record", "artifact_lineage_publication"),
+    "lineage.trust": ("trust", "artifact_lineage_trust"),
 }
 
 _PLAN_FIELDS = {
@@ -501,6 +559,9 @@ _PLAN_FIELDS = {
     "contribution.review": ("candidate_code", "status", "accepted_for_teaching"),
     "governance.open": ("privacy_class", "export_class"),
     "governance.action": ("privacy_class", "export_class"),
+    "lineage.action": ("action_id", "custody_state"),
+    "lineage.publish": ("action_id", "custody_state"),
+    "lineage.trust": ("key_id", "state", "reason_code"),
 }
 
 
@@ -530,6 +591,8 @@ def _clone_service(service: Any, destination: str) -> Any:
     return HapaLanguageService(
         data_root=service.data_root,
         storage=clone_storage,
+        identity_signer=service._identity_signer,
+        sync_runtime=None,
     )
 
 
@@ -970,6 +1033,66 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             curator=_json_field(args.curator, "--curator"),
         )
         return service.governance_curated_view(value)
+    if command == "lineage":
+        if args.lineage_action == "conflicts":
+            return service.lineage_conflicts()
+        if args.lineage_action == "conflict":
+            return service.lineage_conflict(args.artifact_id)
+        if args.lineage_action == "actions":
+            return service.lineage_actions()
+        supplied = _payload(args, stdin)
+        if args.lineage_action == "act":
+            value = _merge_payload(
+                supplied,
+                schema_version=(
+                    "hapa.language.lineage-action-command.v1"
+                    if args.json_payload is None and args.input_path is None
+                    else None
+                ),
+                action=args.lineage_kind,
+                actor_id=args.actor_id,
+                card_id=args.card_id,
+                card_version=args.card_version,
+                inputs=_json_field(args.inputs, "--inputs"),
+                result=_json_field(args.result, "--result"),
+                scope=_json_field(args.scope, "--scope"),
+                evidence_refs=_json_field(
+                    args.evidence_refs, "--evidence-refs"
+                ),
+                governance_ref=_json_field(
+                    args.governance_ref, "--governance-ref"
+                ),
+                presentation=_json_field(args.presentation, "--presentation"),
+                expected_projection_digest=args.expected_projection_digest,
+            )
+            return _mutation(service, args, "lineage.action", value)
+        if args.lineage_action == "publish":
+            value = _merge_payload(
+                supplied,
+                action_id=args.action_id,
+                expected_version=args.expected_version,
+                mode=args.mode,
+                audience=args.audience,
+                license=args.license_id,
+                identity_mode=args.identity_mode,
+            )
+            if args.dry_run and value.get("mode", "queue") == "push":
+                raise CliError(
+                    "invalid_arguments",
+                    "lineage publish --dry-run supports queue mode only",
+                    400,
+                )
+            return _mutation(service, args, "lineage.publish", value)
+        value = _merge_payload(
+            supplied,
+            key_id=args.key_id,
+            state=args.trust_state,
+            reason_code=args.reason_code,
+            expected_version=args.expected_version,
+        )
+        if not value:
+            return service.lineage_trust()
+        return _mutation(service, args, "lineage.trust", value)
     if command == "events":
         return service.verify_events()
     if command == "export":

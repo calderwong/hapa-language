@@ -86,6 +86,26 @@ service instead of implementing ranking logic locally.
 
 Public feeds are single-writer/origin-owned. Contributor proposals live in contributor feeds; curator decisions append references to proposals. Conflicting claims coexist. No shared multiwriter core and no last-write-wins cultural truth are introduced in 0.1.
 
+Artifact lineage makes the local boundary visible before the Hypercore step.
+Creating a lineage action appends an exact receipt to a private, non-exportable
+action record (`local_private`). Publishing materializes only that receipt as a
+signed local public event and durable outbox intent
+(`local_unacknowledged`). Only the verified Hypercore event ID/digest receipt
+may produce `acknowledged`. A deterministic event ID derived from the lineage
+receipt closes the crash gap between public/outbox commit and the private
+record pointer; reads reconcile the durable outbox and a retry repairs the
+pointer without another event.
+
+The Phase A lineage reconstructor can combine explicitly supplied, verified,
+trusted peer observations with the same deterministic receipt projection. A
+pulled peer event remains replica evidence; it is never appended to the local
+origin SQLite public feed and never acquires the local signing identity. The
+resident workbench in 0.1 materializes local action receipts only and reports
+its reserved `peer_observed` count as zero; automatic replica discovery is not
+claimed. Trust attaches only to an exact signing key. Actor labels, feed names,
+transport possession, and signatures do not establish cultural authority or
+select a claim winner.
+
 ## Feed topology
 
 - one small catalog core listing current Card-bundle manifests;

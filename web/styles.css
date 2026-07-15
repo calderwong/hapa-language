@@ -867,6 +867,117 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .consent-row:first-of-type { margin-top: 1rem; }
 .consent-row p { margin: .15rem 0 0; font-size: .8rem; }
 
+/* Conflict & Lineage Workbench */
+.conflict-view-heading { align-items: flex-start; }
+.conflict-policy-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .8rem; margin-bottom: .85rem; }
+.conflict-policy-card { min-width: 0; padding: 1rem; }
+.conflict-policy-card h3 { margin: .25rem 0 .4rem; font-size: .98rem; }
+.conflict-policy-card p:last-child { margin: 0; font-size: .78rem; }
+.conflict-policy-card[data-policy="knowledge"] { border-top-color: var(--hapa-neon-red); }
+.conflict-policy-card[data-policy="presentation"] { border-top-color: var(--hapa-neon-cyan); }
+.conflict-policy-card[data-policy="custody"] { border-top-color: var(--hapa-neon-gold); }
+.conflict-workbench-state { margin-bottom: .8rem; }
+.conflict-workbench-state[hidden] { display: none; }
+.conflict-console { min-height: 670px; display: grid; grid-template-columns: minmax(260px,.68fr) minmax(0,1.32fr); gap: .8rem; }
+.conflict-master, .conflict-detail { min-width: 0; height: 670px; overflow: auto; overscroll-behavior: contain; }
+.conflict-master { padding: 0; }
+.conflict-resident { position: sticky; z-index: 4; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1rem; border-bottom: 1px solid var(--hapa-line); background: rgba(5,9,18,.97); backdrop-filter: blur(14px); }
+.conflict-resident h3, .conflict-action-heading h3 { margin: .15rem 0 0; }
+.conflict-filter-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .6rem; padding: .75rem 1rem; border-bottom: 1px solid var(--hapa-line); }
+.conflict-filter-row label, .conflict-action-form label, .conflict-publish-panel > label, .conflict-trust-panel > label { display: grid; gap: .3rem; color: var(--hapa-muted); font-size: .7rem; font-weight: 700; }
+.conflict-filter-row select, .conflict-action-form input, .conflict-action-form select, .conflict-action-form textarea, .conflict-publish-panel select, .conflict-trust-panel input, .conflict-trust-panel select { width: 100%; min-height: 40px; padding: .52rem .65rem; color: var(--hapa-ink); border: 1px solid var(--hapa-line); border-radius: 6px; background: var(--hapa-bg-raised); font: .72rem var(--hapa-mono); }
+.conflict-action-form textarea { min-height: 74px; resize: vertical; line-height: 1.45; }
+.conflict-filter-row output { padding-bottom: .55rem; color: var(--hapa-faint); font: 700 .63rem var(--hapa-mono); white-space: nowrap; }
+.conflict-ref-catalog-panel { border-bottom: 1px solid var(--hapa-line); background: rgba(2,4,10,.18); }
+.conflict-ref-catalog-panel > summary { display: flex; justify-content: space-between; gap: .6rem; padding: .7rem 1rem; color: var(--hapa-muted); cursor: pointer; font: 700 .68rem var(--hapa-mono); }
+.conflict-ref-catalog-panel > summary span { color: var(--hapa-faint); }
+.conflict-ref-catalog-panel > p { margin: 0; padding: 0 1rem .55rem; color: var(--hapa-faint); font-size: .67rem; }
+.conflict-ref-catalog-panel > label { display: grid; gap: .3rem; padding: 0 1rem .65rem; color: var(--hapa-muted); font-size: .67rem; font-weight: 700; }
+.conflict-ref-catalog-panel input { width: 100%; min-height: 38px; padding: .5rem .62rem; color: var(--hapa-ink); border: 1px solid var(--hapa-line); border-radius: 6px; background: var(--hapa-bg-raised); font: .68rem var(--hapa-mono); }
+.conflict-ref-catalog { display: grid; gap: .45rem; max-height: 360px; padding: 0 .75rem .75rem; overflow: auto; }
+.conflict-ref-catalog > p { margin: 0; color: var(--hapa-faint); font-size: .68rem; }
+.conflict-ref-record { display: grid; gap: .32rem; min-width: 0; padding: .6rem; border: 1px solid var(--hapa-line); border-radius: 7px; background: rgba(2,4,10,.3); }
+.conflict-ref-record strong { color: var(--hapa-ink); font-size: .7rem; }
+.conflict-ref-record p, .conflict-ref-record code { margin: 0; color: var(--hapa-faint); font: .61rem var(--hapa-mono); overflow-wrap: anywhere; }
+.conflict-ref-record .button-row { margin-top: .2rem; }
+.conflict-ref-record .hapa-button { min-height: 30px; padding: .3rem .5rem; font-size: .6rem; }
+.conflict-list { display: grid; gap: .55rem; padding: .75rem; }
+.conflict-empty, .conflict-detail-empty { min-height: 180px; display: grid; place-items: center; gap: .65rem; padding: 1rem; color: var(--hapa-faint); text-align: center; }
+.conflict-detail-empty { min-height: 100%; grid-template-columns: auto minmax(0,460px); align-content: center; text-align: left; }
+.conflict-detail-empty > span { color: var(--hapa-neon-violet); font-size: 2rem; }
+.conflict-list-item { width: 100%; display: grid; gap: .42rem; padding: .75rem; color: var(--hapa-muted); text-align: left; border: 1px solid var(--hapa-line); border-radius: 8px; background: rgba(2,4,10,.32); cursor: pointer; transition: color var(--hapa-t-hover), border-color var(--hapa-t-hover), background var(--hapa-t-hover); }
+.conflict-list-item:hover { color: var(--hapa-ink); border-color: rgba(255,77,109,.42); }
+.conflict-list-item[aria-selected="true"] { color: var(--hapa-ink); border-color: var(--hapa-neon-red); background: rgba(255,77,109,.07); }
+.conflict-list-item header, .conflict-detail-head, .conflict-record header { display: flex; align-items: flex-start; justify-content: space-between; gap: .65rem; }
+.conflict-list-item strong { overflow-wrap: anywhere; }
+.conflict-list-item small, .conflict-list-item code { color: var(--hapa-faint); font-size: .64rem; overflow-wrap: anywhere; }
+.conflict-reason-chips, .conflict-ref-chips, .conflict-action-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.conflict-reason-chips span, .conflict-ref-chips span, .conflict-action-chips span { max-width: 100%; padding: .2rem .42rem; color: var(--hapa-muted); border: 1px solid var(--hapa-line); border-radius: 999px; background: rgba(255,255,255,.025); font: 650 .6rem var(--hapa-mono); overflow-wrap: anywhere; }
+.conflict-detail { padding: 1rem; }
+.conflict-detail-head { padding-bottom: .85rem; border-bottom: 1px solid var(--hapa-line); }
+.conflict-detail-head h3 { margin: .2rem 0 .3rem; overflow-wrap: anywhere; }
+.conflict-detail-head p { margin: 0; }
+.conflict-truth-banner { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .65rem; margin: .85rem 0; padding: .75rem; border: 1px solid rgba(255,77,109,.35); border-radius: 8px; background: rgba(255,77,109,.055); }
+.conflict-truth-banner > span { color: var(--hapa-neon-red); font-family: var(--hapa-mono); }
+.conflict-truth-banner p { margin: .18rem 0 0; font-size: .78rem; }
+.conflict-fact-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .55rem; margin: .8rem 0; }
+.conflict-fact-grid div, .conflict-custody-ledger div { min-width: 0; padding: .6rem; border: 1px solid var(--hapa-line); border-radius: 6px; background: rgba(2,4,10,.3); }
+.conflict-fact-grid dt, .conflict-custody-ledger dt { color: var(--hapa-faint); font: 700 .59rem var(--hapa-mono); letter-spacing: .06em; text-transform: uppercase; }
+.conflict-fact-grid dd, .conflict-custody-ledger dd { margin: .25rem 0 0; color: var(--hapa-ink); font-size: .72rem; overflow-wrap: anywhere; }
+.conflict-section { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--hapa-line); }
+.conflict-section > h4 { margin: 0 0 .55rem; font-size: .82rem; }
+.conflict-branch-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
+.conflict-record { min-width: 0; padding: .7rem; border: 1px solid var(--hapa-line); border-radius: 7px; background: rgba(2,4,10,.28); }
+.conflict-record h5 { margin: 0; font-size: .75rem; overflow-wrap: anywhere; }
+.conflict-record p, .conflict-record li { font-size: .72rem; overflow-wrap: anywhere; }
+.conflict-record dl { display: grid; gap: .35rem; margin: .55rem 0 0; }
+.conflict-record dl div { display: grid; grid-template-columns: minmax(92px,.35fr) minmax(0,1fr); gap: .45rem; }
+.conflict-record dt { color: var(--hapa-faint); font: 650 .61rem var(--hapa-mono); }
+.conflict-record dd { margin: 0; color: var(--hapa-muted); font-size: .68rem; overflow-wrap: anywhere; }
+.conflict-action-deck { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(280px,.65fr); gap: .8rem; margin-top: .8rem; align-items: start; }
+.conflict-action-form { min-width: 0; padding: 1rem; }
+.conflict-action-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.conflict-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; margin-top: .8rem; }
+.conflict-derived-field { display: grid; gap: .25rem; padding: .65rem; border: 1px solid var(--hapa-line); border-radius: 6px; background: rgba(2,4,10,.28); }
+.conflict-derived-field > span { color: var(--hapa-muted); font-size: .7rem; font-weight: 700; }
+.conflict-derived-field strong { color: var(--hapa-ink); font-size: .74rem; }
+.conflict-derived-field small { color: var(--hapa-faint); font-size: .65rem; }
+.conflict-form-section { margin-top: .75rem; padding: .75rem; border: 1px solid var(--hapa-line); border-radius: 8px; background: rgba(2,4,10,.26); }
+.conflict-form-section summary { color: var(--hapa-ink); cursor: pointer; font-size: .76rem; font-weight: 750; }
+.conflict-form-section summary span { color: var(--hapa-faint); font: 600 .62rem var(--hapa-mono); }
+.conflict-form-section > p { margin: .55rem 0; font-size: .7rem; }
+.conflict-conditional-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; margin-top: .75rem; }
+.conflict-conditional-grid fieldset { min-width: 0; margin: 0; padding: .75rem; border: 1px solid var(--hapa-line); border-radius: 8px; }
+.conflict-conditional-grid legend { padding: 0 .35rem; color: var(--hapa-ink); font-size: .72rem; font-weight: 750; }
+.conflict-conditional-grid label + label { margin-top: .55rem; }
+.conflict-conditional-grid p { margin: .55rem 0 0; font-size: .68rem; }
+.conflict-publication-review { margin-top: .75rem; }
+.conflict-stale-gate { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .65rem; margin-top: .75rem; padding: .75rem; color: var(--hapa-muted); border: 1px solid var(--hapa-neon-gold); border-radius: 8px; background: rgba(246,201,109,.06); }
+.conflict-stale-gate[hidden] { display: none; }
+.conflict-stale-gate > span { color: var(--hapa-neon-gold); font-family: var(--hapa-mono); }
+.conflict-stale-gate strong { color: var(--hapa-ink); }
+.conflict-stale-gate p { margin: .2rem 0 .6rem; font-size: .72rem; }
+.conflict-submit-bar { position: sticky; z-index: 3; bottom: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .7rem; margin: .85rem -1rem -1rem; padding: .75rem 1rem; border-top: 1px solid var(--hapa-line); background: rgba(5,9,18,.97); backdrop-filter: blur(16px); }
+.conflict-submit-bar p { margin: 0; color: var(--hapa-faint); font: .66rem var(--hapa-mono); }
+.conflict-submit-bar p[data-state="error"], .conflict-operation-state[data-state="error"] { color: var(--hapa-neon-red); }
+.conflict-submit-bar p[data-state="ready"], .conflict-operation-state[data-state="success"] { color: var(--hapa-neon-green); }
+.conflict-custody-column { display: grid; gap: .8rem; }
+.conflict-publish-panel, .conflict-trust-panel { padding: 1rem; }
+.conflict-publish-panel h3, .conflict-trust-panel h3 { margin: .2rem 0 .4rem; }
+.conflict-publish-panel > p, .conflict-trust-panel > p { font-size: .74rem; }
+.conflict-publish-panel > label, .conflict-trust-panel > label { margin-top: .65rem; }
+.conflict-custody-ledger { display: grid; gap: .4rem; margin: .75rem 0; }
+.conflict-custody-ledger div { display: grid; grid-template-columns: minmax(95px,.8fr) minmax(0,1.2fr); }
+.conflict-operation-state { margin: .65rem 0 0; color: var(--hapa-faint); font: .65rem var(--hapa-mono); }
+.conflict-trust-registry { display: grid; gap: .45rem; max-height: 260px; margin: .7rem 0; padding: .6rem; overflow: auto; border: 1px solid var(--hapa-line); border-radius: 7px; background: rgba(2,4,10,.28); }
+.conflict-trust-registry > p { margin: 0; color: var(--hapa-faint); font-size: .68rem; }
+.conflict-trust-policy { padding-bottom: .45rem; border-bottom: 1px solid var(--hapa-line); }
+.conflict-trust-record { display: grid; gap: .35rem; padding: .55rem; border: 1px solid var(--hapa-line); border-radius: 6px; }
+.conflict-trust-record > div { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.conflict-trust-record strong, .conflict-trust-record p { overflow-wrap: anywhere; }
+.conflict-trust-record p { margin: 0; color: var(--hapa-muted); font: .63rem var(--hapa-mono); }
+.conflict-trust-record .hapa-button { justify-self: start; min-height: 30px; padding: .32rem .55rem; font-size: .62rem; }
+
 @keyframes materialize { from { opacity: 0; clip-path: inset(10% 0 0 0); filter: brightness(1.4); } to { opacity: 1; clip-path: inset(0); filter: brightness(1); } }
 @keyframes channel-sweep { from { transform: translateY(-120%); } to { transform: translateY(520%); } }
 .hapa-card[data-state="channeling"]::after { animation: channel-sweep 2.2s ease-in-out infinite; }
@@ -894,6 +1005,8 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .portfolio-reviews { grid-column: 1 / -1; height: auto; max-height: 520px; }
   .portfolio-ledger { grid-template-columns: minmax(250px,.8fr) minmax(0,1.2fr); }
   .portfolio-ledger .text-link { grid-column: 1 / -1; }
+  .conflict-action-deck { grid-template-columns: 1fr; }
+  .conflict-custody-column { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 
 @media (max-width: 860px) {
@@ -944,6 +1057,12 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .portfolio-ledger { grid-template-columns: 1fr; }
   .portfolio-ledger-facts { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .portfolio-ledger .text-link { grid-column: auto; }
+  .conflict-console { grid-template-columns: 1fr; }
+  .conflict-master, .conflict-detail { height: auto; max-height: none; overflow: visible; overscroll-behavior: auto; }
+  .conflict-list { max-height: 520px; overflow: auto; }
+  .conflict-resident { position: static; }
+  .conflict-action-deck, .conflict-custody-column { grid-template-columns: 1fr; }
+  .conflict-submit-bar { bottom: 67px; }
   .onboarding-shell { height: auto; min-height: 100vh; }
   .option-stack { grid-template-columns: 1fr; }
 }
@@ -1038,6 +1157,13 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .onboarding-actions p { display: none; }
   .onboarding-actions .hapa-button { flex: 1; padding-inline: .45rem; }
   .consent-row { align-items: flex-start; flex-direction: column; }
+  .conflict-policy-grid, .conflict-form-grid, .conflict-conditional-grid, .conflict-branch-grid, .conflict-fact-grid { grid-template-columns: 1fr; }
+  .conflict-filter-row, .conflict-submit-bar { grid-template-columns: 1fr; }
+  .conflict-filter-row output { padding: 0; }
+  .conflict-submit-bar { margin-inline: -.9rem; padding-inline: .9rem; }
+  .conflict-submit-bar .hapa-button, .conflict-publish-panel .hapa-button, .conflict-trust-panel .hapa-button { width: 100%; }
+  .conflict-detail-empty { grid-template-columns: 1fr; text-align: center; }
+  .conflict-list-item header, .conflict-detail-head, .conflict-record header, .conflict-action-heading { flex-direction: column; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1047,14 +1173,16 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .portfolio-meter-track i { transition: none; }
   .multimodal-segment { transition: none; }
   .review-case-item { transition: none; }
+  .conflict-list-item { transition: none; }
   .deck-card, .factor-control input[type="range"] { transition: none; }
 }
 
 @media (forced-colors: active) {
   * { scrollbar-color: auto; }
-  body, .topbar, .sidebar, .hapa-card, .hapa-panel, .library-master, .runtime-status, .relation-row, .source-record, .claim-record, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-stage-actions, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-resident, .contribution-form-resident, .contribution-submit-bar, .contribution-list-item, .contribution-receipt, .review-availability, .review-resident, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-submit-bar, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card { background: Canvas; color: CanvasText; }
-  .hapa-card, .hapa-panel, .library-master, .nav-link, .hapa-button, .inspector-tabs button, .relation-row, .source-record, .claim-record, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-segment, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-route li, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-rating-options label, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-list-item, .contribution-receipt, .review-availability, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card, input, select, textarea { border: 1px solid CanvasText; }
-  .nav-link.is-current, .hapa-card[aria-pressed="true"], .deck-card[aria-pressed="true"], .portfolio-concept-card[aria-pressed="true"], .inspector-tabs button[aria-selected="true"], .multimodal-mode-switch [aria-checked="true"], .multimodal-segment[aria-pressed="true"], .relation-row[data-asserted="true"], .lesson-route li[aria-current="step"], .lesson-rating-options label:has(input:checked), .voice-consent:has(input:checked), .contribution-list-item[aria-selected="true"], .contribution-form .checkbox-label:has(input:checked), .review-case-item[aria-selected="true"], .review-authority-ack:has(input:checked) { border: 3px solid Highlight; }
+  .conflict-ref-catalog-panel, .conflict-ref-record { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  body, .topbar, .sidebar, .hapa-card, .hapa-panel, .library-master, .runtime-status, .relation-row, .source-record, .claim-record, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-stage-actions, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-resident, .contribution-form-resident, .contribution-submit-bar, .contribution-list-item, .contribution-receipt, .review-availability, .review-resident, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-submit-bar, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card, .conflict-policy-card, .conflict-resident, .conflict-list-item, .conflict-record, .conflict-derived-field, .conflict-form-section, .conflict-conditional-grid fieldset, .conflict-stale-gate, .conflict-submit-bar, .conflict-fact-grid div, .conflict-custody-ledger div, .conflict-trust-registry, .conflict-trust-record { background: Canvas; color: CanvasText; }
+  .hapa-card, .hapa-panel, .library-master, .nav-link, .hapa-button, .inspector-tabs button, .relation-row, .source-record, .claim-record, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-segment, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-route li, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-rating-options label, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-list-item, .contribution-receipt, .review-availability, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card, .conflict-list-item, .conflict-record, .conflict-derived-field, .conflict-form-section, .conflict-conditional-grid fieldset, .conflict-fact-grid div, .conflict-custody-ledger div, .conflict-trust-registry, .conflict-trust-record, input, select, textarea { border: 1px solid CanvasText; }
+  .nav-link.is-current, .hapa-card[aria-pressed="true"], .deck-card[aria-pressed="true"], .portfolio-concept-card[aria-pressed="true"], .inspector-tabs button[aria-selected="true"], .multimodal-mode-switch [aria-checked="true"], .multimodal-segment[aria-pressed="true"], .relation-row[data-asserted="true"], .lesson-route li[aria-current="step"], .lesson-rating-options label:has(input:checked), .voice-consent:has(input:checked), .contribution-list-item[aria-selected="true"], .contribution-form .checkbox-label:has(input:checked), .review-case-item[aria-selected="true"], .review-authority-ack:has(input:checked), .conflict-list-item[aria-selected="true"], .conflict-publication-review:has(input:checked) { border: 3px solid Highlight; }
   .state-light { background: currentColor; }
   .brand-sigil, .eyebrow, .text-link { color: LinkText; }
   .choice-card:has(input:checked), .option-panel > label:has(input:checked), .onboarding-progress li[aria-current="step"] span { border: 3px solid Highlight; color: HighlightText; background: Highlight; }
