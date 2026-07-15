@@ -1,34 +1,218 @@
 {
   "schema_version": "hapa.node-manifest.v1",
+  "node_type": "hapa-language-node",
   "node_id": "hapa-language-node",
-  "name": "Hapa Language · Meaning Cards",
+  "display_name": "Hapa Language · Meaning Cards",
+  "description": "Local-first multilingual Meaning Cards with candidate-safe learning, provenance, private practice, governed contribution, and receipt-bound publication.",
   "version": "0.1.0",
-  "status": "implementation_in_progress",
+  "status": "prototype_0_1_verified",
   "origin_namespace": "hapa.language",
-  "repository": "/Users/calderwong/Desktop/hapa-language",
+  "repository": ".",
   "board_id": "hapa-app-hapa-language",
+  "default_port": 8893,
   "default_url": "http://127.0.0.1:8893",
+  "auth_type": "loopback_bearer_or_same_origin_session",
+  "launch_config": {
+    "command": "hapa-language launch",
+    "source_command": "python3 -m hapa_language launch",
+    "cwd": ".",
+    "host_env": "HAPA_LANGUAGE_HOST",
+    "port_env": "HAPA_LANGUAGE_PORT",
+    "state_env": "HAPA_LANGUAGE_STATE_ROOT",
+    "status_command": "hapa-language server status",
+    "stop_command": "hapa-language server stop"
+  },
   "runtime": {
     "python": ">=3.9",
     "node_sidecar": ">=20",
+    "sidecar_delivery": "sources_and_pinned_lock_packaged",
+    "peer_dependency_install": "required_outside_wheel",
     "state_env": "HAPA_LANGUAGE_STATE_ROOT",
     "state_default": "~/.hapa-language"
   },
-  "surfaces": {
-    "ui": {"path": "/", "status": "planned"},
-    "api": {"path": "/v1", "status": "planned", "auth": "bearer_or_same_origin_session"},
-    "cli": {"command": "python3 -m hapa_language", "status": "planned", "format": "json"}
+  "endpoints": {
+    "ui": "/",
+    "health": "/health",
+    "capabilities": "/capabilities",
+    "routes": "/v1/routes",
+    "status": "/v1/status",
+    "readiness": "/v1/readiness",
+    "api": "/v1",
+    "docs": "/docs",
+    "docs_manifest": "/docs/manifest.json"
   },
-  "health": {"path": "/health", "public": true, "status": "planned"},
-  "capabilities": {"path": "/capabilities", "public": false, "status": "planned"},
+  "cli": {
+    "command": "hapa-language",
+    "source_command": "python3 -m hapa_language",
+    "format": "json",
+    "health": "hapa-language health",
+    "capabilities": "hapa-language capabilities",
+    "smoke": "hapa-language smoke"
+  },
+  "surfaces": {
+    "ui": {
+      "path": "/",
+      "status": "verified_bounded",
+      "auth": "same_origin_session",
+      "scope": "learner_curator_lineage_recovery_and_documentation_workbenches"
+    },
+    "api": {
+      "path": "/v1",
+      "status": "verified",
+      "auth": "bearer_or_same_origin_session"
+    },
+    "cli": {
+      "command": "hapa-language",
+      "status": "verified",
+      "format": "json"
+    },
+    "docs": {
+      "path": "/docs",
+      "status": "verified",
+      "integrity": "closed_manifest_with_sha256_verification"
+    }
+  },
+  "capabilities": [
+    "backup",
+    "cards",
+    "contributions",
+    "governance",
+    "graph",
+    "health",
+    "interchange",
+    "learning",
+    "lineage_workbench",
+    "peer_sync",
+    "publication",
+    "readiness",
+    "recommendations",
+    "status",
+    "transfer_trajectories",
+    "voice_pronunciation"
+  ],
+  "parity": {
+    "status": "verified_with_declared_surface_exceptions",
+    "api_cli": "verified",
+    "api_cli_route_count": 74,
+    "cli_leaf_command_count": 78,
+    "browser": "verified_for_declared_scope",
+    "matrix": "docs/FEATURE_PARITY.md",
+    "exceptions": [
+      {
+        "id": "voice_raw_capture",
+        "feature": "Raw microphone capture and Blob playback",
+        "surfaces": {"ui": "verified", "api": "intentionally_not_exposed", "cli": "intentionally_not_exposed"},
+        "reason": "Browser memory owns raw audio; API and CLI receive only coded practice receipts."
+      },
+      {
+        "id": "transfer_trajectory_controls",
+        "feature": "Transfer trajectory projection and hypothesis authoring",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified", "cli": "verified"},
+        "reason": "Prototype 0.1 exposes the exact private contract to operators and agents without implying a browser control."
+      },
+      {
+        "id": "peer_sync_transport_controls",
+        "feature": "Hypercore init, select, append, verify, inspect, push, and pull",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "reason": "Transport controls depend on an evidenced optional Node runtime; the browser recovery workbench is a separate local snapshot surface."
+      },
+      {
+        "id": "learning_intelligence_authoring_controls",
+        "feature": "Consent, aggregate, withdrawal, lesson-revision, and selection operations",
+        "surfaces": {"ui": "verified_bounded", "api": "verified", "cli": "verified"},
+        "reason": "The browser reads learner projections; advanced private authoring controls remain operator and agent surfaces."
+      },
+      {
+        "id": "direct_contribution_review",
+        "feature": "Direct contribution review transition",
+        "surfaces": {"ui": "verified_bounded", "api": "verified", "cli": "verified"},
+        "reason": "The browser proposes and inspects contributions, then routes authority decisions through the separate governance workbench."
+      },
+      {
+        "id": "event_interchange_operator_controls",
+        "feature": "Event verification and JSON-LD export/import verification",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified", "cli": "verified"},
+        "reason": "Machine interchange remains an explicit operator and agent boundary."
+      },
+      {
+        "id": "backup_restore_operator_controls",
+        "feature": "Plaintext backup, verification, and live restore dry-run",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "reason": "Owner-selected paths and private-plaintext acknowledgement remain in the operator plane; live restore never overwrites an open database."
+      },
+      {
+        "id": "managed_lifecycle_controls",
+        "feature": "Managed server status, bootstrap renewal, stop, and repair",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified"},
+        "reason": "A live protected instance exposes status, bootstrap, and stop; dead-receipt repair is necessarily CLI-only."
+      },
+      {
+        "id": "session_exchange_adapter",
+        "feature": "Browser session exchange",
+        "surfaces": {"ui": "verified", "api": "verified", "cli": "adapter_specific"},
+        "reason": "The browser exchanges one-time authority for an HTTP-only cookie and CSRF token; CLI clients use out-of-band bootstrap or bearer authority."
+      },
+      {
+        "id": "cli_orchestration_wrappers",
+        "feature": "About, doctor, init, launch, serve, and smoke wrappers",
+        "surfaces": {"ui": "intentionally_not_exposed", "api": "intentionally_not_exposed", "cli": "verified"},
+        "reason": "These commands compose or operate core surfaces and are not independent domain transitions."
+      },
+      {
+        "id": "documentation_reader",
+        "feature": "Digest-verified installed documentation reader",
+        "surfaces": {"ui": "verified", "api": "verified", "cli": "intentionally_not_exposed"},
+        "reason": "Agents read the packaged source documents directly; the browser and HTTP server provide the indexed reader."
+      }
+    ]
+  },
+  "connectivity": {
+    "document": "docs/HAPA_CONNECTIVITY.md",
+    "status": "verified_local_core_with_optional_integrations",
+    "runtime_owner": "hapa-language-node",
+    "registry_status": "registration_pending",
+    "overwind_status": "not_wired",
+    "anvil_status": "not_wired_validation_only"
+  },
   "publication_boundary": {
-    "shared_source_of_record": "acknowledged_origin_hypercore_feed",
+    "document": "docs/PUBLICATION_BOUNDARY.md",
+    "origin_owner": "hapa-language-node",
     "private_learner_source_of_record": "local_non_exportable_event_ledger",
-    "overwind": "local-unacknowledged-until-receipt"
+    "local_public_intent": "sqlite_signed_outbox_local_unacknowledged",
+    "acknowledged_origin_source_of_record": "acknowledged_origin_hypercore_feed",
+    "queue_status": "available",
+    "push_status": "runtime_evidenced_dynamic",
+    "overwind_integration_status": "not_wired",
+    "overwind_subscriber_truth": "unavailable_until_explicit_adapter_acknowledgement",
+    "anvil_role": "not_wired_validation_only_no_custody"
   },
   "truth": {
+    "product": "prototype_0_1",
     "content": "candidate_not_accepted_for_teaching",
     "pedagogical_effect": "unproven",
-    "network_scale": "local_two_peer_target"
+    "network_scale": "local_two_peer_engineering_target_not_internet_scale"
+  },
+  "docs": {
+    "readme": "README.md",
+    "agents": "AGENTS.md",
+    "api": "docs/API.md",
+    "cli": "docs/CLI.md",
+    "feature_parity": "docs/FEATURE_PARITY.md",
+    "connectivity": "docs/HAPA_CONNECTIVITY.md",
+    "publication_boundary": "docs/PUBLICATION_BOUNDARY.md",
+    "packaging": "docs/PACKAGING_AND_LIFECYCLE.md",
+    "limitations": "docs/LIMITATIONS.md",
+    "documentation_manifest": "docs/documentation-manifest.json"
+  },
+  "verification": {
+    "route_inventory": "hapa_language.service.ROUTE_INVENTORY",
+    "api_cli_test": "tests/test_verification_surfaces.py",
+    "manifest_test": "tests/test_hapa_manifest.py",
+    "packaging_test": "tests/test_packaging.py",
+    "commands": [
+      "python3 -m unittest tests.test_hapa_manifest tests.test_service tests.test_verification_surfaces",
+      "python3 -m unittest tests.test_documentation_suite",
+      "python3 -m unittest tests.test_packaging"
+    ]
   }
 }

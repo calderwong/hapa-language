@@ -1,4 +1,4 @@
-include LICENSE README.md package-assets.txt
+include LICENSE README.md hapa-node.json package-assets.txt
 recursive-include data *.json
 recursive-include web *.html *.css *.js
 recursive-include schemas *.json *.jsonld

@@ -781,12 +781,20 @@ class HapaLanguageService:
                 "interchange": {"auth": "protected", "status": "available_verify_dry_run"},
                 "publication": {
                     "auth": "protected",
-                    "available": sync.get("available") is True,
+                    "available": True,
                     "status": (
-                        "available_pending_intent_only"
+                        "available_local_queue_and_verified_push"
                         if sync.get("available") is True
-                        else sync_action_status
+                        else "available_local_queue_push_%s" % sync_action_status
                     ),
+                    "queue": {
+                        "available": True,
+                        "status": "available_local_unacknowledged_intent",
+                    },
+                    "push": {
+                        "available": sync.get("available") is True,
+                        "status": sync_action_status,
+                    },
                     "acknowledged": sync.get("acknowledged") is True,
                     "custody": "hypercore_receipt_then_sqlite_acknowledgement",
                 },
@@ -801,7 +809,8 @@ class HapaLanguageService:
                         "browser_ui": "unavailable",
                     },
                     "browser_reason": "peer_sync_controls_not_implemented",
-                    "packaging_boundary": "source_checkout_sidecar_not_in_python_wheel",
+                    "packaging_boundary": "sidecar_sources_and_lock_packaged_dependencies_external",
+                    "dependency_install": "required_for_peer_sync",
                 },
                 "backup": backup_capability,
             },

@@ -183,6 +183,20 @@
       "title": "Documentation suite and audience map"
     },
     {
+      "category": "developer",
+      "evidence_class": "normative_contract",
+      "id": "docs.feature.parity.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/FEATURE_PARITY.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "8d33771b1a57c2b4f464dfe2493d05bb00a9001b64c58ce5a70967f973a554a9",
+      "source_path": "docs/FEATURE_PARITY.md",
+      "status": "current",
+      "summary": "Status: verified with declared surface exceptions for Prototype 0.1 Reviewed: 2026-07-15 Owner: `hapa-language-node`",
+      "title": "Feature parity"
+    },
+    {
       "category": "product",
       "evidence_class": "normative_contract",
       "id": "docs.first.card.acceptance.md",
@@ -237,6 +251,20 @@
       "status": "current",
       "summary": "Status: domain, service, authenticated API, JSON CLI, smoke, and browser workbench implemented Board card: `hlang-review-workbench` Canonical requirements: `GOV-001..006`, ADR 0005, and the Hapa Protocol Standards",
       "title": "Evidence Review and Curated Views"
+    },
+    {
+      "category": "sync",
+      "evidence_class": "normative_contract",
+      "id": "docs.hapa.connectivity.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/HAPA_CONNECTIVITY.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "3fc758f297d1c9894ad996196dcbe0d2600b4a8737cea79b0bddf5de0d2470a0",
+      "source_path": "docs/HAPA_CONNECTIVITY.md",
+      "status": "current",
+      "summary": "Status: verified local core with optional integrations Reviewed: 2026-07-15 Runtime owner: `hapa-language-node`",
+      "title": "Hapa connectivity"
     },
     {
       "category": "sync",
@@ -463,6 +491,20 @@
       "title": "Hapa Language · Meaning Cards — canonical product requirements"
     },
     {
+      "category": "security",
+      "evidence_class": "normative_contract",
+      "id": "docs.publication.boundary.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/PUBLICATION_BOUNDARY.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "8543ef76abf44e51e9328023c838a94431b9d560a0a03c564cb0d2619256f74f",
+      "source_path": "docs/PUBLICATION_BOUNDARY.md",
+      "status": "current",
+      "summary": "Status: verified for the Prototype 0.1 origin transaction Reviewed: 2026-07-15 Origin owner: `hapa-language-node`",
+      "title": "Publication boundary"
+    },
+    {
       "category": "user",
       "evidence_class": "normative_contract",
       "id": "docs.readme.md",
@@ -470,7 +512,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "8f1936b939005d8b7487950da681e56d8930613dbdcab60e6540890b4ecaf056",
+      "sha256": "c72ae3c48fd65a382b3ccbaa26db8de65b4e075216d2aec20cb6acb08d26e7b0",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",

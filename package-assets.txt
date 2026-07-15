@@ -96,9 +96,11 @@ docs/DATA_AND_CARD_MODEL.md
 docs/DESIGN_AUDIT.md
 docs/DOCUMENTATION_SUITE.md
 docs/FIRST_CARD_ACCEPTANCE.md
+docs/FEATURE_PARITY.md
 docs/GESTURE_TIMELINE.md
 docs/GOLDEN_FIXTURES.md
 docs/GOVERNANCE.md
+docs/HAPA_CONNECTIVITY.md
 docs/HYPERCORE_ADAPTER.md
 docs/LEARNING_INTELLIGENCE.md
 docs/LESSON_ENGINE.md
@@ -114,6 +116,7 @@ docs/PEER_SYNC.md
 docs/PERFORMANCE.md
 docs/PRACTICE_EVIDENCE.md
 docs/PRIVACY.md
+docs/PUBLICATION_BOUNDARY.md
 docs/PRODUCT_REQUIREMENTS.md
 docs/README.md
 docs/RECOMMENDATIONS.md
@@ -173,3 +176,4 @@ sidecar/identity.mjs
 sidecar/package-lock.json
 sidecar/package.json
 bin/Hapa Language.command
+hapa-node.json

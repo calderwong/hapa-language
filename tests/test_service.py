@@ -92,6 +92,25 @@ class ServiceTests(unittest.TestCase):
             capabilities["peer_sync"]["surfaces"]["browser_ui"],
             "unavailable",
         )
+        self.assertEqual(
+            capabilities["peer_sync"]["packaging_boundary"],
+            "sidecar_sources_and_lock_packaged_dependencies_external",
+        )
+        self.assertEqual(
+            capabilities["peer_sync"]["dependency_install"],
+            "required_for_peer_sync",
+        )
+        publication = capabilities["publication"]
+        self.assertTrue(publication["available"])
+        self.assertTrue(publication["queue"]["available"])
+        self.assertEqual(
+            publication["queue"]["status"],
+            "available_local_unacknowledged_intent",
+        )
+        self.assertEqual(
+            publication["push"]["available"],
+            sync["available"],
+        )
         self.assertEqual(capabilities["backup"]["status"], "available")
         self.assertEqual(
             capabilities["backup"]["restore_mode"],
@@ -110,6 +129,16 @@ class ServiceTests(unittest.TestCase):
             capabilities = service.capabilities()["capabilities"]["peer_sync"]
             self.assertFalse(capabilities["available"])
             self.assertEqual(capabilities["surfaces"]["browser_ui"], "unavailable")
+            all_capabilities = service.capabilities()["capabilities"]
+            publication = all_capabilities["publication"]
+            self.assertTrue(publication["available"])
+            self.assertTrue(publication["queue"]["available"])
+            self.assertFalse(publication["push"]["available"])
+            self.assertEqual(publication["push"]["status"], "unavailable")
+            self.assertEqual(
+                publication["status"],
+                "available_local_queue_push_unavailable",
+            )
             routes = {
                 item["path"]: item["status"] for item in service.routes()["routes"]
             }

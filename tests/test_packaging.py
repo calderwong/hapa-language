@@ -90,6 +90,10 @@ class CleanWheelTests(unittest.TestCase):
                 "hapa_language/_assets/web/index.html",
                 "hapa_language/_assets/schemas/card-manifest.schema.json",
                 "hapa_language/_assets/docs/PRODUCT_REQUIREMENTS.md",
+                "hapa_language/_assets/docs/FEATURE_PARITY.md",
+                "hapa_language/_assets/docs/HAPA_CONNECTIVITY.md",
+                "hapa_language/_assets/docs/PUBLICATION_BOUNDARY.md",
+                "hapa_language/_assets/hapa-node.json",
                 "hapa_language/_assets/sidecar/package-lock.json",
                 "hapa_language/_assets/sidecar/identity.mjs",
                 "hapa_language/_assets/bin/Hapa Language.command",
@@ -139,6 +143,7 @@ class CleanWheelTests(unittest.TestCase):
 
             environment = dict(os.environ)
             environment["PYTHONPATH"] = str(target)
+            environment.pop("NODE_PATH", None)
             state_root = work / "state"
             about = subprocess.run(
                 [str(entrypoint), "--state-root", str(state_root), "about"],
@@ -151,6 +156,45 @@ class CleanWheelTests(unittest.TestCase):
             self.assertEqual(about.returncode, 0, about.stdout + about.stderr)
             result = json.loads(about.stdout)
             self.assertEqual(result["version"], "0.1.0")
+
+            manifest = json.loads(
+                (target / "hapa_language" / "_assets" / "hapa-node.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(manifest["status"], "prototype_0_1_verified")
+            self.assertEqual(
+                manifest["runtime"]["sidecar_delivery"],
+                "sources_and_pinned_lock_packaged",
+            )
+
+            disclosed = subprocess.run(
+                [str(entrypoint), "--state-root", str(state_root), "capabilities"],
+                cwd=str(work),
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(
+                disclosed.returncode,
+                0,
+                disclosed.stdout + disclosed.stderr,
+            )
+            installed_capabilities = json.loads(disclosed.stdout)["capabilities"]
+            peer_sync = installed_capabilities["peer_sync"]
+            self.assertEqual(
+                peer_sync["packaging_boundary"],
+                "sidecar_sources_and_lock_packaged_dependencies_external",
+            )
+            self.assertEqual(
+                peer_sync["dependency_install"],
+                "required_for_peer_sync",
+            )
+            self.assertFalse(peer_sync["available"])
+            publication = installed_capabilities["publication"]
+            self.assertTrue(publication["queue"]["available"])
+            self.assertFalse(publication["push"]["available"])
 
             smoke = subprocess.run(
                 [str(entrypoint), "--state-root", str(work / "smoke-state"), "smoke"],

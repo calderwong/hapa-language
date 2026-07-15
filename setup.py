@@ -16,7 +16,7 @@ from setuptools.command.build_py import build_py as _build_py
 
 
 ROOT = Path(__file__).resolve().parent
-ASSET_ROOTS = {"bin", "data", "docs", "schemas", "sidecar", "web"}
+ASSET_ROOTS = {"bin", "data", "docs", "hapa-node.json", "schemas", "sidecar", "web"}
 
 
 def asset_manifest():
