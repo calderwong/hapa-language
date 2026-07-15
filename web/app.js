@@ -281,6 +281,165 @@
 ;(function (global) {
   "use strict";
 
+  const STATES = Object.freeze([
+    "ready", "unverified", "quarantined", "partial-gap", "partial-media",
+    "conflict", "discarded", "materialized"
+  ]);
+  const STATE_SET = new Set(STATES);
+  const DIGEST = /^[0-9a-f]{64}$/;
+  const OPERATIONS = new Set(["verify", "materialize", "retry", "rebase", "discard"]);
+
+  function object(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+
+  function integer(value) {
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+
+  function fact(value, allowed) {
+    const source = object(value);
+    return allowed.includes(source.status) ? source.status : "unknown";
+  }
+
+  function label(value) {
+    const source = object(value);
+    return DIGEST.test(source.digest) && typeof source.label === "string"
+      ? { digest: source.digest, label: source.label.slice(0, 256) }
+      : null;
+  }
+
+  function action(value, effect) {
+    const source = object(value);
+    return { eligible: source.eligible === true, effect: source.effect === effect ? effect : "unavailable" };
+  }
+
+  function record(value) {
+    const source = object(value);
+    if (!DIGEST.test(source.snapshot_digest) || typeof source.replica_id !== "string") return null;
+    const snapshotVersion = integer(source.replica_version);
+    const currentVersion = integer(source.replica_current_version);
+    if (snapshotVersion == null || snapshotVersion < 1 || currentVersion == null || currentVersion < snapshotVersion) return null;
+    const actions = object(source.actions);
+    const rebase = object(actions.rebase);
+    const targets = (Array.isArray(rebase.targets) ? rebase.targets : []).map((item) => {
+      const target = object(item);
+      const version = integer(target.replica_version);
+      return DIGEST.test(target.snapshot_digest) && version != null && version >= 1 && typeof target.label === "string"
+        ? { snapshotDigest: target.snapshot_digest, replicaVersion: version, label: target.label.slice(0, 256) }
+        : null;
+    }).filter(Boolean);
+    const labels = object(source.labels);
+    const truth = object(source.truth);
+    return {
+      snapshotDigest: source.snapshot_digest,
+      replicaId: source.replica_id.slice(0, 512),
+      replicaVersion: snapshotVersion,
+      replicaCurrentVersion: currentVersion,
+      sourcePeerId: typeof source.source_peer_id === "string" ? source.source_peer_id.slice(0, 512) : "unavailable",
+      state: STATE_SET.has(source.state) ? source.state : "unverified",
+      conditions: (Array.isArray(source.conditions) ? source.conditions : []).filter((item) => STATE_SET.has(item)),
+      recordDigest: DIGEST.test(source.record_digest) ? source.record_digest : null,
+      truth: {
+        localCommittedBytes: truth.local_committed_bytes === "present" ? "present" : "unknown",
+        byteIntegrity: truth.byte_integrity === "validated_on_this_read" ? "validated_on_this_read" : "unknown",
+        custodyVerification: ["verified", "unverified", "quarantined"].includes(truth.custody_verification) ? truth.custody_verification : "unverified",
+        localVerification: truth.local_verification === "verified" ? "verified" : "not_verified",
+        materializedReconstruction: truth.materialized_reconstruction === "present" ? "present" : "not_materialized",
+        publicationIntent: ["none", "recorded", "unknown"].includes(truth.publication_intent) ? truth.publication_intent : "unknown",
+        peerAcknowledgement: ["none", "acknowledged", "unknown"].includes(truth.peer_acknowledgement) ? truth.peer_acknowledgement : "unknown"
+      },
+      labels: {
+        gaps: (Array.isArray(labels.gaps) ? labels.gaps : []).map(label).filter(Boolean),
+        missingMedia: (Array.isArray(labels.missing_media) ? labels.missing_media : []).map(label).filter(Boolean),
+        heads: (Array.isArray(labels.heads) ? labels.heads : []).map(label).filter(Boolean)
+      },
+      actions: {
+        verify: action(actions.verify, "local_trust_state_only"),
+        materialize: action(actions.materialize, "local_reconstruction_state_only"),
+        retry: action(actions.retry, "record_local_retry_only"),
+        rebase: { eligible: rebase.eligible === true && targets.length > 0, effect: rebase.effect === "record_local_rebase_only" ? rebase.effect : "unavailable", targets },
+        discard: action(actions.discard, "local_workflow_state_only_bytes_retained")
+      }
+    };
+  }
+
+  function status(payload) {
+    const outer = object(payload);
+    const source = object(outer.recovery || outer);
+    const context = object(source.context);
+    const rawCounts = object(source.counts);
+    const records = (Array.isArray(source.records) ? source.records : []).map(record).filter(Boolean);
+    const offlineClaims = object(source.offline_claims);
+    return {
+      context: {
+        network: fact(context.network, ["available", "unavailable", "unknown"]),
+        resident: fact(context.resident, ["available", "unavailable", "unknown"]),
+        peer: fact(context.peer, ["reachable", "unreachable", "unknown"]),
+        publicationIntent: fact(context.publication_intent, ["none", "recorded", "unknown"]),
+        peerAcknowledgement: fact(context.peer_acknowledgement, ["none", "acknowledged", "unknown"])
+      },
+      counts: Object.fromEntries(STATES.map((name) => [name, integer(rawCounts[name]) || 0])),
+      records,
+      projectionDigest: DIGEST.test(source.projection_digest) ? source.projection_digest : null,
+      offlineClaimsValid: offlineClaims.scope === "stored_snapshot_reads_only" && offlineClaims.navigator_online_used === false,
+      navigatorOnlineUsed: offlineClaims.navigator_online_used === true
+    };
+  }
+
+  function command(item, operation, options) {
+    const selected = item && DIGEST.test(item.snapshotDigest) ? item : record(item);
+    const supplied = object(options);
+    if (!selected || !OPERATIONS.has(operation) || supplied.stale === true) return null;
+    const actionState = selected.actions[operation];
+    const base = {
+      schema_version: "hapa.language.peer-snapshot-command.v1",
+      replica_id: selected.replicaId,
+      expected_replica_version: selected.replicaCurrentVersion
+    };
+    if (["verify", "materialize", "discard"].includes(operation)) {
+      if (!actionState.eligible) return null;
+      return { ...base, snapshot_digest: selected.snapshotDigest };
+    }
+    if (operation === "rebase") {
+      const target = selected.actions.rebase.targets.find((item) => item.snapshotDigest === supplied.targetSnapshotDigest);
+      return selected.actions.rebase.eligible && target
+        ? { ...base, snapshot_digest: selected.snapshotDigest, target_snapshot_digest: target.snapshotDigest }
+        : null;
+    }
+    const prior = typeof supplied.priorOperationId === "string" ? supplied.priorOperationId : "";
+    return prior.startsWith("urn:hapa:language:peer-operation:")
+      ? { ...base, prior_operation_id: prior }
+      : null;
+  }
+
+  function canonical(value) {
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((name) => JSON.stringify(name) + ":" + canonical(value[name])).join(",") + "}";
+    return JSON.stringify(value);
+  }
+
+  async function key(operation, value) {
+    const bytes = new TextEncoder().encode(canonical(value));
+    const hash = await global.crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return "recovery-" + operation + ":" + hex;
+  }
+
+  function routeAvailable(routes, method, path) {
+    return (Array.isArray(routes) ? routes : []).some((route) => {
+      if (!route || route.method !== method || !String(route.status || "").startsWith("available")) return false;
+      if (route.path === path) return true;
+      return method === "GET" && path.startsWith("/v1/sync/snapshots/") && route.path === "/v1/sync/snapshots/{digest}";
+    });
+  }
+
+  global.HapaRecovery = Object.freeze({ STATES, canonical, command, key, record, routeAvailable, status });
+})(typeof window === "undefined" ? globalThis : window);
+
+;(function (global) {
+  "use strict";
+
   const TIERS = Object.freeze([
     { key: "speech", label: "Speech" },
     { key: "prosody", label: "Prosody" },
@@ -1292,6 +1451,13 @@
     lineageActions: "/v1/lineage/actions",
     lineagePublish: "/v1/lineage/publish",
     lineageTrust: "/v1/lineage/trust",
+    recovery: "/v1/sync/recovery",
+    recoverySnapshots: "/v1/sync/snapshots",
+    recoveryVerify: "/v1/sync/snapshots/verify",
+    recoveryMaterialize: "/v1/sync/materialize",
+    recoveryRetry: "/v1/sync/recovery/retry",
+    recoveryRebase: "/v1/sync/recovery/rebase",
+    recoveryDiscard: "/v1/sync/recovery/discard",
     recommendationPolicy: "/v1/recommendations/policy",
     recommendationPreview: "/v1/recommendations/preview"
   });
@@ -1447,7 +1613,17 @@
     conflictLoaded: false,
     conflictFailed: false,
     conflictStale: null,
+    conflictRequestSerial: 0,
     conflictPushAvailable: false,
+    recoveryStatus: null,
+    recoverySelectedDigest: null,
+    recoverySelectedVersion: null,
+    recoveryDetail: null,
+    recoveryStale: null,
+    recoveryRequestSerial: 0,
+    recoveryDetailSerial: 0,
+    recoveryBusy: false,
+    recoveryPriorOperations: new Map(),
     recommendationPolicy: null,
     recommendationProjection: null,
     recommendationWeights: {},
@@ -4211,6 +4387,7 @@
   }
 
   async function refreshConflictWorkbench(silent) {
+    const serial = ++state.conflictRequestSerial;
     const api = conflictApi();
     if (!api || !state.authorized || !conflictCanRead()) {
       state.conflictListing = null;
@@ -4222,7 +4399,7 @@
       renderConflictDetail(null);
       renderConflictTrustRegistry();
       updateConflictAvailability();
-      return;
+      return false;
     }
     const preserved = state.conflictSelectedArtifactId;
     state.conflictLoaded = false;
@@ -4232,6 +4409,7 @@
       const results = await Promise.allSettled([
         requestJson(ROUTES.lineageConflicts), requestJson(ROUTES.lineageActions), requestJson(ROUTES.lineageTrust)
       ]);
+      if (serial !== state.conflictRequestSerial) return false;
       if (results[0].status !== "fulfilled") throw results[0].reason;
       state.conflictListing = api.listing(results[0].value);
       state.conflictActions = results[1].status === "fulfilled" ? api.actionList(results[1].value).records : [];
@@ -4249,8 +4427,11 @@
       else if (!candidateIds.length) setConflictWorkbenchState("empty", "No lineage records", "The protected projection returned no conflicts or actions. Empty is not consensus and no cultural winner is inferred.", false);
       else setConflictWorkbenchState("ready", "Lineage ready", "Current exact projection loaded.", false);
       if (state.conflictSelectedArtifactId) await selectConflictArtifact(state.conflictSelectedArtifactId, false);
+      if (serial !== state.conflictRequestSerial) return false;
       if (!silent) toast("Lineage conflicts refreshed from the protected local workbench.", true);
+      return true;
     } catch (error) {
+      if (serial !== state.conflictRequestSerial) return false;
       state.conflictListing = null;
       state.conflictActions = [];
       state.conflictTrust = null;
@@ -4261,8 +4442,9 @@
       renderConflictDetail(null);
       renderConflictTrustRegistry();
       const unauthorized = error.status === 401 || error.status === 403;
-      setConflictWorkbenchState(unauthorized ? "unauthorized" : navigator.onLine ? "error" : "offline", unauthorized ? "Conflict ledger unauthorized" : navigator.onLine ? "Conflict ledger unavailable" : "Offline", unauthorized ? "Reconnect through the protected local service. No lineage or publication authority is inferred." : "Retry the protected conflict route. Existing browser content is not presented as current lineage truth.", true);
+      setConflictWorkbenchState(unauthorized ? "unauthorized" : "error", unauthorized ? "Conflict ledger unauthorized" : "Conflict ledger unavailable", unauthorized ? "Reconnect through the protected local service. No lineage or publication authority is inferred." : "Retry the protected conflict route. Existing browser content is not presented as current lineage truth.", true);
       if (!silent) toast("The conflict ledger is unavailable; no lineage state was inferred.", false);
+      return false;
     } finally {
       updateConflictAvailability();
     }
@@ -4397,21 +4579,27 @@
   }
 
   async function rebaseConflictDraft() {
-    await refreshConflictWorkbench(true);
+    const refreshed = await refreshConflictWorkbench(true);
+    if (!refreshed || !state.conflictListing || !state.conflictListing.projectionDigest) {
+      updateConflictActionState();
+      byId("conflict-action-state").dataset.state = "error";
+      byId("conflict-action-state").textContent = "Rebase refresh failed. The stale gate and visible draft remain unchanged; no action was appended.";
+      return;
+    }
     state.conflictStale = null;
     byId("conflict-stale-gate").hidden = true;
+    updateConflictActionState();
     byId("conflict-action-state").textContent = "Draft rebased to the current projection digest. Recheck every source head before appending.";
     byId("conflict-action-state").dataset.state = "stale";
-    updateConflictActionState();
   }
 
   function discardConflictDraft() {
     byId("conflict-action-form").reset();
     state.conflictStale = null;
     byId("conflict-stale-gate").hidden = true;
+    updateConflictActionState();
     byId("conflict-action-state").textContent = "Draft discarded. No local action was appended.";
     byId("conflict-action-state").dataset.state = "success";
-    updateConflictActionState();
   }
 
   async function submitConflictAction() {
@@ -4477,21 +4665,20 @@
     if (!button) return;
     const record = selectedConflictActionRecord();
     const mode = conflictFormValue("conflict-publish-mode") || "queue";
-    const ready = conflictMutationReady(ROUTES.lineagePublish) && record && record.version && byId("conflict-publish-review").checked && (mode !== "push" || (navigator.onLine && state.conflictPushAvailable));
+    const ready = conflictMutationReady(ROUTES.lineagePublish) && record && record.version && byId("conflict-publish-review").checked && (mode !== "push" || state.conflictPushAvailable);
     button.disabled = !ready;
     const status = byId("conflict-publish-state");
     if (!conflictMutationReady(ROUTES.lineagePublish)) status.textContent = conflictCanRead() ? "Read-only actions. Publication capability or CSRF authority is unavailable." : "Protected lineage authority required.";
     else if (!record) status.textContent = "Choose an exact local action receipt.";
     else if (!byId("conflict-publish-review").checked) status.textContent = "Acknowledge that outbox intent is not peer acknowledgement or validation.";
     else if (mode === "push" && !state.conflictPushAvailable) status.textContent = "Push unavailable. The resident did not advertise a live Hypercore acknowledgement path; no acknowledgement can be claimed.";
-    else if (mode === "push" && !navigator.onLine) status.textContent = "Offline. A verified push cannot be attempted; no acknowledgement is inferred.";
     else status.textContent = mode === "queue" ? "Ready to queue a receipt-only intent as local_unacknowledged." : "Ready to push; acknowledged is shown only if the service returns an exact immutable receipt.";
   }
 
   async function submitConflictPublish() {
     const record = selectedConflictActionRecord();
     const command = record && conflictApi().publicationCommand({ action_id: record.actionId, expected_version: record.version, mode: conflictFormValue("conflict-publish-mode") });
-    if (!command || !conflictMutationReady(ROUTES.lineagePublish) || !byId("conflict-publish-review").checked || (command.mode === "push" && (!navigator.onLine || !state.conflictPushAvailable))) {
+    if (!command || !conflictMutationReady(ROUTES.lineagePublish) || !byId("conflict-publish-review").checked || (command.mode === "push" && !state.conflictPushAvailable)) {
       updateConflictPublishState();
       return;
     }
@@ -4606,7 +4793,6 @@
     const read = conflictCanRead();
     byId("conflict-refresh").disabled = !read;
     if (!state.authorized) setConflictWorkbenchState("unauthorized", "Conflict ledger unauthorized", "Reconnect through the protected local Hapa service. No branch, receipt, trust, or custody is inferred.", true);
-    else if (!navigator.onLine) setConflictWorkbenchState("offline", "Offline", "Local cached browser content is not presented as current lineage truth. Queue, push, and trust mutations are paused.", true);
     else if (!read && state.conflictLoaded) setConflictWorkbenchState("error", "Conflict route unavailable", "The service did not advertise the protected conflict read route. No lineage state is inferred.", true);
     updateConflictActionState();
   }
@@ -7451,6 +7637,7 @@
     updateContributionAvailability();
     updateGovernanceAvailability();
     updateConflictAvailability();
+    updateRecoveryActions();
     const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
     conflictPushOption.disabled = !state.conflictPushAvailable;
     conflictPushOption.textContent = state.conflictPushAvailable ? "Push and verify · acknowledge only from receipt" : "Push unavailable · resident has no Hypercore acknowledgement path";
@@ -7492,6 +7679,284 @@
     byId("sync-summary").textContent = replica === "unavailable" ? "◇ Replication unavailable" : "◐ " + replica;
   }
 
+  function recoveryApi() {
+    return window.HapaRecovery && typeof window.HapaRecovery.status === "function" ? window.HapaRecovery : null;
+  }
+
+  function recoveryCanRead(path) {
+    const api = recoveryApi();
+    return Boolean(api && state.authorized && api.routeAvailable(state.routeInventory, "GET", path || ROUTES.recovery));
+  }
+
+  function recoveryMutationReady(endpoint) {
+    return Boolean(
+      recoveryCanRead()
+      && state.csrf
+      && state.capabilityPaths.has(endpoint)
+      && !state.recoveryBusy
+      && !state.recoveryStale
+    );
+  }
+
+  function recoveryEndpoint(operation) {
+    return {
+      verify: ROUTES.recoveryVerify,
+      materialize: ROUTES.recoveryMaterialize,
+      retry: ROUTES.recoveryRetry,
+      rebase: ROUTES.recoveryRebase,
+      discard: ROUTES.recoveryDiscard
+    }[operation];
+  }
+
+  function setRecoveryEmpty(kind, heading, copy, hidden) {
+    const panel = byId("recovery-empty");
+    panel.hidden = Boolean(hidden);
+    if (hidden) return;
+    panel.dataset.state = kind;
+    panel.replaceChildren();
+    const symbols = { loading: "◌", empty: "○", error: "!", unauthorized: "×" };
+    const symbol = element("span", "state-symbol", symbols[kind] || "◌");
+    symbol.setAttribute("aria-hidden", "true");
+    const message = element("div");
+    message.append(element("strong", "", heading), element("p", "", copy));
+    panel.append(symbol, message);
+  }
+
+  function renderRecoveryFacts(model) {
+    const context = model && model.context || {
+      network: "unknown", resident: "unknown", peer: "unknown",
+      publicationIntent: "unknown", peerAcknowledgement: "unknown"
+    };
+    setText("recovery-network-state", context.network);
+    setText("recovery-resident-state", context.resident);
+    setText("recovery-peer-state", context.peer);
+    setText("recovery-publication-intent-state", context.publicationIntent);
+    setText("recovery-acknowledgement-state", context.peerAcknowledgement);
+  }
+
+  function renderRecoveryList() {
+    const model = state.recoveryStatus;
+    const root = byId("recovery-list");
+    root.replaceChildren();
+    renderRecoveryFacts(model);
+    if (!model) {
+      byId("recovery-summary").textContent = "! Unavailable";
+      setRecoveryEmpty("error", "Recovery projection unavailable", "No retained bytes, verification, publication, or acknowledgement state is inferred.", false);
+      return;
+    }
+    const total = model.records.length;
+    const activeCounts = window.HapaRecovery.STATES.filter((name) => model.counts[name]).map((name) => model.counts[name] + " " + name);
+    byId("recovery-summary").textContent = total ? "◐ " + total + " retained" : "○ Empty";
+    byId("sync-summary").textContent = total ? "◐ " + activeCounts.join(" · ") : "○ No retained snapshots";
+    if (!total) {
+      setRecoveryEmpty("empty", "No retained peer snapshots", "The local peer cache returned all eight state counts as zero. Empty does not imply synced, acknowledged, or unavailable peers.", false);
+      return;
+    }
+    setRecoveryEmpty("ready", "", "", true);
+    model.records.forEach((record) => {
+      const button = element("button", "recovery-list-item");
+      button.type = "button";
+      button.dataset.recoveryDigest = record.snapshotDigest;
+      const selected = record.snapshotDigest === state.recoverySelectedDigest && record.replicaVersion === state.recoverySelectedVersion;
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.append(
+        element("strong", "", record.state + " · replica v" + record.replicaVersion + " / current v" + record.replicaCurrentVersion),
+        element("span", "", record.replicaId),
+        element("code", "", record.snapshotDigest)
+      );
+      root.append(button);
+    });
+  }
+
+  function appendRecoveryTruth(root, label, value) {
+    const row = element("div");
+    row.append(element("dt", "", label), element("dd", "", value));
+    root.append(row);
+  }
+
+  function renderRecoveryDetail(record) {
+    const truth = byId("recovery-truth");
+    const conditions = byId("recovery-conditions");
+    const labels = byId("recovery-labels");
+    truth.replaceChildren();
+    conditions.replaceChildren();
+    labels.replaceChildren();
+    state.recoveryDetail = record || null;
+    if (!record) {
+      setText("recovery-detail-title", "Choose a retained snapshot");
+      setText("recovery-detail-copy", "No bytes, verification, materialization, publication, or acknowledgement are inferred without an exact detail response.");
+      conditions.append(element("li", "", "No snapshot selected."));
+      labels.append(element("li", "", "No exact digest labels returned."));
+      updateRecoveryActions();
+      return;
+    }
+    setText("recovery-detail-title", record.state + " · " + record.replicaId);
+    setText("recovery-detail-copy", "Snapshot " + record.snapshotDigest + " · snapshot version " + record.replicaVersion + " · current replica CAS version " + record.replicaCurrentVersion + ".");
+    [
+      ["Committed bytes", record.truth.localCommittedBytes],
+      ["Byte integrity", record.truth.byteIntegrity],
+      ["Custody verification", record.truth.custodyVerification],
+      ["Local verification", record.truth.localVerification],
+      ["Materialized", record.truth.materializedReconstruction],
+      ["Publication intent", record.truth.publicationIntent],
+      ["Peer acknowledgement", record.truth.peerAcknowledgement]
+    ].forEach(([label, value]) => appendRecoveryTruth(truth, label, value));
+    (record.conditions.length ? record.conditions : ["ready"]).forEach((value) => conditions.append(element("li", "", humanize(value))));
+    const exact = record.labels.gaps.concat(record.labels.missingMedia, record.labels.heads);
+    (exact.length ? exact : [{ label: "No gap, missing-media, or competing-head labels returned." }]).forEach((value) => labels.append(element("li", "", value.label)));
+    const select = byId("recovery-rebase-target");
+    const preserved = select.value;
+    select.replaceChildren(new Option("No target returned", ""));
+    record.actions.rebase.targets.forEach((target) => select.append(new Option(target.label + " · v" + target.replicaVersion, target.snapshotDigest)));
+    select.value = record.actions.rebase.targets.some((target) => target.snapshotDigest === preserved) ? preserved : "";
+    updateRecoveryActions();
+  }
+
+  function recoveryCommand(operation) {
+    const record = state.recoveryDetail;
+    const prior = record && state.recoveryPriorOperations.get(record.replicaId);
+    return recoveryApi() && recoveryApi().command(record, operation, {
+      stale: Boolean(state.recoveryStale),
+      targetSnapshotDigest: byId("recovery-rebase-target").value,
+      priorOperationId: prior
+    });
+  }
+
+  function updateRecoveryActions() {
+    const operations = ["verify", "materialize", "retry", "rebase", "discard"];
+    operations.forEach((operation) => {
+      const control = byId("recovery-" + operation);
+      const command = recoveryCommand(operation);
+      const confirmed = operation !== "discard" || byId("recovery-discard-review").checked;
+      control.disabled = !command || !confirmed || !recoveryMutationReady(recoveryEndpoint(operation));
+    });
+    const hasDetail = Boolean(state.recoveryDetail);
+    byId("recovery-rebase-target").disabled = !hasDetail || state.recoveryBusy || Boolean(state.recoveryStale) || !state.recoveryDetail.actions.rebase.eligible;
+    byId("recovery-discard-review").disabled = !hasDetail || state.recoveryBusy || Boolean(state.recoveryStale) || !state.recoveryDetail.actions.discard.eligible;
+    byId("recovery-refresh").disabled = !recoveryCanRead() || state.recoveryBusy;
+  }
+
+  async function selectRecoverySnapshot(digest, focus) {
+    const summary = state.recoveryStatus && state.recoveryStatus.records.find((item) => item.snapshotDigest === digest);
+    if (!summary) return false;
+    state.recoverySelectedDigest = summary.snapshotDigest;
+    state.recoverySelectedVersion = summary.replicaVersion;
+    renderRecoveryList();
+    const serial = ++state.recoveryDetailSerial;
+    try {
+      const path = ROUTES.recoverySnapshots + "/" + encodeURIComponent(digest);
+      if (!recoveryCanRead(path)) throw Object.assign(new Error("recovery_detail_unavailable"), { code: "capability_unavailable" });
+      const payload = await requestJson(path);
+      const record = recoveryApi().record(payload && payload.record);
+      if (serial !== state.recoveryDetailSerial || state.recoverySelectedDigest !== digest) return false;
+      if (!record || record.snapshotDigest !== digest || record.replicaVersion !== summary.replicaVersion) throw new Error("invalid_recovery_detail");
+      renderRecoveryDetail(record);
+      if (focus) {
+        const detail = byId("recovery-detail");
+        const stacked = window.matchMedia("(max-width: 1120px)").matches;
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (stacked) detail.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+        detail.focus({ preventScroll: !stacked });
+      }
+      return true;
+    } catch (error) {
+      if (serial === state.recoveryDetailSerial && state.recoverySelectedDigest === digest) {
+        renderRecoveryDetail(null);
+        setText("recovery-detail-title", error.status === 404 ? "Retained snapshot not found" : "Snapshot detail unavailable");
+        setText("recovery-detail-copy", "The exact detail read failed. No recovery action, custody, publication, or acknowledgement state is inferred.");
+      }
+      return false;
+    }
+  }
+
+  async function refreshRecovery(silent, acknowledgeStale) {
+    const serial = ++state.recoveryRequestSerial;
+    const preservedDigest = state.recoverySelectedDigest;
+    const preservedVersion = state.recoverySelectedVersion;
+    if (!recoveryCanRead()) {
+      state.recoveryStatus = null;
+      renderRecoveryList();
+      renderRecoveryDetail(null);
+      updateRecoveryActions();
+      return false;
+    }
+    setRecoveryEmpty("loading", "Loading retained snapshots", "Reading only the isolated peer cache; no sync or publication mutation is running.", false);
+    try {
+      const payload = await requestJson(ROUTES.recovery);
+      if (serial !== state.recoveryRequestSerial) return false;
+      const model = recoveryApi().status(payload);
+      if (!model.offlineClaimsValid || model.navigatorOnlineUsed || !model.projectionDigest) throw new Error("invalid_recovery_projection");
+      state.recoveryStatus = model;
+      const preserved = model.records.find((item) => item.snapshotDigest === preservedDigest && item.replicaVersion === preservedVersion);
+      const selected = preserved || model.records[0] || null;
+      state.recoverySelectedDigest = selected && selected.snapshotDigest || null;
+      state.recoverySelectedVersion = selected && selected.replicaVersion || null;
+      renderRecoveryList();
+      const detailReady = selected ? await selectRecoverySnapshot(selected.snapshotDigest, false) : (renderRecoveryDetail(null), true);
+      if (serial !== state.recoveryRequestSerial || !detailReady) return false;
+      if (acknowledgeStale) {
+        state.recoveryStale = null;
+        byId("recovery-stale-gate").hidden = true;
+        setText("recovery-action-state", "Exact recovery state refreshed. Review the current replica version and targets before acting.");
+      }
+      updateRecoveryActions();
+      if (!silent) toast("Recovery state refreshed from retained local bytes.", true);
+      return true;
+    } catch (error) {
+      if (serial !== state.recoveryRequestSerial) return false;
+      state.recoveryStatus = null;
+      state.recoverySelectedDigest = null;
+      state.recoverySelectedVersion = null;
+      renderRecoveryList();
+      renderRecoveryDetail(null);
+      if (!silent) toast("Recovery state is unavailable; no stored fact was inferred.", false);
+      return false;
+    }
+  }
+
+  function showRecoveryStale(error) {
+    state.recoveryStale = { code: error.code || "replica_version_conflict", detail: error.detail || "The local replica changed before this command was recorded." };
+    byId("recovery-stale-gate").hidden = false;
+    setText("recovery-stale-copy", state.recoveryStale.detail + " All mutations remain disabled until the refreshed exact version and rebase targets are reviewed.");
+    byId("recovery-stale-gate").focus({ preventScroll: false });
+    updateRecoveryActions();
+  }
+
+  async function submitRecoveryOperation(operation) {
+    const command = recoveryCommand(operation);
+    const endpoint = recoveryEndpoint(operation);
+    if (!command || !recoveryMutationReady(endpoint)) {
+      updateRecoveryActions();
+      return;
+    }
+    state.recoveryBusy = true;
+    updateRecoveryActions();
+    setText("recovery-action-state", "Recording " + operation + " inside the local peer cache only…");
+    try {
+      const stableKey = await recoveryApi().key(operation, command);
+      const payload = await mutateJson(endpoint, command, stableKey);
+      const dispatch = payload && payload.dispatch;
+      const result = dispatch && dispatch.result;
+      if (result && typeof result.operation_id === "string") state.recoveryPriorOperations.set(command.replica_id, result.operation_id);
+      byId("recovery-discard-review").checked = false;
+      await refreshRecovery(true, true);
+      setText("recovery-action-state", operation + " recorded. Sync, network, learner, recommendation, publication-intent, and acknowledgement effects remain false.");
+      toast("Local peer-cache " + operation + " recorded.", true);
+    } catch (error) {
+      if (error.code === "replica_version_conflict") {
+        showRecoveryStale(error);
+        await refreshRecovery(true, false);
+      } else {
+        setText("recovery-action-state", error.detail || "Recovery command failed without an external effect.");
+        toast("Recovery command was not recorded.", false);
+      }
+    } finally {
+      state.recoveryBusy = false;
+      updateRecoveryActions();
+    }
+  }
+
   function unauthorized() {
     if (voiceRuntime.lessonId) disposeVoiceMedia("unauthorized", true);
     state.authorized = false;
@@ -7524,6 +7989,14 @@
     state.conflictFailed = true;
     state.conflictStale = null;
     state.conflictPushAvailable = false;
+    state.recoveryStatus = null;
+    state.recoverySelectedDigest = null;
+    state.recoverySelectedVersion = null;
+    state.recoveryDetail = null;
+    state.recoveryStale = null;
+    state.recoveryRequestSerial += 1;
+    state.recoveryDetailSerial += 1;
+    state.recoveryPriorOperations.clear();
     if (state.recommendationTimer) window.clearTimeout(state.recommendationTimer);
     state.recommendationTimer = null;
     state.recommendationRequestSerial += 1;
@@ -7550,6 +8023,10 @@
     renderLearningProgress(null);
     renderReviewQueue(null, true);
     capabilityPaths({});
+    renderRecoveryList();
+    renderRecoveryDetail(null);
+    setRecoveryEmpty("unauthorized", "Recovery center unauthorized", "Reconnect through the protected local service. No retained bytes or capability fact is inferred.", false);
+    byId("recovery-stale-gate").hidden = true;
     showRecommendationFailure("Reconnect to the protected local service before requesting a private preview. No mission is inferred.");
     populateContributionContext(null);
     renderContributionLedger(null, { status: 401 });
@@ -7635,6 +8112,7 @@
       renderGovernanceCuratedView(state.governanceCuratedView);
       updateGovernanceAvailability();
       await refreshConflictWorkbench(true);
+      await refreshRecovery(true, false);
       populateCardFilterOptions();
       renderSourceRegistry();
       renderCards();
@@ -7702,6 +8180,27 @@
 
   function bindActions() {
     all("button[data-endpoint]:not([data-lesson-start])").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
+    byId("recovery-refresh").addEventListener("click", () => refreshRecovery(false, true));
+    byId("recovery-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-recovery-digest]");
+      if (button) selectRecoverySnapshot(button.dataset.recoveryDigest, true);
+    });
+    byId("recovery-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const buttons = all("[data-recovery-digest]", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest("[data-recovery-digest]");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[index].focus();
+      selectRecoverySnapshot(buttons[index].dataset.recoveryDigest, true);
+      event.preventDefault();
+    });
+    ["verify", "materialize", "retry", "rebase", "discard"].forEach((operation) => byId("recovery-" + operation).addEventListener("click", () => submitRecoveryOperation(operation)));
+    byId("recovery-rebase-target").addEventListener("change", updateRecoveryActions);
+    byId("recovery-discard-review").addEventListener("change", updateRecoveryActions);
     all("[data-lesson-start]").forEach((button) => button.addEventListener("click", button.id === "mission-start-button" ? handleMissionAction : beginLesson));
     byId("recommendation-refresh").addEventListener("click", () => {
       state.missionPinned = false;

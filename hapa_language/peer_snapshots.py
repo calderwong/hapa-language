@@ -1279,10 +1279,19 @@ class PeerSnapshotStore:
                     if snapshot_digest_value == target_digest:
                         _fail("rebase_target", "source and target snapshots must differ")
                     target = connection.execute(
-                        "SELECT replica_id FROM snapshots WHERE snapshot_digest = ?", (target_digest,)
+                        "SELECT s.replica_id, ss.discarded "
+                        "FROM snapshots s "
+                        "JOIN snapshot_state ss ON ss.snapshot_digest = s.snapshot_digest "
+                        "WHERE s.snapshot_digest = ?",
+                        (target_digest,),
                     ).fetchone()
                     if target is None or target["replica_id"] != normalized["replica_id"]:
                         _fail("snapshot_not_found", "rebase target is unknown for this replica")
+                    if target["discarded"]:
+                        _conflict(
+                            "rebase_target_unavailable",
+                            "the retained target was discarded",
+                        )
                     changed = connection.execute(
                         "UPDATE snapshot_state SET rebase_target_digest = ? WHERE snapshot_digest = ? AND discarded = 0",
                         (target_digest, snapshot_digest_value),

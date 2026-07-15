@@ -524,7 +524,43 @@ trust or publish a catalog.
 The source checkout has the tested sidecar and locked Node dependencies. The
 current Python wheel does not package sibling `sidecar/`, so installed-wheel
 doctor may truthfully report `unavailable`. API/CLI support does not imply
-browser UI support; no browser peer-sync controls ship in 0.1.
+remote ingestion support: the recovery browser can inspect and annotate
+already retained peer snapshots, but it does not discover or pull peers.
+
+## Offline recovery center
+
+```sh
+hapa-language sync recovery status
+hapa-language sync recovery list
+hapa-language sync recovery show 64-lowercase-hex-digest
+hapa-language sync recovery verify \
+  --snapshot-digest 64-lowercase-hex-digest \
+  --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-verify-001
+```
+
+The remaining mutations are `materialize`, `retry`, `rebase`, and `discard`.
+They accept the same replica CAS fields; retry additionally requires
+`--prior-operation-id`, and rebase requires both `--snapshot-digest` and
+`--target-snapshot-digest`. Every mutation supports `--json` or `--input` as
+an alternative to individual flags and supports `--dry-run`. A non-dry-run
+mutation requires an idempotency key.
+
+`<replica_current_version>` is a placeholder for the integer returned by the
+latest status/detail read. Verify, materialize, retry, rebase, and discard do
+not increment it; only committing a new versioned snapshot advances the
+replica head. Separate same-head workflow commands therefore use the same
+value unless a new snapshot commit occurs.
+
+Status, list, show, and every mutation call the same `HapaLanguageService`
+methods as the protected API. Their results preserve separate network,
+resident, peer, publication-intent, and acknowledgement facts. Retry records a
+local retry operation without attempting a network transfer; discard retains
+immutable content-addressed bytes. Refresh after a
+`replica_version_conflict` and use the newly returned
+`replica_current_version`; never guess or locally increment it. Full semantics
+are in [OFFLINE_RECOVERY.md](OFFLINE_RECOVERY.md).
 
 ## Backup and recovery
 

@@ -4,7 +4,9 @@ import json
 import os
 import stat
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from hapa_language.events import canonical_json, sha256_hex
@@ -608,6 +610,83 @@ class RecoveryCommandTests(unittest.TestCase):
             with self.assertRaises(PeerSnapshotConflict) as caught:
                 center.dispatch(unavailable)
             self.assertEqual(caught.exception.code, "rebase_target_unavailable")
+
+    def test_rebase_rechecks_live_target_inside_store_transaction_after_interleaved_discard(self):
+        class PausingRebaseStore(PeerSnapshotStore):
+            def __init__(self, state_root, entered, resume):
+                super().__init__(state_root)
+                self._entered = entered
+                self._resume = resume
+                self._pause_once = True
+
+            def apply_command(self, command):
+                if command.get("operation") == "rebase" and self._pause_once:
+                    self._pause_once = False
+                    self._entered.set()
+                    if not self._resume.wait(timeout=5):
+                        raise AssertionError("timed out waiting for interleaved discard")
+                return super().apply_command(command)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            writer = PeerSnapshotStore(temporary)
+            source = _store(writer, _snapshot("alpha", version=1), "store-alpha-one")
+            target = _store(writer, _snapshot("alpha", version=2), "store-alpha-two")
+            entered = threading.Event()
+            resume = threading.Event()
+            center = RecoveryCenter(PausingRebaseStore(temporary, entered, resume))
+            raced = build_recovery_command(
+                "rebase",
+                idempotency_key="rebase-race",
+                replica_id="alpha",
+                expected_replica_version=2,
+                snapshot_digest=source["snapshot_digest"],
+                target_snapshot_digest=target["snapshot_digest"],
+            )
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(center.dispatch, raced)
+                self.assertTrue(entered.wait(timeout=5))
+                try:
+                    writer.discard(
+                        "alpha",
+                        target["snapshot_digest"],
+                        expected_replica_version=2,
+                        idempotency_key="discard-race-target",
+                    )
+                finally:
+                    resume.set()
+                with self.assertRaises(PeerSnapshotConflict) as caught:
+                    future.result(timeout=5)
+
+            self.assertEqual(caught.exception.code, "rebase_target_unavailable")
+            self.assertTrue(writer.get_snapshot(target["snapshot_digest"])["state"]["discarded"])
+            self.assertIsNone(
+                writer.get_snapshot(source["snapshot_digest"])["state"]["rebase_target_digest"]
+            )
+
+            # The failed transaction did not consume the idempotency key. Only
+            # the new snapshot commit advances the replica head from 2 to 3.
+            replacement = _store(
+                writer, _snapshot("alpha", version=3), "store-alpha-three"
+            )
+            recovered = build_recovery_command(
+                "rebase",
+                idempotency_key="rebase-race",
+                replica_id="alpha",
+                expected_replica_version=3,
+                snapshot_digest=source["snapshot_digest"],
+                target_snapshot_digest=replacement["snapshot_digest"],
+            )
+            first = center.dispatch(recovered)
+            self.assertFalse(first["result"]["idempotent"])
+            writer.discard(
+                "alpha",
+                replacement["snapshot_digest"],
+                expected_replica_version=3,
+                idempotency_key="discard-replacement",
+            )
+            replay = center.dispatch(recovered)
+            self.assertTrue(replay["result"]["idempotent"])
 
 
 class RecoverySchemaTests(unittest.TestCase):

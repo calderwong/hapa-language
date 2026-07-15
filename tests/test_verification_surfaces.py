@@ -90,6 +90,16 @@ CLI_ROUTE_PARITY = {
     ("POST", "/v1/sync/inspect"): ("sync", "inspect"),
     ("POST", "/v1/sync/push"): ("sync", "push"),
     ("POST", "/v1/sync/pull"): ("sync", "pull"),
+    ("GET", "/v1/sync/recovery"): ("sync", "recovery", "status"),
+    ("GET", "/v1/sync/snapshots"): ("sync", "recovery", "list"),
+    ("GET", "/v1/sync/snapshots/{digest}"): (
+        "sync", "recovery", "show", "0" * 64,
+    ),
+    ("POST", "/v1/sync/snapshots/verify"): ("sync", "recovery", "verify"),
+    ("POST", "/v1/sync/materialize"): ("sync", "recovery", "materialize"),
+    ("POST", "/v1/sync/recovery/retry"): ("sync", "recovery", "retry"),
+    ("POST", "/v1/sync/recovery/rebase"): ("sync", "recovery", "rebase"),
+    ("POST", "/v1/sync/recovery/discard"): ("sync", "recovery", "discard"),
     ("GET", "/v1/lineage/conflicts"): ("lineage", "conflicts"),
     ("GET", "/v1/lineage/conflicts/{artifact_id}"): (
         "lineage",
@@ -121,7 +131,7 @@ CLI_ROUTE_PARITY = {
 class VerificationSurfaceTests(unittest.TestCase):
     def test_every_advertised_route_has_one_parseable_cli_surface(self):
         inventory = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
-        self.assertEqual(len(ROUTE_INVENTORY), 63)
+        self.assertEqual(len(ROUTE_INVENTORY), 71)
         self.assertEqual(len(inventory), len(ROUTE_INVENTORY))
         self.assertEqual(set(CLI_ROUTE_PARITY), inventory)
 
@@ -139,7 +149,7 @@ class VerificationSurfaceTests(unittest.TestCase):
             for method, path, _auth, mutation, _status in ROUTE_INVENTORY
             if mutation
         ]
-        self.assertEqual(len(mutation_routes), 27)
+        self.assertEqual(len(mutation_routes), 32)
         for route in mutation_routes:
             if route == ("POST", "/session/exchange"):
                 continue

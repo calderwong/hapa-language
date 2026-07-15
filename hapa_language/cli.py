@@ -361,6 +361,27 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("catalog", "verify", "inspect"):
         action = sync_actions.add_parser(name)
         _payload_arguments(action)
+    recovery = sync_actions.add_parser(
+        "recovery", help="inspect and annotate retained peer snapshots"
+    )
+    recovery_actions = recovery.add_subparsers(
+        dest="recovery_action", required=True
+    )
+    recovery_actions.add_parser("status", help="show truthful recovery capability and counts")
+    recovery_actions.add_parser("list", help="list retained snapshot projections")
+    recovery_show = recovery_actions.add_parser("show", help="show one exact retained snapshot")
+    recovery_show.add_argument("snapshot_digest")
+    for name in ("verify", "materialize", "retry", "rebase", "discard"):
+        action = recovery_actions.add_parser(name)
+        _mutation_arguments(action)
+        action.add_argument("--replica-id")
+        action.add_argument("--expected-replica-version", type=int)
+        if name in {"verify", "materialize", "rebase", "discard"}:
+            action.add_argument("--snapshot-digest")
+        if name == "rebase":
+            action.add_argument("--target-snapshot-digest")
+        if name == "retry":
+            action.add_argument("--prior-operation-id")
 
     backup = commands.add_parser("backup", help="create or verify recovery bundles")
     backup_actions = backup.add_subparsers(dest="backup_action", required=True)
@@ -1109,6 +1130,35 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             return _sync_status(service)
         if args.sync_action == "doctor":
             return service.sync_doctor()
+        if args.sync_action == "recovery":
+            if args.recovery_action == "status":
+                return service.recovery_status()
+            if args.recovery_action == "list":
+                return service.recovery_snapshots()
+            if args.recovery_action == "show":
+                return service.recovery_snapshot(args.snapshot_digest)
+            supplied_recovery = _payload(args, stdin)
+            if "schema_version" not in supplied_recovery:
+                supplied_recovery["schema_version"] = (
+                    "hapa.language.peer-snapshot-command.v1"
+                )
+            value = _merge_payload(
+                supplied_recovery,
+                replica_id=args.replica_id,
+                expected_replica_version=args.expected_replica_version,
+                snapshot_digest=getattr(args, "snapshot_digest", None),
+                target_snapshot_digest=getattr(
+                    args, "target_snapshot_digest", None
+                ),
+                prior_operation_id=getattr(args, "prior_operation_id", None),
+            )
+            dry_run = bool(args.dry_run)
+            key = _validate_idempotency_key(
+                args.idempotency_key, required=not dry_run
+            ) or ("cli.recovery.%s.dry-run" % args.recovery_action)
+            if dry_run:
+                return service.recovery_plan(args.recovery_action, value, key)
+            return service.recovery_dispatch(args.recovery_action, value, key)
         supplied = _payload(args, stdin)
         method = getattr(service, "sync_%s" % args.sync_action)
         if args.sync_action in {"init", "select", "append", "push", "pull"}:
@@ -1208,10 +1258,12 @@ def main(
     except Exception as exc:  # final adapter boundary; never leak paths or a traceback
         try:
             from .backup import BackupError
-            from .service import ServiceError
+            from .service import RecoveryServiceError, ServiceError
             from .storage import StorageError
 
-            if isinstance(exc, ServiceError):
+            if isinstance(exc, RecoveryServiceError):
+                result = exc.payload
+            elif isinstance(exc, ServiceError):
                 result = {"ok": False, "error": exc.as_dict()}
             elif isinstance(exc, StorageError):
                 result = {

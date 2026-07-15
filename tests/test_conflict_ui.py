@@ -187,11 +187,16 @@ const authority = {authorized:true,csrf:"csrf",capabilityPaths:new Set(["/v1/lin
         ):
             self.assertIn(phrase, combined)
 
-    def test_push_requires_resident_hypercore_capability_not_just_online_state(self):
+    def test_push_requires_resident_hypercore_capability_not_browser_online_state(self):
         self.assertIn('<option value="push" disabled>', self.html)
         self.assertIn("capabilities.lineage_workbench.push_available === true", self.js)
-        self.assertIn('mode !== "push" || (navigator.onLine && state.conflictPushAvailable)', self.js)
-        self.assertIn('command.mode === "push" && (!navigator.onLine || !state.conflictPushAvailable)', self.js)
+        self.assertIn('mode !== "push" || state.conflictPushAvailable', self.js)
+        self.assertIn('command.mode === "push" && !state.conflictPushAvailable', self.js)
+        publish_segment = self.js[
+            self.js.index("function updateConflictPublishState"):
+            self.js.index("function renderConflictTrustRegistry")
+        ]
+        self.assertNotIn("navigator.onLine", publish_segment)
         self.assertIn("resident did not advertise a live Hypercore acknowledgement path", self.js)
 
     def test_committed_reference_catalog_bootstraps_first_action_without_weakening_exact_refs(self):

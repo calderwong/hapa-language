@@ -1,7 +1,8 @@
 # Offline recovery center
 
-Status: Stage 2 deterministic domain and storage projection complete; protected
-service/API/CLI/browser wiring is Stage 3.
+Status: Stage 3 complete. Deterministic peer-cache recovery is wired through
+the protected service, loopback API, JSON CLI, and same-origin browser without
+starting sync or claiming remote ingestion.
 
 ## Boundary
 
@@ -94,6 +95,13 @@ Every recovery record distinguishes:
 - `materialized_reconstruction` — local peer-cache reconstruction state;
 - caller-supplied `publication_intent` and `peer_acknowledgement`.
 
+It also exposes `replica_current_version`, the current compare-and-swap value
+for the replica at the time of the read. A command uses that value as
+`expected_replica_version`. Verify, materialize, retry, rebase, and discard do
+not advance it; only committing a new versioned snapshot advances the replica
+head. After a stale-version response, callers refresh instead of incrementing
+or guessing it.
+
 These are separate facts. “Downloaded,” “stored,” “verified,” “materialized,”
 “published,” and “acknowledged” are never synonyms.
 
@@ -106,8 +114,11 @@ The view never silently removes an unusable or disputed record.
 
 Rebase is eligible only when the center can name a distinct non-discarded
 snapshot for the same replica. Its action projection carries every exact target
-digest and replica version. The Stage 1 store has no read-only operation-list
-surface, so retry is conservatively `eligible: false` with
+digest and replica version. The store rechecks that the target is still
+non-discarded inside the same exclusive SQLite transaction that records the
+rebase, so a discard between projection and dispatch fails with
+`rebase_target_unavailable` and records no rebase command. The Stage 1 store
+has no read-only operation-list surface, so retry is conservatively `eligible: false` with
 `requires_prior_operation: true`. A caller may build retry only when it already
 holds the exact prior operation ID from an earlier dispatch receipt.
 
@@ -148,6 +159,15 @@ existing receipt is returned. The field deliberately does not claim that a
 workflow value changed: a newly keyed verify of an already verified snapshot
 can record a command without changing that value.
 
+Workflow commands are serialized, but they do not advance the replica snapshot
+head. Consequently, two otherwise valid same-head rebases to different live
+targets may both commit in lock order. Both append-only operation receipts are
+retained and the mutable source snapshot's `rebase_target_digest` is the target
+from the transaction that committed last. This narrow last-committer-wins
+workflow pointer is not a content merge, a publication decision, or a
+linguistic/cultural winner. Idempotent replay still returns the original exact
+receipt before re-evaluating later workflow state.
+
 `replica_version_conflict` is retryable only after refreshing the replica view.
 `idempotency_conflict`, `snapshot_not_verifiable`, `snapshot_not_verified`, and
 `snapshot_discarded` are not described as transient network failures. Minimized
@@ -168,13 +188,19 @@ Runtime validation remains authoritative for relational rules such as distinct
 rebase digests, context contradictions, deterministic ordering, content digest
 derivation, compare-and-swap, and idempotency replay.
 
-## Stage 3 wiring contract
+## Stage 3 protected wiring
 
-Stage 3 should create one `PeerSnapshotStore(state_root)` and one
-`RecoveryCenter(peer_snapshot_store)` inside the service. Do not give the center
-the event `Storage`, recommendation engine, sync runtime, signer, or publication
-outbox. Assemble the recovery context outside the domain from independently
-verified resident probes and publication receipts.
+`HapaLanguageService` creates one `PeerSnapshotStore(state_root)` and one
+`RecoveryCenter(peer_snapshot_store)`. The center has no event `Storage`,
+recommendation engine, sync runtime, signer, or publication outbox. Recovery
+reads and commands therefore remain physically and logically isolated from the
+private/public learner ledgers and publication path.
+
+The service adapter obtains only the resident fact from the existing sync
+doctor. It leaves network, peer reachability, publication intent, and peer
+acknowledgement `unknown` because no independently verified source for those
+facts exists at this boundary. Browser online state is never promoted into any
+of them. An unavailable sync runtime does not hide the local recovery routes.
 
 The protected adapters should map as follows:
 
@@ -189,10 +215,10 @@ The protected adapters should map as follows:
 | `POST /v1/sync/recovery/rebase` | build `rebase` from an exposed exact target, then dispatch | peer cache only |
 | `POST /v1/sync/recovery/discard` | build `discard`, then dispatch | peer cache only; bytes retained |
 
-API commands must take `Idempotency-Key` from the protected request boundary;
-the body must not override it. Unsafe browser methods require the existing
-exact-origin CSRF contract. CLI commands should call the same service methods
-and return the same domain object; they must not duplicate state logic.
+API commands take `Idempotency-Key` from the protected request boundary; the
+body cannot override it. Unsafe browser methods use the existing exact-origin
+CSRF contract. CLI commands call the same service methods and return the same
+domain object; they do not duplicate state logic.
 
 Suggested HTTP mapping:
 
@@ -203,19 +229,72 @@ Suggested HTTP mapping:
 | idempotency, replica CAS, not-verifiable, not-verified, discarded | 409 |
 | owned cache corruption/unsafe path | 503 |
 
-The browser recovery center should render the returned primary state,
-conditions, truth dimensions, and exact labels. It must keep network, resident,
-peer, publication intent, and acknowledgement indicators separate. “Retry”
-must remain disabled until an exact prior operation is available; “Rebase” must
-remain disabled until the response names a target. No browser-only fallback may
-claim residentless offline operation or use `navigator.onLine` as custody,
-peer, or acknowledgement evidence.
+The browser recovery center renders the returned primary state, conditions,
+truth dimensions, and exact digest labels. Network, resident, peer,
+publication-intent, and acknowledgement indicators remain separate. Retry is
+disabled until the page holds an exact prior operation; rebase is disabled
+until the response names an exact retained target. On a stale replica version,
+the page blocks the command, refreshes the exact record, preserves selection
+only when the digest and snapshot version still match, and requires a fresh
+target choice. Narrow layouts reveal and focus the selected detail while
+respecting reduced motion.
 
-An actual sync transfer remains an explicit call to the existing sync surface.
-It must never be hidden inside `RecoveryCenter.dispatch`. After any external
-transfer, Stage 3 must construct and commit a new versioned peer snapshot with
-the store's compare-and-swap contract, refresh supplied facts, and re-read the
-recovery projection.
+An actual sync transfer remains an explicit call to the existing sync surface;
+it is never hidden inside `RecoveryCenter.dispatch`. This release intentionally
+does not expose remote ingestion: the current resident cannot bind an exact
+peer signing key to a trusted snapshot verifier. A future ingestion adapter
+must establish that binding, commit a new versioned peer snapshot with the
+store's compare-and-swap contract, refresh independently supplied facts, and
+re-read the recovery projection before it may be described as available.
+
+## CLI
+
+All recovery commands emit one JSON value and call the same service adapter as
+the API. Angle-bracket values below are placeholders copied from the latest
+detail response; every workflow command uses the same returned
+`<replica_current_version>` until a new snapshot is committed:
+
+```sh
+hapa-language sync recovery status
+hapa-language sync recovery list
+hapa-language sync recovery show 64-lowercase-hex-digest
+hapa-language sync recovery verify \
+  --snapshot-digest 64-lowercase-hex-digest --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-verify-001
+hapa-language sync recovery materialize \
+  --snapshot-digest 64-lowercase-hex-digest --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-materialize-001
+hapa-language sync recovery retry \
+  --prior-operation-id exact-prior-operation-id --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-retry-001
+hapa-language sync recovery rebase \
+  --snapshot-digest 64-lowercase-hex-source \
+  --target-snapshot-digest 64-lowercase-hex-target --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-rebase-001
+hapa-language sync recovery discard \
+  --snapshot-digest 64-lowercase-hex-digest --replica-id exact-replica \
+  --expected-replica-version <replica_current_version> \
+  --idempotency-key recovery-discard-001
+```
+
+Every mutation also accepts `--dry-run`. Dry-run validates and projects the
+command without dispatching it. Stored mutations require an idempotency key;
+the browser derives a stable key from the canonical command, while API and CLI
+callers supply theirs explicitly.
+
+## Scale and pagination boundary
+
+Stage 3 is a bounded local-cache prototype. Recovery status/list returns every
+retained snapshot and detail returns every live rebase target for that replica;
+the API and CLI expose no cursor, `limit`, or pagination token. Response work
+and payload size therefore grow linearly with retained snapshots (and with
+same-replica targets for detail). Operators should keep the peer cache bounded;
+large or shared deployments require cursor pagination and explicit retention
+policy before this surface can claim production scale.
 
 ## Verification evidence
 
@@ -230,3 +309,14 @@ Focused tests prove:
   truth-labeled errors;
 - independent capability facts with no acknowledgement inference;
 - conservative retry/rebase eligibility and closed schemas.
+- transaction-local rebase-target liveness under a deterministic discard
+  interleaving, including rollback and idempotent replay order;
+- current replica-version CAS across service, API, CLI, and browser commands;
+- header-only API idempotency authority, exact protected-route parity, and
+  minimized recovery errors;
+- runtime-unavailable local reads, deterministic browser idempotency keys,
+  stale refresh gating, keyboard selection, responsive detail reveal, reduced
+  motion, and forced-colors coverage.
+
+The dated release evidence is
+[2026-07-15 offline recovery release audit](audits/2026-07-15-offline-recovery-release.md).

@@ -304,6 +304,7 @@ class RecoveryCenter:
         loaded: Mapping[str, Any],
         context: Mapping[str, Any],
         *,
+        replica_current_version: int,
         rebase_targets: Sequence[Mapping[str, Any]] = (),
     ) -> Dict[str, Any]:
         snapshot = loaded["snapshot"]
@@ -370,6 +371,7 @@ class RecoveryCenter:
             "snapshot_digest": loaded["snapshot_digest"],
             "replica_id": snapshot["replica_id"],
             "replica_version": snapshot["replica_version"],
+            "replica_current_version": replica_current_version,
             "source_peer_id": snapshot["source_peer_id"],
             "state": state,
             "conditions": ordered_conditions,
@@ -446,6 +448,10 @@ class RecoveryCenter:
         digest = _digest(snapshot_digest)
         loaded = self.store.get_snapshot(digest)
         replica_id = loaded["snapshot"]["replica_id"]
+        current_versions = {
+            item["replica_id"]: item["replica_version"]
+            for item in self.store.replicas()
+        }
         targets = [
             {
                 "snapshot_digest": summary["snapshot_digest"],
@@ -459,12 +465,19 @@ class RecoveryCenter:
         ]
         targets.sort(key=lambda value: (value["replica_version"], value["snapshot_digest"]))
         return self._project_loaded(
-            loaded, normalized_context, rebase_targets=targets
+            loaded,
+            normalized_context,
+            replica_current_version=current_versions[replica_id],
+            rebase_targets=targets,
         )
 
     def status(self, *, context: Mapping[str, Any]) -> Dict[str, Any]:
         normalized_context = validate_recovery_context(context)
         summaries = self.store.list_snapshots(include_discarded=True)
+        current_versions = {
+            item["replica_id"]: item["replica_version"]
+            for item in self.store.replicas()
+        }
         records = []
         for summary in summaries:
             targets = [
@@ -486,6 +499,7 @@ class RecoveryCenter:
                 self._project_loaded(
                     self.store.get_snapshot(summary["snapshot_digest"]),
                     normalized_context,
+                    replica_current_version=current_versions[summary["replica_id"]],
                     rebase_targets=targets,
                 )
             )
@@ -517,13 +531,6 @@ class RecoveryCenter:
 
     def dispatch(self, command: Mapping[str, Any]) -> Dict[str, Any]:
         normalized = validate_recovery_command(command)
-        if normalized["operation"] == "rebase":
-            target = self.store.get_snapshot(normalized["target_snapshot_digest"])
-            if target["state"]["discarded"]:
-                raise PeerSnapshotConflict(
-                    "rebase_target_unavailable",
-                    "the retained target was discarded",
-                )
         result = self.store.apply_command(normalized)
         dispatch: Dict[str, Any] = {
             "schema_version": DISPATCH_SCHEMA,

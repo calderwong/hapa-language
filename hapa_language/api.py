@@ -22,7 +22,7 @@ from .auth import (
 )
 from .constants import DEFAULT_HOST, DEFAULT_PORT
 from .constants import project_root
-from .service import HapaLanguageService, ServiceError
+from .service import HapaLanguageService, RecoveryServiceError, ServiceError
 from .storage import StorageError
 
 
@@ -370,6 +370,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 self._write_error("method_not_allowed", "method is not allowed", 405, close=bool(length))
         except AuthorizationError as exc:
             self._write_error(exc.code, exc.message, exc.status)
+        except RecoveryServiceError as exc:
+            self._write_json(exc.status, exc.payload)
         except ServiceError as exc:
             self._write_error(exc.code, exc.message, exc.status)
         except RequestError as exc:
@@ -452,6 +454,17 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.sync_status())
         elif path == "/v1/sync/doctor":
             self._write_json(200, self.app_server.service.sync_doctor())
+        elif path == "/v1/sync/recovery":
+            self._write_json(200, self.app_server.service.recovery_status())
+        elif path == "/v1/sync/snapshots":
+            self._write_json(200, self.app_server.service.recovery_snapshots())
+        elif path.startswith("/v1/sync/snapshots/") and path != "/v1/sync/snapshots/":
+            self._write_json(
+                200,
+                self.app_server.service.recovery_snapshot(
+                    path[len("/v1/sync/snapshots/") :]
+                ),
+            )
         elif path in {"/v1/backup/status", "/v1/backup"}:
             self._write_json(200, self.app_server.service.backup_status())
         else:
@@ -503,6 +516,24 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                     200,
                     service.lineage_trust_set(
                         command, self._idempotency_key()
+                    ),
+                )
+                return
+            recovery_actions = {
+                "/v1/sync/snapshots/verify": "verify",
+                "/v1/sync/materialize": "materialize",
+                "/v1/sync/recovery/retry": "retry",
+                "/v1/sync/recovery/rebase": "rebase",
+                "/v1/sync/recovery/discard": "discard",
+            }
+            recovery_action = recovery_actions.get(path)
+            if recovery_action is not None:
+                self._write_json(
+                    200,
+                    service.recovery_dispatch(
+                        recovery_action,
+                        command,
+                        self._idempotency_key(),
                     ),
                 )
                 return

@@ -49,6 +49,17 @@ Every event has a stable identifier, aggregate identity/version, feed sequence, 
 
 Private learner events use a separate non-exportable feed. Raw attempts, transcripts, recordings, hesitations, mastery evidence, and private notes cannot enter a public outbox. A consented contribution is a new minimized public object, not a flag that exposes its private source.
 
+Retained peer snapshots occupy a third, isolated boundary below
+`STATE_ROOT/peer-snapshots`. `PeerSnapshotStore` owns their immutable canonical
+objects and append-only local recovery workflow; `RecoveryCenter` receives
+only that store. It has no learner/public `Storage`, recommendation engine,
+sync runtime, signer, or publication outbox. Service, API, CLI, and browser
+therefore share one deterministic recovery projection without turning cached
+peer bytes into local-origin history. Verify, materialize, retry, rebase, and
+discard use replica compare-and-swap and stable idempotency; none starts sync,
+attempts a network transfer, publishes, or acknowledges. Remote ingestion stays
+unavailable until an exact peer signing key can be bound to a trusted verifier.
+
 ## Deterministic recommendation projection
 
 Today recommendations are a pure application-core projection over committed
@@ -105,6 +116,14 @@ its reserved `peer_observed` count as zero; automatic replica discovery is not
 claimed. Trust attaches only to an exact signing key. Actor labels, feed names,
 transport possession, and signatures do not establish cultural authority or
 select a claim winner.
+
+The offline recovery workbench is deliberately narrower than the lineage
+reconstructor. It reports five independent supplied facts—network, resident,
+peer, publication intent, and peer acknowledgement—and never infers one from
+another or from `navigator.onLine`. It preserves partial, conflicting,
+unverified, quarantined, discarded, and materialized records for inspection,
+including exact digests and the current replica CAS version. See
+[OFFLINE_RECOVERY.md](OFFLINE_RECOVERY.md).
 
 ## Feed topology
 

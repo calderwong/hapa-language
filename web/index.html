@@ -925,8 +925,47 @@
       </section>
 
       <section class="view" id="sync" data-view="sync" aria-labelledby="sync-title" hidden>
-        <div class="view-heading"><div><p class="eyebrow">Sources / Sync / Recovery</p><h2 id="sync-title">Custody before convergence</h2><p class="lede">Local intent is not publication. Only a verifiable feed acknowledgement may report synced.</p></div><span class="status-badge" id="sync-summary"><span aria-hidden="true">◌</span> Checking</span></div>
-        <div class="split-grid"><section class="hapa-panel" aria-labelledby="replica-title"><p class="micro-label">Replica state</p><h3 id="replica-title">Local and shared history</h3><dl class="status-list"><div><dt>Private learner ledger</dt><dd id="private-ledger-state"><span aria-hidden="true">◌</span> Loading</dd></div><div><dt>Public outbox</dt><dd id="outbox-state"><span aria-hidden="true">◌</span> Loading</dd></div><div><dt>Hypercore acknowledgement</dt><dd id="hypercore-state"><span aria-hidden="true">◌</span> Loading</dd></div></dl><div class="button-row"><button class="hapa-button primary" type="button" data-endpoint="/v1/sync" disabled>Sync selected bundles</button><button class="hapa-button secondary" type="button" data-endpoint="/v1/recovery/verify" disabled>Verify recovery</button></div></section><aside class="hapa-panel" aria-labelledby="state-key-title"><p class="micro-label">Truth-safe status</p><h3 id="state-key-title">Operational state key</h3><ul class="state-key"><li><span aria-hidden="true">◌</span><strong>Loading</strong> — work is in progress</li><li><span aria-hidden="true">○</span><strong>Empty</strong> — no records returned</li><li><span aria-hidden="true">◇</span><strong>Offline</strong> — network path paused</li><li><span aria-hidden="true">◐</span><strong>Partial</strong> — usable data has known gaps</li><li><span aria-hidden="true">!</span><strong>Conflict</strong> — competing revisions need review</li><li><span aria-hidden="true">×</span><strong>Unauthorized</strong> — session authority is absent</li><li><span aria-hidden="true">↻</span><strong>Retry</strong> — recovery action is available</li></ul></aside></div>
+        <div class="view-heading">
+          <div><p class="eyebrow">Sources / Sync / Recovery</p><h2 id="sync-title">Custody before convergence</h2><p class="lede">Stored peer bytes can be inspected locally. Network, resident, peer, publication intent, and acknowledgement remain five separate facts.</p></div>
+          <span class="status-badge" id="sync-summary"><span aria-hidden="true">◌</span> Checking</span>
+        </div>
+        <section class="hapa-panel recovery-context-panel" aria-labelledby="recovery-context-title">
+          <div class="panel-heading"><div><p class="micro-label">01 / Independent facts</p><h3 id="recovery-context-title">No capability inferred from another</h3></div><button class="hapa-button secondary" id="recovery-refresh" type="button" disabled>Refresh exact recovery state</button></div>
+          <p id="recovery-context">Each indicator is supplied independently by the protected local service. Browser connectivity is never custody evidence.</p>
+          <dl class="recovery-fact-grid">
+            <div><dt>Network</dt><dd id="recovery-network-state">unknown</dd></div>
+            <div><dt>Resident</dt><dd id="recovery-resident-state">unknown</dd></div>
+            <div><dt>Peer</dt><dd id="recovery-peer-state">unknown</dd></div>
+            <div><dt>Publication intent</dt><dd id="recovery-publication-intent-state">unknown</dd></div>
+            <div><dt>Peer acknowledgement</dt><dd id="recovery-acknowledgement-state">unknown</dd></div>
+          </dl>
+        </section>
+        <div class="recovery-workbench">
+          <section class="hapa-panel recovery-list-panel" aria-labelledby="recovery-list-title">
+            <div class="panel-heading"><div><p class="micro-label">02 / Retained snapshots</p><h3 id="recovery-list-title">Inspectable local records</h3></div><span class="status-badge" id="recovery-summary">◌ Loading</span></div>
+            <div class="collection-state" id="recovery-empty"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading retained snapshots</strong><p>No recovery state is inferred until the protected read completes.</p></div></div>
+            <div id="recovery-list" class="recovery-list" role="listbox" aria-label="Retained peer snapshots"></div>
+          </section>
+          <section class="hapa-panel recovery-detail-panel" id="recovery-detail" tabindex="-1" aria-labelledby="recovery-detail-title">
+            <p class="micro-label">03 / Exact snapshot</p><h3 id="recovery-detail-title">Choose a retained snapshot</h3>
+            <p id="recovery-detail-copy">No bytes, verification, materialization, publication, or acknowledgement are inferred without an exact detail response.</p>
+            <dl class="recovery-truth-grid" id="recovery-truth"></dl>
+            <section aria-labelledby="recovery-conditions-title"><h4 id="recovery-conditions-title">Conditions</h4><ul id="recovery-conditions" class="plain-list"><li>No snapshot selected.</li></ul></section>
+            <section aria-labelledby="recovery-labels-title"><h4 id="recovery-labels-title">Exact labels</h4><ul id="recovery-labels" class="plain-list"><li>No exact digest labels returned.</li></ul></section>
+            <div id="recovery-stale-gate" class="recovery-stale-gate" role="alert" tabindex="-1" hidden><strong>↻ Replica changed</strong><p id="recovery-stale-copy">All recovery mutations are paused until exact state is refreshed and reviewed.</p></div>
+            <div id="recovery-actions" class="recovery-actions" aria-label="Local peer-cache recovery actions">
+              <button class="hapa-button secondary" id="recovery-verify" type="button" disabled>Verify local custody</button>
+              <button class="hapa-button secondary" id="recovery-materialize" type="button" disabled>Materialize locally</button>
+              <button class="hapa-button secondary" id="recovery-retry" type="button" disabled>Retry prior local command</button>
+              <label for="recovery-rebase-target"><span>Exact retained rebase target</span><select id="recovery-rebase-target" disabled><option value="">No target returned</option></select></label>
+              <button class="hapa-button secondary" id="recovery-rebase" type="button" disabled>Record local rebase</button>
+              <label class="checkbox-label"><input id="recovery-discard-review" type="checkbox" disabled><span>I understand discard retains immutable bytes and changes only local workflow state.</span></label>
+              <button class="hapa-button danger" id="recovery-discard" type="button" disabled>Discard from local workflow</button>
+            </div>
+            <p id="recovery-action-state" class="operator-note" role="status" aria-live="polite">No recovery command sent.</p>
+          </section>
+        </div>
+        <aside class="hapa-panel"><p class="micro-label">Boundary</p><h3>Recovery never starts sync</h3><p>These controls annotate retained peer-cache bytes only. Retry records a local retry operation; rebase records an exact local relationship; discard deletes no content-addressed object. Remote ingestion stays unavailable until an exact peer signing key can be bound to a verifier. Unauthorized means session authority is absent; it never means the retained peer cache is empty.</p></aside>
       </section>
 
       <section class="view" id="privacy" data-view="privacy" aria-labelledby="privacy-title" hidden>

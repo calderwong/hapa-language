@@ -104,6 +104,14 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/sync/inspect` | bearer or session + CSRF | no | inspect authenticated local blocks |
 | POST | `/v1/sync/push` | bearer or session + CSRF | yes | existing pending intent only |
 | POST | `/v1/sync/pull` | bearer or session + CSRF | yes | transfer receipt is not publication ack |
+| GET | `/v1/sync/recovery` | bearer or session | no | available; isolated local peer-cache projection |
+| GET | `/v1/sync/snapshots` | bearer or session | no | available; retained local records |
+| GET | `/v1/sync/snapshots/{digest}` | bearer or session | no | available; exact retained record |
+| POST | `/v1/sync/snapshots/verify` | bearer or session + CSRF | yes | peer-cache verification only |
+| POST | `/v1/sync/materialize` | bearer or session + CSRF | yes | peer-cache reconstruction state only |
+| POST | `/v1/sync/recovery/retry` | bearer or session + CSRF | yes | records local retry; no network attempt |
+| POST | `/v1/sync/recovery/rebase` | bearer or session + CSRF | yes | records exact local relation; no merge |
+| POST | `/v1/sync/recovery/discard` | bearer or session + CSRF | yes | workflow state only; immutable bytes retained |
 | GET | `/v1/backup/status` | bearer or session | no | available |
 | POST | `/v1/backup/create` | bearer or session + CSRF | yes | available; explicit plaintext/private-data acknowledgement |
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
@@ -113,6 +121,41 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
 and singular `/v1/lesson/*` resolve to the same service operations; the table
 above is the canonical contract.
+
+## Offline recovery center
+
+The eight `/v1/sync/recovery`, `/v1/sync/snapshots*`, and
+`/v1/sync/materialize` routes are adapters over the isolated
+`RecoveryCenter`. Reads validate retained content-addressed bytes and never
+start the sync runtime. Commands require `replica_id`, the returned
+`replica_current_version` as `expected_replica_version`, exact digest or prior
+operation references, and the request's `Idempotency-Key`. A body field cannot
+replace or override that header.
+
+The five workflow commands do not increment `replica_current_version`; only a
+new snapshot commit advances that head. Same-head rebase commands are
+serialized, both exact receipts may commit, and the source's mutable target
+pointer reflects the transaction that committed last. The target's
+non-discarded state is rechecked inside that transaction. This workflow pointer
+is not last-write-wins content or cultural truth.
+
+The service supplies only resident availability from the sync doctor. Network,
+peer reachability, publication intent, and peer acknowledgement remain
+independently `unknown`; browser online state is not evidence for any of them.
+An unavailable sync runtime therefore does not make local recovery unavailable.
+Remote ingestion is not exposed because the resident cannot yet bind an exact
+peer signing key to the snapshot verifier.
+
+Recovery failures use the closed `hapa.language.recovery-error.v1` payload,
+which includes explicit false external effects. Invalid contracts map to 400,
+missing snapshots/operations to 404, compare-and-swap and workflow conflicts to
+409, and unsafe/corrupt peer-cache storage to 503. See
+[OFFLINE_RECOVERY.md](OFFLINE_RECOVERY.md) for the state and truth contract.
+
+Recovery status/list and per-replica target lists are unpaginated in Stage 3.
+There is no cursor or limit parameter, so response size grows with the retained
+local cache. This is a bounded single-operator prototype contract, not an
+unbounded or shared-service scale claim.
 
 ## Artifact lineage workbench
 

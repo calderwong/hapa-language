@@ -91,6 +91,19 @@ from .domain.conflicts import (
 )
 from .interchange import build_jsonld_bundle, import_jsonld_bundle
 from .mutation_lock import CrossProcessMutationLock, MutationLockError
+from .peer_snapshots import (
+    COMMAND_SCHEMA as PEER_SNAPSHOT_COMMAND_SCHEMA,
+    PeerSnapshotConflict,
+    PeerSnapshotError,
+    PeerSnapshotStore,
+)
+from .recovery import (
+    RecoveryCenter,
+    RecoveryError,
+    build_recovery_command,
+    recovery_error_payload,
+    unknown_recovery_context,
+)
 from .storage import Storage, StorageError, scan_public_payload
 from .sync import PeerSyncError, build_artifact_lineage_event
 from .sync_runtime import AUTO_ADAPTER, PeerSyncRuntime, SyncRuntimeError
@@ -241,6 +254,14 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/sync/inspect", "protected", False, "runtime"),
     ("POST", "/v1/sync/push", "protected", True, "runtime"),
     ("POST", "/v1/sync/pull", "protected", True, "runtime"),
+    ("GET", "/v1/sync/recovery", "protected", False, "available"),
+    ("GET", "/v1/sync/snapshots", "protected", False, "available"),
+    ("GET", "/v1/sync/snapshots/{digest}", "protected", False, "available"),
+    ("POST", "/v1/sync/snapshots/verify", "protected", True, "available"),
+    ("POST", "/v1/sync/materialize", "protected", True, "available"),
+    ("POST", "/v1/sync/recovery/retry", "protected", True, "available"),
+    ("POST", "/v1/sync/recovery/rebase", "protected", True, "available"),
+    ("POST", "/v1/sync/recovery/discard", "protected", True, "available"),
     ("GET", "/v1/lineage/conflicts", "protected", False, "available"),
     ("GET", "/v1/lineage/conflicts/{artifact_id}", "protected", False, "available"),
     ("GET", "/v1/lineage/actions", "protected", False, "available"),
@@ -252,6 +273,15 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/create", "protected", True, "available"),
     ("POST", "/v1/backup/verify", "protected", False, "available"),
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
+)
+
+RECOVERY_ROUTE_PATHS = frozenset(
+    path for _method, path, _auth, _mutation, _status in ROUTE_INVENTORY
+    if path == "/v1/sync/recovery"
+    or path == "/v1/sync/snapshots"
+    or path.startswith("/v1/sync/recovery/")
+    or path.startswith("/v1/sync/snapshots/")
+    or path == "/v1/sync/materialize"
 )
 
 
@@ -266,6 +296,19 @@ class ServiceError(RuntimeError):
 
     def as_dict(self) -> Dict[str, Any]:
         return {"code": self.code, "message": self.message, "status": self.status}
+
+
+class RecoveryServiceError(ServiceError):
+    """HTTP/CLI-safe recovery error retaining the closed minimized payload."""
+
+    def __init__(self, payload: Mapping[str, Any], status: int) -> None:
+        error = payload.get("error", {})
+        super().__init__(
+            str(error.get("code", "recovery_internal_error")),
+            str(error.get("message", "Recovery request failed without an external effect.")),
+            status,
+        )
+        self.payload = copy.deepcopy(dict(payload))
 
 
 class _PlanningSigner:
@@ -351,6 +394,8 @@ class HapaLanguageService:
         self.state_root = self.storage.state_root
         self._identity_signer = identity_signer or IdentitySidecar(self.state_root)
         self.backup_manager = BackupManager(self.storage)
+        self.peer_snapshot_store = PeerSnapshotStore(self.state_root)
+        self.recovery_center = RecoveryCenter(self.peer_snapshot_store)
         if sync_runtime is AUTO_ADAPTER:
             self.sync_runtime = PeerSyncRuntime(
                 self.state_root, storage=self.storage
@@ -780,6 +825,8 @@ class HapaLanguageService:
                     "status": (
                         "unavailable"
                         if path.startswith("/v1/backup/") and not backup_available
+                        else status
+                        if path in RECOVERY_ROUTE_PATHS
                         else sync_action_status
                         if path.startswith("/v1/sync/")
                         and path not in {"/v1/sync/status", "/v1/sync/doctor"}
@@ -6342,6 +6389,159 @@ class HapaLanguageService:
         self, command: Mapping[str, Any], idempotency_key: str
     ) -> Dict[str, Any]:
         return self._sync_mutation("pull", command, idempotency_key)
+
+    def _recovery_context(self) -> Dict[str, Any]:
+        """Assemble only independently observed recovery capability facts."""
+
+        context = unknown_recovery_context()
+        try:
+            doctor = self.sync_doctor()
+        except ServiceError:
+            return context
+        if doctor.get("available") is True and doctor.get("status") == "available":
+            context["resident"]["status"] = "available"
+        elif doctor.get("available") is False and doctor.get("status") in {
+            "degraded",
+            "unavailable",
+        }:
+            context["resident"]["status"] = "unavailable"
+        return context
+
+    @staticmethod
+    def _recovery_service_error(error: BaseException) -> RecoveryServiceError:
+        payload = recovery_error_payload(error)
+        code = payload["error"]["code"]
+        if code in {"snapshot_not_found", "operation_not_found"}:
+            status = 404
+        elif code in {
+            "idempotency_conflict",
+            "rebase_target_unavailable",
+            "replica_version_conflict",
+            "snapshot_discarded",
+            "snapshot_not_verifiable",
+            "snapshot_not_verified",
+        }:
+            status = 409
+        elif isinstance(error, RecoveryError):
+            status = 400
+        elif isinstance(error, PeerSnapshotConflict):
+            status = 409
+        elif isinstance(error, PeerSnapshotError):
+            status = 503
+        else:
+            status = 500
+        return RecoveryServiceError(payload, status)
+
+    @staticmethod
+    def _recovery_command_body(
+        operation: str,
+        command: Mapping[str, Any],
+        idempotency_key: str,
+    ) -> Dict[str, Any]:
+        if not isinstance(command, Mapping):
+            raise RecoveryError("command_fields")
+        fields = {
+            "schema_version",
+            "replica_id",
+            "expected_replica_version",
+        }
+        if operation in {"verify", "materialize", "discard"}:
+            fields.add("snapshot_digest")
+        elif operation == "rebase":
+            fields.update({"snapshot_digest", "target_snapshot_digest"})
+        elif operation == "retry":
+            fields.add("prior_operation_id")
+        else:
+            raise RecoveryError("command_operation")
+        if set(command) != fields or command.get("schema_version") != PEER_SNAPSHOT_COMMAND_SCHEMA:
+            raise RecoveryError("command_fields")
+        return build_recovery_command(
+            operation,
+            idempotency_key=idempotency_key,
+            replica_id=command.get("replica_id"),
+            expected_replica_version=command.get("expected_replica_version"),
+            snapshot_digest=command.get("snapshot_digest"),
+            target_snapshot_digest=command.get("target_snapshot_digest"),
+            prior_operation_id=command.get("prior_operation_id"),
+        )
+
+    def recovery_status(self) -> Dict[str, Any]:
+        try:
+            return {
+                "ok": True,
+                "recovery": self.recovery_center.status(
+                    context=self._recovery_context()
+                ),
+            }
+        except (RecoveryError, PeerSnapshotError) as exc:
+            raise self._recovery_service_error(exc) from exc
+
+    def recovery_snapshots(self) -> Dict[str, Any]:
+        result = self.recovery_status()["recovery"]
+        return {
+            "ok": True,
+            "schema_version": result["schema_version"],
+            "context": result["context"],
+            "counts": result["counts"],
+            "records": result["records"],
+            "projection_digest": result["projection_digest"],
+        }
+
+    def recovery_snapshot(self, snapshot_digest: str) -> Dict[str, Any]:
+        try:
+            return {
+                "ok": True,
+                "record": self.recovery_center.detail(
+                    snapshot_digest,
+                    context=self._recovery_context(),
+                ),
+            }
+        except (RecoveryError, PeerSnapshotError) as exc:
+            raise self._recovery_service_error(exc) from exc
+
+    def recovery_plan(
+        self,
+        operation: str,
+        command: Mapping[str, Any],
+        idempotency_key: str,
+    ) -> Dict[str, Any]:
+        """Validate a CLI recovery command without touching peer-cache state."""
+
+        try:
+            normalized = self._recovery_command_body(
+                operation, command, idempotency_key
+            )
+        except (RecoveryError, PeerSnapshotError) as exc:
+            raise self._recovery_service_error(exc) from exc
+        return {
+            "ok": True,
+            "dry_run": True,
+            "status": "validated_not_applied",
+            "command": normalized,
+            "effects": {
+                "peer_snapshot_command_recorded": False,
+                "sync_started": False,
+                "network_attempted": False,
+                "recommendations_changed": False,
+                "learner_ledger_changed": False,
+                "publication_intent_changed": False,
+                "peer_acknowledgement_changed": False,
+            },
+        }
+
+    def recovery_dispatch(
+        self,
+        operation: str,
+        command: Mapping[str, Any],
+        idempotency_key: str,
+    ) -> Dict[str, Any]:
+        try:
+            normalized = self._recovery_command_body(
+                operation, command, idempotency_key
+            )
+            return {"ok": True, "dispatch": self.recovery_center.dispatch(normalized)}
+        except (RecoveryError, PeerSnapshotError) as exc:
+            raise self._recovery_service_error(exc) from exc
 
     def backup_status(self) -> Dict[str, Any]:
         root = self.backup_manager.backup_root

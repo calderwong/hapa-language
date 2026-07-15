@@ -9,6 +9,7 @@
     "snapshot_digest",
     "replica_id",
     "replica_version",
+    "replica_current_version",
     "source_peer_id",
     "state",
     "conditions",
@@ -24,6 +25,7 @@
     "snapshot_digest": {"$ref": "#/$defs/sha256"},
     "replica_id": {"$ref": "#/$defs/identifier"},
     "replica_version": {"type": "integer", "minimum": 1},
+    "replica_current_version": {"type": "integer", "minimum": 1},
     "source_peer_id": {"$ref": "#/$defs/identifier"},
     "state": {"$ref": "#/$defs/state"},
     "conditions": {
