@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from hapa_language.corpus import CORPUS_SCHEMA_VERSION
 from hapa_language.events import canonical_json
 from scripts.data_foundation_release import (
     EXPECTED_REAL,
@@ -91,7 +92,7 @@ class DataFoundationGoldenReleaseTests(unittest.TestCase):
         self.assertTrue(backup["offline_restored"])
         self.assertTrue(backup["restored_integrity"])
         self.assertTrue(backup["opportunity_requery_equal"])
-        self.assertEqual(backup["corpus_schema_version"], 4)
+        self.assertEqual(backup["corpus_schema_version"], CORPUS_SCHEMA_VERSION)
         self.assertTrue(backup["score_receipt_requery_equal"])
         self.assertTrue(backup["opportunity_index_restored"])
         self.assertEqual(backup["format"], "hapa.language.full-data-backup.v3")
@@ -204,7 +205,10 @@ class DataFoundationRealOracleTests(unittest.TestCase):
         self.assertEqual(
             report["exact_limits"]["real_oracle_physical_data_blobs"], 27
         )
-        self.assertEqual(report["exact_limits"]["corpus_schema_version"], 4)
+        self.assertEqual(
+            report["exact_limits"]["corpus_schema_version"],
+            CORPUS_SCHEMA_VERSION,
+        )
         self.assertEqual(report["engineering_matrix"]["concurrency"], "passed")
         self.assertEqual(
             report["adversarial_matrix"]["decompression-bomb"],
