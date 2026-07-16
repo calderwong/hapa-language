@@ -16,15 +16,19 @@ from hapa_language.elasticsearch_projection import (
     SUPPORTED_LANGUAGES,
     BulkProjection,
     ElasticsearchProjectionError,
+    FullCorpusProjection,
     OneShotElasticsearchProjectionClient,
     ProjectionTransportResponse,
     assess_projection_state,
     build_bulk_projection,
+    build_eligible_inventory_receipt,
+    build_full_corpus_projection,
     build_index_contract,
     build_index_document,
     build_rebuild_plan,
     validate_index_document,
 )
+from hapa_language.events import canonical_json
 from hapa_language.hybrid_storage import build_search_document
 
 
@@ -37,6 +41,17 @@ def digest(value):
     if isinstance(value, str):
         value = value.encode("utf-8")
     return hashlib.sha256(value).hexdigest()
+
+
+def rebind_bulk_body(bulk, body):
+    receipt = copy.deepcopy(bulk.receipt)
+    receipt["request"]["body_bytes"] = len(body)
+    receipt["request"]["body_sha256"] = digest(body)
+    basis = {
+        key: value for key, value in receipt.items() if key != "receipt_sha256"
+    }
+    receipt["receipt_sha256"] = digest(canonical_json(basis))
+    return BulkProjection(body=body, receipt=receipt)
 
 
 def rights(redistribution_allowed=True):
@@ -127,18 +142,55 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         }
         return [projected(language, forms[language]) for language in SUPPORTED_LANGUAGES]
 
-    def observation(self, plan):
+    def observation(self, plan, full_corpus=None):
+        if full_corpus is None:
+            content_sha256 = plan["content_manifest_sha256"]
+            document_count = plan["expected_document_count"]
+        else:
+            content_sha256 = full_corpus.closure["document_manifest_sha256"]
+            document_count = full_corpus.closure[
+                "total_eligible_document_count"
+            ]
         return {
             "available": True,
             "engine_major": 8,
             "policy_sha256": plan["policy_sha256"],
             "index_contract_sha256": plan["index_contract_sha256"],
             "source_snapshot_sha256": plan["source_snapshot_sha256"],
-            "content_manifest_sha256": plan["content_manifest_sha256"],
-            "indexed_document_count": plan["expected_document_count"],
+            "content_manifest_sha256": content_sha256,
+            "indexed_document_count": document_count,
             "failed_document_count": 0,
             "alias_target": "hapa-language-search-v1-old",
         }
+
+    def full_corpus_fixture(self):
+        documents = sorted(
+            self.six_documents(),
+            key=lambda document: document["document_id"],
+        )
+        inventory = build_eligible_inventory_receipt(
+            documents,
+            scan_started_at_beginning=True,
+            scan_reached_terminal_cursor=True,
+        )
+        plan = build_rebuild_plan(
+            [documents[0]],
+            eligible_inventory_receipt=inventory,
+        )
+        physical_index = plan["physical_index_name"]
+        first = build_bulk_projection(
+            [documents[0]],
+            index_name=physical_index,
+        )
+        remainder = build_bulk_projection(
+            documents[1:],
+            index_name=physical_index,
+        )
+        full_corpus = build_full_corpus_projection(
+            [first, remainder],
+            eligible_inventory_receipt=inventory,
+        )
+        return documents, plan, inventory, full_corpus
 
     def test_contract_is_six_language_strict_plugin_free_and_form_preserving(self):
         first = build_index_contract()
@@ -280,21 +332,31 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         with self.assertRaises(ElasticsearchProjectionError) as bulk_error:
             build_bulk_projection(
                 [document] * (MAX_DOCUMENTS_PER_BULK + 1),
-                index_name="hapa-language-search-v1-test",
+                index_name="hapa-language-search-v1-shadow-test",
             )
         self.assertEqual(bulk_error.exception.code, "bulk_unbounded")
         with self.assertRaises(ElasticsearchProjectionError):
             build_bulk_projection([document], index_name=SERVING_ALIAS)
+        with self.assertRaises(ElasticsearchProjectionError):
+            build_bulk_projection(
+                [document],
+                index_name="hapa-language-search-v1-not-shadow",
+            )
+        with self.assertRaises(ElasticsearchProjectionError):
+            build_rebuild_plan(
+                [document],
+                serving_alias="hapa-language-search-v1-shadow-alias",
+            )
 
     def test_bulk_is_sorted_deterministic_and_digest_bound(self):
         documents = self.six_documents()
         first = build_bulk_projection(
             list(reversed(documents)),
-            index_name="hapa-language-search-v1-fixture",
+            index_name="hapa-language-search-v1-shadow-fixture",
         )
         second = build_bulk_projection(
             documents,
-            index_name="hapa-language-search-v1-fixture",
+            index_name="hapa-language-search-v1-shadow-fixture",
         )
         self.assertEqual(first, second)
         self.assertFalse(first.receipt["serving_activation"])
@@ -306,9 +368,162 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         with self.assertRaises(ElasticsearchProjectionError) as drift:
             build_bulk_projection(
                 [tampered],
-                index_name="hapa-language-search-v1-fixture",
+                index_name="hapa-language-search-v1-shadow-fixture",
             )
         self.assertIn(drift.exception.code, {"document_invalid", "document_drift"})
+
+    def test_forged_recomputed_bulk_receipts_cannot_bypass_create_only_shadow_gate(self):
+        document = projected("en", "audit-target")
+        bulk = build_bulk_projection(
+            [document],
+            index_name="hapa-language-search-v1-shadow-audit",
+        )
+        document_line = canonical_json(document).encode("utf-8")
+        physical_index = bulk.receipt["index_name"]
+        action_variants = {
+            "delete-serving-alias": {
+                "delete": {"_id": document["document_id"], "_index": SERVING_ALIAS}
+            },
+            "index-serving-alias": {
+                "index": {"_id": document["document_id"], "_index": SERVING_ALIAS}
+            },
+            "update-shadow-index": {
+                "update": {
+                    "_id": document["document_id"],
+                    "_index": physical_index,
+                }
+            },
+            "create-serving-alias": {
+                "create": {
+                    "_id": document["document_id"],
+                    "_index": SERVING_ALIAS,
+                }
+            },
+            "create-extra-routing": {
+                "create": {
+                    "_id": document["document_id"],
+                    "_index": physical_index,
+                    "routing": "escape",
+                }
+            },
+        }
+        calls = []
+
+        def must_not_run(method, url, headers, body, timeout):
+            calls.append((method, url))
+            raise AssertionError("transport must not receive forged bulk")
+
+        for label, action in action_variants.items():
+            with self.subTest(label=label):
+                forged_body = (
+                    canonical_json(action).encode("utf-8")
+                    + b"\n"
+                    + document_line
+                    + b"\n"
+                )
+                forged = rebind_bulk_body(bulk, forged_body)
+                with self.assertRaises(ElasticsearchProjectionError) as error:
+                    OneShotElasticsearchProjectionClient(
+                        endpoint="http://127.0.0.1:9200",
+                        transport=must_not_run,
+                    ).bulk_once(forged)
+                self.assertIn(
+                    error.exception.code,
+                    {"bulk_action_forbidden", "bulk_invalid", "index_invalid"},
+                )
+        valid_elasticsearch_delete_body = (
+            canonical_json(action_variants["delete-serving-alias"]).encode("utf-8")
+            + b"\n"
+        )
+        forged_delete = rebind_bulk_body(
+            bulk,
+            valid_elasticsearch_delete_body,
+        )
+        with self.assertRaises(ElasticsearchProjectionError):
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            ).bulk_once(forged_delete)
+
+        forged_alias_target = rebind_bulk_body(
+            bulk,
+            valid_elasticsearch_delete_body,
+        )
+        forged_alias_target.receipt["index_name"] = SERVING_ALIAS
+        forged_alias_target.receipt["request"][
+            "path"
+        ] = "/%s/_bulk?refresh=false" % SERVING_ALIAS
+        alias_basis = {
+            key: value
+            for key, value in forged_alias_target.receipt.items()
+            if key != "receipt_sha256"
+        }
+        forged_alias_target.receipt["receipt_sha256"] = digest(
+            canonical_json(alias_basis)
+        )
+        with self.assertRaises(ElasticsearchProjectionError):
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            ).bulk_once(forged_alias_target)
+        noncanonical_action = json.dumps(
+            {
+                "create": {
+                    "_id": document["document_id"],
+                    "_index": physical_index,
+                }
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        noncanonical = rebind_bulk_body(
+            bulk,
+            noncanonical_action + b"\n" + document_line + b"\n",
+        )
+        with self.assertRaises(ElasticsearchProjectionError):
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            ).bulk_once(noncanonical)
+
+        tampered_document = copy.deepcopy(document)
+        tampered_document["truth"]["accepted_for_teaching"] = True
+        action_line = bulk.body.splitlines()[0]
+        tampered = rebind_bulk_body(
+            bulk,
+            action_line
+            + b"\n"
+            + canonical_json(tampered_document).encode("utf-8")
+            + b"\n",
+        )
+        with self.assertRaises(ElasticsearchProjectionError):
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            ).bulk_once(tampered)
+
+        two_documents = sorted(
+            [projected("it", "ordine"), projected("en", "order")],
+            key=lambda item: item["document_id"],
+        )
+        ordered = build_bulk_projection(
+            two_documents,
+            index_name="hapa-language-search-v1-shadow-order-audit",
+        )
+        lines = ordered.body.splitlines()
+        reordered_body = b"\n".join(lines[2:4] + lines[0:2]) + b"\n"
+        reordered = rebind_bulk_body(ordered, reordered_body)
+        with self.assertRaises(ElasticsearchProjectionError):
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            ).bulk_once(reordered)
+        with self.assertRaises(ElasticsearchProjectionError) as no_capability:
+            OneShotElasticsearchProjectionClient(
+                endpoint="http://127.0.0.1:9200",
+                transport=must_not_run,
+            )._send_once(operation="bulk")
+        self.assertEqual(no_capability.exception.code, "operation_invalid")
+        self.assertEqual(calls, [])
 
     def test_contract_drift_is_rejected_before_projection(self):
         contract = build_index_contract()
@@ -338,7 +553,12 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         )
         self.assertEqual(first, second)
         self.assertEqual(first["schema_version"], REBUILD_PLAN_SCHEMA)
-        self.assertEqual(first["status"], "planned_not_executed")
+        self.assertEqual(
+            first["status"],
+            "bounded_batch_planned_not_full_corpus",
+        )
+        self.assertEqual(first["projection_scope"], "bounded_batch_only")
+        self.assertTrue(first["full_corpus_readiness_requires_closure"])
         self.assertFalse(first["serving_active"])
         self.assertEqual(first["create_request"]["body"]["aliases"], {})
         cutover = first["atomic_alias_cutover"]
@@ -361,40 +581,243 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         )
 
     def test_projection_states_are_typed_and_digest_bound(self):
-        plan = build_rebuild_plan([projected("en", "water")])
-        exact = self.observation(plan)
-        ready = assess_projection_state(plan, exact)
+        _documents, plan, inventory, full_corpus = self.full_corpus_fixture()
+        self.assertEqual(
+            plan["content_manifest_sha256"],
+            inventory["document_manifest_sha256"],
+        )
+        self.assertEqual(
+            plan["eligible_inventory_receipt_sha256"],
+            inventory["receipt_sha256"],
+        )
+        self.assertEqual(plan["expected_document_count"], 6)
+        self.assertEqual(plan["bounded_batch_document_count"], 1)
+        self.assertEqual(
+            plan["projection_scope"],
+            "bounded_batch_bound_to_terminal_inventory",
+        )
+        self.assertEqual(
+            plan["status"],
+            "bounded_batch_planned_against_full_inventory",
+        )
+        self.assertEqual(
+            plan["physical_index_name"],
+            "hapa-language-search-v1-shadow-%s-%s"
+            % (
+                plan["source_snapshot_sha256"][:12],
+                inventory["document_manifest_sha256"][:12],
+            ),
+        )
+        bounded_only = self.observation(plan)
+        not_ready = assess_projection_state(plan, bounded_only)
+        self.assertEqual(not_ready["state"], "partial")
+        self.assertEqual(
+            not_ready["corpus_completeness"],
+            "unproven_bounded_batch_only",
+        )
+        self.assertIsNone(not_ready["full_corpus_closure_sha256"])
+
+        exact = self.observation(plan, full_corpus)
+        ready = assess_projection_state(
+            plan,
+            exact,
+            full_corpus_projection=full_corpus,
+        )
         self.assertEqual(ready["schema_version"], STATE_RECEIPT_SCHEMA)
         self.assertEqual(ready["state"], "ready_unactivated")
-        self.assertEqual(ready, assess_projection_state(plan, exact))
+        self.assertEqual(
+            ready["corpus_completeness"],
+            "terminal_inventory_and_all_batches_closed",
+        )
+        self.assertEqual(
+            ready,
+            assess_projection_state(
+                plan,
+                exact,
+                full_corpus_projection=full_corpus,
+            ),
+        )
 
         unavailable = copy.deepcopy(exact)
         unavailable["available"] = False
         self.assertEqual(
-            assess_projection_state(plan, unavailable)["state"],
+            assess_projection_state(
+                plan,
+                unavailable,
+                full_corpus_projection=full_corpus,
+            )["state"],
             "unavailable",
         )
         incompatible = copy.deepcopy(exact)
         incompatible["engine_major"] = 9
         self.assertEqual(
-            assess_projection_state(plan, incompatible)["state"],
+            assess_projection_state(
+                plan,
+                incompatible,
+                full_corpus_projection=full_corpus,
+            )["state"],
             "incompatible",
         )
         stale = copy.deepcopy(exact)
         stale["content_manifest_sha256"] = "0" * 64
-        self.assertEqual(assess_projection_state(plan, stale)["state"], "stale")
+        self.assertEqual(
+            assess_projection_state(
+                plan,
+                stale,
+                full_corpus_projection=full_corpus,
+            )["state"],
+            "stale",
+        )
         partial = copy.deepcopy(exact)
         partial["indexed_document_count"] = 0
         self.assertEqual(
-            assess_projection_state(plan, partial)["state"],
+            assess_projection_state(
+                plan,
+                partial,
+                full_corpus_projection=full_corpus,
+            )["state"],
             "partial",
         )
         activated = copy.deepcopy(exact)
         activated["alias_target"] = plan["physical_index_name"]
-        activated_receipt = assess_projection_state(plan, activated)
+        activated_receipt = assess_projection_state(
+            plan,
+            activated,
+            full_corpus_projection=full_corpus,
+        )
         self.assertEqual(activated_receipt["state"], "incompatible")
         self.assertTrue(activated_receipt["planned_index_serving"])
         self.assertFalse(activated_receipt["serving_activation_performed"])
+
+    def test_full_corpus_inventory_and_batch_closure_fail_closed(self):
+        documents = sorted(
+            self.six_documents(),
+            key=lambda document: document["document_id"],
+        )
+        with self.assertRaises(ElasticsearchProjectionError) as incomplete_scan:
+            build_eligible_inventory_receipt(
+                documents,
+                scan_started_at_beginning=True,
+                scan_reached_terminal_cursor=False,
+            )
+        self.assertEqual(incomplete_scan.exception.code, "inventory_incomplete")
+        with self.assertRaises(ElasticsearchProjectionError) as missing_language:
+            build_eligible_inventory_receipt(
+                [
+                    document
+                    for document in documents
+                    if document["language"] != "ko"
+                ],
+                scan_started_at_beginning=True,
+                scan_reached_terminal_cursor=True,
+            )
+        self.assertEqual(
+            missing_language.exception.code,
+            "inventory_languages_incomplete",
+        )
+
+        inventory = build_eligible_inventory_receipt(
+            documents,
+            scan_started_at_beginning=True,
+            scan_reached_terminal_cursor=True,
+        )
+        plan = build_rebuild_plan(
+            [documents[0]],
+            eligible_inventory_receipt=inventory,
+        )
+        incomplete_bulk = build_bulk_projection(
+            documents[:-1],
+            index_name=plan["physical_index_name"],
+        )
+        with self.assertRaises(ElasticsearchProjectionError) as incomplete:
+            build_full_corpus_projection(
+                [incomplete_bulk],
+                eligible_inventory_receipt=inventory,
+            )
+        self.assertEqual(incomplete.exception.code, "full_corpus_incomplete")
+
+        _documents, plan, _inventory, full_corpus = self.full_corpus_fixture()
+        tampered = copy.deepcopy(full_corpus.closure)
+        tampered["all_eligible_documents_closed"] = False
+        forged_closure = FullCorpusProjection(
+            batches=full_corpus.batches,
+            closure=tampered,
+        )
+        with self.assertRaises(ElasticsearchProjectionError):
+            assess_projection_state(
+                plan,
+                self.observation(plan, full_corpus),
+                full_corpus_projection=forged_closure,
+            )
+
+    def test_total_corpus_completeness_is_separate_from_500_document_batches(self):
+        documents = sorted(
+            [
+                projected(
+                    SUPPORTED_LANGUAGES[index % len(SUPPORTED_LANGUAGES)],
+                    "full-corpus-%04d-%s"
+                    % (
+                        index,
+                        SUPPORTED_LANGUAGES[index % len(SUPPORTED_LANGUAGES)],
+                    ),
+                )
+                for index in range(MAX_DOCUMENTS_PER_BULK + 1)
+            ],
+            key=lambda document: document["document_id"],
+        )
+        inventory = build_eligible_inventory_receipt(
+            documents,
+            scan_started_at_beginning=True,
+            scan_reached_terminal_cursor=True,
+        )
+        plan = build_rebuild_plan(
+            [documents[0]],
+            eligible_inventory_receipt=inventory,
+        )
+        physical_index = plan["physical_index_name"]
+        batches = [
+            build_bulk_projection(
+                [documents[0]],
+                index_name=physical_index,
+            ),
+            build_bulk_projection(
+                documents[1:MAX_DOCUMENTS_PER_BULK],
+                index_name=physical_index,
+            ),
+            build_bulk_projection(
+                documents[MAX_DOCUMENTS_PER_BULK:],
+                index_name=physical_index,
+            ),
+        ]
+        full_corpus = build_full_corpus_projection(
+            batches,
+            eligible_inventory_receipt=inventory,
+        )
+        self.assertEqual(
+            full_corpus.closure["total_eligible_document_count"],
+            MAX_DOCUMENTS_PER_BULK + 1,
+        )
+        self.assertEqual(
+            full_corpus.closure["batch_document_limit"],
+            MAX_DOCUMENTS_PER_BULK,
+        )
+        self.assertTrue(
+            all(
+                batch.receipt["document_count"] <= MAX_DOCUMENTS_PER_BULK
+                for batch in full_corpus.batches
+            )
+        )
+        without_closure = assess_projection_state(
+            plan,
+            self.observation(plan),
+        )
+        self.assertEqual(without_closure["state"], "partial")
+        with_closure = assess_projection_state(
+            plan,
+            self.observation(plan, full_corpus),
+            full_corpus_projection=full_corpus,
+        )
+        self.assertEqual(with_closure["state"], "ready_unactivated")
 
     def test_one_shot_transport_uses_no_credentials_and_cannot_activate_serving(self):
         captured = []
@@ -441,7 +864,7 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         document = projected("ko", "배움")
         bulk = build_bulk_projection(
             [document],
-            index_name="hapa-language-search-v1-bulk",
+            index_name="hapa-language-search-v1-shadow-bulk",
         )
 
         def success(method, url, headers, body, timeout):
@@ -505,7 +928,7 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         )
         self.assertEqual(
             plan["plan_sha256"],
-            "24c52a0b994b6e101ed53ad9509653170573bf5a5c23303433e5b81d900f6d49",
+            "8d282290fe6e1992c5625ffaaf68986e539854f88688800d9fcfccb0427c9714",
         )
 
 

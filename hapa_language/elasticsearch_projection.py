@@ -31,6 +31,12 @@ INDEX_CONTRACT_SCHEMA = "hapa.language.elasticsearch-index-contract.v1"
 INDEX_DOCUMENT_SCHEMA = "hapa.language.elasticsearch-index-document.v1"
 BULK_RECEIPT_SCHEMA = "hapa.language.elasticsearch-bulk-receipt.v1"
 REBUILD_PLAN_SCHEMA = "hapa.language.elasticsearch-rebuild-plan.v1"
+ELIGIBLE_INVENTORY_SCHEMA = (
+    "hapa.language.elasticsearch-eligible-inventory-receipt.v1"
+)
+FULL_CORPUS_CLOSURE_SCHEMA = (
+    "hapa.language.elasticsearch-full-corpus-batch-closure.v1"
+)
 STATE_RECEIPT_SCHEMA = "hapa.language.elasticsearch-projection-state.v1"
 TRANSPORT_RECEIPT_SCHEMA = "hapa.language.elasticsearch-transport-receipt.v1"
 
@@ -39,6 +45,8 @@ SUPPORTED_ENGINE_MAJORS: Tuple[int, ...] = (8,)
 SERVING_ALIAS = "hapa-language-search"
 
 MAX_DOCUMENTS_PER_BULK = 500
+MAX_BATCHES_PER_FULL_CORPUS = 100_000
+MAX_ELIGIBLE_DOCUMENTS = 1_000_000_000
 MAX_TRANSLITERATIONS_PER_DOCUMENT = 32
 MAX_TEXT_BYTES = 16 * 1024
 MAX_BULK_BYTES = 8 * 1024 * 1024
@@ -77,6 +85,14 @@ class BulkProjection:
 
     body: bytes
     receipt: Dict[str, Any]
+
+
+@dataclass(frozen=True)
+class FullCorpusProjection:
+    """All bounded bodies plus their independently closed corpus inventory."""
+
+    batches: Tuple[BulkProjection, ...]
+    closure: Dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -156,6 +172,16 @@ def _index_name(value: Any, field: str) -> str:
             code="index_invalid",
         )
     return value
+
+
+def _shadow_index_name(value: Any, field: str) -> str:
+    result = _index_name(value, field)
+    if not result.startswith("hapa-language-search-v1-shadow-"):
+        raise ElasticsearchProjectionError(
+            "%s is outside the shadow physical-index namespace" % field,
+            code="index_invalid",
+        )
+    return result
 
 
 def _closed(value: Any, fields: set[str], field: str) -> Mapping[str, Any]:
@@ -851,6 +877,64 @@ def validate_index_document(
     return document
 
 
+def _document_manifest_item(document: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "document_id": document["document_id"],
+        "language": document["language"],
+        "content_sha256": document["digests"]["content_sha256"],
+        "projection_sha256": document["projection_sha256"],
+    }
+
+
+def _validated_document_manifest(value: Any, field: str) -> list[Dict[str, Any]]:
+    if not isinstance(value, list) or not value:
+        raise ElasticsearchProjectionError(
+            "%s is not a non-empty document manifest" % field,
+            code="manifest_invalid",
+        )
+    result = []
+    for index, item in enumerate(value):
+        row = _closed(
+            item,
+            {"document_id", "language", "content_sha256", "projection_sha256"},
+            "%s[%d]" % (field, index),
+        )
+        language = _text(
+            row.get("language"),
+            "%s[%d].language" % (field, index),
+            maximum=16,
+        ).lower()
+        normalized = {
+            "document_id": _text(
+                row.get("document_id"),
+                "%s[%d].document_id" % (field, index),
+                maximum=512,
+            ),
+            "language": language,
+            "content_sha256": _digest(
+                row.get("content_sha256"),
+                "%s[%d].content_sha256" % (field, index),
+            ),
+            "projection_sha256": _digest(
+                row.get("projection_sha256"),
+                "%s[%d].projection_sha256" % (field, index),
+            ),
+        }
+        if language not in SUPPORTED_LANGUAGES or normalized != row:
+            raise ElasticsearchProjectionError(
+                "%s contains an incompatible document row" % field,
+                code="manifest_invalid",
+            )
+        result.append(normalized)
+    document_ids = [item["document_id"] for item in result]
+    if document_ids != sorted(document_ids) or len(set(document_ids)) != len(result):
+        raise ElasticsearchProjectionError(
+            "%s is not strictly ordered and unique" % field,
+            code="manifest_invalid",
+        )
+    return result
+
+
 def build_bulk_projection(
     documents: Sequence[Mapping[str, Any]],
     *,
@@ -860,7 +944,7 @@ def build_bulk_projection(
     """Encode one bounded, sorted, content-bound Elasticsearch bulk request."""
 
     contract = _validated_contract(index_contract)
-    physical_index = _index_name(index_name, "index_name")
+    physical_index = _shadow_index_name(index_name, "index_name")
     if physical_index == SERVING_ALIAS:
         raise ElasticsearchProjectionError(
             "bulk projection must target a physical index, never the serving alias",
@@ -909,14 +993,7 @@ def build_bulk_projection(
             code="bulk_unbounded",
         )
     source_snapshot_id, source_snapshot_sha256 = next(iter(snapshots))
-    content_manifest = [
-        {
-            "document_id": item["document_id"],
-            "content_sha256": item["digests"]["content_sha256"],
-            "projection_sha256": item["projection_sha256"],
-        }
-        for item in checked
-    ]
+    content_manifest = [_document_manifest_item(item) for item in checked]
     basis = {
         "schema_version": BULK_RECEIPT_SCHEMA,
         "operation": "create_only_rebuild_batch",
@@ -935,6 +1012,7 @@ def build_bulk_projection(
         "source_snapshot_sha256": source_snapshot_sha256,
         "policy_sha256": INDEX_POLICY_SHA256,
         "index_contract_sha256": contract["contract_sha256"],
+        "document_manifest": content_manifest,
         "content_manifest_sha256": _digest_json(content_manifest),
         "bounded": True,
         "serving_activation": False,
@@ -951,7 +1029,12 @@ def _validate_bulk_projection(
     index_contract: Optional[Mapping[str, Any]] = None,
 ) -> BulkProjection:
     contract = _validated_contract(index_contract)
-    if not isinstance(value, BulkProjection) or not isinstance(value.body, bytes):
+    if (
+        not isinstance(value, BulkProjection)
+        or not isinstance(value.body, bytes)
+        or not value.body
+        or len(value.body) > MAX_BULK_BYTES
+    ):
         raise ElasticsearchProjectionError(
             "bulk projection is invalid",
             code="bulk_invalid",
@@ -968,6 +1051,7 @@ def _validate_bulk_projection(
         "source_snapshot_sha256",
         "policy_sha256",
         "index_contract_sha256",
+        "document_manifest",
         "content_manifest_sha256",
         "bounded",
         "serving_activation",
@@ -980,8 +1064,12 @@ def _validate_bulk_projection(
         "bulk request",
     )
     basis = {key: item for key, item in receipt.items() if key != "receipt_sha256"}
-    index_name = _index_name(receipt.get("index_name"), "index_name")
+    index_name = _shadow_index_name(receipt.get("index_name"), "index_name")
     count = receipt.get("document_count")
+    manifest = _validated_document_manifest(
+        receipt.get("document_manifest"),
+        "bulk receipt document_manifest",
+    )
     if (
         receipt.get("schema_version") != BULK_RECEIPT_SCHEMA
         or receipt.get("operation") != "create_only_rebuild_batch"
@@ -999,17 +1087,475 @@ def _validate_bulk_projection(
         or request.get("body_sha256") != _digest_bytes(value.body)
         or receipt.get("receipt_sha256") != _digest_json(basis)
         or index_name == SERVING_ALIAS
+        or len(manifest) != count
     ):
         raise ElasticsearchProjectionError(
             "bulk projection receipt does not bind its request",
             code="bulk_invalid",
         )
+
+    # The receipt hash is not authority over the request body. Parse and
+    # revalidate every NDJSON line so a recomputed receipt cannot launder a
+    # delete/update/index action, a serving-alias target, or an invalid source
+    # document into the injected transport.
+    if not value.body.endswith(b"\n"):
+        raise ElasticsearchProjectionError(
+            "bulk body is not canonical newline-delimited JSON",
+            code="bulk_invalid",
+        )
+    raw_lines = value.body.split(b"\n")
+    if (
+        raw_lines[-1] != b""
+        or any(not line for line in raw_lines[:-1])
+        or len(raw_lines) != (count * 2) + 1
+    ):
+        raise ElasticsearchProjectionError(
+            "bulk body does not contain exact action-document pairs",
+            code="bulk_invalid",
+        )
+    checked_documents: list[Dict[str, Any]] = []
+    for offset in range(0, count * 2, 2):
+        action_raw = raw_lines[offset]
+        document_raw = raw_lines[offset + 1]
+        try:
+            action_text = action_raw.decode("utf-8", errors="strict")
+            document_text = document_raw.decode("utf-8", errors="strict")
+            action = json.loads(
+                action_text,
+                object_pairs_hook=_reject_duplicate_members,
+                parse_constant=_reject_nonfinite,
+            )
+            document_value = json.loads(
+                document_text,
+                object_pairs_hook=_reject_duplicate_members,
+                parse_constant=_reject_nonfinite,
+            )
+        except (UnicodeDecodeError, ValueError, TypeError):
+            raise ElasticsearchProjectionError(
+                "bulk body contains malformed JSON",
+                code="bulk_invalid",
+            ) from None
+        if (
+            not isinstance(action, Mapping)
+            or set(action) != {"create"}
+            or not isinstance(action.get("create"), Mapping)
+            or set(action["create"]) != {"_id", "_index"}
+            or canonical_json(action).encode("utf-8") != action_raw
+            or canonical_json(document_value).encode("utf-8") != document_raw
+        ):
+            raise ElasticsearchProjectionError(
+                "bulk body permits only exact canonical create actions",
+                code="bulk_action_forbidden",
+            )
+        action_id = _text(
+            action["create"].get("_id"),
+            "bulk action _id",
+            maximum=512,
+        )
+        action_index = _index_name(
+            action["create"].get("_index"),
+            "bulk action _index",
+        )
+        if action_index != index_name or action_index == SERVING_ALIAS:
+            raise ElasticsearchProjectionError(
+                "bulk create action changed its shadow physical index",
+                code="bulk_action_forbidden",
+            )
+        document = validate_index_document(
+            document_value,
+            index_contract=contract,
+        )
+        if action_id != document["document_id"]:
+            raise ElasticsearchProjectionError(
+                "bulk create action and document identity differ",
+                code="bulk_invalid",
+            )
+        checked_documents.append(document)
+
+    document_ids = [document["document_id"] for document in checked_documents]
+    snapshots = {
+        (document["source_snapshot_id"], document["source_snapshot_sha256"])
+        for document in checked_documents
+    }
+    expected_manifest = [
+        _document_manifest_item(document) for document in checked_documents
+    ]
+    if (
+        document_ids != sorted(document_ids)
+        or len(set(document_ids)) != count
+        or len(snapshots) != 1
+        or manifest != expected_manifest
+        or receipt.get("content_manifest_sha256")
+        != _digest_json(expected_manifest)
+        or receipt.get("first_document_id") != document_ids[0]
+        or receipt.get("last_document_id") != document_ids[-1]
+        or (
+            receipt.get("source_snapshot_id"),
+            receipt.get("source_snapshot_sha256"),
+        )
+        != next(iter(snapshots))
+    ):
+        raise ElasticsearchProjectionError(
+            "bulk body does not close its ordered content and source manifest",
+            code="bulk_invalid",
+        )
     return BulkProjection(body=value.body, receipt=receipt)
+
+
+def build_eligible_inventory_receipt(
+    documents: Sequence[Mapping[str, Any]],
+    *,
+    scan_started_at_beginning: bool,
+    scan_reached_terminal_cursor: bool,
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Close the canonical SQLite namespace-zero inventory.
+
+    This is deliberately distinct from a bulk request. The caller must attest
+    that the ordered eligible scan started before the first document and
+    reached its terminal cursor; a page or arbitrary sample cannot produce a
+    full-corpus receipt.
+    """
+
+    contract = _validated_contract(index_contract)
+    if (
+        scan_started_at_beginning is not True
+        or scan_reached_terminal_cursor is not True
+        or not isinstance(documents, Sequence)
+        or isinstance(documents, (str, bytes, bytearray))
+        or not documents
+        or len(documents) > MAX_ELIGIBLE_DOCUMENTS
+    ):
+        raise ElasticsearchProjectionError(
+            "eligible inventory requires one complete bounded canonical scan",
+            code="inventory_incomplete",
+        )
+    checked = [
+        validate_index_document(document, index_contract=contract)
+        for document in documents
+    ]
+    checked.sort(key=lambda document: document["document_id"])
+    if len({document["document_id"] for document in checked}) != len(checked):
+        raise ElasticsearchProjectionError(
+            "eligible inventory contains duplicate document identities",
+            code="inventory_invalid",
+        )
+    snapshots = {
+        (document["source_snapshot_id"], document["source_snapshot_sha256"])
+        for document in checked
+    }
+    if len(snapshots) != 1:
+        raise ElasticsearchProjectionError(
+            "eligible inventory spans source snapshots",
+            code="inventory_invalid",
+        )
+    manifest = [_document_manifest_item(document) for document in checked]
+    language_counts = {
+        language: sum(
+            1 for document in checked if document["language"] == language
+        )
+        for language in SUPPORTED_LANGUAGES
+    }
+    if any(count < 1 for count in language_counts.values()):
+        raise ElasticsearchProjectionError(
+            "full-corpus inventory must explicitly close all six languages",
+            code="inventory_languages_incomplete",
+        )
+    source_snapshot_id, source_snapshot_sha256 = next(iter(snapshots))
+    basis = {
+        "schema_version": ELIGIBLE_INVENTORY_SCHEMA,
+        "canonical_store": "hapa_language_sqlite",
+        "source_snapshot_id": source_snapshot_id,
+        "source_snapshot_sha256": source_snapshot_sha256,
+        "policy_sha256": INDEX_POLICY_SHA256,
+        "index_contract_sha256": contract["contract_sha256"],
+        "eligibility_truth": {
+            "numeric_namespace": 0,
+            "namespace_status": "verified_main",
+            "eligibility": "eligible_namespace_zero",
+            "rights_status": "verified_local_sources",
+            "redistribution_allowed": True,
+        },
+        "scan_closure": {
+            "order": "document_id_ascending",
+            "started_at_beginning": True,
+            "started_after_document_id": None,
+            "reached_terminal_cursor": True,
+            "next_after_document_id": None,
+        },
+        "eligible_document_count": len(checked),
+        "eligible_language_counts": language_counts,
+        "first_document_id": manifest[0]["document_id"],
+        "last_document_id": manifest[-1]["document_id"],
+        "document_manifest_sha256": _digest_json(manifest),
+        "all_supported_languages_explicit": True,
+        "complete_eligible_inventory": True,
+    }
+    return {**basis, "receipt_sha256": _digest_json(basis)}
+
+
+def _validated_eligible_inventory_receipt(
+    value: Mapping[str, Any],
+    *,
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    contract = _validated_contract(index_contract)
+    fields = {
+        "schema_version",
+        "canonical_store",
+        "source_snapshot_id",
+        "source_snapshot_sha256",
+        "policy_sha256",
+        "index_contract_sha256",
+        "eligibility_truth",
+        "scan_closure",
+        "eligible_document_count",
+        "eligible_language_counts",
+        "first_document_id",
+        "last_document_id",
+        "document_manifest_sha256",
+        "all_supported_languages_explicit",
+        "complete_eligible_inventory",
+        "receipt_sha256",
+    }
+    receipt = dict(
+        _closed(_copy_json(value), fields, "eligible inventory receipt")
+    )
+    truth = _closed(
+        receipt.get("eligibility_truth"),
+        {
+            "numeric_namespace",
+            "namespace_status",
+            "eligibility",
+            "rights_status",
+            "redistribution_allowed",
+        },
+        "eligible inventory truth",
+    )
+    scan = _closed(
+        receipt.get("scan_closure"),
+        {
+            "order",
+            "started_at_beginning",
+            "started_after_document_id",
+            "reached_terminal_cursor",
+            "next_after_document_id",
+        },
+        "eligible inventory scan closure",
+    )
+    language_counts = receipt.get("eligible_language_counts")
+    count = receipt.get("eligible_document_count")
+    basis = {key: item for key, item in receipt.items() if key != "receipt_sha256"}
+    if (
+        receipt.get("schema_version") != ELIGIBLE_INVENTORY_SCHEMA
+        or receipt.get("canonical_store") != "hapa_language_sqlite"
+        or receipt.get("policy_sha256") != INDEX_POLICY_SHA256
+        or receipt.get("index_contract_sha256") != contract["contract_sha256"]
+        or not isinstance(language_counts, Mapping)
+        or set(language_counts) != set(SUPPORTED_LANGUAGES)
+        or any(
+            not isinstance(language_counts[language], int)
+            or isinstance(language_counts[language], bool)
+            or language_counts[language] < 1
+            for language in SUPPORTED_LANGUAGES
+        )
+        or not isinstance(count, int)
+        or isinstance(count, bool)
+        or not 1 <= count <= MAX_ELIGIBLE_DOCUMENTS
+        or sum(language_counts.values()) != count
+        or truth
+        != {
+            "numeric_namespace": 0,
+            "namespace_status": "verified_main",
+            "eligibility": "eligible_namespace_zero",
+            "rights_status": "verified_local_sources",
+            "redistribution_allowed": True,
+        }
+        or scan
+        != {
+            "order": "document_id_ascending",
+            "started_at_beginning": True,
+            "started_after_document_id": None,
+            "reached_terminal_cursor": True,
+            "next_after_document_id": None,
+        }
+        or receipt.get("all_supported_languages_explicit") is not True
+        or receipt.get("complete_eligible_inventory") is not True
+        or receipt.get("receipt_sha256") != _digest_json(basis)
+    ):
+        raise ElasticsearchProjectionError(
+            "eligible inventory receipt is incomplete or drifted",
+            code="inventory_invalid",
+        )
+    _text(
+        receipt.get("source_snapshot_id"),
+        "eligible inventory source_snapshot_id",
+        maximum=512,
+    )
+    _digest(
+        receipt.get("source_snapshot_sha256"),
+        "eligible inventory source_snapshot_sha256",
+    )
+    _digest(
+        receipt.get("document_manifest_sha256"),
+        "eligible inventory document_manifest_sha256",
+    )
+    first = _text(
+        receipt.get("first_document_id"),
+        "eligible inventory first_document_id",
+        maximum=512,
+    )
+    last = _text(
+        receipt.get("last_document_id"),
+        "eligible inventory last_document_id",
+        maximum=512,
+    )
+    if first > last:
+        raise ElasticsearchProjectionError(
+            "eligible inventory range is invalid",
+            code="inventory_invalid",
+        )
+    return receipt
+
+
+def build_full_corpus_projection(
+    bulk_projections: Sequence[BulkProjection],
+    *,
+    eligible_inventory_receipt: Mapping[str, Any],
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> FullCorpusProjection:
+    """Close multiple <=500-document bodies against one terminal inventory."""
+
+    contract = _validated_contract(index_contract)
+    inventory = _validated_eligible_inventory_receipt(
+        eligible_inventory_receipt,
+        index_contract=contract,
+    )
+    if (
+        not isinstance(bulk_projections, Sequence)
+        or isinstance(bulk_projections, (str, bytes, bytearray))
+        or not bulk_projections
+        or len(bulk_projections) > MAX_BATCHES_PER_FULL_CORPUS
+    ):
+        raise ElasticsearchProjectionError(
+            "full-corpus projection batch count is outside its bound",
+            code="full_corpus_invalid",
+        )
+    batches = tuple(
+        _validate_bulk_projection(batch, index_contract=contract)
+        for batch in bulk_projections
+    )
+    indexes = {batch.receipt["index_name"] for batch in batches}
+    snapshots = {
+        (
+            batch.receipt["source_snapshot_id"],
+            batch.receipt["source_snapshot_sha256"],
+        )
+        for batch in batches
+    }
+    if len(indexes) != 1 or len(snapshots) != 1:
+        raise ElasticsearchProjectionError(
+            "full-corpus batches changed index or snapshot",
+            code="full_corpus_invalid",
+        )
+    manifest = [
+        item
+        for batch in batches
+        for item in batch.receipt["document_manifest"]
+    ]
+    checked_manifest = _validated_document_manifest(
+        manifest,
+        "full-corpus document_manifest",
+    )
+    language_counts = {
+        language: sum(
+            1 for item in checked_manifest if item["language"] == language
+        )
+        for language in SUPPORTED_LANGUAGES
+    }
+    source_snapshot_id, source_snapshot_sha256 = next(iter(snapshots))
+    if (
+        source_snapshot_id != inventory["source_snapshot_id"]
+        or source_snapshot_sha256 != inventory["source_snapshot_sha256"]
+        or len(checked_manifest) != inventory["eligible_document_count"]
+        or language_counts != inventory["eligible_language_counts"]
+        or checked_manifest[0]["document_id"] != inventory["first_document_id"]
+        or checked_manifest[-1]["document_id"] != inventory["last_document_id"]
+        or _digest_json(checked_manifest)
+        != inventory["document_manifest_sha256"]
+    ):
+        raise ElasticsearchProjectionError(
+            "full-corpus batches do not exactly cover the terminal inventory",
+            code="full_corpus_incomplete",
+        )
+    batch_closures = [
+        {
+            "batch_ordinal": ordinal,
+            "receipt_sha256": batch.receipt["receipt_sha256"],
+            "body_sha256": batch.receipt["request"]["body_sha256"],
+            "document_count": batch.receipt["document_count"],
+            "first_document_id": batch.receipt["first_document_id"],
+            "last_document_id": batch.receipt["last_document_id"],
+        }
+        for ordinal, batch in enumerate(batches)
+    ]
+    basis = {
+        "schema_version": FULL_CORPUS_CLOSURE_SCHEMA,
+        "eligible_inventory_receipt": inventory,
+        "physical_index_name": next(iter(indexes)),
+        "source_snapshot_id": source_snapshot_id,
+        "source_snapshot_sha256": source_snapshot_sha256,
+        "policy_sha256": INDEX_POLICY_SHA256,
+        "index_contract_sha256": contract["contract_sha256"],
+        "batch_document_limit": MAX_DOCUMENTS_PER_BULK,
+        "batch_count": len(batches),
+        "batch_closures": batch_closures,
+        "total_eligible_document_count": len(checked_manifest),
+        "eligible_language_counts": language_counts,
+        "document_manifest_sha256": _digest_json(checked_manifest),
+        "all_batches_strictly_validated": True,
+        "all_eligible_documents_closed": True,
+        "all_supported_languages_closed": True,
+        "serving_activation": False,
+    }
+    return FullCorpusProjection(
+        batches=batches,
+        closure={**basis, "closure_sha256": _digest_json(basis)},
+    )
+
+
+def _validated_full_corpus_projection(
+    value: FullCorpusProjection,
+    *,
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> FullCorpusProjection:
+    if (
+        not isinstance(value, FullCorpusProjection)
+        or not isinstance(value.batches, tuple)
+        or not isinstance(value.closure, Mapping)
+    ):
+        raise ElasticsearchProjectionError(
+            "full-corpus projection is invalid",
+            code="full_corpus_invalid",
+        )
+    inventory = value.closure.get("eligible_inventory_receipt")
+    rebuilt = build_full_corpus_projection(
+        value.batches,
+        eligible_inventory_receipt=inventory,
+        index_contract=index_contract,
+    )
+    if canonical_json(rebuilt.closure) != canonical_json(value.closure):
+        raise ElasticsearchProjectionError(
+            "full-corpus batch closure drifted",
+            code="full_corpus_invalid",
+        )
+    return rebuilt
 
 
 def build_rebuild_plan(
     documents: Sequence[Mapping[str, Any]],
     *,
+    eligible_inventory_receipt: Optional[Mapping[str, Any]] = None,
     current_index_name: Optional[str] = None,
     serving_alias: str = SERVING_ALIAS,
     index_contract: Optional[Mapping[str, Any]] = None,
@@ -1018,6 +1564,11 @@ def build_rebuild_plan(
 
     contract = _validated_contract(index_contract)
     alias = _index_name(serving_alias, "serving_alias")
+    if alias != SERVING_ALIAS:
+        raise ElasticsearchProjectionError(
+            "rebuild plan must use the canonical serving alias",
+            code="index_invalid",
+        )
     if current_index_name is not None:
         current_index = _index_name(current_index_name, "current_index_name")
         if current_index == alias:
@@ -1027,15 +1578,40 @@ def build_rebuild_plan(
             )
     else:
         current_index = None
-    temporary_index = "hapa-language-search-v1-pending"
+    temporary_index = "hapa-language-search-v1-shadow-pending"
     first_bulk = build_bulk_projection(
         documents,
         index_name=temporary_index,
         index_contract=contract,
     )
-    content_sha256 = first_bulk.receipt["content_manifest_sha256"]
+    bounded_content_sha256 = first_bulk.receipt["content_manifest_sha256"]
     snapshot_sha256 = first_bulk.receipt["source_snapshot_sha256"]
-    physical_index = "hapa-language-search-v1-%s-%s" % (
+    if eligible_inventory_receipt is None:
+        inventory_receipt_sha256 = None
+        content_sha256 = bounded_content_sha256
+        expected_document_count = first_bulk.receipt["document_count"]
+        projection_scope = "bounded_batch_only"
+        status = "bounded_batch_planned_not_full_corpus"
+    else:
+        inventory = _validated_eligible_inventory_receipt(
+            eligible_inventory_receipt,
+            index_contract=contract,
+        )
+        if (
+            inventory["source_snapshot_id"]
+            != first_bulk.receipt["source_snapshot_id"]
+            or inventory["source_snapshot_sha256"] != snapshot_sha256
+        ):
+            raise ElasticsearchProjectionError(
+                "rebuild batch and eligible inventory use different snapshots",
+                code="inventory_invalid",
+            )
+        inventory_receipt_sha256 = inventory["receipt_sha256"]
+        content_sha256 = inventory["document_manifest_sha256"]
+        expected_document_count = inventory["eligible_document_count"]
+        projection_scope = "bounded_batch_bound_to_terminal_inventory"
+        status = "bounded_batch_planned_against_full_inventory"
+    physical_index = "hapa-language-search-v1-shadow-%s-%s" % (
         snapshot_sha256[:12],
         content_sha256[:12],
     )
@@ -1071,7 +1647,14 @@ def build_rebuild_plan(
         "source_snapshot_id": bulk.receipt["source_snapshot_id"],
         "source_snapshot_sha256": snapshot_sha256,
         "content_manifest_sha256": content_sha256,
-        "expected_document_count": bulk.receipt["document_count"],
+        "expected_document_count": expected_document_count,
+        "bounded_batch_content_manifest_sha256": bulk.receipt[
+            "content_manifest_sha256"
+        ],
+        "bounded_batch_document_count": bulk.receipt["document_count"],
+        "eligible_inventory_receipt_sha256": inventory_receipt_sha256,
+        "projection_scope": projection_scope,
+        "full_corpus_readiness_requires_closure": True,
         "physical_index_name": physical_index,
         "serving_alias": alias,
         "expected_current_index_name": current_index,
@@ -1091,6 +1674,8 @@ def build_rebuild_plan(
             "require_exact_content_manifest_digest": True,
             "require_exact_document_count": True,
             "require_zero_failed_documents": True,
+            "require_terminal_full_corpus_inventory": True,
+            "require_all_six_language_counts": True,
         },
         "atomic_alias_cutover": {
             "method": "POST",
@@ -1102,7 +1687,7 @@ def build_rebuild_plan(
             "operator_review_required": True,
             "projection_transport_permitted": False,
         },
-        "status": "planned_not_executed",
+        "status": status,
         "serving_active": False,
         "sqlite_remains_canonical": True,
     }
@@ -1123,6 +1708,11 @@ def _validated_rebuild_plan(
         "source_snapshot_sha256",
         "content_manifest_sha256",
         "expected_document_count",
+        "bounded_batch_content_manifest_sha256",
+        "bounded_batch_document_count",
+        "eligible_inventory_receipt_sha256",
+        "projection_scope",
+        "full_corpus_readiness_requires_closure",
         "physical_index_name",
         "serving_alias",
         "expected_current_index_name",
@@ -1137,11 +1727,16 @@ def _validated_rebuild_plan(
     }
     plan = dict(_closed(_copy_json(value), fields, "rebuild plan"))
     basis = {key: item for key, item in plan.items() if key != "plan_sha256"}
-    physical_index = _index_name(
+    physical_index = _shadow_index_name(
         plan.get("physical_index_name"),
         "physical_index_name",
     )
     alias = _index_name(plan.get("serving_alias"), "serving_alias")
+    if alias != SERVING_ALIAS:
+        raise ElasticsearchProjectionError(
+            "rebuild plan serving alias is incompatible",
+            code="plan_invalid",
+        )
     current_index = plan.get("expected_current_index_name")
     if current_index is not None:
         current_index = _index_name(
@@ -1156,11 +1751,27 @@ def _validated_rebuild_plan(
         plan.get("content_manifest_sha256"),
         "content_manifest_sha256",
     )
-    expected_physical_index = "hapa-language-search-v1-%s-%s" % (
+    expected_physical_index = "hapa-language-search-v1-shadow-%s-%s" % (
         snapshot_sha256[:12],
         content_sha256[:12],
     )
     expected_count = plan.get("expected_document_count")
+    bounded_count = plan.get("bounded_batch_document_count")
+    bounded_content_sha256 = _digest(
+        plan.get("bounded_batch_content_manifest_sha256"),
+        "bounded_batch_content_manifest_sha256",
+    )
+    inventory_receipt_sha256 = plan.get("eligible_inventory_receipt_sha256")
+    if inventory_receipt_sha256 is None:
+        expected_projection_scope = "bounded_batch_only"
+        expected_status = "bounded_batch_planned_not_full_corpus"
+    else:
+        _digest(
+            inventory_receipt_sha256,
+            "eligible_inventory_receipt_sha256",
+        )
+        expected_projection_scope = "bounded_batch_bound_to_terminal_inventory"
+        expected_status = "bounded_batch_planned_against_full_inventory"
     create = _closed(
         plan.get("create_request"),
         {"method", "path", "content_type", "body", "body_sha256"},
@@ -1187,6 +1798,7 @@ def _validated_rebuild_plan(
                 "source_snapshot_sha256",
                 "policy_sha256",
                 "index_contract_sha256",
+                "document_manifest",
                 "content_manifest_sha256",
                 "bounded",
                 "serving_activation",
@@ -1203,6 +1815,10 @@ def _validated_rebuild_plan(
     bulk_basis = {
         key: item for key, item in bulk.items() if key != "receipt_sha256"
     }
+    bulk_manifest = _validated_document_manifest(
+        bulk.get("document_manifest"),
+        "rebuild plan bulk document_manifest",
+    )
     verification = _closed(
         plan.get("verification_gate"),
         {
@@ -1213,6 +1829,8 @@ def _validated_rebuild_plan(
             "require_exact_content_manifest_digest",
             "require_exact_document_count",
             "require_zero_failed_documents",
+            "require_terminal_full_corpus_inventory",
+            "require_all_six_language_counts",
         },
         "verification_gate",
     )
@@ -1224,6 +1842,8 @@ def _validated_rebuild_plan(
         "require_exact_content_manifest_digest": True,
         "require_exact_document_count": True,
         "require_zero_failed_documents": True,
+        "require_terminal_full_corpus_inventory": True,
+        "require_all_six_language_counts": True,
     }
     cutover = _closed(
         plan.get("atomic_alias_cutover"),
@@ -1266,7 +1886,13 @@ def _validated_rebuild_plan(
         or current_index in {physical_index, alias}
         or not isinstance(expected_count, int)
         or isinstance(expected_count, bool)
-        or not 1 <= expected_count <= MAX_DOCUMENTS_PER_BULK
+        or not 1 <= expected_count <= MAX_ELIGIBLE_DOCUMENTS
+        or not isinstance(bounded_count, int)
+        or isinstance(bounded_count, bool)
+        or not 1 <= bounded_count <= MAX_DOCUMENTS_PER_BULK
+        or expected_count < bounded_count
+        or plan.get("projection_scope") != expected_projection_scope
+        or plan.get("full_corpus_readiness_requires_closure") is not True
         or create.get("method") != "PUT"
         or create.get("path") != "/%s" % physical_index
         or create.get("content_type") != "application/json"
@@ -1277,12 +1903,23 @@ def _validated_rebuild_plan(
         or bulk.get("schema_version") != BULK_RECEIPT_SCHEMA
         or bulk.get("operation") != "create_only_rebuild_batch"
         or bulk.get("index_name") != physical_index
-        or bulk.get("document_count") != expected_count
+        or bulk.get("document_count") != bounded_count
         or bulk.get("source_snapshot_id") != plan.get("source_snapshot_id")
         or bulk.get("source_snapshot_sha256") != snapshot_sha256
         or bulk.get("policy_sha256") != INDEX_POLICY_SHA256
         or bulk.get("index_contract_sha256") != contract["contract_sha256"]
-        or bulk.get("content_manifest_sha256") != content_sha256
+        or len(bulk_manifest) != bounded_count
+        or bulk.get("first_document_id") != bulk_manifest[0]["document_id"]
+        or bulk.get("last_document_id") != bulk_manifest[-1]["document_id"]
+        or bulk.get("content_manifest_sha256") != bounded_content_sha256
+        or bounded_content_sha256 != _digest_json(bulk_manifest)
+        or (
+            inventory_receipt_sha256 is None
+            and (
+                expected_count != bounded_count
+                or content_sha256 != bounded_content_sha256
+            )
+        )
         or bulk.get("bounded") is not True
         or bulk.get("serving_activation") is not False
         or bulk_request.get("method") != "POST"
@@ -1296,7 +1933,7 @@ def _validated_rebuild_plan(
         or bulk.get("receipt_sha256") != _digest_json(bulk_basis)
         or verification != expected_verification
         or cutover.get("method") != "POST"
-        or plan.get("status") != "planned_not_executed"
+        or plan.get("status") != expected_status
         or plan.get("serving_active") is not False
         or plan.get("sqlite_remains_canonical") is not True
         or cutover.get("path") != "/_aliases"
@@ -1319,12 +1956,55 @@ def assess_projection_state(
     rebuild_plan: Mapping[str, Any],
     observation: Mapping[str, Any],
     *,
+    full_corpus_projection: Optional[FullCorpusProjection] = None,
     index_contract: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Classify an observation without changing routing or corpus authority."""
 
     contract = _validated_contract(index_contract)
     plan = _validated_rebuild_plan(rebuild_plan, index_contract=contract)
+    full_corpus = None
+    if full_corpus_projection is not None:
+        full_corpus = _validated_full_corpus_projection(
+            full_corpus_projection,
+            index_contract=contract,
+        )
+        batch_receipts = {
+            batch.receipt["receipt_sha256"] for batch in full_corpus.batches
+        }
+        if (
+            full_corpus.closure["physical_index_name"]
+            != plan["physical_index_name"]
+            or full_corpus.closure["source_snapshot_id"]
+            != plan["source_snapshot_id"]
+            or full_corpus.closure["source_snapshot_sha256"]
+            != plan["source_snapshot_sha256"]
+            or plan["eligible_inventory_receipt_sha256"] is None
+            or full_corpus.closure["eligible_inventory_receipt"][
+                "receipt_sha256"
+            ]
+            != plan["eligible_inventory_receipt_sha256"]
+            or full_corpus.closure["document_manifest_sha256"]
+            != plan["content_manifest_sha256"]
+            or full_corpus.closure["total_eligible_document_count"]
+            != plan["expected_document_count"]
+            or plan["bulk_receipt"]["receipt_sha256"] not in batch_receipts
+        ):
+            raise ElasticsearchProjectionError(
+                "full-corpus closure does not include the bounded rebuild batch",
+                code="full_corpus_plan_mismatch",
+            )
+        expected_content_sha256 = full_corpus.closure[
+            "document_manifest_sha256"
+        ]
+        expected_document_count = full_corpus.closure[
+            "total_eligible_document_count"
+        ]
+        full_corpus_closure_sha256 = full_corpus.closure["closure_sha256"]
+    else:
+        expected_content_sha256 = plan["content_manifest_sha256"]
+        expected_document_count = plan["expected_document_count"]
+        full_corpus_closure_sha256 = None
     fields = {
         "available",
         "engine_major",
@@ -1356,7 +2036,7 @@ def assess_projection_state(
         observed.get("source_snapshot_sha256")
         != plan["source_snapshot_sha256"]
         or observed.get("content_manifest_sha256")
-        != plan["content_manifest_sha256"]
+        != expected_content_sha256
     ):
         state = "stale"
         reason = "source_or_content_digest_stale"
@@ -1366,19 +2046,28 @@ def assess_projection_state(
         or isinstance(observed.get("failed_document_count"), bool)
         or not isinstance(observed.get("failed_document_count"), int)
         or observed.get("indexed_document_count")
-        != plan["expected_document_count"]
+        != expected_document_count
         or observed.get("failed_document_count") != 0
     ):
         state = "partial"
         reason = "document_set_incomplete_or_failed"
+    elif full_corpus is None:
+        state = "partial"
+        reason = "terminal_full_corpus_inventory_and_batch_closure_missing"
     else:
         state = "ready_unactivated"
-        reason = "exact_shadow_projection_ready_for_operator_review"
+        reason = "exact_full_corpus_shadow_ready_for_operator_review"
     basis = {
         "schema_version": STATE_RECEIPT_SCHEMA,
         "state": state,
         "reason": reason,
         "rebuild_plan_sha256": plan["plan_sha256"],
+        "full_corpus_closure_sha256": full_corpus_closure_sha256,
+        "corpus_completeness": (
+            "terminal_inventory_and_all_batches_closed"
+            if full_corpus is not None
+            else "unproven_bounded_batch_only"
+        ),
         "observation": observed,
         "planned_index_serving": (
             observed.get("alias_target") == plan["physical_index_name"]
@@ -1572,12 +2261,45 @@ class OneShotElasticsearchProjectionClient:
         self,
         *,
         operation: str,
-        method: str,
-        path: str,
-        content_type: str,
-        body: bytes,
-        expected_count: Optional[int],
+        rebuild_plan: Optional[Mapping[str, Any]] = None,
+        bulk_projection: Optional[BulkProjection] = None,
+        index_contract: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
+        # Derive the wire request only from a freshly validated capability.
+        # Even direct invocation of this private method cannot supply an
+        # arbitrary method, path, alias target, or body.
+        if operation == "create" and rebuild_plan is not None and bulk_projection is None:
+            plan = _validated_rebuild_plan(
+                rebuild_plan,
+                index_contract=index_contract,
+            )
+            request = plan["create_request"]
+            method = request["method"]
+            path = request["path"]
+            content_type = request["content_type"]
+            body = canonical_json(request["body"]).encode("utf-8")
+            expected_count = None
+            if _digest_bytes(body) != request["body_sha256"]:
+                raise ElasticsearchProjectionError(
+                    "create request body drifted",
+                    code="plan_invalid",
+                )
+        elif operation == "bulk" and bulk_projection is not None and rebuild_plan is None:
+            bulk = _validate_bulk_projection(
+                bulk_projection,
+                index_contract=index_contract,
+            )
+            request = bulk.receipt["request"]
+            method = request["method"]
+            path = request["path"]
+            content_type = request["content_type"]
+            body = bulk.body
+            expected_count = bulk.receipt["document_count"]
+        else:
+            raise ElasticsearchProjectionError(
+                "projection operation requires one exact validated capability",
+                code="operation_invalid",
+            )
         if self._consumed:
             raise ElasticsearchProjectionError(
                 "one-shot projection client is already consumed",
@@ -1685,24 +2407,10 @@ class OneShotElasticsearchProjectionClient:
         *,
         index_contract: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
-        plan = _validated_rebuild_plan(
-            rebuild_plan,
-            index_contract=index_contract,
-        )
-        request = plan["create_request"]
-        body = canonical_json(request["body"]).encode("utf-8")
-        if _digest_bytes(body) != request["body_sha256"]:
-            raise ElasticsearchProjectionError(
-                "create request body drifted",
-                code="plan_invalid",
-            )
         return self._send_once(
             operation="create",
-            method=request["method"],
-            path=request["path"],
-            content_type=request["content_type"],
-            body=body,
-            expected_count=None,
+            rebuild_plan=rebuild_plan,
+            index_contract=index_contract,
         )
 
     def bulk_once(
@@ -1711,29 +2419,25 @@ class OneShotElasticsearchProjectionClient:
         *,
         index_contract: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
-        bulk = _validate_bulk_projection(
-            bulk_projection,
-            index_contract=index_contract,
-        )
-        request = bulk.receipt["request"]
         return self._send_once(
             operation="bulk",
-            method=request["method"],
-            path=request["path"],
-            content_type=request["content_type"],
-            body=bulk.body,
-            expected_count=bulk.receipt["document_count"],
+            bulk_projection=bulk_projection,
+            index_contract=index_contract,
         )
 
 
 __all__ = [
     "BULK_RECEIPT_SCHEMA",
+    "ELIGIBLE_INVENTORY_SCHEMA",
+    "FULL_CORPUS_CLOSURE_SCHEMA",
     "INDEX_CONTRACT_SCHEMA",
     "INDEX_DOCUMENT_SCHEMA",
     "INDEX_POLICY_SCHEMA",
     "INDEX_POLICY_SHA256",
     "MAX_BULK_BYTES",
+    "MAX_BATCHES_PER_FULL_CORPUS",
     "MAX_DOCUMENTS_PER_BULK",
+    "MAX_ELIGIBLE_DOCUMENTS",
     "MAX_RESPONSE_BYTES",
     "MAX_TRANSLITERATIONS_PER_DOCUMENT",
     "REBUILD_PLAN_SCHEMA",
@@ -1744,11 +2448,14 @@ __all__ = [
     "TRANSPORT_RECEIPT_SCHEMA",
     "BulkProjection",
     "ElasticsearchProjectionError",
+    "FullCorpusProjection",
     "OneShotElasticsearchProjectionClient",
     "ProjectionTransport",
     "ProjectionTransportResponse",
     "assess_projection_state",
     "build_bulk_projection",
+    "build_eligible_inventory_receipt",
+    "build_full_corpus_projection",
     "build_index_contract",
     "build_index_document",
     "build_rebuild_plan",
