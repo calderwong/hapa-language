@@ -18,7 +18,7 @@ import copy
 import hashlib
 import json
 import uuid
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .contracts import ContractError, identity_fixture, validate_extensions
 from .data_contracts import (
@@ -971,6 +971,44 @@ def validate_card_opportunity_marker(value: Mapping[str, Any]) -> Dict[str, Any]
     reasons = _strings(item["reason_codes"], "$.reason_codes")
     if reasons != sorted(set(all_reasons)):
         _fail("reason_set", "$.reason_codes", "must equal the union of gate reasons")
+    if any(not reason.startswith("card_forge.") for reason in reasons):
+        _fail("reason_code", "$.reason_codes", "must use the card_forge namespace")
+    proposed_pair = (item["proposed_card_type"], item["proposed_mechanic"])
+    allowed_pairs = {
+        (card_type, mechanic)
+        for card_type, mechanic, _target_kind in REALIZATION_MECHANICS.values()
+    }
+    allowed_pairs.add((REGISTER_MECHANIC[0], REGISTER_MECHANIC[1]))
+    if proposed_pair != (None, None) and proposed_pair not in allowed_pairs:
+        _fail(
+            "mechanic_mapping",
+            "$",
+            "proposed Card type and mechanic must use the frozen mapping",
+        )
+    for field in ("opportunity_id", "score_projection_id"):
+        if _optional_text(item[field], "$.%s" % field) is None:
+            _fail("text", "$.%s" % field, "must be non-empty text")
+    if not str(item["score_projection_id"]).startswith(
+        "urn:hapa:language:opportunity-score:sha256:"
+    ):
+        _fail(
+            "score_projection",
+            "$.score_projection_id",
+            "must bind a deterministic opportunity-score digest",
+        )
+    if item["triage_action_id"] is not None:
+        _optional_text(item["triage_action_id"], "$.triage_action_id")
+    if item["rights_status"] not in {
+        "verified_local_sources",
+        "review_required",
+        "blocked_missing_rights",
+    }:
+        _fail("rights_status", "$.rights_status", "has an unsupported value")
+    if normalized_gates["rights"]["passed"]:
+        if item["rights_status"] != "verified_local_sources":
+            _fail("rights_status", "$.rights_status", "does not match the rights gate")
+    elif item["rights_status"] == "verified_local_sources":
+        _fail("rights_status", "$.rights_status", "cannot claim verified failed rights")
     core_passed = all(
         normalized_gates[name]["passed"]
         for name in GATE_ORDER
@@ -987,10 +1025,36 @@ def validate_card_opportunity_marker(value: Mapping[str, Any]) -> Dict[str, Any]
     for field in ("marking_allowed", "drafting_allowed", "resource_gap"):
         if not isinstance(item[field], bool):
             _fail("boolean", "$.%s" % field, "must be boolean")
-    if item["resource_gap"] and item["route"] != "data_repair":
-        _fail("resource_route", "$.route", "a resource gap must route to data_repair")
-    if item["drafting_allowed"] and item["route"] != "card_candidate_drafting":
-        _fail("draft_route", "$.route", "a draftable marker must use the drafting route")
+    if item["resource_gap"]:
+        expected_route = "data_repair"
+    elif expected_marking and not expected_drafting:
+        expected_route = "private_curator_marking"
+    elif expected_drafting:
+        expected_route = "card_candidate_drafting"
+    elif not normalized_gates["rights"]["passed"] or not normalized_gates[
+        "integrity"
+    ]["passed"]:
+        expected_route = "hard_gate_review"
+    elif (
+        not normalized_gates["sense"]["passed"]
+        or not normalized_gates["evidence"]["passed"]
+        or not normalized_gates["obligations"]["passed"]
+    ):
+        expected_route = "evidence_repair"
+    elif not normalized_gates["calibration"]["passed"]:
+        expected_route = "calibration_review"
+    elif not normalized_gates["review"]["passed"]:
+        expected_route = "bilingual_review"
+    else:
+        expected_route = "candidate_design_review"
+    if item["route"] != expected_route:
+        _fail("route", "$.route", "must equal %s" % expected_route)
+    if expected_drafting and item["triage_action_id"] is None:
+        _fail(
+            "marker_action",
+            "$.triage_action_id",
+            "a draftable marker must bind its curator action",
+        )
     normalized = copy.deepcopy(item)
     normalized["gate_results"] = normalized_gates
     normalized["reason_codes"] = reasons
@@ -1167,6 +1231,7 @@ def _proposal_artifacts(
             ],
             "extensions": {
                 "hapa.language.marker-id": marker["marker_id"],
+                "hapa.language.proposed-mechanic": mechanic_name,
                 "hapa.language.proposal-only": True,
             },
         }
@@ -1220,6 +1285,7 @@ def _proposal_artifacts(
             "extensions": {
                 "hapa.language.accepted-for-teaching": False,
                 "hapa.language.marker-id": marker["marker_id"],
+                "hapa.language.proposed-mechanic": mechanic_name,
                 "hapa.language.proposal-only": True,
                 "hapa.language.publication-status": "not_published",
             },
@@ -1343,6 +1409,7 @@ def _proposal_artifacts(
             "extensions": {
                 "hapa.language.accepted-for-teaching": False,
                 "hapa.language.marker-id": marker["marker_id"],
+                "hapa.language.proposed-mechanic": mechanic_name,
                 "hapa.language.proposal-only": True,
                 "hapa.language.publication-status": "not_published",
                 "hapa.language.review-requirements": list(
@@ -1651,6 +1718,9 @@ def validate_card_candidate_forge(value: Mapping[str, Any]) -> Dict[str, Any]:
                 exc.path,
                 "%s: %s" % (exc.code, exc.message),
             ) from exc
+        card_value = artifacts["card_manifest"]["value"]
+        graph_value = artifacts["meaning_graph"]["value"]
+        claim_value = artifacts["claim"]["value"]
         for name, envelope in artifacts.items():
             if envelope["status"] != "validated" or envelope["reason_codes"]:
                 _fail(
@@ -1670,6 +1740,121 @@ def validate_card_candidate_forge(value: Mapping[str, Any]) -> Dict[str, Any]:
             _fail("brief_binding", "$.brief.score_projection_id", "does not bind the marker")
         if brief["triage_action_id"] != marker["triage_action_id"]:
             _fail("brief_binding", "$.brief.triage_action_id", "does not bind the marker")
+        if (
+            brief["extensions"].get("hapa.language.proposal-only") is not True
+            or brief["extensions"].get("hapa.language.marker-id")
+            != marker["marker_id"]
+        ):
+            _fail("authority_boundary", "$.brief.extensions", "must bind proposal custody")
+        card_extensions = card_value["extensions"]
+        graph_extensions = graph_value["extensions"]
+        claim_extensions = claim_value["extensions"]
+        if (
+            card_extensions.get("hapa.language.proposal-only") is not True
+            or card_extensions.get("hapa.language.accepted-for-teaching") is not False
+            or card_extensions.get("hapa.language.publication-status")
+            != "not_published"
+            or card_extensions.get("hapa.language.marker-id") != marker["marker_id"]
+            or card_extensions.get("hapa.language.proposed-mechanic")
+            != brief["proposed_mechanic"]
+            or "candidate" not in card_value["validation_facets"]
+            or "accepted_for_teaching" in card_value["validation_facets"]
+        ):
+            _fail(
+                "authority_boundary",
+                "$.artifacts.card_manifest.value",
+                "must remain an explicitly bound candidate proposal",
+            )
+        if (
+            graph_extensions.get("hapa.language.proposal-only") is not True
+            or graph_extensions.get("hapa.language.marker-id") != marker["marker_id"]
+            or graph_extensions.get("hapa.language.proposed-mechanic")
+            != brief["proposed_mechanic"]
+        ):
+            _fail(
+                "authority_boundary",
+                "$.artifacts.meaning_graph.value.extensions",
+                "must remain an explicitly bound proposal",
+            )
+        claim_facets = {
+            facet["facet"] for facet in claim_value["validation_facets"]
+        }
+        if (
+            claim_value["origin_kind"] != "machine_proposal"
+            or claim_extensions.get("hapa.language.proposal-only") is not True
+            or claim_extensions.get("hapa.language.accepted-for-teaching") is not False
+            or claim_extensions.get("hapa.language.publication-status")
+            != "not_published"
+            or claim_extensions.get("hapa.language.marker-id") != marker["marker_id"]
+            or "candidate" not in claim_facets
+            or "accepted_for_teaching" in claim_facets
+        ):
+            _fail(
+                "authority_boundary",
+                "$.artifacts.claim.value",
+                "must remain a scoped machine proposal without acceptance",
+            )
+        graph_object_ids = sorted(
+            graph_object["identity"]["global_id"]
+            for graph_object in graph_value["objects"]
+        )
+        if brief["graph_entity_ids"] != graph_object_ids:
+            _fail(
+                "brief_binding",
+                "$.brief.graph_entity_ids",
+                "must equal the generated graph-object identities",
+            )
+        if brief["claim_proposal_ids"] != [claim_value["identity"]["global_id"]]:
+            _fail(
+                "brief_binding",
+                "$.brief.claim_proposal_ids",
+                "must equal the generated Claim proposal identity",
+            )
+        if sorted(brief["evidence_ids"]) != sorted(claim_value["evidence"]):
+            _fail(
+                "brief_binding",
+                "$.brief.evidence_ids",
+                "must equal the generated Claim evidence",
+            )
+        if sorted(card_value["graph_refs"]["evidence"]) != sorted(
+            brief["evidence_ids"]
+        ):
+            _fail(
+                "brief_binding",
+                "$.artifacts.card_manifest.value.graph_refs.evidence",
+                "must equal the candidate-brief evidence",
+            )
+        if sorted(card_value["graph_refs"]["source"]) != sorted(brief["source_ids"]):
+            _fail(
+                "brief_binding",
+                "$.artifacts.card_manifest.value.graph_refs.source",
+                "must equal the candidate-brief sources",
+            )
+        if card_value["graph_refs"]["claim"] != brief["claim_proposal_ids"]:
+            _fail(
+                "brief_binding",
+                "$.artifacts.card_manifest.value.graph_refs.claim",
+                "must equal the candidate-brief Claim proposals",
+            )
+        if card_value["card_type"] != brief["proposed_card_type"]:
+            _fail(
+                "brief_binding",
+                "$.artifacts.card_manifest.value.card_type",
+                "must equal the proposed Card type",
+            )
+        if claim_value["subject_id"] not in set(graph_object_ids):
+            _fail(
+                "graph_binding",
+                "$.artifacts.claim.value.subject_id",
+                "must reference a generated graph object",
+            )
+        claim_target = claim_value["object"].get("target_id")
+        if claim_target not in set(graph_object_ids):
+            _fail(
+                "graph_binding",
+                "$.artifacts.claim.value.object.target_id",
+                "must reference a generated graph object",
+            )
 
     normalized = copy.deepcopy(item)
     normalized["marker"] = marker

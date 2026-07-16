@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import unittest
 
 from hapa_language.card_forge import (
@@ -19,6 +21,40 @@ from hapa_language.opportunity_evaluation import (
     score_opportunity,
 )
 from hapa_language.opportunity_registry import stable_action_id
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def reseal_marker(marker):
+    basis = copy.deepcopy(marker)
+    basis.pop("marker_id", None)
+    basis.pop("marker_sha256", None)
+    marker_sha256 = digest(basis)
+    marker["marker_sha256"] = marker_sha256
+    marker["marker_id"] = (
+        "urn:hapa:language:card-opportunity-marker:sha256:" + marker_sha256
+    )
+
+
+def reseal_forge(receipt):
+    basis = copy.deepcopy(receipt)
+    basis.pop("forge_id", None)
+    basis.pop("receipt_sha256", None)
+    receipt_sha256 = digest(basis)
+    receipt["receipt_sha256"] = receipt_sha256
+    receipt["forge_id"] = (
+        "urn:hapa:language:card-candidate-forge:sha256:" + receipt_sha256
+    )
 
 
 def opportunity(
@@ -345,6 +381,20 @@ class CardOpportunityMarkerTests(unittest.TestCase):
         with self.assertRaises(CardForgeError):
             validate_card_opportunity_marker(marker)
 
+    def test_resealed_marker_cannot_invent_a_mechanic_or_route(self):
+        item = opportunity()
+        packet = content()
+        marker = inspect_card_opportunity(
+            item,
+            value_score(item),
+            content=packet,
+            triage_action=action(item, packet),
+        )
+        marker["proposed_card_type"] = "concept"
+        reseal_marker(marker)
+        with self.assertRaisesRegex(CardForgeError, "mechanic_mapping"):
+            validate_card_opportunity_marker(marker)
+
 
 class CardCandidateForgeTests(unittest.TestCase):
     def _forge(self, realization="free_paraphrase", *, focus="expression_relation"):
@@ -458,12 +508,21 @@ class CardCandidateForgeTests(unittest.TestCase):
             validate_card_candidate_forge(authority)
         artifact = copy.deepcopy(result)
         artifact["artifacts"]["claim"]["value"]["origin_kind"] = "accepted"
-        with self.assertRaisesRegex(CardForgeError, "receipt_digest"):
+        with self.assertRaises(CardForgeError):
             validate_card_candidate_forge(artifact)
         published = copy.deepcopy(result)
         published["brief"]["publication_status"] = "published"
         with self.assertRaises(CardForgeError):
             validate_card_candidate_forge(published)
+
+    def test_resealed_embedded_card_cannot_claim_teaching_acceptance(self):
+        result = self._forge()
+        result["artifacts"]["card_manifest"]["value"]["validation_facets"].append(
+            "accepted_for_teaching"
+        )
+        reseal_forge(result)
+        with self.assertRaisesRegex(CardForgeError, "authority_boundary"):
+            validate_card_candidate_forge(result)
 
     def test_content_contract_rejects_unknown_fields_and_nonfinite_json(self):
         packet = content()
