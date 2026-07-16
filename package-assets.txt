@@ -116,6 +116,7 @@ docs/CURATOR_GUIDE.md
 docs/DATA_AND_CARD_MODEL.md
 docs/DESIGN_AUDIT.md
 docs/DOCUMENTATION_SUITE.md
+docs/EXPRESSION_OPPORTUNITY_TAXONOMY.md
 docs/FIRST_CARD_ACCEPTANCE.md
 docs/FEATURE_PARITY.md
 docs/GESTURE_TIMELINE.md
@@ -153,6 +154,7 @@ docs/USER_GUIDE.md
 docs/VOICE_PRONUNCIATION.md
 docs/WIKIDICT_ACQUISITION.md
 docs/WIKIDICT_LEGACY_IMPORT.md
+docs/WIKIDICT_NAMESPACE_QA.md
 docs/adr/0001-runtime-storage-feature-spine.md
 docs/adr/0002-identity-signing-origin-custody.md
 docs/adr/0003-hypercore-selective-replication.md
@@ -183,6 +185,8 @@ docs/audits/2026-07-15-recommendation-baseline.md
 docs/audits/2026-07-15-recommendation-release.md
 docs/audits/2026-07-15-security-privacy-release.md
 docs/audits/2026-07-15-test-suite-verification.md
+docs/audits/2026-07-16-wikidict-legacy-import.json
+docs/audits/2026-07-16-wikidict-legacy-import.md
 docs/audits/screenshots/2026-07-15-documentation-reader-desktop.png
 docs/audits/screenshots/2026-07-15-documentation-reader-forced-colors-phone.png
 docs/audits/screenshots/2026-07-15-neoblade-atlas-desktop.png

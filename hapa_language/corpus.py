@@ -41,7 +41,7 @@ from .storage import (
 
 
 CORPUS_APPLICATION_ID = 0x484C4352  # "HLCR"
-CORPUS_SCHEMA_VERSION = 2
+CORPUS_SCHEMA_VERSION = 3
 CORPUS_DATABASE_NAME = "corpus.sqlite3"
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 MAX_BUSY_TIMEOUT_MS = 2_147_483_647
@@ -821,9 +821,509 @@ BEGIN
 END;
 """
 
+CORPUS_SCHEMA_V3 = r"""
+CREATE UNIQUE INDEX import_authorities_run_dataset_digest_idx
+    ON import_authorities (import_run_id, dataset_id, import_digest);
+
+CREATE TABLE wikidict_qa_runs (
+    qa_run_id TEXT PRIMARY KEY,
+    import_run_id TEXT NOT NULL,
+    dataset_id TEXT NOT NULL,
+    source_import_digest TEXT NOT NULL,
+    source_parser_version TEXT NOT NULL,
+    policy_version TEXT NOT NULL,
+    prefix_registry_sha256 TEXT NOT NULL,
+    physical_rows INTEGER NOT NULL CHECK (physical_rows >= 0),
+    classified_namespace_zero_rows INTEGER NOT NULL
+        CHECK (classified_namespace_zero_rows = 0),
+    namespace_quarantined_rows INTEGER NOT NULL
+        CHECK (namespace_quarantined_rows >= 0),
+    known_non_main_namespace_rows INTEGER NOT NULL
+        CHECK (known_non_main_namespace_rows >= 0),
+    unknown_colon_prefix_rows INTEGER NOT NULL
+        CHECK (unknown_colon_prefix_rows >= 0),
+    unknown_namespace_rows INTEGER NOT NULL
+        CHECK (unknown_namespace_rows >= 0),
+    quarantined_rows INTEGER NOT NULL CHECK (quarantined_rows >= 0),
+    namespace_fact_count INTEGER NOT NULL CHECK (namespace_fact_count >= 0),
+    anomaly_fact_count INTEGER NOT NULL CHECK (anomaly_fact_count >= 0),
+    anomaly_rows INTEGER NOT NULL CHECK (anomaly_rows >= 0),
+    anomaly_occurrences INTEGER NOT NULL CHECK (anomaly_occurrences >= 0),
+    reciprocal_disagreement_count INTEGER NOT NULL
+        CHECK (reciprocal_disagreement_count >= 0),
+    reciprocal_member_rows INTEGER NOT NULL
+        CHECK (reciprocal_member_rows >= 0),
+    discovery_eligible_rows INTEGER NOT NULL CHECK (discovery_eligible_rows = 0),
+    gap_job_eligible_rows INTEGER NOT NULL CHECK (gap_job_eligible_rows = 0),
+    card_job_eligible_rows INTEGER NOT NULL CHECK (card_job_eligible_rows = 0),
+    facts_sha256 TEXT NOT NULL,
+    receipt_sha256 TEXT NOT NULL UNIQUE,
+    receipt_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status = 'verified_with_quarantine'),
+    CHECK (
+        namespace_quarantined_rows + unknown_namespace_rows = physical_rows
+    ),
+    CHECK (known_non_main_namespace_rows <= namespace_quarantined_rows),
+    CHECK (unknown_colon_prefix_rows <= namespace_quarantined_rows),
+    CHECK (quarantined_rows <= physical_rows),
+    CHECK (anomaly_rows <= physical_rows),
+    CHECK (reciprocal_member_rows <= physical_rows),
+    UNIQUE (import_run_id, policy_version, prefix_registry_sha256),
+    FOREIGN KEY (import_run_id, dataset_id)
+        REFERENCES import_runs(import_run_id, dataset_id),
+    FOREIGN KEY (import_run_id, dataset_id, source_import_digest)
+        REFERENCES import_authorities(import_run_id, dataset_id, import_digest)
+);
+
+CREATE TABLE wikidict_namespace_quarantines (
+    namespace_quarantine_id TEXT PRIMARY KEY,
+    qa_run_id TEXT NOT NULL REFERENCES wikidict_qa_runs(qa_run_id),
+    fact_ordinal INTEGER NOT NULL CHECK (fact_ordinal >= 1),
+    source_row_id TEXT NOT NULL REFERENCES source_rows(source_row_id),
+    file_import_id TEXT NOT NULL,
+    line_number INTEGER NOT NULL CHECK (line_number >= 1),
+    field_role TEXT NOT NULL CHECK (field_role IN ('source','target')),
+    language TEXT NOT NULL,
+    title_utf8_sha256 TEXT NOT NULL,
+    exact_prefix_utf8 BLOB NOT NULL,
+    reason_code TEXT NOT NULL CHECK (reason_code IN (
+        'known_non_main_namespace_prefix','unknown_colon_prefix'
+    )),
+    namespace_family TEXT,
+    repair_status TEXT NOT NULL CHECK (
+        repair_status = 'retained_exact_no_prefix_stripping'
+    ),
+    discovery_eligible INTEGER NOT NULL CHECK (discovery_eligible = 0),
+    gap_job_eligible INTEGER NOT NULL CHECK (gap_job_eligible = 0),
+    card_job_eligible INTEGER NOT NULL CHECK (card_job_eligible = 0),
+    CHECK (
+        (reason_code = 'known_non_main_namespace_prefix' AND
+            namespace_family IS NOT NULL) OR
+        (reason_code = 'unknown_colon_prefix' AND
+            namespace_family IS NULL)
+    ),
+    UNIQUE (qa_run_id, fact_ordinal),
+    UNIQUE (qa_run_id, source_row_id, field_role)
+);
+
+CREATE TABLE wikidict_anomaly_facts (
+    anomaly_fact_id TEXT PRIMARY KEY,
+    qa_run_id TEXT NOT NULL REFERENCES wikidict_qa_runs(qa_run_id),
+    fact_ordinal INTEGER NOT NULL CHECK (fact_ordinal >= 1),
+    source_row_id TEXT NOT NULL REFERENCES source_rows(source_row_id),
+    file_import_id TEXT NOT NULL,
+    line_number INTEGER NOT NULL CHECK (line_number >= 1),
+    field_role TEXT NOT NULL CHECK (field_role IN ('source','target')),
+    anomaly_code TEXT NOT NULL CHECK (
+        anomaly_code = 'corrupt_placeholder_u0026'
+    ),
+    marker_utf8 BLOB NOT NULL CHECK (marker_utf8 = X'4040407530303236'),
+    occurrence_count INTEGER NOT NULL CHECK (occurrence_count >= 1),
+    repair_status TEXT NOT NULL CHECK (
+        repair_status = 'retained_exact_no_auto_repair'
+    ),
+    discovery_eligible INTEGER NOT NULL CHECK (discovery_eligible = 0),
+    gap_job_eligible INTEGER NOT NULL CHECK (gap_job_eligible = 0),
+    card_job_eligible INTEGER NOT NULL CHECK (card_job_eligible = 0),
+    UNIQUE (qa_run_id, fact_ordinal),
+    UNIQUE (qa_run_id, source_row_id, field_role, anomaly_code)
+);
+
+CREATE TABLE wikidict_reciprocal_disagreements (
+    reciprocal_disagreement_id TEXT PRIMARY KEY,
+    qa_run_id TEXT NOT NULL REFERENCES wikidict_qa_runs(qa_run_id),
+    fact_ordinal INTEGER NOT NULL CHECK (fact_ordinal >= 1),
+    forward_source_row_id TEXT NOT NULL REFERENCES source_rows(source_row_id),
+    reverse_source_row_id TEXT NOT NULL REFERENCES source_rows(source_row_id),
+    forward_file_import_id TEXT NOT NULL,
+    forward_line_number INTEGER NOT NULL CHECK (forward_line_number >= 1),
+    reverse_file_import_id TEXT NOT NULL,
+    reverse_line_number INTEGER NOT NULL CHECK (reverse_line_number >= 1),
+    language_a TEXT NOT NULL,
+    language_b TEXT NOT NULL,
+    shared_title_sha256 TEXT NOT NULL,
+    forward_source_sha256 TEXT NOT NULL,
+    reverse_target_sha256 TEXT NOT NULL,
+    reason_code TEXT NOT NULL CHECK (
+        reason_code = 'reciprocal_target_disagreement'
+    ),
+    repair_status TEXT NOT NULL CHECK (
+        repair_status = 'retained_exact_no_auto_repair'
+    ),
+    discovery_eligible INTEGER NOT NULL CHECK (discovery_eligible = 0),
+    gap_job_eligible INTEGER NOT NULL CHECK (gap_job_eligible = 0),
+    card_job_eligible INTEGER NOT NULL CHECK (card_job_eligible = 0),
+    CHECK (language_a < language_b),
+    CHECK (forward_source_row_id <> reverse_source_row_id),
+    CHECK (forward_source_sha256 <> reverse_target_sha256),
+    UNIQUE (qa_run_id, fact_ordinal),
+    UNIQUE (qa_run_id, forward_source_row_id, reverse_source_row_id)
+);
+
+CREATE INDEX wikidict_qa_runs_import_idx
+    ON wikidict_qa_runs (import_run_id, qa_run_id);
+CREATE INDEX wikidict_namespace_quarantines_run_reason_idx
+    ON wikidict_namespace_quarantines (
+        qa_run_id, reason_code, file_import_id, line_number, fact_ordinal
+    );
+CREATE INDEX wikidict_namespace_quarantines_source_order_idx
+    ON wikidict_namespace_quarantines (
+        qa_run_id, file_import_id, line_number, fact_ordinal
+    );
+CREATE INDEX wikidict_namespace_quarantines_run_row_idx
+    ON wikidict_namespace_quarantines (
+        qa_run_id, source_row_id, field_role
+    );
+CREATE INDEX wikidict_anomaly_facts_source_order_idx
+    ON wikidict_anomaly_facts (
+        qa_run_id, file_import_id, line_number, fact_ordinal
+    );
+CREATE INDEX wikidict_anomaly_facts_run_row_idx
+    ON wikidict_anomaly_facts (qa_run_id, source_row_id, field_role);
+CREATE INDEX wikidict_reciprocal_forward_idx
+    ON wikidict_reciprocal_disagreements (
+        qa_run_id, forward_file_import_id, forward_line_number, fact_ordinal
+    );
+CREATE INDEX wikidict_reciprocal_reverse_idx
+    ON wikidict_reciprocal_disagreements (
+        qa_run_id, reverse_source_row_id, reciprocal_disagreement_id
+    );
+CREATE INDEX file_imports_run_file_idx
+    ON file_imports (import_run_id, file_import_id);
+CREATE INDEX source_rows_namespace_candidate_idx
+    ON source_rows (file_import_id, line_number)
+    WHERE instr(source_text_utf8, X'3A') > 0 OR
+          (target_text_utf8 IS NOT NULL AND instr(target_text_utf8, X'3A') > 0);
+CREATE INDEX source_rows_anomaly_candidate_idx
+    ON source_rows (file_import_id, line_number)
+    WHERE anomaly_status = 'corrupt_placeholder_u0026';
+
+CREATE TRIGGER wikidict_qa_runs_no_update
+BEFORE UPDATE ON wikidict_qa_runs
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_qa_runs is immutable');
+END;
+CREATE TRIGGER wikidict_qa_runs_no_delete
+BEFORE DELETE ON wikidict_qa_runs
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_qa_runs is immutable');
+END;
+CREATE TRIGGER wikidict_qa_runs_no_replace
+BEFORE INSERT ON wikidict_qa_runs
+WHEN EXISTS (
+    SELECT 1 FROM wikidict_qa_runs AS existing
+    WHERE existing.qa_run_id=NEW.qa_run_id
+       OR existing.receipt_sha256=NEW.receipt_sha256
+       OR (
+           existing.import_run_id=NEW.import_run_id AND
+           existing.policy_version=NEW.policy_version AND
+           existing.prefix_registry_sha256=NEW.prefix_registry_sha256
+       )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_qa_runs replace conflict');
+END;
+CREATE TRIGGER wikidict_namespace_quarantines_no_update
+BEFORE UPDATE ON wikidict_namespace_quarantines
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_namespace_quarantines is immutable');
+END;
+CREATE TRIGGER wikidict_namespace_quarantines_no_delete
+BEFORE DELETE ON wikidict_namespace_quarantines
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_namespace_quarantines is immutable');
+END;
+CREATE TRIGGER wikidict_namespace_quarantines_no_replace
+BEFORE INSERT ON wikidict_namespace_quarantines
+WHEN EXISTS (
+    SELECT 1 FROM wikidict_namespace_quarantines AS existing
+    WHERE existing.namespace_quarantine_id=NEW.namespace_quarantine_id
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.fact_ordinal=NEW.fact_ordinal
+       )
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.source_row_id=NEW.source_row_id AND
+           existing.field_role=NEW.field_role
+       )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_namespace_quarantines replace conflict');
+END;
+CREATE TRIGGER wikidict_namespace_quarantines_count_guard
+BEFORE INSERT ON wikidict_namespace_quarantines
+WHEN NEW.fact_ordinal > (
+    SELECT namespace_fact_count FROM wikidict_qa_runs
+    WHERE qa_run_id = NEW.qa_run_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict namespace facts exceed terminal receipt');
+END;
+CREATE TRIGGER wikidict_namespace_quarantines_custody_guard
+BEFORE INSERT ON wikidict_namespace_quarantines
+WHEN NOT EXISTS (
+    SELECT 1
+    FROM wikidict_qa_runs AS q
+    JOIN file_imports AS f ON f.import_run_id=q.import_run_id
+    JOIN source_rows AS s ON s.file_import_id=f.file_import_id
+    WHERE q.qa_run_id=NEW.qa_run_id
+      AND s.source_row_id=NEW.source_row_id
+      AND s.file_import_id=NEW.file_import_id
+      AND s.line_number=NEW.line_number
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict namespace fact is outside its QA import');
+END;
+CREATE TRIGGER wikidict_anomaly_facts_no_update
+BEFORE UPDATE ON wikidict_anomaly_facts
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_anomaly_facts is immutable');
+END;
+CREATE TRIGGER wikidict_anomaly_facts_no_delete
+BEFORE DELETE ON wikidict_anomaly_facts
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_anomaly_facts is immutable');
+END;
+CREATE TRIGGER wikidict_anomaly_facts_no_replace
+BEFORE INSERT ON wikidict_anomaly_facts
+WHEN EXISTS (
+    SELECT 1 FROM wikidict_anomaly_facts AS existing
+    WHERE existing.anomaly_fact_id=NEW.anomaly_fact_id
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.fact_ordinal=NEW.fact_ordinal
+       )
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.source_row_id=NEW.source_row_id AND
+           existing.field_role=NEW.field_role AND
+           existing.anomaly_code=NEW.anomaly_code
+       )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_anomaly_facts replace conflict');
+END;
+CREATE TRIGGER wikidict_anomaly_facts_count_guard
+BEFORE INSERT ON wikidict_anomaly_facts
+WHEN NEW.fact_ordinal > (
+    SELECT anomaly_fact_count FROM wikidict_qa_runs
+    WHERE qa_run_id = NEW.qa_run_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict anomaly facts exceed terminal receipt');
+END;
+CREATE TRIGGER wikidict_anomaly_facts_custody_guard
+BEFORE INSERT ON wikidict_anomaly_facts
+WHEN NOT EXISTS (
+    SELECT 1
+    FROM wikidict_qa_runs AS q
+    JOIN file_imports AS f ON f.import_run_id=q.import_run_id
+    JOIN source_rows AS s ON s.file_import_id=f.file_import_id
+    WHERE q.qa_run_id=NEW.qa_run_id
+      AND s.source_row_id=NEW.source_row_id
+      AND s.file_import_id=NEW.file_import_id
+      AND s.line_number=NEW.line_number
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict anomaly fact is outside its QA import');
+END;
+CREATE TRIGGER wikidict_reciprocal_disagreements_no_update
+BEFORE UPDATE ON wikidict_reciprocal_disagreements
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_reciprocal_disagreements is immutable');
+END;
+CREATE TRIGGER wikidict_reciprocal_disagreements_no_delete
+BEFORE DELETE ON wikidict_reciprocal_disagreements
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_reciprocal_disagreements is immutable');
+END;
+CREATE TRIGGER wikidict_reciprocal_disagreements_no_replace
+BEFORE INSERT ON wikidict_reciprocal_disagreements
+WHEN EXISTS (
+    SELECT 1 FROM wikidict_reciprocal_disagreements AS existing
+    WHERE existing.reciprocal_disagreement_id=NEW.reciprocal_disagreement_id
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.fact_ordinal=NEW.fact_ordinal
+       )
+       OR (
+           existing.qa_run_id=NEW.qa_run_id AND
+           existing.forward_source_row_id=NEW.forward_source_row_id AND
+           existing.reverse_source_row_id=NEW.reverse_source_row_id
+       )
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict_reciprocal_disagreements replace conflict');
+END;
+CREATE TRIGGER wikidict_reciprocal_disagreements_count_guard
+BEFORE INSERT ON wikidict_reciprocal_disagreements
+WHEN NEW.fact_ordinal > (
+    SELECT reciprocal_disagreement_count FROM wikidict_qa_runs
+    WHERE qa_run_id = NEW.qa_run_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict reciprocal facts exceed terminal receipt');
+END;
+CREATE TRIGGER wikidict_reciprocal_disagreements_custody_guard
+BEFORE INSERT ON wikidict_reciprocal_disagreements
+WHEN NOT EXISTS (
+    SELECT 1
+    FROM wikidict_qa_runs AS q
+    JOIN file_imports AS forward_file
+      ON forward_file.import_run_id=q.import_run_id
+    JOIN source_rows AS forward_row
+      ON forward_row.file_import_id=forward_file.file_import_id
+    JOIN file_imports AS reverse_file
+      ON reverse_file.import_run_id=q.import_run_id
+    JOIN source_rows AS reverse_row
+      ON reverse_row.file_import_id=reverse_file.file_import_id
+    WHERE q.qa_run_id=NEW.qa_run_id
+      AND forward_row.source_row_id=NEW.forward_source_row_id
+      AND forward_row.file_import_id=NEW.forward_file_import_id
+      AND forward_row.line_number=NEW.forward_line_number
+      AND reverse_row.source_row_id=NEW.reverse_source_row_id
+      AND reverse_row.file_import_id=NEW.reverse_file_import_id
+      AND reverse_row.line_number=NEW.reverse_line_number
+)
+BEGIN
+    SELECT RAISE(ABORT, 'wikidict reciprocal fact is outside its QA import');
+END;
+
+CREATE VIEW wikidict_legacy_row_gate AS
+SELECT
+    q.qa_run_id,
+    s.source_row_id,
+    s.file_import_id,
+    s.dataset_id,
+    s.file_id,
+    s.line_number,
+    s.source_language,
+    s.target_language,
+    1 AS physical_row,
+    NULL AS numeric_namespace,
+    CASE
+        WHEN EXISTS (
+            SELECT 1 FROM wikidict_namespace_quarantines AS known
+            WHERE known.qa_run_id = q.qa_run_id
+              AND known.source_row_id = s.source_row_id
+              AND known.reason_code = 'known_non_main_namespace_prefix'
+        ) THEN 'quarantined_known_non_main_namespace'
+        WHEN EXISTS (
+            SELECT 1 FROM wikidict_namespace_quarantines AS unknown
+            WHERE unknown.qa_run_id = q.qa_run_id
+              AND unknown.source_row_id = s.source_row_id
+              AND unknown.reason_code = 'unknown_colon_prefix'
+        ) THEN 'quarantined_unknown_colon_prefix'
+        ELSE 'unknown_namespace'
+    END AS namespace_status,
+    CASE
+        WHEN s.semantic_eligibility <> 'namespace_review_required'
+          OR EXISTS (
+              SELECT 1 FROM wikidict_namespace_quarantines AS namespace_fact
+              WHERE namespace_fact.qa_run_id = q.qa_run_id
+                AND namespace_fact.source_row_id = s.source_row_id
+          )
+          OR EXISTS (
+              SELECT 1 FROM wikidict_reciprocal_disagreements AS reciprocal
+              WHERE reciprocal.qa_run_id = q.qa_run_id
+                AND (
+                    reciprocal.forward_source_row_id = s.source_row_id OR
+                    reciprocal.reverse_source_row_id = s.source_row_id
+                )
+          ) THEN 'quarantined'
+        ELSE 'ineligible_unknown_namespace'
+    END AS qa_eligibility,
+    0 AS discovery_eligible,
+    0 AS gap_job_eligible,
+    0 AS card_job_eligible
+FROM wikidict_qa_runs AS q
+JOIN file_imports AS f ON f.import_run_id = q.import_run_id
+JOIN source_rows AS s ON s.file_import_id = f.file_import_id;
+
+CREATE VIEW wikidict_qa_reason_facts AS
+SELECT
+    namespace_fact.qa_run_id AS qa_run_id,
+    namespace_fact.source_row_id AS source_row_id,
+    namespace_fact.namespace_quarantine_id AS fact_id,
+    namespace_fact.file_import_id AS file_import_id,
+    namespace_fact.line_number AS line_number,
+    namespace_fact.fact_ordinal AS fact_ordinal,
+    'namespace_quarantine' AS fact_kind,
+    namespace_fact.field_role AS field_role,
+    namespace_fact.reason_code AS reason_code,
+    0 AS discovery_eligible,
+    0 AS gap_job_eligible,
+    0 AS card_job_eligible
+FROM wikidict_namespace_quarantines AS namespace_fact
+UNION ALL
+SELECT
+    anomaly.qa_run_id,
+    anomaly.source_row_id,
+    anomaly.anomaly_fact_id,
+    anomaly.file_import_id,
+    anomaly.line_number,
+    anomaly.fact_ordinal,
+    'source_anomaly',
+    anomaly.field_role,
+    anomaly.anomaly_code,
+    0,
+    0,
+    0
+FROM wikidict_anomaly_facts AS anomaly
+UNION ALL
+SELECT
+    reciprocal.qa_run_id,
+    reciprocal.forward_source_row_id,
+    reciprocal.reciprocal_disagreement_id || ':forward',
+    reciprocal.forward_file_import_id,
+    reciprocal.forward_line_number,
+    reciprocal.fact_ordinal,
+    'reciprocal_disagreement',
+    'source',
+    reciprocal.reason_code,
+    0,
+    0,
+    0
+FROM wikidict_reciprocal_disagreements AS reciprocal
+UNION ALL
+SELECT
+    reciprocal.qa_run_id,
+    reciprocal.reverse_source_row_id,
+    reciprocal.reciprocal_disagreement_id || ':reverse',
+    reciprocal.reverse_file_import_id,
+    reciprocal.reverse_line_number,
+    reciprocal.fact_ordinal,
+    'reciprocal_disagreement',
+    'target',
+    reciprocal.reason_code,
+    0,
+    0,
+    0
+FROM wikidict_reciprocal_disagreements AS reciprocal
+UNION ALL
+SELECT
+    gate.qa_run_id,
+    gate.source_row_id,
+    gate.qa_run_id || ':' || gate.source_row_id || ':source-conflict',
+    gate.file_import_id,
+    gate.line_number,
+    gate.line_number,
+    'source_conflict',
+    NULL,
+    'within_file_source_target_conflict',
+    0,
+    0,
+    0
+FROM wikidict_legacy_row_gate AS gate
+JOIN source_rows AS source_row ON source_row.source_row_id = gate.source_row_id
+WHERE source_row.classification = 'quarantined_source_conflict';
+"""
+
 MIGRATIONS: Tuple[Tuple[int, str], ...] = (
     (1, CORPUS_SCHEMA_V1 + "\n" + CORPUS_TRIGGER_V1 + "\n"),
     (2, CORPUS_SCHEMA_V2 + "\n"),
+    (3, CORPUS_SCHEMA_V3 + "\n"),
 )
 MIGRATION_DIGESTS = {
     version: _sha256(script.encode("utf-8")) for version, script in MIGRATIONS
@@ -2184,6 +2684,8 @@ class CorpusStore:
                     "title_observations", "directed_edges", "rejects", "coverage_projections",
                     "coverage_pairs", "opportunities", "opportunity_scores",
                     "opportunity_triage_inputs", "opportunity_current", "projection_metadata",
+                    "wikidict_qa_runs", "wikidict_namespace_quarantines",
+                    "wikidict_anomaly_facts", "wikidict_reciprocal_disagreements",
                 ),
             )
         finally:
@@ -2343,6 +2845,11 @@ class CorpusStore:
                 "SELECT source_row_id FROM source_rows WHERE row_kind='pair' AND file_id=? ORDER BY file_id,source_text_sha256,source_text_utf8,target_text_utf8,line_number LIMIT 10",
                 ("fixture",),
                 "source_rows_file_source_target_idx",
+            ),
+            "source_reciprocal_join": (
+                "SELECT source_row_id FROM source_rows WHERE row_kind='pair' AND source_language=? AND target_language=? AND source_text_sha256=? ORDER BY classification,file_id,line_number LIMIT 10",
+                ("en", "it", "0" * 64),
+                "source_rows_pair_source_idx",
             ),
             "current_pair": (
                 "SELECT opportunity_id FROM opportunity_current WHERE source_language=? AND target_language=? ORDER BY score_basis_points DESC,opportunity_id LIMIT 10",
@@ -3010,6 +3517,15 @@ class CorpusStore:
                         raise ValueError("aggregate import mismatch")
                 except (CorpusError, TypeError, ValueError, json.JSONDecodeError):
                     add_error("import_authority_mismatch:" + import_run_id)
+            # Imported locally to avoid a module cycle: wikidict_qa owns the
+            # current policy/registry requirement and exact source re-derivation.
+            from .wikidict_qa import WikidictNamespaceQA
+
+            qa_audit = WikidictNamespaceQA._audit_connection(
+                connection, full=True
+            )
+            for qa_error in qa_audit["errors"]:
+                add_error("wikidict_qa:" + str(qa_error))
             for row in connection.execute(
                 """
                 SELECT opportunity_id,schema_version,source_language,
@@ -3161,7 +3677,9 @@ class CorpusStore:
                     "datasets", "dataset_files", "import_runs", "import_authorities",
                     "file_imports", "source_rows", "titles", "directed_edges",
                     "rejects", "coverage_projections", "opportunities",
-                    "opportunity_current",
+                    "opportunity_current", "wikidict_qa_runs",
+                    "wikidict_namespace_quarantines", "wikidict_anomaly_facts",
+                    "wikidict_reciprocal_disagreements",
                 )
             }
             return {

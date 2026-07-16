@@ -112,6 +112,21 @@ class WikidictParserTests(unittest.TestCase):
         receipt = manager.acquire_local_fixture()
         return state, manager, receipt
 
+    def assert_full_integrity_waits_for_namespace_qa(self, corpus):
+        """A verified parser import is intentionally incomplete until QA closes."""
+
+        audit = corpus.integrity_audit()
+        self.assertFalse(audit["ok"], audit)
+        self.assertGreaterEqual(audit["error_count"], 1, audit)
+        self.assertTrue(
+            all(
+                error.startswith("wikidict_qa:")
+                and error.endswith(":qa_missing_current")
+                for error in audit["errors"]
+            ),
+            audit,
+        )
+
     def test_lossless_directional_import_duplicate_conflict_anomaly_and_query(self):
         decomposed = "cafe\u0301".encode("utf-8")
         embedded_feff = "莫雷諾冰川\ufeff".encode("utf-8")
@@ -248,7 +263,7 @@ class WikidictParserTests(unittest.TestCase):
                     queried[1]["source_forms"]["exact_text"],
                     queried[1]["source_forms"]["nfc_text"],
                 )
-                self.assertTrue(corpus.integrity_audit()["ok"])
+                self.assert_full_integrity_waits_for_namespace_qa(corpus)
                 self.assertEqual(importer.import_job(acquisition["job_id"]), receipt)
                 self.assertEqual(
                     {
@@ -345,7 +360,7 @@ class WikidictParserTests(unittest.TestCase):
                 )
                 self.assertEqual(pair_receipt["row_count"], 2)
                 self.assertEqual(pair_receipt["byte_length"], len(pair))
-                self.assertTrue(corpus.integrity_audit()["ok"])
+                self.assert_full_integrity_waits_for_namespace_qa(corpus)
             finally:
                 corpus.close()
                 manager.close()
@@ -427,7 +442,7 @@ class WikidictParserTests(unittest.TestCase):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     receipts = list(pool.map(import_once, range(2)))
                 self.assertEqual(receipts[0], receipts[1])
-                self.assertTrue(corpus.integrity_audit()["ok"])
+                self.assert_full_integrity_waits_for_namespace_qa(corpus)
 
                 connection = corpus.connect()
                 try:
@@ -561,7 +576,7 @@ class WikidictParserTests(unittest.TestCase):
                     first_receipt = first_future.result(timeout=10)
                     second_receipt = second_future.result(timeout=10)
                 self.assertEqual(first_receipt, second_receipt)
-                self.assertTrue(first_store.integrity_audit()["ok"])
+                self.assert_full_integrity_waits_for_namespace_qa(first_store)
             finally:
                 release.set()
                 second_store.close()
@@ -643,8 +658,8 @@ class WikidictParserTests(unittest.TestCase):
                 finally:
                     connection_b.close()
                     connection_a.close()
-                self.assertTrue(corpus_a.integrity_audit()["ok"])
-                self.assertTrue(corpus_b.integrity_audit()["ok"])
+                self.assert_full_integrity_waits_for_namespace_qa(corpus_a)
+                self.assert_full_integrity_waits_for_namespace_qa(corpus_b)
             finally:
                 corpus_b.close()
                 corpus_a.close()

@@ -148,10 +148,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/CORPUS_STORE.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "4bee06c436d705263b01b9cb5516dec8603a588ebbbb405cc14cf569912b6c5a",
+      "sha256": "01c1ec873b53f832ed7583063e1185fb75c356dbcf41c6ea29e81594dacbb2d7",
       "source_path": "docs/CORPUS_STORE.md",
       "status": "current",
-      "summary": "Status: implemented foundation schema v2 Reviewed: 2026-07-16 Board Card: `hlang-corpus-store`",
+      "summary": "Status: implemented foundation schema v3 Reviewed: 2026-07-16 Board Card: `hlang-corpus-store`",
       "title": "Local corpus store"
     },
     {
@@ -209,6 +209,20 @@
       "status": "current",
       "summary": "Status: current application contract Reviewed: 2026-07-15",
       "title": "Documentation suite and audience map"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.expression.opportunity.taxonomy.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/EXPRESSION_OPPORTUNITY_TAXONOMY.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "bd993e309abb6149cf0517401616f173c5649cbe70ea6e7452b10a0bb3c263cc",
+      "source_path": "docs/EXPRESSION_OPPORTUNITY_TAXONOMY.md",
+      "status": "current",
+      "summary": "Status: frozen contract for `hlang-expression-opportunity-taxonomy` Contract version: `hapa.language.expression-opportunity-taxonomy.v1` Reviewed: 2026-07-16 Hapa Protocol Standards reviewed: 2026-07-16 Repository: `/Users/calderwong/Desktop/hapa-language`",
+      "title": "Directional expression-opportunity taxonomy"
     },
     {
       "category": "developer",
@@ -540,7 +554,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "8ca473ba70e3a1449c83c9997a962b34b2c7e3074d2e93f266d0a11b9eb84a5c",
+      "sha256": "5a57a809ee64821f8a068d0509b1eb4a7d30463fe5ec85487f3ac0a02fbd6f6f",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -722,11 +736,25 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/WIKIDICT_LEGACY_IMPORT.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "572364d3a7134429d519431e19b5afb2aff71f79933f41fce376646b5928aad5",
+      "sha256": "cf118ffed011eedd7feb1ccbbaf6a9925670dec47ecbb63a9fb2e231662f61df",
       "source_path": "docs/WIKIDICT_LEGACY_IMPORT.md",
       "status": "current",
       "summary": "Status: implemented parser foundation Reviewed: 2026-07-16 Board Card: `hlang-wikidict-parser`",
       "title": "WikiDict legacy lossless import"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.wikidict.namespace.qa.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/WIKIDICT_NAMESPACE_QA.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "915ed71347cbbc320364a7328fa97c31c5070b495b9bd3ead497eb6bd3097c5e",
+      "source_path": "docs/WIKIDICT_NAMESPACE_QA.md",
+      "status": "current",
+      "summary": "Status: implemented append-only corpus schema v3 Reviewed: 2026-07-16 Board Card: `hlang-wikidict-namespace-quarantine`",
+      "title": "WikiDict namespace and quarantine QA"
     },
     {
       "category": "developer",
@@ -1147,6 +1175,34 @@
       "status": "historical_evidence",
       "summary": "Date: 2026-07-15 Board card: `hlang-test-suite` Repository: `/Users/calderwong/Desktop/hapa-language` Baseline commit: `6ab36edbb5f3148044805e2c21e5a87c5b4d3699` Status: verification gates green; remaining release-hardening items are listed below",
       "title": "Hapa Language test-suite verification"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.legacy.import.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-legacy-import.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "f390b0107a648459e5225704ad9c1259811cd40609038379a041b6236ed7c06e",
+      "source_path": "docs/audits/2026-07-16-wikidict-legacy-import.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Wikidict Legacy Import"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.legacy.import.md",
+      "kind": "evidence",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-legacy-import.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "f757a980cee7ffaf88b7ce885ddce2ebf3a83cdd373c0b4429f13217b708e8af",
+      "source_path": "docs/audits/2026-07-16-wikidict-legacy-import.md",
+      "status": "historical_evidence",
+      "summary": "Date: 2026-07-16 Board Card: `hlang-wikidict-parser` Status: verified local engineering evidence",
+      "title": "WikiDict legacy real-import audit"
     },
     {
       "category": "audit",

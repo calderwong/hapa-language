@@ -1,0 +1,76 @@
+{
+  "acquisition": {
+    "job_id": "wikidict-9df02b458d5d1c5a7067d2db67e4b2fa59a4d5eb",
+    "receipt_sha256": "d2053c0e38f7aad3bb783a6816af5ed591f26e629e3ec1204eb7e48ed2ee6f67",
+    "snapshot_id": "wikidict-snapshot-2ebf02322763e0d28729bdbc8e8ca54a4595ba1fdb427512caaf67eba0d624ff",
+    "snapshot_manifest_sha256": "2ebf02322763e0d28729bdbc8e8ca54a4595ba1fdb427512caaf67eba0d624ff",
+    "source_manifest_sha256": "4747751f601747adfb04c0bd456c086044855b6ddbf6265f61cd85b9a25474c8"
+  },
+  "audit": {
+    "counts": {
+      "coverage_projections": 0,
+      "dataset_files": 37,
+      "datasets": 1,
+      "directed_edges": 0,
+      "file_imports": 27,
+      "import_authorities": 1,
+      "import_runs": 1,
+      "opportunities": 0,
+      "opportunity_current": 0,
+      "rejects": 0,
+      "source_rows": 18882228,
+      "titles": 0
+    },
+    "error_count": 0,
+    "ok": true,
+    "seconds": 878.228,
+    "stage": "audit_complete"
+  },
+  "board_card": "hlang-wikidict-parser",
+  "claim_boundary": {
+    "lexical_equivalence": false,
+    "namespace_zero_authority": false,
+    "pedagogical_truth": false,
+    "public_custody_path_disclosed": false,
+    "statement": "This is local parser, custody, and integrity evidence for a frozen legacy WikiDict snapshot. It is not evidence of lexical equivalence, lexical absence, cultural truth, or teaching acceptance."
+  },
+  "import": {
+    "dataset_id": "urn:hapa:language:corpus:dataset:sha256:56df7f2aa18d25a61aeeb834c5f1ea738e53856be41b10acb47c90f9391a56b5",
+    "import_digest": "0b44cdcd241e16bc049787fe23de58a431b74e41726903d53b8d2251867b2930",
+    "import_run_id": "urn:hapa:language:corpus:wikidict-legacy-import-run:sha256:3c160ba29c68b77c941f4ed218d726448bd6efb1ac46d477a551625f735e19ac",
+    "parser_version": "hapa.language.wikidict-legacy-parser.v1",
+    "receipt_sha256": "9542a9dded1bae35e1f3d461ba1624543fc7474c4f6d67607178f73b8cb9fa2a",
+    "seconds": 7571.046,
+    "status": "verified_with_quarantine",
+    "totals": {
+      "anomaly_rows": 740,
+      "bytes": 579179529,
+      "conflict_rows": 0,
+      "data_files": 27,
+      "directed_edges_written": 0,
+      "duplicate_rows": 44,
+      "inventory_files": 37,
+      "observation_rows": 18882184,
+      "pair_files": 20,
+      "rows": 18882228,
+      "semantic_quarantine_rows": 740,
+      "titles_written": 0,
+      "wordlist_files": 7
+    },
+    "truth_boundary": "interwiki_title_alignment_not_lexical_equivalence"
+  },
+  "implementation_commit": "678226f",
+  "real_idempotent_replay": {
+    "import_digest_equal": true,
+    "import_run_id_equal": true,
+    "seconds": 2.619,
+    "totals_equal": true
+  },
+  "reviewed_on": "2026-07-16",
+  "schema_version": "hapa.language.wikidict-legacy-real-import-audit.v1",
+  "test_evidence": {
+    "command": "python3 -W error::ResourceWarning -m unittest tests.test_corpus_store tests.test_wikidict_parser tests.test_wikidict_namespace_qa tests.test_opportunity_taxonomy tests.test_data_foundation_contracts",
+    "result": "87 tests passed",
+    "seconds": 30.353
+  }
+}

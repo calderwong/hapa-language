@@ -134,3 +134,9 @@ integrity audit in 4.02 seconds on the release machine. The duplicate audit is
 indexed by file, raw-row digest, and line; the pair-conflict audit has a
 disk-backed ordered index. This is bounded engineering evidence, not a promise
 of identical timing on other hardware.
+
+The parser intentionally stops before namespace eligibility. Corpus schema v3
+and [WikiDict namespace and quarantine QA](WIKIDICT_NAMESPACE_QA.md) consume
+these immutable rows, retain exact prefix/anomaly/reciprocal facts, and keep
+every legacy row out of discovery, gap, and Card jobs until explicit modern
+numeric-namespace and later evidence gates exist.

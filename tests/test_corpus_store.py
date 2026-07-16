@@ -174,6 +174,10 @@ class CorpusStoreTests(unittest.TestCase):
                     "opportunity_triage_inputs",
                     "opportunity_current",
                     "projection_metadata",
+                    "wikidict_qa_runs",
+                    "wikidict_namespace_quarantines",
+                    "wikidict_anomaly_facts",
+                    "wikidict_reciprocal_disagreements",
                 }.issubset(tables)
             )
             indexes = {
@@ -193,6 +197,15 @@ class CorpusStoreTests(unittest.TestCase):
                     "opportunity_current_pair_score_idx",
                     "opportunity_current_method_score_idx",
                     "opportunity_current_triage_score_idx",
+                    "wikidict_qa_runs_import_idx",
+                    "wikidict_namespace_quarantines_run_reason_idx",
+                    "wikidict_namespace_quarantines_source_order_idx",
+                    "wikidict_anomaly_facts_source_order_idx",
+                    "wikidict_anomaly_facts_run_row_idx",
+                    "wikidict_reciprocal_forward_idx",
+                    "wikidict_reciprocal_reverse_idx",
+                    "source_rows_namespace_candidate_idx",
+                    "source_rows_anomaly_candidate_idx",
                 }.issubset(indexes)
             )
         finally:
@@ -222,6 +235,7 @@ class CorpusStoreTests(unittest.TestCase):
                     [
                         (1, MIGRATION_DIGESTS[1]),
                         (2, MIGRATION_DIGESTS[2]),
+                        (3, MIGRATION_DIGESTS[3]),
                     ],
                 )
                 self.assertEqual(
@@ -232,9 +246,9 @@ class CorpusStoreTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     connection.execute(
-                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('import_authorities','file_imports','source_rows')"
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('import_authorities','file_imports','source_rows','wikidict_qa_runs','wikidict_namespace_quarantines','wikidict_anomaly_facts','wikidict_reciprocal_disagreements')"
                     ).fetchone()[0],
-                    3,
+                    7,
                 )
             finally:
                 connection.close()

@@ -1,6 +1,6 @@
 # Local corpus store
 
-Status: implemented foundation schema v2
+Status: implemented foundation schema v3
 Reviewed: 2026-07-16
 Board Card: `hlang-corpus-store`
 
@@ -74,6 +74,23 @@ The terminal receipt enumerates every data, LICENSE, and README file, so the
 audit binds the complete verified inventory rather than treating rights
 evidence as an unaudited count.
 
+Schema v3 adds the append-only legacy namespace/quarantine gate. Terminal
+`wikidict_qa_runs` close over exact-prefix, placeholder, reciprocal-disagreement,
+and eligibility facts without changing `source_rows`. Legacy rows never become
+namespace zero: exact known non-main and unknown ASCII-colon prefixes are
+quarantined, while no-colon rows remain unknown namespace. The read-only row
+gate reports zero discovery/gap/Card eligibility for every legacy row. A
+separate modern helper accepts only an explicitly preserved numeric namespace
+zero into the next QA stage; namespace alone never authorizes a Card. See
+[WikiDict namespace and quarantine QA](WIKIDICT_NAMESPACE_QA.md).
+
+The corpus full audit requires exactly one receipt for the current QA policy
+and exact prefix registry for every verified WikiDict import. Missing, empty,
+or stale-only QA is incomplete. The full tier independently re-derives exact
+facts from source custody; public evidence queries use indexed source-order
+keyset cursors, with unknown namespace available only through its explicit
+bounded branch.
+
 Legacy namespace is unknown. These rows do not populate `titles`, reuse the
 older global `titles.namespace` column, or create `directed_edges`. Bounded
 source-row reads return exact BLOB identity together with separately derived
@@ -122,10 +139,12 @@ surface may say the six-language foundation is fully backed up.
 ## Verification
 
 ```sh
-python3 -W error::ResourceWarning -m unittest tests.test_corpus_store
+python3 -W error::ResourceWarning -m unittest \
+  tests.test_corpus_store tests.test_wikidict_namespace_qa
 ```
 
-The suite covers concurrent fresh/reopen and populated-v1 migration, migration hashes and
+The suite covers concurrent fresh/reopen, populated-v1 migration, populated-v2
+to v3 migration, migration hashes and
 rollback, foreign/future/tampered refusal without mode drift, path and inode
 containment, descriptor cleanup, exact Unicode byte identity, canonical truth
 guardrails, immutable evidence, score/triage compare-and-set behavior,
