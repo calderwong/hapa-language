@@ -8,6 +8,7 @@ from hapa_language.events import canonical_json
 from hapa_language.overwind_card_client import (
     BATCH_PATH,
     BATCH_RESPONSE_SCHEMA,
+    MAX_BATCH_EVENTS,
     OverwindCardClient,
     OverwindCardDeliveryError,
     TransportResponse,
@@ -220,6 +221,17 @@ class OverwindCardClientTests(unittest.TestCase):
             client.deliver_batch([self.events[0], duplicate])
         self.assertEqual(caught.exception.code, "duplicate_event")
         self.assertEqual(calls, [])
+
+    def test_batch_count_is_bounded_before_transport(self):
+        event = copy.deepcopy(self.events[0])
+        with self.assertRaises(OverwindCardDeliveryError) as caught:
+            OverwindCardClient(
+                endpoint=ENDPOINT,
+                token=TOKEN,
+                transport=lambda *_args: self.fail("transport called"),
+            ).deliver_batch([event] * (MAX_BATCH_EVENTS + 1))
+        self.assertEqual(caught.exception.code, "invalid_events")
+        self.assertFalse(caught.exception.request_sent)
 
     def test_transport_failure_is_ambiguous_safe_and_never_retried(self):
         calls = []

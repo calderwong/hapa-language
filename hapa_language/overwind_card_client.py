@@ -33,6 +33,8 @@ BATCH_PATH = "/v1/cards/events/batch"
 BATCH_RESPONSE_SCHEMA = "hapa.card.ingress-batch-response.v1"
 DELIVERY_RESULT_SCHEMA = "hapa.language.overwind-card-delivery.v1"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_REQUEST_BYTES = 8 * 1024 * 1024
+MAX_BATCH_EVENTS = 500
 
 _BATCH_RESPONSE_FIELDS = {
     "ok",
@@ -410,9 +412,10 @@ class OverwindCardClient:
             not isinstance(events, Sequence)
             or isinstance(events, (str, bytes, bytearray))
             or not events
+            or len(events) > MAX_BATCH_EVENTS
         ):
             raise _configuration_error(
-                "Overwind Card delivery requires a non-empty event sequence",
+                "Overwind Card delivery requires a bounded non-empty event sequence",
                 "invalid_events",
             )
         normalized: list[Dict[str, Any]] = []
@@ -445,6 +448,11 @@ class OverwindCardClient:
                 "Overwind Card delivery failed local event serialization",
                 "invalid_event",
             ) from None
+        if len(request_body) > MAX_REQUEST_BYTES:
+            raise _configuration_error(
+                "Overwind Card delivery request exceeds its byte bound",
+                "request_too_large",
+            )
         request_headers = {
             "Authorization": "Bearer " + self._token,
             "Content-Type": "application/json",
@@ -493,6 +501,8 @@ __all__ = [
     "BATCH_PATH",
     "BATCH_RESPONSE_SCHEMA",
     "DELIVERY_RESULT_SCHEMA",
+    "MAX_BATCH_EVENTS",
+    "MAX_REQUEST_BYTES",
     "MAX_RESPONSE_BYTES",
     "CardBatchTransport",
     "OverwindCardClient",
