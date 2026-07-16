@@ -1,0 +1,142 @@
+{
+  "adversarial_matrix": {
+    "archive": "not_applicable_by_design",
+    "backup-tamper": "passed",
+    "decompression-bomb": "not_applicable_by_design",
+    "malformed-tsv": "passed",
+    "moving-ref": "passed",
+    "oversize-row": "passed",
+    "path-traversal": "passed",
+    "ssrf-caller-url": "passed",
+    "symlink": "passed",
+    "unicode-byte-preservation": "passed"
+  },
+  "blockers": [
+    {
+      "blocker_code": "real_full_data_backup_unavailable",
+      "detail": "the concurrent full-data backup destination does not yet exist",
+      "passed": false,
+      "scope": "real_full_data_backup",
+      "status": "blocked"
+    }
+  ],
+  "claim_boundary": "exact historical physical oracle plus bounded synthetic mechanics; no network, socket, production opportunity, human gold, user-load, or independent-device claim",
+  "engineering_matrix": {
+    "backup_restore": "passed",
+    "cancel_restart": "passed",
+    "concurrency": "passed",
+    "cursor": "passed",
+    "streaming": "passed"
+  },
+  "exact_limits": {
+    "corpus_schema_version": 4,
+    "golden_backup_max_logical_bytes": 67108864,
+    "golden_concurrent_workers": 4,
+    "golden_query_page_limit": 3,
+    "parser_max_row_payload_bytes": 1048576,
+    "real_max_observed_row_payload_bytes": 480,
+    "real_oracle_physical_data_blobs": 27,
+    "real_oracle_physical_rows": 18882228
+  },
+  "package_secret_scan": {
+    "bytes_scanned": 4325922,
+    "claim_boundary": "high-confidence credential forms only; this is not a general secret detector",
+    "files_scanned": 160,
+    "high_confidence_findings": [],
+    "scope": [
+      "hapa_language",
+      "web",
+      "data",
+      "schemas"
+    ],
+    "status": "passed"
+  },
+  "real_full_data_backup": {
+    "blocker_code": "real_full_data_backup_unavailable",
+    "detail": "the concurrent full-data backup destination does not yet exist",
+    "passed": false,
+    "scope": "real_full_data_backup",
+    "status": "blocked"
+  },
+  "real_historical_oracle": {
+    "blockers": [],
+    "deep_scan_status": "fresh_read_only_sql_rederivation",
+    "expected": {
+      "anomaly_fact_count": 850,
+      "anomaly_occurrences": 1135,
+      "anomaly_rows": 740,
+      "conflict_rows": 0,
+      "duplicate_rows": 44,
+      "english_shard_cross_overlap": 0,
+      "literal_ampersand_occurrences": 43455,
+      "logical_inventory_row_count": 37,
+      "maximum_raw_row_payload_bytes": 480,
+      "observation_rows": 18882184,
+      "pair_tsv_count": 20,
+      "physical_data_blob_count": 27,
+      "physical_row_count": 18882228,
+      "rows_with_placeholder_marker": 740,
+      "rows_with_u_00ad": 1,
+      "rows_with_u_200b": 22,
+      "rows_with_u_feff": 8,
+      "total_byte_length": 579179529,
+      "wordlist_count": 7
+    },
+    "italian_target_boundary": {
+      "all_anomaly_rows_are_italian_target": true,
+      "anomaly_rows": 740,
+      "marker_bytes_retained_no_auto_repair": true,
+      "pair_file_count": 5,
+      "physical_rows": 1893275
+    },
+    "mismatches": {},
+    "observed": {
+      "anomaly_fact_count": 850,
+      "anomaly_occurrences": 1135,
+      "anomaly_rows": 740,
+      "conflict_rows": 0,
+      "duplicate_rows": 44,
+      "literal_ampersand_occurrences": 43455,
+      "logical_inventory_row_count": 37,
+      "maximum_raw_row_payload_bytes": 480,
+      "observation_rows": 18882184,
+      "pair_tsv_count": 20,
+      "physical_data_blob_count": 27,
+      "physical_row_count": 18882228,
+      "rows_with_placeholder_marker": 740,
+      "rows_with_u_00ad": 1,
+      "rows_with_u_200b": 22,
+      "rows_with_u_feff": 8,
+      "total_byte_length": 579179529,
+      "wordlist_count": 7
+    },
+    "read_only": true,
+    "receipt_evidence": {
+      "import_dataset_id": "urn:hapa:language:corpus:dataset:sha256:56df7f2aa18d25a61aeeb834c5f1ea738e53856be41b10acb47c90f9391a56b5",
+      "import_digest": "0b44cdcd241e16bc049787fe23de58a431b74e41726903d53b8d2251867b2930",
+      "import_receipt_sha256": "9542a9dded1bae35e1f3d461ba1624543fc7474c4f6d67607178f73b8cb9fa2a",
+      "qa_facts_sha256": "ff774504fa0a08d8542b3e62bb785f0c112125e2770871f16333d69184916a8d",
+      "qa_receipt_sha256": "f190ca81900e63a705aed3502bb0470aed56ad072116b251381b75c1547dcb94"
+    },
+    "receipt_sha256": "42f096598deaeb9221a966e6853cfb7a7c9d9602cbc60a406c9481ed00bfff31",
+    "schema_version": "hapa.language.wikidict-real-oracle-audit.v1",
+    "source_kind": "frozen_local_historical_oracle",
+    "split_english_wordlist_boundary": {
+      "cross_shard_overlap": 0,
+      "passed": true,
+      "seal_receipt_sha256": "0fbfde396394edbf0729dcdab884d1fd3628e91048e6777f7d3497244a802608",
+      "source_review": "docs/WIKIDICT_LEGACY_IMPORT.md",
+      "status": "reviewed_attestation_not_fresh_rederivation"
+    },
+    "sqlite": {
+      "journal_mode_observed": "delete",
+      "query_only": true
+    },
+    "status": "verified",
+    "truth_boundary": "physical custody, byte preservation, and quarantine only; title alignments are not lexical equivalence, lexical absence, or teaching truth"
+  },
+  "receipt_sha256": "89b06d29ddcec8638d59252946b96ed05b96e9e724cdfcf54f65d4ca35a5eaae",
+  "schema_version": "hapa.language.data-foundation-scale-security-release.v1",
+  "status": "passed_with_external_blockers",
+  "synthetic_probe_receipt_sha256": "35cf9a66ab288ec0682f01b89e41c043a456e5363465fed56bfa72eed71dc1b8"
+}

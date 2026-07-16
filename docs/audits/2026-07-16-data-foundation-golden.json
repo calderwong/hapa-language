@@ -1,0 +1,238 @@
+{
+  "accepted_for_teaching": false,
+  "backup_restore": {
+    "corpus_schema_version": 4,
+    "deleted_before_restore": true,
+    "format": "hapa.language.full-data-backup.v3",
+    "offline_restored": true,
+    "opportunity_index_restored": true,
+    "opportunity_requery_equal": true,
+    "restored_content_basis_sha256": "8ea7a74b9b179f40a569eeb61953c7f99459464a8d16ea8662be2a6125ed22c0",
+    "restored_integrity": true,
+    "score_receipt_requery_equal": true,
+    "verified": true
+  },
+  "blockers": [],
+  "candidate_only": true,
+  "catalog_coverage_digest": "5ed90a0d50eb3936e0328a93e642ef5df7aa22676572f7d0156d681a09ef9493",
+  "discovery": {
+    "candidate_count": 30,
+    "classification_set_sha256": "d7caf0f85b33c7b858d3202304faa2bad3c483a89539204ef364d31b84e1cc85",
+    "classification_sha256": "a5bffb04901b8791d44fbbd40f361ccddd37a201dc6b77b78cfa191e480e35e5",
+    "classifications_exercised": 30,
+    "direction_count": 30,
+    "fixture_truth_status": "synthetic_fixture_not_linguistic_evidence",
+    "run_sha256": "b3d2686978624610df79ae7dc4a2cf530c06ef1f8e908d33b2776ccad8945a69"
+  },
+  "fixture_manifest_digest": "d03885bac1e3830a0dd533137a97eaa1798c037c075c884346c1e7fcea75b670",
+  "import_digest": "2c29898159d0a50857b1a987598f752af121c8b77c5478161eace185044f6f81",
+  "mark_and_draft": {
+    "authoritative_card_created": false,
+    "forge_receipt_sha256": "8739e0a905a20923f177f0a6b53550fa1c198e4e56f5863ac20a5e9d85418221",
+    "forge_status": "blocked",
+    "marker_route": "hard_gate_review",
+    "marker_sha256": "409f0944d13b8c08637ce3bd1d557ff05ce2edba2327fc133fa56fe19a411276",
+    "marking_allowed": false
+  },
+  "network_used": false,
+  "private_canary_scan": {
+    "claim_boundary": "exact per-run canary only",
+    "matches": [],
+    "private_canary_was_written_to_local_private_triage_event": true,
+    "status": "passed"
+  },
+  "production_readiness": {
+    "candidate_count": 0,
+    "direction_count": 30,
+    "report_sha256": "36684137bf90fcf37497d0b82012abe6d1ee75f9f6495561ea28baa08cc8fc42",
+    "resource_gap_direction_count": 30
+  },
+  "publication_side_effect": false,
+  "qa_facts_sha256": "c42da771ddc5df21b871c7bc561cfbde49a71ba729ec92fe70ae2c3d73d1a146",
+  "receipt_sha256": "35cf9a66ab288ec0682f01b89e41c043a456e5363465fed56bfa72eed71dc1b8",
+  "schema_version": "hapa.language.data-foundation-golden-journey.v1",
+  "search": {
+    "cursor_strictly_advanced": true,
+    "first_page_count": 3,
+    "second_page_count": 3
+  },
+  "security_probes": [
+    {
+      "claim_boundary": "bounded fixture import; no production throughput claim",
+      "observation": {
+        "bytes": 146,
+        "max_row_limit_bytes": 1048576,
+        "physical_rows": 10
+      },
+      "probe_sha256": "bcdcfbfacbf5d416263214ff61123105e41be0813d2fe82e49cadb14e428ceba",
+      "status": "passed",
+      "test_id": "streaming-import"
+    },
+    {
+      "claim_boundary": "parallel local reads only; no writer or service socket",
+      "observation": {
+        "nonempty_results": 8,
+        "query_count": 8,
+        "workers": 4
+      },
+      "probe_sha256": "9dba5a8147814890a8525b86b640a86f2abb1923842dda0e31f680a11b58874c",
+      "status": "passed",
+      "test_id": "concurrent-readers"
+    },
+    {
+      "claim_boundary": "corpus after-line cursor; not an HTTP cursor",
+      "observation": {
+        "first_page_last_line": 3,
+        "page_limit": 3,
+        "second_page_first_line": 4
+      },
+      "probe_sha256": "6be5d27a1b10bb7ec583ec98581d35760de27f0b336ce08f8821a4fe4cbe4e6c",
+      "status": "passed",
+      "test_id": "cursor-pagination"
+    },
+    {
+      "claim_boundary": "bounded local fixture acquisition",
+      "observation": {
+        "interrupted_after_objects": 2,
+        "offline_verify_ok": true
+      },
+      "probe_sha256": "19ba7560394a9aac6d19116d98b28e2dabbb24e187a1d9e69ff2e18bdb835d78",
+      "status": "passed",
+      "test_id": "cancel-restart"
+    },
+    {
+      "claim_boundary": "isolated byte-copy fixture; not independent-device disaster protection",
+      "observation": {
+        "backup_verified": true,
+        "isolated_state_deleted": true,
+        "offline_restore": true,
+        "opportunity_index_senses_restored": 6,
+        "requery_rows": 3,
+        "restored_integrity": true,
+        "schema_v4_score_receipt_restored": true
+      },
+      "probe_sha256": "9e5f9c7fe7eb1c789246e2c1e877037cfa476c570dd2d5d2cb27828d056916f4",
+      "status": "passed",
+      "test_id": "backup-delete-restore"
+    },
+    {
+      "claim_boundary": "full-data logical member path validator",
+      "observation": {
+        "error_code": "unsafe_member_path"
+      },
+      "probe_sha256": "dcd7d60f1d65314b0290420a9ee5f28287db059a721ada5e5f5733afcba019ac",
+      "status": "passed",
+      "test_id": "path-traversal"
+    },
+    {
+      "claim_boundary": "full-data recursive custody walker",
+      "observation": {
+        "error_code": "symlink_rejected"
+      },
+      "probe_sha256": "844625bad64d469ec8c8c9b183c46f17e95dcb2664d0e99611bc577a530d804f",
+      "status": "passed",
+      "test_id": "symlink"
+    },
+    {
+      "claim_boundary": "acquisition accepts pinned Git objects; no archive extraction path was exercised",
+      "observation": {
+        "extractor_symbols_found": []
+      },
+      "probe_sha256": "d21e07152e4f746a090031f77615556a707a96804becf85b30025161c0d0a0ca",
+      "status": "not_applicable_by_design",
+      "test_id": "archive"
+    },
+    {
+      "claim_boundary": "complete synthetic import transaction rejected",
+      "observation": {
+        "error_code": "pair_field_count",
+        "expected_code": "pair_field_count",
+        "rejected": true
+      },
+      "probe_sha256": "3dc7f7e4e0b9f45a5c770078053693b9c68245232d76a6c5cb70e92417d6ab54",
+      "status": "passed",
+      "test_id": "malformed-tsv"
+    },
+    {
+      "claim_boundary": "exact synthetic source bytes; no normalization or repair",
+      "observation": {
+        "literal_ampersand_present": true,
+        "placeholder_present": true,
+        "u_00ad_present": true,
+        "u_200b_present": true,
+        "u_feff_present": true
+      },
+      "probe_sha256": "7f93bef0df6d93c43939f4aa36a25aed5ed2f3c6f3f3f91a9752859e84507150",
+      "status": "passed",
+      "test_id": "unicode-byte-preservation"
+    },
+    {
+      "claim_boundary": "fixture root rejected before any network path",
+      "observation": {
+        "error_code": "unsafe_root",
+        "network_attempted": false
+      },
+      "probe_sha256": "45fa0c52f0d45682b82505e47a31cb46492871c19d3c673e67d85c9073cb026f",
+      "status": "passed",
+      "test_id": "ssrf-caller-url"
+    },
+    {
+      "claim_boundary": "local fixture HEAD moved while manifest commit remained pinned",
+      "observation": {
+        "head_moved": true,
+        "pinned_commit_used": true
+      },
+      "probe_sha256": "aebd7c04405a07ebf29bbd18033a80b78b9ee25fdcb1b3752d0bbbf95aa844a2",
+      "status": "passed",
+      "test_id": "moving-ref"
+    },
+    {
+      "claim_boundary": "one copied JSON member changed by one byte",
+      "observation": {
+        "errors": [
+          {
+            "error": "member_bytes_invalid"
+          }
+        ],
+        "tampered_bundle_verified": false
+      },
+      "probe_sha256": "0c3af96fd5255f04545b6317aa2513763ffd65c346fac4008a40f0d12e1a9aad",
+      "status": "passed",
+      "test_id": "backup-tamper"
+    },
+    {
+      "claim_boundary": "parser row ceiling, not total-corpus capacity",
+      "observation": {
+        "error_code": "row_too_long",
+        "expected_code": "row_too_long",
+        "rejected": true
+      },
+      "probe_sha256": "cec2e6c14cca306f89db851e1238f134d921e0f16dffb907bfd874d8c5f44565",
+      "status": "passed",
+      "test_id": "oversize-row"
+    },
+    {
+      "claim_boundary": "no archive/decompressor ingestion path exists; this does not test a decompressor",
+      "observation": {
+        "archive_or_decompressor_path": false,
+        "bytes_decompressed": 0
+      },
+      "probe_sha256": "f0c37da16860f5d9481669849e8969d9e8e76a6b868577627311408ba219f37b",
+      "status": "not_applicable_by_design",
+      "test_id": "decompression-bomb"
+    }
+  ],
+  "snapshot_manifest_digest": "6db77e23b27012f3d3a15ce4541b330e268811bbdfead2158156b553fe663c2f",
+  "socket_bound": false,
+  "status": "passed",
+  "truth_status": "synthetic_engineering_fixture_not_linguistic_evidence",
+  "value_and_triage": {
+    "calibration_status": "pair_uncalibrated",
+    "decision_event_id": "urn:hapa:language:event:opportunity-triage:sha256:ce9cbab5aae08769cb26d272026af53be3714b2e701051d2fda250f896228973",
+    "decision_status": "evidence_pending",
+    "ranked_count": 1,
+    "ranking_sha256": "a1c04fcc27cef0b137de487325ef51470dc5ecd48d5eaecfceb9cfd20214b903",
+    "score_sha256": "fe218a4242e9c4b59b9a4dce2e1dff8240529c132fd1f87abd141c9b62e6039e",
+    "triage_sha256": "86c4a7c0dd7bdfee17ea0577bc2e3c67a721f1401052c8dc76d4fb2f5feed80f"
+  }
+}
