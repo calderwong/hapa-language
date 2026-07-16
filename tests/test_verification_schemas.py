@@ -41,6 +41,7 @@ EXPECTED_SCHEMAS = frozenset(
         "meaning-graph.schema.json",
         "multimodal-timeline.schema.json",
         "opportunity-score.schema.json",
+        "opportunity-discovery-record.schema.json",
         "opportunity-triage.schema.json",
         "pronunciation-evidence.schema.json",
         "recommendation-profile.schema.json",

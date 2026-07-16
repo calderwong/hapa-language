@@ -1,0 +1,125 @@
+{
+  "accepted_for_teaching": false,
+  "board_card_ids": [
+    "hlang-lexical-evidence-source-catalog",
+    "hlang-sense-enrichment-index",
+    "hlang-usage-evidence-index",
+    "hlang-concept-alignment-graph",
+    "hlang-gap-candidate-ensemble",
+    "hlang-gap-artifact-filter",
+    "hlang-gap-realization-classifier"
+  ],
+  "candidate_count": 0,
+  "catalog_completion": {
+    "acquired_source_ids": [
+      "wikidict-legacy-core-six"
+    ],
+    "catalog_id": "evidence-core-six-planning-20260716-v1",
+    "catalog_sha256": "d3c3761fac0407f2cebc51124ecbfb8bc6273e91ff29c6b1233c571538a999b5",
+    "coverage_cell_count": 42,
+    "directed_pair_count": 30,
+    "evidence_sha256": "916c9aa2bd9b08e005ceeb29cd167c0fcd4fd034505bbb8fc2ed9da788f65c47",
+    "language_count": 6,
+    "production_discovery_ready": false,
+    "role_count": 7,
+    "source_count": 9,
+    "truth_status": "catalog_complete_sources_explicitly_unavailable",
+    "unavailable_source_ids": [
+      "commons-pronunciation-core-six",
+      "hapa-private-bilingual-annotation",
+      "kaikki-wiktextract-core-six",
+      "opus-per-corpus-core-six",
+      "tatoeba-sentences-core-six",
+      "unimorph-per-language-core-six",
+      "wikipedia-usage-core-six",
+      "wiktionary-dumps-core-six"
+    ],
+    "wikidict_seed_only": true
+  },
+  "direction_count": 30,
+  "direction_keys": [
+    "en>it",
+    "en>ja",
+    "en>zh",
+    "en>vi",
+    "en>ko",
+    "it>en",
+    "it>ja",
+    "it>zh",
+    "it>vi",
+    "it>ko",
+    "ja>en",
+    "ja>it",
+    "ja>zh",
+    "ja>vi",
+    "ja>ko",
+    "zh>en",
+    "zh>it",
+    "zh>ja",
+    "zh>vi",
+    "zh>ko",
+    "vi>en",
+    "vi>it",
+    "vi>ja",
+    "vi>zh",
+    "vi>ko",
+    "ko>en",
+    "ko>it",
+    "ko>ja",
+    "ko>zh",
+    "ko>vi"
+  ],
+  "generator_families": [
+    {
+      "family_id": "direct_asymmetry",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "cycle_asymmetry",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "sense_split_merge_colexification",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "hypernym_mismatch",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "mwe_paraphrase_compression",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "morphology_syntax",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "translation_entropy",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    },
+    {
+      "family_id": "local_embedding_csls_stability",
+      "model_score": null,
+      "status": "unavailable_resource_gap"
+    }
+  ],
+  "inexpressibility_claimed": false,
+  "lexical_absence_claimed": false,
+  "mode": "production",
+  "network_used": false,
+  "publication_side_effect": false,
+  "report_sha256": "36684137bf90fcf37497d0b82012abe6d1ee75f9f6495561ea28baa08cc8fc42",
+  "reviewed_on": "2026-07-16",
+  "route": "data_repair",
+  "schema_version": "hapa.language.discovery-readiness-audit.v1",
+  "status": "resource_gap",
+  "truth_status": "production_sources_unavailable_no_linguistic_claim"
+}
