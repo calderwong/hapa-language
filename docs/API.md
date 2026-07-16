@@ -185,16 +185,28 @@ the independent lexical-sense and monolingual-usage closure needed for
 linguistic claims, so a run returns 30 typed `resource_gap` directions and zero
 promoted candidates. Synthetic fixtures are never admitted through this
 surface. Ranking accepts at most 500 closed score inputs and returns the
-disclosed integer policy, ranking receipt, and non-storing triage projection.
+disclosed integer policy, ranking receipt, and triage projection. A dry run is
+non-storing; `dry_run: false` preserves each complete validated score receipt
+in the immutable corpus score ledger so later compact UI/CLI commands never
+have to reconstruct or trust a summary score.
 
 Triage requires an exact `expected_version`, UTC `occurred_at`, local actor,
 closed action/reason/evidence fields, and `Idempotency-Key`. Its authority is
 the append-only private event ledger; the corpus row is a rebuildable current
-view with `privacy_class: local_private` and `export_class: never`. Mark and
-draft require an exact validated value-score projection plus candidate content.
-Both always remain candidate-only, not accepted for teaching, not published,
-and without a publication side effect. A draft is a proposal bundle, never an
-authoritative Card.
+view with `privacy_class: local_private` and `export_class: never`.
+
+Mark and draft have two mutually exclusive request forms. The exact-packet
+form supplies `value_score`, optional `triage_action`, and `content`. The
+compact same-machine form resolves the immutable current full score and the
+candidate's stored `hapa.language.card-forge-content` packet. Compact mark
+accepts `actor_id`, `expected_version`, `reason_code`, and `evidence_ids`; it
+appends `mark_card_candidate` only after every non-action forge gate passes.
+Compact draft accepts the exact latest `marker_receipt_id` and optional closed
+`content_inputs`. A refinement that changes the marker-bound packet fails with
+`marker_receipt_stale` and must be marked again. Neither form fabricates
+missing content. Both always remain candidate-only, not accepted for teaching,
+not published, and without a publication side effect. A draft is a proposal
+bundle, never an authoritative Card.
 
 Full-data backup commands name only a portable `backup_id`. The service derives
 the destination outside live state. Create also accepts the closed

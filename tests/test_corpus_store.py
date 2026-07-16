@@ -232,17 +232,22 @@ class CorpusStoreTests(unittest.TestCase):
                             "SELECT version,migration_sha256 FROM schema_migrations ORDER BY version"
                         )
                     ],
-                    [
-                        (1, MIGRATION_DIGESTS[1]),
-                        (2, MIGRATION_DIGESTS[2]),
-                        (3, MIGRATION_DIGESTS[3]),
-                    ],
+                    sorted(MIGRATION_DIGESTS.items()),
                 )
                 self.assertEqual(
                     connection.execute(
                         "SELECT display_text FROM titles"
                     ).fetchone()[0],
                     "v1 sentinel",
+                )
+                self.assertIn(
+                    "receipt_json",
+                    {
+                        row[1]
+                        for row in connection.execute(
+                            "PRAGMA table_info(opportunity_scores)"
+                        )
+                    },
                 )
                 self.assertEqual(
                     connection.execute(
@@ -671,6 +676,7 @@ class CorpusStoreTests(unittest.TestCase):
             }
         )
         self.assertEqual(self.store.put_score(second_policy)["is_current"], 1)
+        self.assertEqual(self.store.put_score(second_policy)["is_current"], 1)
         # A delayed exact evidence retry cannot roll the current pointer back.
         self.assertEqual(self.store.put_score(score)["is_current"], 0)
         connection = self.store.connect()
@@ -705,6 +711,48 @@ class CorpusStoreTests(unittest.TestCase):
         self.assertFalse(stale["ok"])
         self.assertIn("projection_source_stale", stale["errors"])
         self.assertEqual(self.store.rebuild_current_projection()["row_count"], 2)
+        self.assertTrue(self.store.integrity_audit()["ok"])
+
+    def test_full_score_receipt_is_canonical_immutable_and_audited(self):
+        candidate = opportunity(71)
+        self.store.put_opportunity(candidate)
+        components = {"evidence_quality": 8100, "review_cost": 1900}
+        receipt = {
+            "schema_version": "hapa.language.opportunity-value-score.v1",
+            "opportunity_id": candidate["opportunity_id"],
+            "policy_version": "policy:receipt:v1",
+            "total_basis_points": 7222,
+            "uncertainty_basis_points": 888,
+            "components": components,
+            "candidate_only": True,
+            "accepted_for_teaching": False,
+            "score_sha256": sha(b"full-score-receipt"),
+        }
+        score = {
+            "opportunity_id": candidate["opportunity_id"],
+            "policy_version": "policy:receipt:v1",
+            "total_basis_points": 7222,
+            "uncertainty_basis_points": 888,
+            "components": components,
+            "receipt": receipt,
+        }
+        stored = self.store.put_score(score)
+        self.assertEqual(json.loads(stored["receipt_json"]), receipt)
+        self.assertEqual(self.store.put_score(score), stored)
+        changed = dict(receipt, score_sha256=sha(b"changed-full-score-receipt"))
+        with self.assertRaisesRegex(CorpusError, "score identity conflicts"):
+            self.store.put_score(dict(score, receipt=changed))
+        connection = self.store.connect()
+        try:
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    "UPDATE opportunity_scores SET receipt_json='{}' "
+                    "WHERE opportunity_id=? AND policy_version=?",
+                    (candidate["opportunity_id"], "policy:receipt:v1"),
+                )
+        finally:
+            connection.close()
+        self.store.rebuild_current_projection()
         self.assertTrue(self.store.integrity_audit()["ok"])
 
     def test_malformed_optional_and_nested_values_fail_as_corpus_errors(self):

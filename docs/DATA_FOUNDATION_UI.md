@@ -148,6 +148,11 @@ Mark body:
 
 Marking is disabled for resource gaps, uncalibrated pairs, rank-ineligible scores, missing evidence, blocking counterevidence, duplicate/superseded candidates, failed provenance/rights/integrity/resource gates, or an explicit forge `marking_allowed: false`.
 
+The service resolves this compact command only from the immutable full current
+score receipt and the exact candidate content packet stored under
+`hapa.language.card-forge-content`. A legacy summary-only score cannot be used.
+The curator action is appended only after every non-action gate passes.
+
 Draft body:
 
 ```json
@@ -164,6 +169,11 @@ Draft body:
 ```
 
 Drafting requires the marking gates plus an exact marker receipt and no explicit forge drafting denial. Optional content is omitted rather than invented. The service can return typed missing evidence/content; the UI displays those obligations instead of silently filling them.
+
+Because the marker digest binds content, any refinement that changes the
+packet returns `marker_receipt_stale`; the exact refined packet must be marked
+again before it can be drafted. This prevents an explanation, pronunciation,
+context, or register change from bypassing curator review.
 
 Dry run is checked by default. A dry-run response is never labeled durable. For non-dry-run responses, the UI displays only returned canonical receipt fields and then refreshes the list and exact detail. A response without an inspectable receipt does not produce a saved-state claim.
 

@@ -152,7 +152,17 @@ def _parser() -> argparse.ArgumentParser:
     opportunity_rank = opportunity_actions.add_parser("rank")
     _payload_arguments(opportunity_rank)
     opportunity_rank.add_argument("--limit", type=int, default=100)
-    opportunity_rank.add_argument("--dry-run", action="store_true", default=True)
+    opportunity_rank_mode = opportunity_rank.add_mutually_exclusive_group()
+    opportunity_rank_mode.add_argument(
+        "--dry-run", dest="dry_run", action="store_true"
+    )
+    opportunity_rank_mode.add_argument(
+        "--store",
+        dest="dry_run",
+        action="store_false",
+        help="store each complete validated score receipt in the local corpus",
+    )
+    opportunity_rank.set_defaults(dry_run=True)
     opportunity_rank.add_argument("--offline", action="store_true", default=True)
     opportunity_triage = opportunity_actions.add_parser("triage")
     _mutation_arguments(opportunity_triage)
@@ -182,6 +192,18 @@ def _parser() -> argparse.ArgumentParser:
         forge_action.add_argument("--value-score", help="exact value-score JSON object")
         forge_action.add_argument("--triage-action", help="exact triage-action JSON object")
         forge_action.add_argument("--content", help="candidate content JSON object")
+        if name == "mark":
+            forge_action.add_argument("--actor-id")
+            forge_action.add_argument("--expected-version", type=int)
+            forge_action.add_argument("--reason-code")
+            forge_action.add_argument(
+                "--evidence-id", action="append", dest="evidence_ids"
+            )
+        else:
+            forge_action.add_argument("--marker-receipt-id")
+            forge_action.add_argument(
+                "--content-inputs", help="compact candidate-content refinements JSON object"
+            )
         forge_action.add_argument("--offline", action="store_true", default=True)
 
     card_plane = commands.add_parser(
@@ -1068,13 +1090,31 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
                 args.idempotency_key, required=not args.dry_run
             ) or "cli.opportunity.triage.dry-run"
             return service.opportunity_triage(args.opportunity_id, value, key)
-        value = _merge_payload(
-            _payload(args, stdin),
-            value_score=_json_field(args.value_score, "--value-score"),
-            triage_action=_json_field(args.triage_action, "--triage-action"),
-            content=_json_field(args.content, "--content"),
-            dry_run=bool(args.dry_run),
-        )
+        values = {
+            "value_score": _json_field(args.value_score, "--value-score"),
+            "triage_action": _json_field(args.triage_action, "--triage-action"),
+            "content": _json_field(args.content, "--content"),
+            "dry_run": bool(args.dry_run),
+        }
+        if args.opportunity_action == "mark":
+            values.update(
+                {
+                    "actor_id": args.actor_id,
+                    "expected_version": args.expected_version,
+                    "reason_code": args.reason_code,
+                    "evidence_ids": args.evidence_ids,
+                }
+            )
+        else:
+            values.update(
+                {
+                    "marker_receipt_id": args.marker_receipt_id,
+                    "content_inputs": _json_field(
+                        args.content_inputs, "--content-inputs"
+                    ),
+                }
+            )
+        value = _merge_payload(_payload(args, stdin), **values)
         key = _validate_idempotency_key(
             args.idempotency_key, required=not args.dry_run
         )

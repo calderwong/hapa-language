@@ -8,6 +8,8 @@ from pathlib import Path
 from hapa_language.api import HapaLanguageRequestHandler, RequestError
 from hapa_language.cli import main
 from hapa_language.service import HapaLanguageService, ServiceError
+from tests.test_card_forge import content as forge_content
+from tests.test_card_forge import value_score as forge_value_score
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,10 +231,132 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         self.assertEqual(current["privacy_class"], "local_private")
         self.assertEqual(current["export_class"], "never")
 
+    def test_compact_ui_mark_and_draft_use_durable_exact_receipts(self):
+        identifier = "opportunity:en-it:compact-card"
+        candidate = opportunity(identifier)
+        packet = forge_content()
+        candidate.update(
+            {
+                "source_lexical_sense_id": "sense:en:fixture-1:v1",
+                "target_realization": "free_paraphrase",
+                "evidence_obligations": [],
+                "truth_status": "reviewed_expression_opportunity",
+                "review_status": "bilingual_reviewed_candidate",
+                "extensions": {
+                    "hapa.language.card-forge-content": packet,
+                },
+            }
+        )
+        self.service.corpus_store.put_opportunity(candidate)
+        score = forge_value_score(candidate)
+        ranked = self.service.opportunity_rank(
+            {"items": [score], "limit": 1, "offline": True, "dry_run": False}
+        )
+        self.assertEqual(ranked["stored_score_count"], 1)
+        code, cli_ranked = self.invoke(
+            "opportunities",
+            "rank",
+            "--json",
+            json.dumps({"items": [score]}),
+            "--store",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(cli_ranked["stored_score_count"], 1)
+        listed = self.service.opportunities(limit=5)
+        self.assertEqual(listed["opportunities"][0]["score"]["score_sha256"], score["score_sha256"])
+        code, cli_plan = self.invoke(
+            "opportunities",
+            "mark",
+            identifier,
+            "--actor-id",
+            "actor:compact:curator",
+            "--expected-version",
+            "0",
+            "--reason-code",
+            "reason:compact:card-ready",
+            "--evidence-id",
+            "evidence:lexical:1",
+            "--evidence-id",
+            "evidence:usage:1",
+            "--dry-run",
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(cli_plan["dry_run"])
+        command = {
+            "actor_id": "actor:compact:curator",
+            "expected_version": 0,
+            "reason_code": "reason:compact:card-ready",
+            "evidence_ids": ["evidence:lexical:1", "evidence:usage:1"],
+            "dry_run": False,
+        }
+        marked = self.service.opportunity_mark(
+            identifier, command, "compact-mark-one"
+        )
+        self.assertEqual(marked["status"], "candidate_marker_recorded")
+        self.assertTrue(marked["marker_receipt"]["drafting_allowed"])
+        self.assertFalse(marked["accepted_for_teaching"])
+        marker_id = marked["marker_receipt"]["marker_id"]
+        replay = self.service.opportunity_mark(
+            identifier, command, "compact-mark-one"
+        )
+        self.assertEqual(replay["marker_receipt"], marked["marker_receipt"])
+        detail = self.service.opportunity(identifier)
+        self.assertEqual(detail["score"]["score_sha256"], score["score_sha256"])
+        self.assertEqual(detail["current_decision"]["action"], "mark_card_candidate")
+        self.assertEqual(detail["marker_receipt"]["marker_id"], marker_id)
+        drafted = self.service.opportunity_draft(
+            identifier,
+            {
+                "marker_receipt_id": marker_id,
+                "content_inputs": {},
+                "dry_run": False,
+            },
+            "compact-draft-one",
+        )
+        self.assertEqual(drafted["forge"]["status"], "proposal_ready")
+        self.assertFalse(drafted["authoritative_card_created"])
+        self.assertEqual(
+            drafted["draft_receipt"]["draft_receipt_id"],
+            drafted["forge"]["forge_id"],
+        )
+        code, cli_draft = self.invoke(
+            "opportunities",
+            "draft",
+            identifier,
+            "--marker-receipt-id",
+            marker_id,
+            "--content-inputs",
+            "{}",
+            "--dry-run",
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(cli_draft["dry_run"])
+        with self.assertRaisesRegex(ServiceError, "mark the exact packet again"):
+            self.service.opportunity_draft(
+                identifier,
+                {
+                    "marker_receipt_id": marker_id,
+                    "content_inputs": {
+                        "natural_target_explanation": "A changed explanation."
+                    },
+                    "dry_run": True,
+                },
+                None,
+            )
+
     def test_cli_core_parity_and_stable_limits(self):
         code, cli_status = self.invoke("data", "status")
         self.assertEqual(code, 0)
-        self.assertEqual(cli_status, self.service.data_foundation_status())
+        service_status = self.service.data_foundation_status()
+        for value in (cli_status, service_status):
+            value.pop("status_sha256", None)
+            value["disk"].pop("free_bytes", None)
+            value["disk"].pop("shortfall_bytes", None)
+            value["corpus"]["current_snapshot"].pop(
+                "observed_free_bytes", None
+            )
+            value["corpus"]["current_snapshot"].pop("shortfall_bytes", None)
+        self.assertEqual(cli_status, service_status)
         code, listed = self.invoke("opportunities", "list", "--limit", "5")
         self.assertEqual(code, 0)
         self.assertEqual(listed, self.service.opportunities(limit=5))

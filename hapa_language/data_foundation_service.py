@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import tempfile
 import threading
@@ -25,6 +26,7 @@ from .card_forge import (
     CardForgeError,
     forge_card_candidate,
     inspect_card_opportunity,
+    validate_card_opportunity_marker,
 )
 from .corpus import CorpusError, CorpusStore
 from .evidence_catalog import validate_evidence_source_catalog
@@ -46,6 +48,7 @@ from .opportunity_evidence import (
 )
 from .opportunity_registry import (
     ACTION_SCHEMA,
+    ACTION_TRIAGE_STATUS,
     OpportunityDecisionRegistry,
     OpportunityRegistryError,
     stable_action_id,
@@ -55,6 +58,7 @@ from .wikidict_catalog import (
     project_wikidict_coverage,
     validate_wikidict_source_catalog,
 )
+from .wikidict_current_refresh import EXPECTED_BUDGETS
 
 
 STATUS_SCHEMA = "hapa.language.data-foundation-status.v1"
@@ -72,6 +76,26 @@ BACKUP_PLAN_SCHEMA = "hapa.language.full-data-backup-plan.v1"
 JOB_SCHEMA = "hapa.language.data-foundation-job.v1"
 
 CORE_LANGUAGES = ("en", "it", "ja", "zh", "vi", "ko")
+CARD_FORGE_OPPORTUNITY_FIELDS = (
+    "schema_version",
+    "opportunity_id",
+    "source_language",
+    "source_lexical_sense_id",
+    "target_language",
+    "target_realization",
+    "truth_status",
+    "snapshot_ids",
+    "signal_ids",
+    "lexical_evidence_ids",
+    "usage_evidence_ids",
+    "counterevidence_ids",
+    "evidence_obligations",
+    "review_status",
+    "candidate_only",
+    "accepted_for_teaching",
+    "publication_status",
+    "extensions",
+)
 MAX_LIST_LIMIT = 100
 MAX_SEARCH_LIMIT = 100
 MAX_RANK_ITEMS = 500
@@ -248,6 +272,7 @@ class DataFoundationService:
                 for name, table in (
                     ("datasets", "datasets"),
                     ("dataset_files", "dataset_files"),
+                    ("physical_rows", "source_rows"),
                     ("titles", "titles"),
                     ("directed_edges", "directed_edges"),
                     ("opportunities", "opportunities"),
@@ -257,6 +282,125 @@ class DataFoundationService:
             }
         finally:
             connection.close()
+
+    def _language_custody(self) -> List[Dict[str, Any]]:
+        labels = {
+            "en": "English",
+            "it": "Italiano",
+            "ja": "日本語",
+            "zh": "中文",
+            "vi": "Tiếng Việt",
+            "ko": "한국어",
+        }
+        connection = self.corpus.connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT CASE WHEN row_format='pair_tsv' THEN target_language
+                            ELSE source_language END AS owner_language,
+                       SUM(row_count) AS physical_rows,
+                       MIN(snapshot_id) AS snapshot_id,
+                       MIN(source_revision) AS source_revision,
+                       MIN(license_identifier) AS license_identifier,
+                       COUNT(DISTINCT snapshot_id) AS snapshot_count,
+                       COUNT(DISTINCT source_revision) AS revision_count,
+                       COUNT(DISTINCT license_identifier) AS license_count
+                FROM file_imports
+                GROUP BY owner_language
+                """
+            ).fetchall()
+        finally:
+            connection.close()
+        by_language = {str(row[0]): row for row in rows if row[0] is not None}
+        result: List[Dict[str, Any]] = []
+        for language in CORE_LANGUAGES:
+            row = by_language.get(language)
+            local = row is not None and int(row[1]) > 0
+            result.append(
+                {
+                    "language": language,
+                    "label": labels[language],
+                    "snapshot_state": "historical" if local else "missing",
+                    "snapshot_id": (
+                        str(row[2])
+                        if local and int(row[5]) == 1
+                        else ("multiple_pinned_snapshots" if local else None)
+                    ),
+                    "revision": (
+                        str(row[3])
+                        if local and int(row[6]) == 1
+                        else ("multiple_pinned_revisions" if local else None)
+                    ),
+                    "license": (
+                        str(row[4])
+                        if local and int(row[7]) == 1
+                        else ("multiple_declared_licenses" if local else None)
+                    ),
+                    "local": local,
+                    "verified": local,
+                    "current": False,
+                    "historical": local,
+                    "stale": local,
+                    "physical_rows": int(row[1]) if local else 0,
+                    "eligible_rows": 0,
+                    "quarantined_rows": None,
+                }
+            )
+        return result
+
+    def _current_capacity(self) -> Dict[str, Any]:
+        required = int(EXPECTED_BUDGETS["minimum_free_before_start_bytes"])
+        try:
+            free = int(shutil.disk_usage(self.state_root).free)
+        except OSError as exc:
+            raise DataFoundationError(
+                "capacity_unavailable", "current-refresh capacity is unavailable", 503
+            ) from exc
+        status = (
+            "capacity_ready_for_attempt_only" if free >= required else "capacity_blocked"
+        )
+        result: Dict[str, Any] = {
+            "status": status,
+            "queryable": False,
+            "network_used": False,
+            "required_free_bytes": required,
+            "observed_free_bytes": free,
+            "shortfall_bytes": max(0, required - free),
+            "truth_status": "partial",
+            "measurement_scope": "current_state_root_device",
+            "claim_limit": "capacity_permission_only_not_snapshot_or_query_proof",
+        }
+        receipt_root = self.state_root / "receipts" / "current"
+        if receipt_root.exists() and not receipt_root.is_symlink() and receipt_root.is_dir():
+            receipts = sorted(receipt_root.glob("current-snapshot-debt-*.json"))
+            if receipts:
+                debt = _read_json(receipts[-1])
+                if debt.get("schema") == "hapa.language.wikidict-current-debt.v1":
+                    result["latest_debt_receipt_sha256"] = debt.get("debt_sha256")
+        return result
+
+    def _backup_status(self, backup_ids: Sequence[str]) -> Dict[str, Any]:
+        if not backup_ids:
+            return {
+                "status": "not_present",
+                "verified": False,
+                "storage_truth": "unavailable",
+                "backup_id": None,
+            }
+        selected = backup_ids[-1]
+        manifest_path = self._backup_root / selected / "manifest.json"
+        storage_truth = "unavailable"
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            manifest = _read_json(manifest_path)
+            storage = manifest.get("storage")
+            if isinstance(storage, Mapping) and isinstance(storage.get("truth"), str):
+                storage_truth = str(storage["truth"])
+        return {
+            "status": "present_verification_required",
+            "verified": False,
+            "storage_truth": storage_truth,
+            "backup_id": selected,
+        }
 
     def status(self) -> Dict[str, Any]:
         wiki, evidence = self._catalogs()
@@ -270,37 +414,48 @@ class DataFoundationService:
         discovery_readiness = build_production_readiness_report(evidence)
         jobs = self.jobs(limit=MAX_JOB_LIMIT)
         backups = self._backup_ids()
-        current_audit = self.data_root.parent / "docs" / "audits" / "2026-07-16-wikidict-current-capacity.json"
-        current: Dict[str, Any] = {
-            "status": "not_acquired",
-            "queryable": False,
-            "network_used": False,
-        }
-        if current_audit.is_file() and not current_audit.is_symlink():
-            audit = _read_json(current_audit)
-            capacity = audit.get("capacity", {})
-            conclusion = audit.get("conclusion", {})
-            current = {
-                "status": capacity.get("result", "capacity_blocked"),
-                "queryable": False,
-                "network_used": False,
-                "required_free_bytes": capacity.get("minimum_free_before_start_bytes"),
-                "observed_free_bytes": capacity.get("free_bytes"),
-                "shortfall_bytes": capacity.get("shortfall_bytes"),
-                "truth_status": conclusion.get("truth_status"),
-                "audit_sha256": _digest(audit),
-            }
+        current = self._current_capacity()
+        languages = self._language_custody()
+        available_directions = int(coverage["available_direction_count"])
+        resource_gap_directions = int(coverage["unavailable_direction_count"])
+        production_resource_gaps = sum(
+            item.get("status") == "resource_gap"
+            for item in discovery_readiness["directions"]
+        )
+        backup_status = self._backup_status(backups)
+        truth_status = (
+            "historical_partial" if counts["physical_rows"] else "resource_debt"
+        )
         result = {
             "ok": True,
             "schema_version": STATUS_SCHEMA,
+            "truth_status": truth_status,
             "languages": list(CORE_LANGUAGES),
+            "language_custody": languages,
             "directed_pair_count": 30,
             "corpus": {
                 **counts,
+                "physical_rows": counts["physical_rows"],
+                "query_state": (
+                    "historical_qa_gated" if counts["physical_rows"] else "not_imported"
+                ),
                 "historical_snapshot_status": "local_verified" if counts["datasets"] else "not_imported",
                 "current_snapshot": current,
                 "network_required_for_reads": False,
             },
+            "coverage": {
+                "direction_count": int(coverage["ordered_direction_count"]),
+                "available_directions": available_directions,
+                "resource_gap_directions": resource_gap_directions,
+                "basis": "pinned_historical_catalog_not_lexical_equivalence",
+            },
+            "disk": {
+                "free_bytes": current["observed_free_bytes"],
+                "required_current_bytes": current["required_free_bytes"],
+                "capacity_status": current["status"],
+                "shortfall_bytes": current["shortfall_bytes"],
+            },
+            "backup": backup_status,
             "catalogs": {
                 "wikidict": {
                     "catalog_id": wiki.get("catalog_id"),
@@ -322,12 +477,17 @@ class DataFoundationService:
                 },
             },
             "opportunity_science": {
+                "status": discovery_readiness["status"],
                 "production_status": discovery_readiness["status"],
+                "candidate_count": counts["opportunities"],
+                "resource_gap_count": production_resource_gaps,
+                "calibration_status": "pair_uncalibrated",
                 "uncalibrated_opportunities": counts["opportunities"],
                 "fixture_promotion_allowed": False,
                 "accepted_for_teaching": False,
             },
-            "jobs": {"count": jobs["count"], "latest": jobs["items"][:5]},
+            "jobs": jobs["items"][:5],
+            "job_summary": {"count": jobs["count"], "latest": jobs["items"][:5]},
             "full_data_backups": {
                 "count": len(backups),
                 "ids": backups[:20],
@@ -701,26 +861,128 @@ class DataFoundationService:
             "extensions": _json_object(row["extensions_json"]),
         }
 
+    @staticmethod
+    def _card_forge_opportunity(value: Mapping[str, Any]) -> Dict[str, Any]:
+        return {field: value[field] for field in CARD_FORGE_OPPORTUNITY_FIELDS}
+
     def _opportunity_scores(self, connection: Any, opportunity_id: str) -> List[Dict[str, Any]]:
         rows = list(
             connection.execute(
                 "SELECT policy_version,total_basis_points,uncertainty_basis_points,components_json,"
-                "score_sha256,is_current FROM opportunity_scores WHERE opportunity_id=? "
+                "score_sha256,is_current,receipt_json FROM opportunity_scores WHERE opportunity_id=? "
                 "ORDER BY is_current DESC,policy_version",
                 (opportunity_id,),
             )
         )
-        return [
-            {
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            if row[6] is not None:
+                try:
+                    receipt = validate_value_score(json.loads(str(row[6])))
+                except (OpportunityEvaluationError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                    raise DataFoundationError(
+                        "opportunity_score_receipt_invalid",
+                        "stored opportunity score receipt does not verify",
+                        500,
+                    ) from exc
+                if (
+                    receipt["opportunity_id"] != opportunity_id
+                    or receipt["policy_version"] != row[0]
+                    or receipt["total_basis_points"] != int(row[1])
+                    or receipt["uncertainty_basis_points"] != int(row[2])
+                    or receipt["components"] != _json_object(row[3])
+                ):
+                    raise DataFoundationError(
+                        "opportunity_score_receipt_invalid",
+                        "stored opportunity score receipt does not bind its corpus projection",
+                        500,
+                    )
+                result.append({**receipt, "current": bool(row[5])})
+                continue
+            result.append({
                 "policy_version": row[0],
                 "total_basis_points": int(row[1]),
                 "uncertainty_basis_points": int(row[2]),
                 "components": _json_object(row[3]),
                 "score_sha256": row[4],
                 "current": bool(row[5]),
-            }
-            for row in rows
-        ]
+                "receipt_status": "legacy_projection_without_full_score_receipt",
+            })
+        return result
+
+    def _opportunity_job_state(
+        self, opportunity_id: str
+    ) -> Tuple[
+        Optional[Dict[str, Any]],
+        Optional[Dict[str, Any]],
+        Optional[Dict[str, Any]],
+    ]:
+        """Project the newest verified marker and draft jobs for one opportunity."""
+
+        candidates: List[Tuple[str, str, Dict[str, Any]]] = []
+        if self._validate_job_roots(create=False):
+            for path in self._jobs_root.glob("*.json"):
+                if not path.is_file() or path.is_symlink():
+                    continue
+                job = self._read_job(path)
+                operation = str(job.get("operation", ""))
+                if operation not in {"mark", "draft"}:
+                    continue
+                result = job.get("result")
+                if not isinstance(result, Mapping):
+                    continue
+                marker_value: Any = result.get("marker")
+                if operation == "draft":
+                    forge_value = result.get("forge")
+                    if isinstance(forge_value, Mapping):
+                        marker_value = forge_value.get("marker")
+                if not isinstance(marker_value, Mapping):
+                    continue
+                try:
+                    marker = validate_card_opportunity_marker(marker_value)
+                except CardForgeError as exc:
+                    raise DataFoundationError(
+                        "stored_marker_receipt_invalid",
+                        "stored Card marker receipt does not verify",
+                        500,
+                    ) from exc
+                if marker["opportunity_id"] != opportunity_id:
+                    continue
+                candidates.append(
+                    (str(job.get("created_at", "")), operation, dict(result))
+                )
+        candidates.sort(key=lambda item: item[0])
+        marker: Optional[Dict[str, Any]] = None
+        forge: Optional[Dict[str, Any]] = None
+        draft: Optional[Dict[str, Any]] = None
+        for _, operation, result in candidates:
+            if operation == "mark":
+                marker = validate_card_opportunity_marker(result["marker"])
+            else:
+                forge_value = result.get("forge")
+                if not isinstance(forge_value, Mapping):
+                    continue
+                forge = dict(forge_value)
+                forge_marker = forge.get("marker")
+                if isinstance(forge_marker, Mapping):
+                    marker = validate_card_opportunity_marker(forge_marker)
+                forge_id = forge.get("forge_id")
+                draft = {
+                    "draft_id": forge_id,
+                    "status": forge.get("status", "blocked"),
+                    "missing_content": (
+                        marker.get("missing_content", []) if marker else []
+                    ),
+                    "receipt": {
+                        "draft_receipt_id": forge_id,
+                        "receipt_sha256": forge.get("receipt_sha256"),
+                        "status": forge.get("status", "blocked"),
+                        "candidate_only": True,
+                        "accepted_for_teaching": False,
+                        "publication_status": "not_published",
+                    },
+                }
+        return marker, forge, draft
 
     def opportunities(
         self,
@@ -766,7 +1028,8 @@ class DataFoundationService:
                     "SELECT o.*,t.triage_status,t.decision_version,"
                     "(SELECT COUNT(*) FROM opportunity_scores s WHERE s.opportunity_id=o.opportunity_id) score_count,"
                     "(SELECT total_basis_points FROM opportunity_scores s WHERE s.opportunity_id=o.opportunity_id AND s.is_current=1) current_score,"
-                    "(SELECT uncertainty_basis_points FROM opportunity_scores s WHERE s.opportunity_id=o.opportunity_id AND s.is_current=1) current_uncertainty "
+                    "(SELECT uncertainty_basis_points FROM opportunity_scores s WHERE s.opportunity_id=o.opportunity_id AND s.is_current=1) current_uncertainty,"
+                    "(SELECT receipt_json FROM opportunity_scores s WHERE s.opportunity_id=o.opportunity_id AND s.is_current=1) current_score_receipt "
                     "FROM opportunities o LEFT JOIN opportunity_triage_inputs t ON t.opportunity_id=o.opportunity_id "
                     "WHERE " + " AND ".join(where) + " ORDER BY o.opportunity_id LIMIT ?",
                     tuple(parameters),
@@ -777,8 +1040,38 @@ class DataFoundationService:
                 item = self._opportunity_from_row(row)
                 score_count = int(row["score_count"])
                 obligations = item["evidence_obligations"]
+                current_score: Optional[Dict[str, Any]] = None
+                if row["current_score_receipt"] is not None:
+                    try:
+                        current_score = validate_value_score(
+                            json.loads(str(row["current_score_receipt"]))
+                        )
+                    except (
+                        OpportunityEvaluationError,
+                        ValueError,
+                        TypeError,
+                        json.JSONDecodeError,
+                    ) as exc:
+                        raise DataFoundationError(
+                            "opportunity_score_receipt_invalid",
+                            "stored opportunity score receipt does not verify",
+                            500,
+                        ) from exc
+                    if current_score["opportunity_id"] != item["opportunity_id"]:
+                        raise DataFoundationError(
+                            "opportunity_score_receipt_invalid",
+                            "stored opportunity score receipt does not bind its opportunity",
+                            500,
+                        )
+                elif score_count:
+                    current_score = {
+                        "total_basis_points": row["current_score"],
+                        "uncertainty_basis_points": row["current_uncertainty"],
+                        "receipt_status": "legacy_projection_without_full_score_receipt",
+                    }
                 item.update(
                     {
+                        "score": current_score,
                         "triage": {
                             "status": row["triage_status"] or "untriaged",
                             "version": int(row["decision_version"] or 0),
@@ -809,10 +1102,13 @@ class DataFoundationService:
         return {
             "ok": True,
             "schema_version": OPPORTUNITY_LIST_SCHEMA,
+            "truth_status": "candidate_projection" if items else "no_candidates",
             "items": items,
+            "opportunities": items,
             "count": len(items),
             "limit": limit,
             "next_cursor": next_cursor,
+            "page": {"limit": limit, "next_cursor": next_cursor},
             "filters": filters,
             "bounded": True,
             "candidate_only": True,
@@ -838,21 +1134,46 @@ class DataFoundationService:
         finally:
             connection.close()
         history = self.registry.history(opportunity_id)
+        latest_action = history[-1]["action"] if history else None
         safe_history = [
             {
                 "version": item["action"]["sequence"],
                 "action": item["action"]["action"],
                 "occurred_at": item["action"]["occurred_at"],
                 "reason_code": item["action"]["reason_code"],
+                "actor_id": item["action"]["actor_id"],
+                "evidence_ids": list(item["action"]["evidence_ids"]),
                 "evidence_count": len(item["action"]["evidence_ids"]),
             }
             for item in history
         ]
+        current_decision = (
+            None
+            if latest_action is None
+            else {
+                "version": latest_action["sequence"],
+                "decision_version": latest_action["sequence"],
+                "action": latest_action["action"],
+                "status": ACTION_TRIAGE_STATUS[latest_action["action"]],
+                "triage_status": ACTION_TRIAGE_STATUS[latest_action["action"]],
+                "occurred_at": latest_action["occurred_at"],
+                "reason_code": latest_action["reason_code"],
+                "actor_id": latest_action["actor_id"],
+                "evidence_ids": list(latest_action["evidence_ids"]),
+                "privacy_class": "local_private",
+                "export_class": "never",
+            }
+        )
+        current_score = next(
+            (item for item in scores if item.get("current") is True), None
+        )
+        marker, forge, draft = self._opportunity_job_state(opportunity_id)
         return {
             "ok": True,
             "schema_version": OPPORTUNITY_DETAIL_SCHEMA,
             "opportunity": opportunity,
             "scores": scores,
+            "score": current_score,
             "triage": None
             if triage is None
             else {
@@ -863,6 +1184,11 @@ class DataFoundationService:
                 "export_class": "never",
             },
             "triage_history": safe_history,
+            "current_decision": current_decision,
+            "decision_history": safe_history,
+            "marker_receipt": marker,
+            "forge": forge if forge is not None else marker,
+            "draft": draft,
             "states": {
                 "historical": len(scores) > 1,
                 "current": bool(scores),
@@ -873,6 +1199,7 @@ class DataFoundationService:
             },
             "candidate_only": True,
             "accepted_for_teaching": False,
+            "publication_status": "not_published",
         }
 
     def discover(self, command: Mapping[str, Any], idempotency_key: Optional[str]) -> Dict[str, Any]:
@@ -940,6 +1267,22 @@ class DataFoundationService:
             else:
                 raise DataFoundationError("invalid_rank_items", "every item must be an object")
         ranking = rank_opportunities(scores, limit=limit)
+        stored = 0
+        if not dry_run:
+            for score in scores:
+                self.corpus.put_score(
+                    {
+                        "opportunity_id": score["opportunity_id"],
+                        "policy_version": score["policy_version"],
+                        "total_basis_points": score["total_basis_points"],
+                        "uncertainty_basis_points": score[
+                            "uncertainty_basis_points"
+                        ],
+                        "components": score["components"],
+                        "receipt": score,
+                    }
+                )
+                stored += 1
         return {
             "ok": True,
             "schema_version": RANK_SCHEMA,
@@ -948,7 +1291,7 @@ class DataFoundationService:
             "policy": value_policy(),
             "ranking": ranking,
             "triage_projection": triage_ranking(ranking),
-            "stored_score_count": 0,
+            "stored_score_count": stored,
             "candidate_only": True,
             "accepted_for_teaching": False,
         }
@@ -1026,13 +1369,191 @@ class DataFoundationService:
             history = self.registry.history(opportunity_id)
             if history:
                 normalized_action = history[-1]["action"]
-        return detail["opportunity"], normalized_score, normalized_action, dict(content)
+        return (
+            self._card_forge_opportunity(detail["opportunity"]),
+            normalized_score,
+            normalized_action,
+            dict(content),
+        )
+
+    def _current_forge_inputs(
+        self, opportunity_id: str
+    ) -> Tuple[
+        Dict[str, Any],
+        Dict[str, Any],
+        Optional[Dict[str, Any]],
+        Dict[str, Any],
+    ]:
+        """Resolve compact UI inputs only from exact durable local state."""
+
+        detail = self.opportunity(opportunity_id)
+        score_value = detail.get("score")
+        if not isinstance(score_value, Mapping) or score_value.get(
+            "receipt_status"
+        ) == "legacy_projection_without_full_score_receipt":
+            raise DataFoundationError(
+                "current_value_score_required",
+                "compact Card operations require a stored full current value-score receipt",
+                409,
+            )
+        score_basis = dict(score_value)
+        score_basis.pop("current", None)
+        try:
+            score = validate_value_score(score_basis)
+        except OpportunityEvaluationError as exc:
+            raise DataFoundationError(
+                "current_value_score_invalid",
+                "stored current value-score receipt does not validate",
+                500,
+            ) from exc
+        stored_opportunity = detail["opportunity"]
+        extensions = stored_opportunity.get("extensions", {})
+        stored_content: Any = {}
+        if isinstance(extensions, Mapping):
+            stored_content = extensions.get("hapa.language.card-forge-content", {})
+        if not isinstance(stored_content, Mapping):
+            raise DataFoundationError(
+                "stored_forge_content_invalid",
+                "stored candidate content is invalid",
+                500,
+            )
+        content = json.loads(canonical_json(dict(stored_content)))
+        history = self.registry.history(opportunity_id)
+        action = history[-1]["action"] if history else None
+        return self._card_forge_opportunity(stored_opportunity), score, action, content
+
+    @staticmethod
+    def _compact_content(
+        content: Mapping[str, Any], inputs: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        item = _closed(
+            inputs,
+            (
+                "natural_target_explanation",
+                "pronunciation_evidence_ids",
+                "rights_cleared_context_ids",
+                "register_scope",
+            ),
+            "content_inputs",
+        )
+        result = json.loads(canonical_json(dict(content)))
+        if item and not result:
+            raise DataFoundationError(
+                "stored_forge_content_required",
+                "compact draft inputs can refine but cannot invent a Card content packet",
+                409,
+            )
+        if "natural_target_explanation" in item:
+            result["natural_explanation"] = _text(
+                item["natural_target_explanation"],
+                "natural_target_explanation",
+                maximum=10000,
+            )
+        if "register_scope" in item:
+            register = result.get("register")
+            if not isinstance(register, Mapping):
+                raise DataFoundationError(
+                    "stored_register_required",
+                    "register scope can refine only an existing register packet",
+                    409,
+                )
+            result["register"] = dict(register)
+            result["register"]["scope_note"] = _text(
+                item["register_scope"], "register_scope", maximum=4096
+            )
+        for field in (
+            "pronunciation_evidence_ids",
+            "rights_cleared_context_ids",
+        ):
+            if field not in item:
+                continue
+            values = item[field]
+            if not isinstance(values, list):
+                raise DataFoundationError(
+                    "invalid_%s" % field, "%s must be an array" % field
+                )
+            normalized = sorted(
+                {_text(value, field, maximum=512) for value in values}
+            )
+            if len(normalized) != len(values):
+                raise DataFoundationError(
+                    "invalid_%s" % field,
+                    "%s must not contain duplicates" % field,
+                )
+            if field == "pronunciation_evidence_ids":
+                pronunciation = result.get("pronunciation")
+                if not isinstance(pronunciation, Mapping):
+                    raise DataFoundationError(
+                        "stored_pronunciation_required",
+                        "pronunciation evidence can refine only an existing pronunciation packet",
+                        409,
+                    )
+                result["pronunciation"] = dict(pronunciation)
+                result["pronunciation"]["evidence_ids"] = normalized
+                evidence = result.get("evidence_ids", [])
+                if not isinstance(evidence, list):
+                    raise DataFoundationError(
+                        "stored_forge_content_invalid",
+                        "stored candidate evidence is invalid",
+                        500,
+                    )
+                result["evidence_ids"] = sorted(set(evidence) | set(normalized))
+            else:
+                extensions = result.get("extensions", {})
+                if not isinstance(extensions, Mapping):
+                    raise DataFoundationError(
+                        "stored_forge_content_invalid",
+                        "stored candidate extensions are invalid",
+                        500,
+                    )
+                result["extensions"] = dict(extensions)
+                result["extensions"][
+                    "hapa.language.rights-cleared-context-ids"
+                ] = normalized
+        return result
+
+    def _latest_stored_marker(
+        self, opportunity_id: str, marker_id: str
+    ) -> Dict[str, Any]:
+        marker, _, _ = self._opportunity_job_state(opportunity_id)
+        if marker is None or marker.get("marker_id") != marker_id:
+            raise DataFoundationError(
+                "marker_receipt_not_found",
+                "the exact latest stored marker receipt was not found",
+                409,
+            )
+        return marker
 
     def mark(self, opportunity_id: str, command: Mapping[str, Any], key: Optional[str]) -> Dict[str, Any]:
-        item = _closed(command, ("value_score", "triage_action", "content", "dry_run"), "mark_command")
+        item = _closed(
+            command,
+            (
+                "value_score",
+                "triage_action",
+                "content",
+                "actor_id",
+                "expected_version",
+                "reason_code",
+                "evidence_ids",
+                "dry_run",
+            ),
+            "mark_command",
+        )
         dry_run = item.get("dry_run", False)
         if not isinstance(dry_run, bool):
             raise DataFoundationError("invalid_dry_run", "dry_run must be boolean")
+        legacy = any(
+            field in item for field in ("value_score", "triage_action", "content")
+        )
+        compact = any(
+            field in item
+            for field in ("actor_id", "expected_version", "reason_code", "evidence_ids")
+        )
+        if legacy and compact:
+            raise DataFoundationError(
+                "ambiguous_mark_command",
+                "mark command cannot mix exact-packet and compact fields",
+            )
         job_command = {"opportunity_id": opportunity_id, "command": item}
         if not dry_run:
             if key is None:
@@ -1040,8 +1561,97 @@ class DataFoundationService:
             replay = self._existing_job("mark", key, job_command)
             if replay is not None:
                 return {**replay["result"], "job": self._job_summary(replay)}
-        opportunity, score, action, content = self._forge_inputs(opportunity_id, item)
-        marker = inspect_card_opportunity(opportunity, score, triage_action=action, content=content)
+        decision_receipt: Optional[Dict[str, Any]] = None
+        if legacy:
+            opportunity, score, action, content = self._forge_inputs(
+                opportunity_id, item
+            )
+            marker = inspect_card_opportunity(
+                opportunity, score, triage_action=action, content=content
+            )
+        else:
+            opportunity, score, _, content = self._current_forge_inputs(
+                opportunity_id
+            )
+            expected = item.get("expected_version")
+            if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
+                raise DataFoundationError(
+                    "invalid_expected_version",
+                    "expected_version must be nonnegative",
+                )
+            history = self.registry.history(opportunity_id)
+            if len(history) != expected:
+                raise DataFoundationError(
+                    "stale_version", "stored triage version has changed", 409
+                )
+            supplied_evidence = item.get("evidence_ids")
+            if not isinstance(supplied_evidence, list):
+                raise DataFoundationError(
+                    "invalid_evidence_ids", "evidence_ids must be an array"
+                )
+            requested = set(supplied_evidence)
+            required = set(opportunity["lexical_evidence_ids"])
+            required.update(opportunity["usage_evidence_ids"])
+            required.update(opportunity["counterevidence_ids"])
+            if not required.issubset(requested):
+                raise DataFoundationError(
+                    "mark_evidence_incomplete",
+                    "compact marking must bind every opportunity evidence ID",
+                    409,
+                )
+            content_evidence = content.get("evidence_ids", [])
+            if not isinstance(content_evidence, list):
+                raise DataFoundationError(
+                    "stored_forge_content_invalid",
+                    "stored candidate evidence is invalid",
+                    500,
+                )
+            action_key = key or "opportunity-mark-dry-run"
+            action = validate_triage_action(
+                {
+                    "schema_version": ACTION_SCHEMA,
+                    "action_id": stable_action_id(opportunity_id, action_key),
+                    "opportunity_id": opportunity_id,
+                    "sequence": expected + 1,
+                    "expected_version": expected,
+                    "idempotency_key": action_key,
+                    "occurred_at": datetime.now(timezone.utc)
+                    .isoformat(timespec="milliseconds")
+                    .replace("+00:00", "Z"),
+                    "actor_id": item.get("actor_id"),
+                    "action": "mark_card_candidate",
+                    "reason_code": item.get("reason_code"),
+                    "evidence_ids": sorted(requested | set(content_evidence)),
+                    "privacy_class": "local_private",
+                    "export_class": "never",
+                    "publication_side_effect": False,
+                    "accepted_for_teaching": False,
+                    "extensions": {
+                        "ui_surface": "opportunity_lab",
+                        "authority_boundary": "candidate_only_local_private",
+                        "compact_command": True,
+                    },
+                }
+            )
+            premarker = inspect_card_opportunity(
+                opportunity, score, content=content
+            )
+            marker = premarker
+            if premarker["marking_allowed"]:
+                marker = inspect_card_opportunity(
+                    opportunity,
+                    score,
+                    triage_action=action,
+                    content=content,
+                )
+                if not marker["drafting_allowed"]:
+                    raise DataFoundationError(
+                        "generated_marker_action_invalid",
+                        "generated marker action did not bind the candidate packet",
+                        500,
+                    )
+                if not dry_run:
+                    decision_receipt = self.registry.record(action)
         result = {
             "ok": True,
             "schema_version": MARK_SCHEMA,
@@ -1054,6 +1664,8 @@ class DataFoundationService:
             ),
             "dry_run": dry_run,
             "marker": marker,
+            "marker_receipt": marker,
+            "decision_receipt": decision_receipt,
             "candidate_only": True,
             "accepted_for_teaching": False,
             "publication_status": "not_published",
@@ -1066,10 +1678,32 @@ class DataFoundationService:
         return {**stored["result"], "job": self._job_summary(stored)}
 
     def draft(self, opportunity_id: str, command: Mapping[str, Any], key: Optional[str]) -> Dict[str, Any]:
-        item = _closed(command, ("value_score", "triage_action", "content", "dry_run"), "draft_command")
+        item = _closed(
+            command,
+            (
+                "value_score",
+                "triage_action",
+                "content",
+                "marker_receipt_id",
+                "content_inputs",
+                "dry_run",
+            ),
+            "draft_command",
+        )
         dry_run = item.get("dry_run", False)
         if not isinstance(dry_run, bool):
             raise DataFoundationError("invalid_dry_run", "dry_run must be boolean")
+        legacy = any(
+            field in item for field in ("value_score", "triage_action", "content")
+        )
+        compact = any(
+            field in item for field in ("marker_receipt_id", "content_inputs")
+        )
+        if legacy and compact:
+            raise DataFoundationError(
+                "ambiguous_draft_command",
+                "draft command cannot mix exact-packet and compact fields",
+            )
         job_command = {"opportunity_id": opportunity_id, "command": item}
         if not dry_run:
             if key is None:
@@ -1077,8 +1711,50 @@ class DataFoundationService:
             replay = self._existing_job("draft", key, job_command)
             if replay is not None:
                 return {**replay["result"], "job": self._job_summary(replay)}
-        opportunity, score, action, content = self._forge_inputs(opportunity_id, item)
+        if legacy:
+            opportunity, score, action, content = self._forge_inputs(
+                opportunity_id, item
+            )
+        else:
+            marker_id = _text(
+                item.get("marker_receipt_id"),
+                "marker_receipt_id",
+                maximum=512,
+            )
+            stored_marker = self._latest_stored_marker(opportunity_id, marker_id)
+            opportunity, score, action, stored_content = self._current_forge_inputs(
+                opportunity_id
+            )
+            content_inputs = item.get("content_inputs", {})
+            if not isinstance(content_inputs, Mapping):
+                raise DataFoundationError(
+                    "invalid_content_inputs", "content_inputs must be an object"
+                )
+            content = self._compact_content(stored_content, content_inputs)
+            if action is None or action.get("action") != "mark_card_candidate":
+                raise DataFoundationError(
+                    "marker_action_required",
+                    "compact drafting requires the durable marker action",
+                    409,
+                )
+            recomputed = inspect_card_opportunity(
+                opportunity, score, triage_action=action, content=content
+            )
+            if recomputed != stored_marker:
+                raise DataFoundationError(
+                    "marker_receipt_stale",
+                    "candidate inputs changed after marking; mark the exact packet again",
+                    409,
+                )
         forge = forge_card_candidate(opportunity, score, triage_action=action, content=content)
+        draft_receipt = {
+            "draft_receipt_id": forge.get("forge_id"),
+            "receipt_sha256": forge.get("receipt_sha256"),
+            "status": forge.get("status"),
+            "candidate_only": True,
+            "accepted_for_teaching": False,
+            "publication_status": "not_published",
+        }
         result = {
             "ok": True,
             "schema_version": DRAFT_SCHEMA,
@@ -1091,6 +1767,15 @@ class DataFoundationService:
             ),
             "dry_run": dry_run,
             "forge": forge,
+            "draft": {
+                "draft_id": forge.get("forge_id"),
+                "status": forge.get("status"),
+                "missing_content": forge.get("marker", {}).get(
+                    "missing_content", []
+                ),
+                "receipt": draft_receipt,
+            },
+            "draft_receipt": draft_receipt,
             "candidate_only": True,
             "accepted_for_teaching": False,
             "publication_status": "not_published",

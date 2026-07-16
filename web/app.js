@@ -1557,7 +1557,9 @@
   function status(value) {
     const source = object(value);
     const byLanguage = new Map();
-    const languageRows = Array.isArray(source.languages) ? source.languages : [];
+    const languageRows = Array.isArray(source.language_custody)
+      ? source.language_custody
+      : Array.isArray(source.languages) ? source.languages : [];
     languageRows.forEach((row) => {
       const item = object(row);
       const code = text(item.language || item.code || item.language_code, null, 16);

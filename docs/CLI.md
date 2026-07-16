@@ -104,6 +104,8 @@ hapa-language --state-root ~/.hapa-language opportunities discover \
   --limit 50 --idempotency-key discovery-20260716-001
 hapa-language --state-root ~/.hapa-language opportunities rank \
   --input ./score-inputs.json --limit 100
+hapa-language --state-root ~/.hapa-language opportunities rank \
+  --input ./score-inputs.json --limit 100 --store
 ```
 
 Search and list cursors are opaque and bound to the exact query/filter set.
@@ -112,6 +114,11 @@ Current production discovery truthfully returns 30 `resource_gap` directions
 and no expression candidate until independent lexical-sense and usage sources
 are acquired and pinned. WikiDict title links alone are not lexical equivalence
 or evidence that an expression is absent.
+
+Ranking is a dry run by default. `--store` immutably preserves every complete
+validated score receipt and selects it as current through the corpus
+compare-and-set rule; compact mark/draft commands never promote a list-summary
+score.
 
 Private triage is compare-and-set and append-only:
 
@@ -126,11 +133,28 @@ hapa-language --state-root ~/.hapa-language opportunities triage 'opportunity:�
 ```
 
 Use `--dry-run` to validate the exact action without appending. Decisions stay
-`local_private` and `export_class: never`. `mark` and `draft` accept the exact
-value score and content with `--json`, `--input`, or the `--value-score`,
-`--triage-action`, and `--content` JSON flags. They can record only candidate
-marker/proposal receipts: they never publish, accept teaching knowledge, or
-create an authoritative Card.
+`local_private` and `export_class: never`. `mark` and `draft` accept either an
+exact packet with `--json`, `--input`, or the `--value-score`,
+`--triage-action`, and `--content` JSON flags, or the same compact contract as
+the local Opportunity Lab:
+
+```sh
+hapa-language --state-root ~/.hapa-language opportunities mark 'opportunity:…' \
+  --actor-id curator:local --expected-version 0 \
+  --reason-code reason:card-ready \
+  --evidence-id evidence:lexical:… --evidence-id evidence:usage:… \
+  --idempotency-key mark-001
+
+hapa-language --state-root ~/.hapa-language opportunities draft 'opportunity:…' \
+  --marker-receipt-id 'urn:hapa:language:card-opportunity-marker:sha256:…' \
+  --content-inputs '{}' --idempotency-key draft-001
+```
+
+Compact commands resolve the stored full current score and stored candidate
+content; they never derive a full score from list fields. A content refinement
+that changes the exact marker basis must be marked again. Both forms can record
+only candidate marker/proposal receipts: they never publish, accept teaching
+knowledge, or create an authoritative Card.
 
 Full-data backup is identifier-based and service-routed:
 

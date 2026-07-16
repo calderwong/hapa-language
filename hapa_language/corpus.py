@@ -41,7 +41,7 @@ from .storage import (
 
 
 CORPUS_APPLICATION_ID = 0x484C4352  # "HLCR"
-CORPUS_SCHEMA_VERSION = 3
+CORPUS_SCHEMA_VERSION = 4
 CORPUS_DATABASE_NAME = "corpus.sqlite3"
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 MAX_BUSY_TIMEOUT_MS = 2_147_483_647
@@ -1320,10 +1320,25 @@ JOIN source_rows AS source_row ON source_row.source_row_id = gate.source_row_id
 WHERE source_row.classification = 'quarantined_source_conflict';
 """
 
+CORPUS_SCHEMA_V4 = r"""
+ALTER TABLE opportunity_scores ADD COLUMN receipt_json TEXT;
+
+DROP TRIGGER opportunity_scores_no_content_update;
+CREATE TRIGGER opportunity_scores_no_content_update
+BEFORE UPDATE OF opportunity_id,policy_version,total_basis_points,
+                 uncertainty_basis_points,components_json,score_sha256,
+                 receipt_json
+ON opportunity_scores
+BEGIN
+    SELECT RAISE(ABORT, 'opportunity score evidence is immutable');
+END;
+"""
+
 MIGRATIONS: Tuple[Tuple[int, str], ...] = (
     (1, CORPUS_SCHEMA_V1 + "\n" + CORPUS_TRIGGER_V1 + "\n"),
     (2, CORPUS_SCHEMA_V2 + "\n"),
     (3, CORPUS_SCHEMA_V3 + "\n"),
+    (4, CORPUS_SCHEMA_V4 + "\n"),
 )
 MIGRATION_DIGESTS = {
     version: _sha256(script.encode("utf-8")) for version, script in MIGRATIONS
@@ -2422,6 +2437,27 @@ class CorpusStore:
             "uncertainty_basis_points": _require_nonnegative_int(value["uncertainty_basis_points"], "uncertainty_basis_points"),
             "components_json": components_json,
         }
+        receipt = value.get("receipt")
+        if receipt is None:
+            record["receipt_json"] = None
+        else:
+            if not isinstance(receipt, Mapping):
+                raise CorpusError("opportunity score receipt must be an object")
+            receipt_json = _canonical_mapping(receipt, "receipt")
+            if (
+                receipt.get("opportunity_id") != record["opportunity_id"]
+                or receipt.get("policy_version") != record["policy_version"]
+                or receipt.get("total_basis_points") != record["total_basis_points"]
+                or receipt.get("uncertainty_basis_points")
+                != record["uncertainty_basis_points"]
+                or receipt.get("components") != value["components"]
+                or receipt.get("candidate_only") is not True
+                or receipt.get("accepted_for_teaching") is not False
+            ):
+                raise CorpusError(
+                    "opportunity score receipt does not bind the stored projection"
+                )
+            record["receipt_json"] = receipt_json
         if record["total_basis_points"] > 10000 or record["uncertainty_basis_points"] > 10000:
             raise CorpusError("score basis points must not exceed 10000")
         record["score_sha256"] = self._score_digest(record)
@@ -2472,6 +2508,14 @@ class CorpusStore:
             if existing is not None and not selection_explicit:
                 # An exact evidence retry never changes a newer current-score
                 # pointer.  Selection is a separate compare-and-set action.
+                pass
+            elif (
+                existing is not None
+                and requested_current
+                and current_policy == record["policy_version"]
+            ):
+                # An exact compare-and-set replay is already converged even
+                # when it carries the previous policy version it replaced.
                 pass
             elif requested_current:
                 if current_policy not in {None, record["policy_version"]}:
@@ -3584,7 +3628,8 @@ class CorpusStore:
             for row in connection.execute(
                 """
                 SELECT opportunity_id,policy_version,total_basis_points,
-                       uncertainty_basis_points,components_json,score_sha256
+                       uncertainty_basis_points,components_json,score_sha256,
+                       receipt_json
                 FROM opportunity_scores
                 ORDER BY opportunity_id,policy_version
                 """
@@ -3601,6 +3646,28 @@ class CorpusStore:
                         "opportunity_score_identity_mismatch:%s:%s"
                         % (row[0], row[1])
                     )
+                if row[6] is not None:
+                    try:
+                        receipt = json.loads(str(row[6]))
+                        if (
+                            _canonical_json_value(receipt, "stored score receipt")
+                            != str(row[6])
+                            or not isinstance(receipt, Mapping)
+                            or receipt.get("opportunity_id") != row[0]
+                            or receipt.get("policy_version") != row[1]
+                            or receipt.get("total_basis_points") != row[2]
+                            or receipt.get("uncertainty_basis_points") != row[3]
+                            or receipt.get("components")
+                            != json.loads(str(row[4]))
+                            or receipt.get("candidate_only") is not True
+                            or receipt.get("accepted_for_teaching") is not False
+                        ):
+                            raise CorpusError("stored score receipt binding mismatches")
+                    except (CorpusError, json.JSONDecodeError, TypeError):
+                        add_error(
+                            "opportunity_score_receipt_mismatch:%s:%s"
+                            % (row[0], row[1])
+                        )
             for row in connection.execute(
                 """
                 SELECT coverage_id,dataset_id,source_language,target_language,
