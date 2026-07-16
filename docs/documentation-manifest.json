@@ -596,7 +596,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/SECURITY.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "213ef86328f455a65e68faa57af50529460d40c6e9a4859f453975e7b0870316",
+      "sha256": "f8dd98d6abde40a8f84cb5419a5372996708c2aae806885fa620c51d1612a1e8",
       "source_path": "docs/SECURITY.md",
       "status": "current",
       "summary": "Status: implemented Prototype 0.1 release boundary Security review: 2026-07-15 Applies to: the local Python service, loopback API, browser UI, JSON CLI, SQLite ledgers, backup/recovery, Node identity and Hypercore sidecar, and retained peer snapshots",
@@ -610,7 +610,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/SOURCE_REVIEW.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "e141ebdebf2c5d0bbb161f9ae86051269b47c5ebf8dd0bb684bb9ddcfed9be6e",
+      "sha256": "102ff14b16cad912f0380ac17bb372b186382c6697aad03502e70b58f1aae60e",
       "source_path": "docs/SOURCE_REVIEW.md",
       "status": "current",
       "summary": "Status: verified local source audit Reviewed: 2026-07-14 Repository root: `/Users/calderwong/Desktop/hapa-language` Protocol reviewed: `/Users/calderwong/Desktop/hapa/docs/HAPA_PROTOCOL_STANDARDS.md`",
@@ -1875,6 +1875,20 @@
       "status": "reference",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "Trajectory.Schema"
+    },
+    {
+      "category": "developer",
+      "evidence_class": "machine_contract",
+      "id": "schemas.wikidict.source.catalog.schema.json",
+      "kind": "schema",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/schemas/wikidict-source-catalog.schema.json",
+      "reviewed_on": "2026-07-15",
+      "sha256": "6b85ca9729e5b66695a9236f99283227d4d1119589c2bfdb1445247673e99472",
+      "source_path": "schemas/wikidict-source-catalog.schema.json",
+      "status": "reference",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "Wikidict Source Catalog.Schema"
     }
   ],
   "reviewed_on": "2026-07-15",

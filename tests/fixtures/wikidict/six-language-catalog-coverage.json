@@ -1,0 +1,248 @@
+{
+  "schema_version": "hapa.language.wikidict-catalog-coverage-fixture.v1",
+  "catalog_id": "catalog:wikidict:core-six:pinned-2026-07-15",
+  "truth_status": "source_availability_not_runtime_corpus_coverage",
+  "coverage": {
+    "ordered_direction_count": 30,
+    "available_direction_count": 20,
+    "unavailable_direction_count": 10,
+    "directions": [
+      {
+        "source_language": "en",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-it"
+      },
+      {
+        "source_language": "en",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-ja"
+      },
+      {
+        "source_language": "en",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-zh"
+      },
+      {
+        "source_language": "en",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "en",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "it",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-en"
+      },
+      {
+        "source_language": "it",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-ja"
+      },
+      {
+        "source_language": "it",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-zh"
+      },
+      {
+        "source_language": "it",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "it",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ja",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-en"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-it"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-zh"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ja",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "zh",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-en"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-it"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-ja"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "zh",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "vi",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-en"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-it"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-ja"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-zh"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ko",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-en"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-it"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-ja"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-zh"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      }
+    ],
+    "missing_vietnamese_korean_directions": [
+      {
+        "source_language": "vi",
+        "target_language": "ko"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "vi"
+      }
+    ],
+    "wordlists": [
+      {
+        "language": "en",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:en:00",
+          "artifact:wikidict:wordlist:en:01"
+        ]
+      },
+      {
+        "language": "it",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:it"
+        ]
+      },
+      {
+        "language": "ja",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:ja"
+        ]
+      },
+      {
+        "language": "zh",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:zh"
+        ]
+      },
+      {
+        "language": "vi",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:vi"
+        ]
+      },
+      {
+        "language": "ko",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:ko"
+        ]
+      }
+    ],
+    "coverage_truth": "missing_artifact_is_not_lexical_absence"
+  }
+}

@@ -16,7 +16,7 @@ htmlcov/
 node_modules/
 coverage/
 runtime/
-artifacts/private/
+artifacts/
 *.sqlite
 *.sqlite3
 *.sqlite3-*

@@ -1,0 +1,750 @@
+{
+  "schema_version": "hapa.language.wikidict-source-catalog.v1",
+  "catalog_id": "catalog:wikidict:core-six:pinned-2026-07-15",
+  "version": "1.0.0",
+  "generated_from": {
+    "method": "pinned_git_tree_enumeration",
+    "observed_at": "2026-07-15T00:00:00Z",
+    "core_languages": [
+      "en",
+      "it",
+      "ja",
+      "zh",
+      "vi",
+      "ko"
+    ],
+    "truth_boundary": "interwiki_title_alignment_not_lexical_equivalence"
+  },
+  "license_policy": {
+    "spdx_id": "CC0-1.0",
+    "scope": "exact_pinned_structured_data_artifacts",
+    "wikidata_licensing_url": "https://www.wikidata.org/wiki/Wikidata:Licensing",
+    "evidence_rule": "exact_repository_commit_tree_and_license_blob"
+  },
+  "repositories": [
+    {
+      "repository_id": "wikidict-it",
+      "url": "https://github.com/calderwong/wikidict-it",
+      "role": "declared_fork",
+      "upstream_url": "https://github.com/open-dict-data/wikidict-it",
+      "target_language": "it",
+      "artifact_kind": "directed_title_alignment",
+      "commit_oid": "fc2d8fdece6efdc33e51a1251dc90b6289779f08",
+      "tree_oid": "0e890fe7575ed195470ab851f06a7ed1dfcbaef8",
+      "tree_entry_count": 117,
+      "commit_timestamp": "2016-06-16T21:39:49-07:00",
+      "extraction_date": null,
+      "extraction_date_status": "unknown",
+      "license": {
+        "path": "LICENSE",
+        "git_blob_oid": "0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641",
+        "evidence_status": "exact_pinned_blob"
+      },
+      "readme": {
+        "path": "README.md",
+        "git_blob_oid": "ee65a5b665557d9b950f413e53ce85ed16536039",
+        "evidence_status": "descriptive_not_authoritative_file_inventory"
+      },
+      "freshness_status": "historical_snapshot"
+    },
+    {
+      "repository_id": "wikidict-en",
+      "url": "https://github.com/open-dict-data/wikidict-en",
+      "role": "upstream",
+      "upstream_url": null,
+      "target_language": "en",
+      "artifact_kind": "directed_title_alignment",
+      "commit_oid": "cd76d5334638144046a819c76076a003436a597a",
+      "tree_oid": "04d110d59882948230f7482fd5eee43872f7acc8",
+      "tree_entry_count": 117,
+      "commit_timestamp": "2016-06-16T20:30:10-07:00",
+      "extraction_date": null,
+      "extraction_date_status": "unknown",
+      "license": {
+        "path": "LICENSE",
+        "git_blob_oid": "0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641",
+        "evidence_status": "exact_pinned_blob"
+      },
+      "readme": {
+        "path": "README.md",
+        "git_blob_oid": "5bf48af58d6e1d6eab56124f81847c0519869ace",
+        "evidence_status": "descriptive_not_authoritative_file_inventory"
+      },
+      "freshness_status": "historical_snapshot"
+    },
+    {
+      "repository_id": "wikidict-ja",
+      "url": "https://github.com/open-dict-data/wikidict-ja",
+      "role": "upstream",
+      "upstream_url": null,
+      "target_language": "ja",
+      "artifact_kind": "directed_title_alignment",
+      "commit_oid": "e3f84169df111ca9e62f9f50e58077c301808944",
+      "tree_oid": "ac7e1010b365588f5a819a918809a6e051c1926e",
+      "tree_entry_count": 117,
+      "commit_timestamp": "2016-06-16T17:59:12-07:00",
+      "extraction_date": null,
+      "extraction_date_status": "unknown",
+      "license": {
+        "path": "LICENSE",
+        "git_blob_oid": "0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641",
+        "evidence_status": "exact_pinned_blob"
+      },
+      "readme": {
+        "path": "README.md",
+        "git_blob_oid": "df93a237a974084cbd3ff0a2346109a298fe3cb3",
+        "evidence_status": "descriptive_not_authoritative_file_inventory"
+      },
+      "freshness_status": "historical_snapshot"
+    },
+    {
+      "repository_id": "wikidict-zh",
+      "url": "https://github.com/calderwong/wikidict-zh",
+      "role": "declared_fork",
+      "upstream_url": "https://github.com/open-dict-data/wikidict-zh",
+      "target_language": "zh",
+      "artifact_kind": "directed_title_alignment",
+      "commit_oid": "3486e42bf3c573f0ff658009764138fcca3f4f83",
+      "tree_oid": "7a780126036d18ec6f03b1d65dce2fd187077620",
+      "tree_entry_count": 117,
+      "commit_timestamp": "2016-06-16T11:54:51-07:00",
+      "extraction_date": null,
+      "extraction_date_status": "unknown",
+      "license": {
+        "path": "LICENSE",
+        "git_blob_oid": "0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641",
+        "evidence_status": "exact_pinned_blob"
+      },
+      "readme": {
+        "path": "README.md",
+        "git_blob_oid": "2cc08aaa38701fb65514496393d64d3d527be7a3",
+        "evidence_status": "descriptive_not_authoritative_file_inventory"
+      },
+      "freshness_status": "historical_snapshot"
+    },
+    {
+      "repository_id": "wikidict-wordlist",
+      "url": "https://github.com/open-dict-data/wikidict-wordlist",
+      "role": "upstream",
+      "upstream_url": null,
+      "target_language": null,
+      "artifact_kind": "monolingual_title_wordlist",
+      "commit_oid": "b6f54ce4cb8443df623f3866cde2e58ddb0a5335",
+      "tree_oid": "c9bc95c78816d7146052e45a59cc70b9992bdf79",
+      "tree_entry_count": 119,
+      "commit_timestamp": "2016-06-17T18:47:58-07:00",
+      "extraction_date": null,
+      "extraction_date_status": "unknown",
+      "license": {
+        "path": "LICENSE",
+        "git_blob_oid": "0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641",
+        "evidence_status": "exact_pinned_blob"
+      },
+      "readme": {
+        "path": "README.md",
+        "git_blob_oid": "4bf97abd80820f0aee3d88297f712298d6d2c329",
+        "evidence_status": "descriptive_not_authoritative_file_inventory"
+      },
+      "freshness_status": "historical_snapshot"
+    }
+  ],
+  "target_repository_gaps": [
+    {
+      "target_language": "vi",
+      "status": "not_available_in_pinned_catalog",
+      "repository_url": null,
+      "commit_oid": null,
+      "tree_oid": null,
+      "reason": "no_target_repository_identified_do_not_invent"
+    },
+    {
+      "target_language": "ko",
+      "status": "not_available_in_pinned_catalog",
+      "repository_url": null,
+      "commit_oid": null,
+      "tree_oid": null,
+      "reason": "no_target_repository_identified_do_not_invent"
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "artifact:wikidict:pair:en-it",
+      "repository_id": "wikidict-it",
+      "git_path": "data/en-it_wiki.txt",
+      "git_blob_oid": "529ff61372ef01606193cc4c0f42307a1d4d1ba3",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "en",
+      "target_language": "it",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ja-it",
+      "repository_id": "wikidict-it",
+      "git_path": "data/ja-it_wiki.txt",
+      "git_blob_oid": "c1c499873f7354a1b8d5557b859624dacb4d85b0",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ja",
+      "target_language": "it",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:zh-it",
+      "repository_id": "wikidict-it",
+      "git_path": "data/zh-it_wiki.txt",
+      "git_blob_oid": "0b4a0571181ef4c0498c7ee1b4f3f0072e0f82b7",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "zh",
+      "target_language": "it",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:vi-it",
+      "repository_id": "wikidict-it",
+      "git_path": "data/vi-it_wiki.txt",
+      "git_blob_oid": "3bb63bd415a9e29116e9c8e1ea98160a5a953f4a",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "vi",
+      "target_language": "it",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ko-it",
+      "repository_id": "wikidict-it",
+      "git_path": "data/ko-it_wiki.txt",
+      "git_blob_oid": "ec0c8e9fdc02404f6d2bb52d2aa4112a6feafed9",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ko",
+      "target_language": "it",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:it-en",
+      "repository_id": "wikidict-en",
+      "git_path": "data/it-en_wiki.txt",
+      "git_blob_oid": "d2a1e2706f70751167cd652d95fe449201cc8195",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "it",
+      "target_language": "en",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ja-en",
+      "repository_id": "wikidict-en",
+      "git_path": "data/ja-en_wiki.txt",
+      "git_blob_oid": "4604634b092ea0bd8df7aed9c76e51022a748ede",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ja",
+      "target_language": "en",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:zh-en",
+      "repository_id": "wikidict-en",
+      "git_path": "data/zh-en_wiki.txt",
+      "git_blob_oid": "7fc4438edf016473431b48800eaba63850975b1d",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "zh",
+      "target_language": "en",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:vi-en",
+      "repository_id": "wikidict-en",
+      "git_path": "data/vi-en_wiki.txt",
+      "git_blob_oid": "bc0c8d41a1a3e20c58133037b8854da77917e10f",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "vi",
+      "target_language": "en",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ko-en",
+      "repository_id": "wikidict-en",
+      "git_path": "data/ko-en_wiki.txt",
+      "git_blob_oid": "ae024d61f4d4eef15e5868de518e8e7bee4ac31d",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ko",
+      "target_language": "en",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:en-ja",
+      "repository_id": "wikidict-ja",
+      "git_path": "data/en-ja_wiki.txt",
+      "git_blob_oid": "38058c595e86de419cb0076455db7b207f91adf4",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "en",
+      "target_language": "ja",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:it-ja",
+      "repository_id": "wikidict-ja",
+      "git_path": "data/it-ja_wiki.txt",
+      "git_blob_oid": "38d58aeabf63b5863bd559d7a042e0623c12e2cb",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "it",
+      "target_language": "ja",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:zh-ja",
+      "repository_id": "wikidict-ja",
+      "git_path": "data/zh-ja_wiki.txt",
+      "git_blob_oid": "1745cf098beb30ef131a693eb8ba00e174bc11af",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "zh",
+      "target_language": "ja",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:vi-ja",
+      "repository_id": "wikidict-ja",
+      "git_path": "data/vi-ja_wiki.txt",
+      "git_blob_oid": "c47b28cbd8eed32ca492f8d7c77d1eb5a15cb6ca",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "vi",
+      "target_language": "ja",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ko-ja",
+      "repository_id": "wikidict-ja",
+      "git_path": "data/ko-ja_wiki.txt",
+      "git_blob_oid": "69af0beac8d41599af0f7e014cd573616e8bcd4b",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ko",
+      "target_language": "ja",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:en-zh",
+      "repository_id": "wikidict-zh",
+      "git_path": "data/en-zh_wiki.txt",
+      "git_blob_oid": "ba80b6e10301a44c07776f640dab7002068bd26e",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "en",
+      "target_language": "zh",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:it-zh",
+      "repository_id": "wikidict-zh",
+      "git_path": "data/it-zh_wiki.txt",
+      "git_blob_oid": "a25b57ea5fb22b20a4b9b038af97b26d4a3693f1",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "it",
+      "target_language": "zh",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ja-zh",
+      "repository_id": "wikidict-zh",
+      "git_path": "data/ja-zh_wiki.txt",
+      "git_blob_oid": "6e0d465e8244396ec37d6fcf4f4286e5bd3b2b94",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ja",
+      "target_language": "zh",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:vi-zh",
+      "repository_id": "wikidict-zh",
+      "git_path": "data/vi-zh_wiki.txt",
+      "git_blob_oid": "f3fca0a4ece990b617c899877aa0f6f7c01e6f13",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "vi",
+      "target_language": "zh",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:pair:ko-zh",
+      "repository_id": "wikidict-zh",
+      "git_path": "data/ko-zh_wiki.txt",
+      "git_blob_oid": "b107fe7f97af1df55f4c90d53ae2eeb0d62b685f",
+      "artifact_kind": "directed_title_alignment",
+      "source_language": "ko",
+      "target_language": "zh",
+      "language": null,
+      "segment": null,
+      "semantic_status": "interwiki_title_alignment_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:en:00",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/en-wordlist_wiki-00.txt",
+      "git_blob_oid": "6f811565217f883436f9e2a261d9f38d323a79f2",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "en",
+      "segment": "00",
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:en:01",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/en-wordlist_wiki-01.txt",
+      "git_blob_oid": "ddba68d8d9933e25450374f8df80656ef0becf73",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "en",
+      "segment": "01",
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:it",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/it-wordlist_wiki.txt",
+      "git_blob_oid": "acc688295beea78df62ffa5d2a99f0d6d38fc47c",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "it",
+      "segment": null,
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:ja",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/ja-wordlist_wiki.txt",
+      "git_blob_oid": "18703f2a1eddfee5804463788671978d85e88465",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "ja",
+      "segment": null,
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:zh",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/zh-wordlist_wiki.txt",
+      "git_blob_oid": "67a7e1de5e2ef79a2d7a34f4d9fd56bf361fe60f",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "zh",
+      "segment": null,
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:vi",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/vi-wordlist_wiki.txt",
+      "git_blob_oid": "bda9ba992b7ffa87da966e417ed2ab1fd85b631c",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "vi",
+      "segment": null,
+      "semantic_status": "monolingual_title_membership_only"
+    },
+    {
+      "artifact_id": "artifact:wikidict:wordlist:ko",
+      "repository_id": "wikidict-wordlist",
+      "git_path": "data/ko-wordlist_wiki.txt",
+      "git_blob_oid": "e84f235a68e394ebb4445afb7e9dffcc85fdc9c0",
+      "artifact_kind": "monolingual_title_wordlist",
+      "source_language": null,
+      "target_language": null,
+      "language": "ko",
+      "segment": null,
+      "semantic_status": "monolingual_title_membership_only"
+    }
+  ],
+  "coverage": {
+    "ordered_direction_count": 30,
+    "available_direction_count": 20,
+    "unavailable_direction_count": 10,
+    "directions": [
+      {
+        "source_language": "en",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-it"
+      },
+      {
+        "source_language": "en",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-ja"
+      },
+      {
+        "source_language": "en",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:en-zh"
+      },
+      {
+        "source_language": "en",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "en",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "it",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-en"
+      },
+      {
+        "source_language": "it",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-ja"
+      },
+      {
+        "source_language": "it",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:it-zh"
+      },
+      {
+        "source_language": "it",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "it",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ja",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-en"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-it"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ja-zh"
+      },
+      {
+        "source_language": "ja",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ja",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "zh",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-en"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-it"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:zh-ja"
+      },
+      {
+        "source_language": "zh",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "zh",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "vi",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-en"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-it"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-ja"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:vi-zh"
+      },
+      {
+        "source_language": "vi",
+        "target_language": "ko",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      },
+      {
+        "source_language": "ko",
+        "target_language": "en",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-en"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "it",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-it"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "ja",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-ja"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "zh",
+        "status": "available",
+        "artifact_id": "artifact:wikidict:pair:ko-zh"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "vi",
+        "status": "target_repository_unavailable",
+        "artifact_id": null
+      }
+    ],
+    "missing_vietnamese_korean_directions": [
+      {
+        "source_language": "vi",
+        "target_language": "ko"
+      },
+      {
+        "source_language": "ko",
+        "target_language": "vi"
+      }
+    ],
+    "wordlists": [
+      {
+        "language": "en",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:en:00",
+          "artifact:wikidict:wordlist:en:01"
+        ]
+      },
+      {
+        "language": "it",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:it"
+        ]
+      },
+      {
+        "language": "ja",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:ja"
+        ]
+      },
+      {
+        "language": "zh",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:zh"
+        ]
+      },
+      {
+        "language": "vi",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:vi"
+        ]
+      },
+      {
+        "language": "ko",
+        "status": "available",
+        "artifact_ids": [
+          "artifact:wikidict:wordlist:ko"
+        ]
+      }
+    ],
+    "coverage_truth": "missing_artifact_is_not_lexical_absence"
+  },
+  "staleness": {
+    "status": "historical_snapshot_stale_for_current_coverage",
+    "extraction_date": null,
+    "extraction_date_status": "unknown",
+    "basis": [
+      "repository_commit_timestamps_are_2016_metadata_only",
+      "source_dump_and_extraction_metadata_are_absent"
+    ],
+    "current_use": "bootstrap_and_regression_baseline_only",
+    "current_refresh_required": true
+  },
+  "extensions": {}
+}

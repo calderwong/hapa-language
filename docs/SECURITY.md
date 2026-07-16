@@ -239,6 +239,22 @@ Future destructive migrations require a separately preserved pre-migration
 backup before version advancement. Device loss still requires an independently
 stored backup. Artifact bytes have an independent retention/recovery plan and
 must remain truthfully `missing` or `partial` after database-only recovery.
+The artifact vault streams source bytes through bounded SHA-256 verification,
+publishes regular files with fsync plus atomic rename, and anchors all managed
+artifact/class/prefix access to no-follow directory descriptors. Configured
+byte, metadata-size, and file-count ceilings fail closed.
+Persisted artifact v1
+metadata retains its existing availability enum; `partial` is a derived
+verification state for an interrupted content/metadata publication and is
+never written as artifact v1 metadata. Restart removes incomplete staging
+files, while a same-byte, same-policy retry can finish an interrupted
+publication without changing an already complete record.
+
+Backup v2 still deliberately excludes the entire artifact vault. The vault's
+source, license, consent, retention, derivation, and optional
+`extensions.dataset_snapshot` relationships describe local custody, but do not
+claim that database-only backup v2 protects those bytes. Full artifact backup
+and restore remains a separately versioned backup-v3 release gate.
 
 Card-plane receipt import has no trusted live Overwind channel, Postgres
 connection, signature, or MAC. It validates an operator-supplied object's exact

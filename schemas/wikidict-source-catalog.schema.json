@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/wikidict-source-catalog.schema.json",
+  "title": "Exact pinned WikiDict source catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "catalog_id",
+    "version",
+    "generated_from",
+    "license_policy",
+    "repositories",
+    "target_repository_gaps",
+    "artifacts",
+    "coverage",
+    "staleness",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.wikidict-source-catalog.v1"},
+    "catalog_id": {"$ref": "#/$defs/id"},
+    "version": {"$ref": "#/$defs/semver"},
+    "generated_from": {"$ref": "#/$defs/generatedFrom"},
+    "license_policy": {"$ref": "#/$defs/licensePolicy"},
+    "repositories": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/repository"}
+    },
+    "target_repository_gaps": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/targetRepositoryGap"}
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 27,
+      "maxItems": 27,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/artifact"}
+    },
+    "coverage": {"$ref": "#/$defs/coverage"},
+    "staleness": {"$ref": "#/$defs/staleness"},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "gitOid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "language": {
+      "enum": ["en", "it", "ja", "zh", "vi", "ko"]
+    },
+    "generatedFrom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "observed_at", "core_languages", "truth_boundary"],
+      "properties": {
+        "method": {"const": "pinned_git_tree_enumeration"},
+        "observed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "core_languages": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "prefixItems": [
+            {"const": "en"},
+            {"const": "it"},
+            {"const": "ja"},
+            {"const": "zh"},
+            {"const": "vi"},
+            {"const": "ko"}
+          ],
+          "items": false
+        },
+        "truth_boundary": {"const": "interwiki_title_alignment_not_lexical_equivalence"}
+      }
+    },
+    "licensePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spdx_id", "scope", "wikidata_licensing_url", "evidence_rule"],
+      "properties": {
+        "spdx_id": {"const": "CC0-1.0"},
+        "scope": {"const": "exact_pinned_structured_data_artifacts"},
+        "wikidata_licensing_url": {"const": "https://www.wikidata.org/wiki/Wikidata:Licensing"},
+        "evidence_rule": {"const": "exact_repository_commit_tree_and_license_blob"}
+      }
+    },
+    "repositoryEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "git_blob_oid", "evidence_status"],
+      "properties": {
+        "path": {"enum": ["LICENSE", "README.md"]},
+        "git_blob_oid": {"$ref": "#/$defs/gitOid"},
+        "evidence_status": {
+          "enum": ["exact_pinned_blob", "descriptive_not_authoritative_file_inventory"]
+        }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_id",
+        "url",
+        "role",
+        "upstream_url",
+        "target_language",
+        "artifact_kind",
+        "commit_oid",
+        "tree_oid",
+        "tree_entry_count",
+        "commit_timestamp",
+        "extraction_date",
+        "extraction_date_status",
+        "license",
+        "readme",
+        "freshness_status"
+      ],
+      "properties": {
+        "repository_id": {
+          "enum": ["wikidict-it", "wikidict-en", "wikidict-ja", "wikidict-zh", "wikidict-wordlist"]
+        },
+        "url": {"type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+        "role": {"enum": ["declared_fork", "upstream"]},
+        "upstream_url": {
+          "oneOf": [
+            {"type": "string", "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+            {"type": "null"}
+          ]
+        },
+        "target_language": {
+          "oneOf": [
+            {"$ref": "#/$defs/language"},
+            {"type": "null"}
+          ]
+        },
+        "artifact_kind": {"enum": ["directed_title_alignment", "monolingual_title_wordlist"]},
+        "commit_oid": {"$ref": "#/$defs/gitOid"},
+        "tree_oid": {"$ref": "#/$defs/gitOid"},
+        "tree_entry_count": {"type": "integer", "minimum": 1},
+        "commit_timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "extraction_date": {"type": "null"},
+        "extraction_date_status": {"const": "unknown"},
+        "license": {"$ref": "#/$defs/repositoryEvidence"},
+        "readme": {"$ref": "#/$defs/repositoryEvidence"},
+        "freshness_status": {"const": "historical_snapshot"}
+      }
+    },
+    "targetRepositoryGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_language", "status", "repository_url", "commit_oid", "tree_oid", "reason"],
+      "properties": {
+        "target_language": {"enum": ["vi", "ko"]},
+        "status": {"const": "not_available_in_pinned_catalog"},
+        "repository_url": {"type": "null"},
+        "commit_oid": {"type": "null"},
+        "tree_oid": {"type": "null"},
+        "reason": {"const": "no_target_repository_identified_do_not_invent"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "repository_id",
+        "git_path",
+        "git_blob_oid",
+        "artifact_kind",
+        "source_language",
+        "target_language",
+        "language",
+        "segment",
+        "semantic_status"
+      ],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/id"},
+        "repository_id": {
+          "enum": ["wikidict-it", "wikidict-en", "wikidict-ja", "wikidict-zh", "wikidict-wordlist"]
+        },
+        "git_path": {
+          "type": "string",
+          "pattern": "^(?:[^./\\\\][^/\\\\]*)(?:/(?:[^./\\\\][^/\\\\]*))*$"
+        },
+        "git_blob_oid": {"$ref": "#/$defs/gitOid"},
+        "artifact_kind": {"enum": ["directed_title_alignment", "monolingual_title_wordlist"]},
+        "source_language": {
+          "oneOf": [{"$ref": "#/$defs/language"}, {"type": "null"}]
+        },
+        "target_language": {
+          "oneOf": [{"$ref": "#/$defs/language"}, {"type": "null"}]
+        },
+        "language": {
+          "oneOf": [{"$ref": "#/$defs/language"}, {"type": "null"}]
+        },
+        "segment": {
+          "oneOf": [{"enum": ["00", "01"]}, {"type": "null"}]
+        },
+        "semantic_status": {
+          "enum": ["interwiki_title_alignment_only", "monolingual_title_membership_only"]
+        }
+      }
+    },
+    "direction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_language", "target_language", "status", "artifact_id"],
+      "properties": {
+        "source_language": {"$ref": "#/$defs/language"},
+        "target_language": {"$ref": "#/$defs/language"},
+        "status": {"enum": ["available", "target_repository_unavailable", "artifact_unavailable"]},
+        "artifact_id": {
+          "oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]
+        }
+      }
+    },
+    "languagePair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_language", "target_language"],
+      "properties": {
+        "source_language": {"enum": ["vi", "ko"]},
+        "target_language": {"enum": ["vi", "ko"]}
+      }
+    },
+    "wordlistCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "status", "artifact_ids"],
+      "properties": {
+        "language": {"$ref": "#/$defs/language"},
+        "status": {"enum": ["available", "unavailable"]},
+        "artifact_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordered_direction_count",
+        "available_direction_count",
+        "unavailable_direction_count",
+        "directions",
+        "missing_vietnamese_korean_directions",
+        "wordlists",
+        "coverage_truth"
+      ],
+      "properties": {
+        "ordered_direction_count": {"const": 30},
+        "available_direction_count": {"const": 20},
+        "unavailable_direction_count": {"const": 10},
+        "directions": {
+          "type": "array",
+          "minItems": 30,
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/direction"}
+        },
+        "missing_vietnamese_korean_directions": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/languagePair"}
+        },
+        "wordlists": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/wordlistCoverage"}
+        },
+        "coverage_truth": {"const": "missing_artifact_is_not_lexical_absence"}
+      }
+    },
+    "staleness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "extraction_date",
+        "extraction_date_status",
+        "basis",
+        "current_use",
+        "current_refresh_required"
+      ],
+      "properties": {
+        "status": {"const": "historical_snapshot_stale_for_current_coverage"},
+        "extraction_date": {"type": "null"},
+        "extraction_date_status": {"const": "unknown"},
+        "basis": {
+          "type": "array",
+          "prefixItems": [
+            {"const": "repository_commit_timestamps_are_2016_metadata_only"},
+            {"const": "source_dump_and_extraction_metadata_are_absent"}
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "current_use": {"const": "bootstrap_and_regression_baseline_only"},
+        "current_refresh_required": {"const": true}
+      }
+    }
+  },
+  "x-hapa-custody": {
+    "record_owner": "hapa-language-node",
+    "raw_corpus_bytes_packaged": false,
+    "git_blob_oids_are_sha256": false
+  }
+}

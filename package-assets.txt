@@ -53,6 +53,7 @@ data/research/cards/C09-it-ja-casino-stress-loan.json
 data/research/cards/C10-it-regional-now.json
 data/research/source-registry.draft.json
 data/source-registry.json
+data/wikidict/source-catalog.json
 outbox/second-brain/hapa-language-prototype-0.1.json
 release/manifest.json
 release/manifest.sha256
@@ -99,6 +100,7 @@ schemas/recovery-status.schema.json
 schemas/review-action.schema.json
 schemas/review-case.schema.json
 schemas/trajectory.schema.json
+schemas/wikidict-source-catalog.schema.json
 docs/API.md
 docs/ARCHITECTURE.md
 docs/BACKUP_RECOVERY.md

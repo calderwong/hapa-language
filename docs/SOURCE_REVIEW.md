@@ -84,3 +84,36 @@ report physical, namespace-zero, quarantined, and unknown-namespace counts
 separately. No title-row absence can become a lexical-gap, inexpressibility,
 community-acceptance, or pedagogical claim. Lexical hypotheses require separate
 licensed sense and usage evidence plus review.
+
+The packaged catalog pins full commits and trees rather than moving branches:
+
+| Role | Repository | Commit | Tree |
+| --- | --- | --- | --- |
+| declared fork | `calderwong/wikidict-it` | `fc2d8fdece6efdc33e51a1251dc90b6289779f08` | `0e890fe7575ed195470ab851f06a7ed1dfcbaef8` |
+| upstream | `open-dict-data/wikidict-en` | `cd76d5334638144046a819c76076a003436a597a` | `04d110d59882948230f7482fd5eee43872f7acc8` |
+| upstream | `open-dict-data/wikidict-ja` | `e3f84169df111ca9e62f9f50e58077c301808944` | `ac7e1010b365588f5a819a918809a6e051c1926e` |
+| declared fork | `calderwong/wikidict-zh` | `3486e42bf3c573f0ff658009764138fcca3f4f83` | `7a780126036d18ec6f03b1d65dce2fd187077620` |
+| upstream | `open-dict-data/wikidict-wordlist` | `b6f54ce4cb8443df623f3866cde2e58ddb0a5335` | `c9bc95c78816d7146052e45a59cc70b9992bdf79` |
+
+Every repository's pinned tree contains the same CC0 `LICENSE` Git blob,
+`0b9f6828a7ddaa952826fbbbc4ebb4c14ea59641`. This is license evidence for
+the exact pinned structured-data artifacts; it does not relicense Hapa
+documentation or unknown future repository content. The extraction date and
+source dump revision are absent. They remain explicitly `null`/`unknown`; the
+2016 Git commit timestamps are repository metadata, not extraction dates. The
+catalog is therefore a historical bootstrap and regression baseline that is
+stale for current-coverage claims.
+
+The catalog records the complete recursive Git-tree enumeration and selects
+each pair or wordlist by its literal tree path and 40-character Git blob OID.
+README filenames and row-count prose are never used to synthesize paths. These
+Git object IDs are not raw-file SHA-256 digests: acquisition later computes
+independent SHA-256 custody evidence below `HAPA_LANGUAGE_STATE_ROOT`.
+
+Across `en`, `it`, `ja`, `zh`, `vi`, and `ko`, the availability projection is
+directional: 20 of 30 non-self directions exist because only Italian, English,
+Japanese, and Chinese have pinned target repositories. The ten unavailable
+directions are all five sources into Vietnamese plus all five sources into
+Korean, including both `vi` to `ko` and `ko` to `vi`. All six languages have
+wordlists; English retains its two source segments. These counts describe
+source availability only, not acquired row coverage or language capability.
