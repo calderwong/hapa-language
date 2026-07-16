@@ -1,0 +1,106 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from hapa_language.corpus import CorpusStore
+from hapa_language.corpus_storage_audit import (
+    STORAGE_AUDIT_SCHEMA,
+    CorpusStorageAuditError,
+    audit_corpus_storage,
+    validate_corpus_storage_audit,
+)
+from hapa_language.events import canonical_json
+
+
+class CorpusStorageAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.store = CorpusStore(self.root / "state")
+        self.addCleanup(self.store.close)
+        self.store.put_title("en", "water")
+        self.store.put_title("it", "acqua")
+        self.artifacts = self.root / "artifacts"
+        self.artifacts.mkdir()
+        (self.artifacts / "one.bin").write_bytes(b"source-one")
+        (self.artifacts / "two.bin").write_bytes(b"source-two" * 100)
+
+    def test_receipt_separates_logical_allocated_pages_indexes_and_artifacts(self):
+        receipt = audit_corpus_storage(
+            self.store.path,
+            artifact_root=self.artifacts,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+        self.assertEqual(receipt["schema_version"], STORAGE_AUDIT_SCHEMA)
+        self.assertEqual(validate_corpus_storage_audit(receipt), receipt)
+        database = receipt["database"]
+        self.assertFalse(database["path_disclosed"])
+        self.assertGreater(database["logical_bytes"], 0)
+        self.assertGreaterEqual(database["allocated_bytes"], 0)
+        self.assertEqual(
+            database["page_accounted_bytes"],
+            database["page_size_bytes"] * database["page_count"],
+        )
+        self.assertIsNone(database["unique_extent_bytes"])
+        self.assertIn(
+            receipt["sqlite_objects"]["status"], {"measured", "sqlite_dbstat_unavailable"}
+        )
+        if receipt["sqlite_objects"]["status"] == "measured":
+            totals = receipt["sqlite_objects"]["totals_by_type"]
+            self.assertGreater(totals["table"]["page_bytes"], 0)
+            self.assertGreater(totals["index"]["page_bytes"], 0)
+        self.assertEqual(receipt["immutable_artifacts"]["file_count"], 2)
+        self.assertEqual(
+            receipt["immutable_artifacts"]["logical_bytes"],
+            len(b"source-one") + len(b"source-two" * 100),
+        )
+        self.assertTrue(
+            receipt["measurement_truth"][
+                "allocated_bytes_are_file_blocks_not_unique_extent_ownership"
+            ]
+        )
+
+    def test_deterministic_at_fixed_time_and_tamper_detection(self):
+        first = audit_corpus_storage(
+            self.store.path,
+            artifact_root=self.artifacts,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+        second = audit_corpus_storage(
+            self.store.path,
+            artifact_root=self.artifacts,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+        self.assertEqual(first, second)
+        tampered = json.loads(canonical_json(first))
+        tampered["database"]["unique_extent_bytes"] = 1
+        with self.assertRaises(CorpusStorageAuditError):
+            validate_corpus_storage_audit(tampered)
+
+    def test_symlink_database_and_artifact_are_rejected(self):
+        database_link = self.root / "corpus-link.sqlite3"
+        database_link.symlink_to(self.store.path)
+        with self.assertRaisesRegex(CorpusStorageAuditError, "symbolic link"):
+            audit_corpus_storage(database_link)
+        artifact_link = self.artifacts / "linked.bin"
+        artifact_link.symlink_to(self.artifacts / "one.bin")
+        with self.assertRaisesRegex(CorpusStorageAuditError, "symbolic link"):
+            audit_corpus_storage(self.store.path, artifact_root=self.artifacts)
+        artifact_link.unlink()
+
+    def test_foreign_file_and_multi_link_artifact_fail_closed(self):
+        foreign = self.root / "foreign.sqlite3"
+        foreign.write_bytes(b"not sqlite")
+        with self.assertRaisesRegex(CorpusStorageAuditError, "foreign header"):
+            audit_corpus_storage(foreign)
+        hardlink = self.artifacts / "hardlink.bin"
+        os.link(self.artifacts / "one.bin", hardlink)
+        with self.assertRaisesRegex(CorpusStorageAuditError, "single-link"):
+            audit_corpus_storage(self.store.path, artifact_root=self.artifacts)
+
+
+if __name__ == "__main__":
+    unittest.main()
