@@ -17,7 +17,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import parse_qsl, unquote_to_bytes, urlsplit
 
 from .auth import (
     AuthManager,
@@ -449,6 +449,43 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             raise RequestError("invalid_json", "JSON request body must be an object", 400)
         return value
 
+    def _query_parameters(self, allowed: Tuple[str, ...]) -> Dict[str, str]:
+        """Parse one closed, duplicate-free query vocabulary."""
+
+        parsed = urlsplit(self.path)
+        if len(parsed.query) > 8192:
+            raise RequestError("invalid_query", "query string is too long", 400)
+        try:
+            pairs = parse_qsl(
+                parsed.query,
+                keep_blank_values=True,
+                strict_parsing=True,
+                encoding="utf-8",
+                errors="strict",
+                max_num_fields=16,
+            )
+        except (UnicodeError, ValueError) as exc:
+            raise RequestError("invalid_query", "query string is invalid", 400) from exc
+        result: Dict[str, str] = {}
+        for name, value in pairs:
+            if name not in allowed:
+                raise RequestError("invalid_query", "query contains an unsupported field", 400)
+            if name in result:
+                raise RequestError("invalid_query", "query contains a duplicate field", 400)
+            result[name] = value
+        return result
+
+    @staticmethod
+    def _query_int(
+        parameters: Mapping[str, str], name: str, default: int
+    ) -> int:
+        value = parameters.get(name)
+        if value is None:
+            return default
+        if not value.isdigit():
+            raise RequestError("invalid_query", "%s must be an integer" % name, 400)
+        return int(value)
+
     def _idempotency_key(self) -> str:
         value = self._single_header("Idempotency-Key")
         if value is None or not value.strip():
@@ -555,6 +592,68 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.health())
         elif path == "/v1/status":
             self._write_json(200, self.app_server.service.status())
+        elif path == "/v1/data-foundation/status":
+            self._write_json(200, self.app_server.service.data_foundation_status())
+        elif path == "/v1/data-foundation/catalog":
+            self._write_json(200, self.app_server.service.data_foundation_catalog())
+        elif path == "/v1/data-foundation/jobs":
+            parameters = self._query_parameters(("limit",))
+            self._write_json(
+                200,
+                self.app_server.service.data_foundation_jobs(
+                    limit=self._query_int(parameters, "limit", 50)
+                ),
+            )
+        elif path == "/v1/lexicon/search":
+            parameters = self._query_parameters(
+                ("q", "language", "target_language", "match", "limit", "cursor")
+            )
+            if not parameters.get("q") or not parameters.get("language"):
+                raise RequestError(
+                    "invalid_query", "q and language are required", 400
+                )
+            self._write_json(
+                200,
+                self.app_server.service.lexicon_search(
+                    query=parameters["q"],
+                    language=parameters["language"],
+                    target_language=parameters.get("target_language") or None,
+                    match=parameters.get("match", "prefix"),
+                    limit=self._query_int(parameters, "limit", 25),
+                    cursor=parameters.get("cursor") or None,
+                ),
+            )
+        elif path == "/v1/opportunities":
+            parameters = self._query_parameters(
+                (
+                    "source_language",
+                    "target_language",
+                    "truth_status",
+                    "review_status",
+                    "triage_status",
+                    "limit",
+                    "cursor",
+                )
+            )
+            self._write_json(
+                200,
+                self.app_server.service.opportunities(
+                    source_language=parameters.get("source_language") or None,
+                    target_language=parameters.get("target_language") or None,
+                    truth_status=parameters.get("truth_status") or None,
+                    review_status=parameters.get("review_status") or None,
+                    triage_status=parameters.get("triage_status") or None,
+                    limit=self._query_int(parameters, "limit", 25),
+                    cursor=parameters.get("cursor") or None,
+                ),
+            )
+        elif path.startswith("/v1/opportunities/") and path != "/v1/opportunities/":
+            self._write_json(
+                200,
+                self.app_server.service.opportunity(
+                    path[len("/v1/opportunities/") :]
+                ),
+            )
         elif path == "/v1/server/status":
             self._write_json(200, self.app_server.lifecycle_status())
         elif path == "/v1/readiness":
@@ -723,6 +822,50 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                     )
                 result = self.app_server.request_shutdown(command.get("instance_id"))
                 self._write_json(202, result)
+                return
+            if path == "/v1/opportunities/discover":
+                key = (
+                    self._optional_idempotency_key()
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                self._write_json(
+                    200,
+                    service.opportunity_discover(command, key),
+                )
+                return
+            if path == "/v1/opportunities/rank":
+                self._write_json(200, service.opportunity_rank(command))
+                return
+            if path == "/v1/full-data-backup/create":
+                key = (
+                    self._optional_idempotency_key()
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                self._write_json(
+                    200, service.full_data_backup_create(command, key)
+                )
+                return
+            if path == "/v1/full-data-backup/verify":
+                result = service.full_data_backup_verify(command)
+                self._write_json(200 if result.get("ok") else 409, result)
+                return
+            opportunity_action = re.fullmatch(
+                r"/v1/opportunities/(.+)/(triage|mark|draft)", path
+            )
+            if opportunity_action is not None:
+                opportunity_id, action = opportunity_action.groups()
+                dry_run = command.get("dry_run") is True
+                key = (
+                    self._optional_idempotency_key()
+                    if dry_run
+                    else self._idempotency_key()
+                )
+                if dry_run and key is None and action == "triage":
+                    key = "api.opportunity.triage.dry-run"
+                method = getattr(service, "opportunity_%s" % action)
+                self._write_json(200, method(opportunity_id, command, key))
                 return
             if path == "/v1/recommendations/preview":
                 self._write_json(200, service.recommendation_preview(command))

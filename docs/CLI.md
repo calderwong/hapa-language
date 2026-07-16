@@ -82,6 +82,75 @@ and `doctor` expose local operational detail. All ten bundled Cards remain
 `candidate_not_accepted_for_teaching`; reading or signing them does not promote
 their epistemic state.
 
+## Local data foundation and opportunity lab
+
+The `data` and `opportunities` families call the same service methods as the
+loopback API. Reads are bounded and offline; no command accepts a URL, raw
+upload, or arbitrary backup path.
+
+```sh
+hapa-language --state-root ~/.hapa-language data status
+hapa-language --state-root ~/.hapa-language data catalog
+hapa-language --state-root ~/.hapa-language data jobs --limit 25
+hapa-language --state-root ~/.hapa-language data search casa \
+  --language it --target-language en --match prefix --limit 25
+
+hapa-language --state-root ~/.hapa-language opportunities list \
+  --source-language it --target-language en --limit 25
+hapa-language --state-root ~/.hapa-language opportunities show 'opportunity:…'
+hapa-language --state-root ~/.hapa-language opportunities discover \
+  --limit 50 --dry-run
+hapa-language --state-root ~/.hapa-language opportunities discover \
+  --limit 50 --idempotency-key discovery-20260716-001
+hapa-language --state-root ~/.hapa-language opportunities rank \
+  --input ./score-inputs.json --limit 100
+```
+
+Search and list cursors are opaque and bound to the exact query/filter set.
+Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).
+Current production discovery truthfully returns 30 `resource_gap` directions
+and no expression candidate until independent lexical-sense and usage sources
+are acquired and pinned. WikiDict title links alone are not lexical equivalence
+or evidence that an expression is absent.
+
+Private triage is compare-and-set and append-only:
+
+```sh
+hapa-language --state-root ~/.hapa-language opportunities triage 'opportunity:…' \
+  --expected-version 0 \
+  --occurred-at 2026-07-16T12:00:00Z \
+  --actor-id curator:local \
+  --action needs_evidence \
+  --reason-code reason:independent-usage-required \
+  --idempotency-key triage-001
+```
+
+Use `--dry-run` to validate the exact action without appending. Decisions stay
+`local_private` and `export_class: never`. `mark` and `draft` accept the exact
+value score and content with `--json`, `--input`, or the `--value-score`,
+`--triage-action`, and `--content` JSON flags. They can record only candidate
+marker/proposal receipts: they never publish, accept teaching knowledge, or
+create an authoritative Card.
+
+Full-data backup is identifier-based and service-routed:
+
+```sh
+hapa-language --state-root ~/.hapa-language data full-backup create \
+  --backup-id snapshot-20260716 --dry-run
+hapa-language --state-root ~/.hapa-language data full-backup create \
+  --backup-id snapshot-20260716 \
+  --storage-intent same_device --copy-strategy apfs_clone --source-offline \
+  --idempotency-key full-backup-20260716
+hapa-language --state-root ~/.hapa-language data full-backup verify \
+  --backup-id snapshot-20260716
+```
+
+The CLI chooses no destination path: the service derives it from the state
+root and backup ID. `--source-offline` is required for an APFS corpus clone.
+Same-device copies remain useful exact recovery bundles but are explicitly not
+device-loss protection. Destructive restore stays outside the live CLI/API
+adapter and requires the documented offline restore workflow.
+
 ## Universal Card-plane offline handoff
 
 The four Card-plane commands call the same service methods as the API and

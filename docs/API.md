@@ -141,6 +141,19 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/create` | bearer or session + CSRF | yes | available; explicit plaintext/private-data acknowledgement |
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
+| GET | `/v1/data-foundation/status` | bearer or session | no | available; local corpus/custody/science truth |
+| GET | `/v1/data-foundation/catalog` | bearer or session | no | available; validated, minimized source metadata |
+| GET | `/v1/data-foundation/jobs?limit=…` | bearer or session | no | available; bounded redacted summaries |
+| GET | `/v1/lexicon/search?q=…&language=…` | bearer or session | no | available; bounded local exact/prefix query |
+| GET | `/v1/opportunities` | bearer or session | no | available; bounded candidate-only list |
+| GET | `/v1/opportunities/{id}` | bearer or session | no | available; evidence/value/private-triage-safe detail |
+| POST | `/v1/opportunities/discover` | bearer or session + CSRF | yes, except `dry_run` | available; production source debt is not a gap claim |
+| POST | `/v1/opportunities/rank` | bearer or session + CSRF | no | available; deterministic projection only |
+| POST | `/v1/opportunities/{id}/triage` | bearer or session + CSRF | yes, except `dry_run` | available; append-only local-private/export-never |
+| POST | `/v1/opportunities/{id}/mark` | bearer or session + CSRF | yes, except `dry_run` | available; candidate marker only |
+| POST | `/v1/opportunities/{id}/draft` | bearer or session + CSRF | yes, except `dry_run` | available; proposal artifacts only |
+| POST | `/v1/full-data-backup/create` | bearer or session + CSRF | yes, except `dry_run` | available; service-selected destination by backup ID |
+| POST | `/v1/full-data-backup/verify` | bearer or session + CSRF | no | available; offline verification by backup ID |
 | GET | `/v1/server/status` | bearer or session | no | exact live process instance |
 | POST | `/v1/server/bootstrap` | bearer or session + CSRF | no | automatic same-origin session readiness; no secret returned |
 | POST | `/v1/server/stop` | bearer or session + CSRF | no (runtime lifecycle effect) | graceful stop for exact instance ID |
@@ -149,6 +162,46 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 ID. Compatibility aliases such as `/v1/learner/profile`, `/v1/export/jsonld`,
 and singular `/v1/lesson/*` resolve to the same service operations; the table
 above is the canonical contract.
+
+## Data-foundation and opportunity contract
+
+The data-foundation routes are local-only. They accept no URL, raw upload, or
+caller-selected filesystem path. WikiDict is a pinned historical title-
+alignment source, not lexical equivalence. Status and catalog responses expose
+historical/current, partial, stale, quarantined, and uncalibrated states.
+Current acquisition remains `capacity_blocked` until the measured free-space
+gate passes; an adapter cannot weaken that gate or start a network fetch.
+
+`GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
+`target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-
+bound `cursor`. `GET /v1/opportunities` accepts optional directed-pair, truth,
+review, triage, limit, and cursor filters. Unknown or duplicate query fields, a
+cursor from another query, and over-limit requests fail closed. Job lists
+return summaries only: submitted bodies and operation results are redacted.
+
+Discovery accepts only `max_source_senses_per_language` (1–50), `offline:
+true`, and optional `dry_run`. The present production evidence catalog lacks
+the independent lexical-sense and monolingual-usage closure needed for
+linguistic claims, so a run returns 30 typed `resource_gap` directions and zero
+promoted candidates. Synthetic fixtures are never admitted through this
+surface. Ranking accepts at most 500 closed score inputs and returns the
+disclosed integer policy, ranking receipt, and non-storing triage projection.
+
+Triage requires an exact `expected_version`, UTC `occurred_at`, local actor,
+closed action/reason/evidence fields, and `Idempotency-Key`. Its authority is
+the append-only private event ledger; the corpus row is a rebuildable current
+view with `privacy_class: local_private` and `export_class: never`. Mark and
+draft require an exact validated value-score projection plus candidate content.
+Both always remain candidate-only, not accepted for teaching, not published,
+and without a publication side effect. A draft is a proposal bundle, never an
+authoritative Card.
+
+Full-data backup commands name only a portable `backup_id`. The service derives
+the destination outside live state. Create also accepts the closed
+`storage_intent`, `copy_strategy`, `source_offline`, `offline: true`, and
+`dry_run` fields. Restore remains an offline operator workflow and is not added
+to this live route family. Same-device copies explicitly do not claim device-
+loss protection.
 
 ## Universal Card-plane adapter
 

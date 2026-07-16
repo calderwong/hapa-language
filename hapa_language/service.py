@@ -285,6 +285,19 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/create", "protected", True, "available"),
     ("POST", "/v1/backup/verify", "protected", False, "available"),
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
+    ("GET", "/v1/data-foundation/status", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/catalog", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/jobs", "protected", False, "available"),
+    ("GET", "/v1/lexicon/search", "protected", False, "available"),
+    ("GET", "/v1/opportunities", "protected", False, "available"),
+    ("GET", "/v1/opportunities/{id}", "protected", False, "available"),
+    ("POST", "/v1/opportunities/discover", "protected", True, "available"),
+    ("POST", "/v1/opportunities/rank", "protected", False, "available"),
+    ("POST", "/v1/opportunities/{id}/triage", "protected", True, "available"),
+    ("POST", "/v1/opportunities/{id}/mark", "protected", True, "available"),
+    ("POST", "/v1/opportunities/{id}/draft", "protected", True, "available"),
+    ("POST", "/v1/full-data-backup/create", "protected", True, "available"),
+    ("POST", "/v1/full-data-backup/verify", "protected", False, "available"),
     ("GET", "/v1/server/status", "protected", False, "available"),
     ("POST", "/v1/server/bootstrap", "protected", False, "available"),
     ("POST", "/v1/server/stop", "protected", False, "available"),
@@ -857,6 +870,22 @@ class HapaLanguageService:
                     "dependency_install": "required_for_peer_sync",
                 },
                 "backup": backup_capability,
+                "data_foundation": {
+                    "auth": "protected",
+                    "available": True,
+                    "status": "available_local_candidate_only",
+                    "languages": ["en", "it", "ja", "zh", "vi", "ko"],
+                    "directed_pair_count": 30,
+                    "network_input": "forbidden",
+                    "caller_selected_paths": "forbidden",
+                    "discovery_truth": "resource_gap_until_independent_sources_acquired",
+                    "accepted_for_teaching": False,
+                    "surfaces": {
+                        "api": "available",
+                        "cli": "available",
+                        "browser_ui": "available",
+                    },
+                },
             },
             "routes": self.routes()["routes"],
         }
@@ -7032,3 +7061,158 @@ class HapaLanguageService:
             "truth_state": "live_databases_unchanged",
             "verification": verification,
         }
+
+    @staticmethod
+    def _raise_data_foundation_error(exc: Exception) -> None:
+        from .data_foundation_service import translate_data_foundation_error
+
+        translated = translate_data_foundation_error(exc)
+        raise ServiceError(
+            translated.code, translated.message, translated.status
+        ) from exc
+
+    def _data_foundation(self) -> Any:
+        from .data_foundation_service import DataFoundationService
+
+        return DataFoundationService(self)
+
+    def data_foundation_status(self) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().status()
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def data_foundation_catalog(self) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().catalog()
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def data_foundation_jobs(self, *, limit: int = 50) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().jobs(limit=limit)
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def lexicon_search(
+        self,
+        *,
+        query: str,
+        language: str,
+        target_language: Optional[str] = None,
+        match: str = "prefix",
+        limit: int = 25,
+        cursor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().lexicon_search(
+                query=query,
+                language=language,
+                target_language=target_language,
+                match=match,
+                limit=limit,
+                cursor=cursor,
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunities(
+        self,
+        *,
+        source_language: Optional[str] = None,
+        target_language: Optional[str] = None,
+        truth_status: Optional[str] = None,
+        review_status: Optional[str] = None,
+        triage_status: Optional[str] = None,
+        limit: int = 25,
+        cursor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().opportunities(
+                source_language=source_language,
+                target_language=target_language,
+                truth_status=truth_status,
+                review_status=review_status,
+                triage_status=triage_status,
+                limit=limit,
+                cursor=cursor,
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity(self, opportunity_id: str) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().opportunity(opportunity_id)
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity_discover(
+        self, command: Mapping[str, Any], idempotency_key: Optional[str]
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().discover(command, idempotency_key)
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity_rank(self, command: Mapping[str, Any]) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().rank(command)
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity_triage(
+        self,
+        opportunity_id: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().triage(
+                opportunity_id, command, idempotency_key
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity_mark(
+        self,
+        opportunity_id: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().mark(
+                opportunity_id, command, idempotency_key
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def opportunity_draft(
+        self,
+        opportunity_id: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().draft(
+                opportunity_id, command, idempotency_key
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def full_data_backup_create(
+        self, command: Mapping[str, Any], idempotency_key: Optional[str]
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().full_backup_create(
+                command, idempotency_key
+            )
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def full_data_backup_verify(
+        self, command: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().full_backup_verify(command)
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)

@@ -88,6 +88,102 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("routes", help="list the operation contract")
     commands.add_parser("cards", help="list candidate Meaning Cards")
 
+    data = commands.add_parser(
+        "data", help="inspect and operate the bounded local data foundation"
+    )
+    data_actions = data.add_subparsers(dest="data_action", required=True)
+    data_actions.add_parser("status", help="show corpus, custody, and science truth states")
+    data_actions.add_parser("catalog", help="show validated local source catalog summaries")
+    data_jobs = data_actions.add_parser("jobs", help="list redacted managed job summaries")
+    data_jobs.add_argument("--limit", type=int, default=50)
+    data_search = data_actions.add_parser("search", help="search the local lexicon index")
+    data_search.add_argument("query")
+    data_search.add_argument("--language", required=True)
+    data_search.add_argument("--target-language")
+    data_search.add_argument("--match", choices=("exact", "prefix"), default="prefix")
+    data_search.add_argument("--limit", type=int, default=25)
+    data_search.add_argument("--cursor")
+    data_search.add_argument("--offline", action="store_true", default=True)
+    full_backup = data_actions.add_parser(
+        "full-backup", help="create or verify a service-selected full-data bundle"
+    )
+    full_backup_actions = full_backup.add_subparsers(
+        dest="full_backup_action", required=True
+    )
+    full_backup_create = full_backup_actions.add_parser("create")
+    _mutation_arguments(full_backup_create)
+    full_backup_create.add_argument("--backup-id", required=True)
+    full_backup_create.add_argument(
+        "--storage-intent",
+        choices=("auto", "same_device", "independent_storage"),
+        default="auto",
+    )
+    full_backup_create.add_argument(
+        "--copy-strategy", choices=("auto", "byte_copy", "apfs_clone"), default="auto"
+    )
+    full_backup_create.add_argument("--source-offline", action="store_true")
+    full_backup_create.add_argument("--offline", action="store_true", default=True)
+    full_backup_verify = full_backup_actions.add_parser("verify")
+    full_backup_verify.add_argument("--backup-id", required=True)
+    full_backup_verify.add_argument("--offline", action="store_true", default=True)
+
+    opportunities = commands.add_parser(
+        "opportunities", help="discover, rank, triage, and forge candidate opportunities"
+    )
+    opportunity_actions = opportunities.add_subparsers(
+        dest="opportunity_action", required=True
+    )
+    opportunity_list = opportunity_actions.add_parser("list")
+    opportunity_list.add_argument("--source-language")
+    opportunity_list.add_argument("--target-language")
+    opportunity_list.add_argument("--truth-status")
+    opportunity_list.add_argument("--review-status")
+    opportunity_list.add_argument("--triage-status")
+    opportunity_list.add_argument("--limit", type=int, default=25)
+    opportunity_list.add_argument("--cursor")
+    opportunity_list.add_argument("--offline", action="store_true", default=True)
+    opportunity_show = opportunity_actions.add_parser("show")
+    opportunity_show.add_argument("opportunity_id")
+    opportunity_show.add_argument("--offline", action="store_true", default=True)
+    opportunity_discover = opportunity_actions.add_parser("discover")
+    _mutation_arguments(opportunity_discover)
+    opportunity_discover.add_argument("--limit", type=int, default=50)
+    opportunity_discover.add_argument("--offline", action="store_true", default=True)
+    opportunity_rank = opportunity_actions.add_parser("rank")
+    _payload_arguments(opportunity_rank)
+    opportunity_rank.add_argument("--limit", type=int, default=100)
+    opportunity_rank.add_argument("--dry-run", action="store_true", default=True)
+    opportunity_rank.add_argument("--offline", action="store_true", default=True)
+    opportunity_triage = opportunity_actions.add_parser("triage")
+    _mutation_arguments(opportunity_triage)
+    opportunity_triage.add_argument("opportunity_id")
+    opportunity_triage.add_argument("--expected-version", type=int)
+    opportunity_triage.add_argument("--occurred-at")
+    opportunity_triage.add_argument("--actor-id")
+    opportunity_triage.add_argument(
+        "--action",
+        choices=(
+            "needs_evidence",
+            "shortlist",
+            "defer",
+            "reject",
+            "route_data_repair",
+            "mark_card_candidate",
+            "supersede",
+        ),
+    )
+    opportunity_triage.add_argument("--reason-code")
+    opportunity_triage.add_argument("--evidence-id", action="append", dest="evidence_ids")
+    opportunity_triage.add_argument("--offline", action="store_true", default=True)
+    for name in ("mark", "draft"):
+        forge_action = opportunity_actions.add_parser(name)
+        _mutation_arguments(forge_action)
+        forge_action.add_argument("opportunity_id")
+        forge_action.add_argument("--value-score", help="exact value-score JSON object")
+        forge_action.add_argument("--triage-action", help="exact triage-action JSON object")
+        forge_action.add_argument("--content", help="candidate content JSON object")
+        forge_action.add_argument("--offline", action="store_true", default=True)
+
     card_plane = commands.add_parser(
         "card-plane", help="stage offline Universal Card events and import receipts"
     )
@@ -892,6 +988,102 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
         return service.routes()
     if command == "cards":
         return service.cards()
+    if command == "data":
+        if args.data_action == "status":
+            return service.data_foundation_status()
+        if args.data_action == "catalog":
+            return service.data_foundation_catalog()
+        if args.data_action == "jobs":
+            return service.data_foundation_jobs(limit=args.limit)
+        if args.data_action == "search":
+            return service.lexicon_search(
+                query=args.query,
+                language=args.language,
+                target_language=args.target_language,
+                match=args.match,
+                limit=args.limit,
+                cursor=args.cursor,
+            )
+        if args.full_backup_action == "verify":
+            return service.full_data_backup_verify(
+                {"backup_id": args.backup_id, "offline": bool(args.offline)}
+            )
+        value = _merge_payload(
+            _payload(args, stdin),
+            backup_id=args.backup_id,
+            storage_intent=args.storage_intent,
+            copy_strategy=args.copy_strategy,
+            source_offline=bool(args.source_offline),
+            dry_run=bool(args.dry_run),
+            offline=bool(args.offline),
+        )
+        key = _validate_idempotency_key(
+            args.idempotency_key, required=not args.dry_run
+        )
+        return service.full_data_backup_create(value, key)
+    if command == "opportunities":
+        if args.opportunity_action == "list":
+            return service.opportunities(
+                source_language=args.source_language,
+                target_language=args.target_language,
+                truth_status=args.truth_status,
+                review_status=args.review_status,
+                triage_status=args.triage_status,
+                limit=args.limit,
+                cursor=args.cursor,
+            )
+        if args.opportunity_action == "show":
+            return service.opportunity(args.opportunity_id)
+        if args.opportunity_action == "discover":
+            value = _merge_payload(
+                _payload(args, stdin),
+                max_source_senses_per_language=args.limit,
+                dry_run=bool(args.dry_run),
+                offline=bool(args.offline),
+            )
+            key = _validate_idempotency_key(
+                args.idempotency_key, required=not args.dry_run
+            )
+            return service.opportunity_discover(value, key)
+        if args.opportunity_action == "rank":
+            value = _merge_payload(
+                _payload(args, stdin),
+                limit=args.limit,
+                dry_run=bool(args.dry_run),
+                offline=bool(args.offline),
+            )
+            return service.opportunity_rank(value)
+        if args.opportunity_action == "triage":
+            value = _merge_payload(
+                _payload(args, stdin),
+                expected_version=args.expected_version,
+                occurred_at=args.occurred_at,
+                actor_id=args.actor_id,
+                action=args.action,
+                reason_code=args.reason_code,
+                evidence_ids=args.evidence_ids,
+                dry_run=bool(args.dry_run),
+            )
+            key = _validate_idempotency_key(
+                args.idempotency_key, required=not args.dry_run
+            ) or "cli.opportunity.triage.dry-run"
+            return service.opportunity_triage(args.opportunity_id, value, key)
+        value = _merge_payload(
+            _payload(args, stdin),
+            value_score=_json_field(args.value_score, "--value-score"),
+            triage_action=_json_field(args.triage_action, "--triage-action"),
+            content=_json_field(args.content, "--content"),
+            dry_run=bool(args.dry_run),
+        )
+        key = _validate_idempotency_key(
+            args.idempotency_key, required=not args.dry_run
+        )
+        method = (
+            service.opportunity_mark
+            if args.opportunity_action == "mark"
+            else service.opportunity_draft
+        )
+        return method(args.opportunity_id, value, key)
     if command == "card-plane":
         if args.card_plane_action == "status":
             return service.card_plane_status()
