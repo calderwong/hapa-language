@@ -180,11 +180,13 @@
 
         <p class="nav-group-label">Grow</p>
         <a class="nav-link" href="#character" data-view-link="character"><span aria-hidden="true">◎</span><span>Character Sheet</span></a>
+        <a class="nav-link" href="#opportunities" data-view-link="opportunities"><span aria-hidden="true">⧖</span><span>Opportunity Lab</span></a>
         <a class="nav-link" href="#contribute" data-view-link="contribute"><span aria-hidden="true">✦</span><span>Contribution Studio</span></a>
         <a class="nav-link" href="#review" data-view-link="review"><span aria-hidden="true">⚖</span><span>Evidence Review</span></a>
         <a class="nav-link" href="#conflicts" data-view-link="conflicts"><span aria-hidden="true">⫯</span><span>Lineage &amp; Conflicts</span></a>
 
         <p class="nav-group-label">System</p>
+        <a class="nav-link" href="#data-foundation" data-view-link="data-foundation"><span aria-hidden="true">▦</span><span>Data Foundation</span></a>
         <a class="nav-link" href="#sources" data-view-link="sources"><span aria-hidden="true">≡</span><span>Sources</span></a>
         <a class="nav-link" href="#card-plane" data-view-link="card-plane"><span aria-hidden="true">▱</span><span>Card Plane</span></a>
         <a class="nav-link" href="#sync" data-view-link="sync"><span aria-hidden="true">⇄</span><span>Sync &amp; Recovery</span></a>
@@ -915,6 +917,97 @@
             </section>
           </div>
         </section>
+      </section>
+
+      <section class="view data-foundation-view" id="data-foundation" data-view="data-foundation" aria-labelledby="data-foundation-title" hidden>
+        <div class="view-heading">
+          <div><p class="eyebrow">Local corpus / Custody dashboard</p><h2 id="data-foundation-title">Data Foundation</h2><p class="lede">See what is actually stored, verified, current, backed up, incomplete, or quarantined without reading an import log.</p></div>
+          <button class="hapa-button secondary" id="data-foundation-refresh" type="button" disabled>Refresh local truth</button>
+        </div>
+
+        <div class="collection-state data-foundation-state" id="data-foundation-state" role="status" aria-live="polite" aria-atomic="true">
+          <span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading data foundation</strong><p>No corpus, snapshot, disk, backup, job, or opportunity-science state is inferred until the protected route answers.</p></div>
+        </div>
+
+        <section class="data-foundation-readouts" aria-label="Local corpus readouts">
+          <article class="hapa-readout"><span>Corpus rows</span><strong id="data-foundation-physical-rows">—</strong><small id="data-foundation-query-state">Awaiting exact query state</small></article>
+          <article class="hapa-readout"><span>Direction coverage</span><strong id="data-foundation-direction-coverage">— / —</strong><small id="data-foundation-resource-debt">Resource-gap count unavailable</small></article>
+          <article class="hapa-readout"><span>Disk capacity</span><strong id="data-foundation-disk-state">Unavailable</strong><small id="data-foundation-disk-copy">Free and required bytes not returned</small></article>
+          <article class="hapa-readout"><span>Backup</span><strong id="data-foundation-backup-state">Unavailable</strong><small id="data-foundation-backup-copy">Verification and storage truth not returned</small></article>
+          <article class="hapa-readout"><span>Opportunity science</span><strong id="data-foundation-science-state">Unavailable</strong><small id="data-foundation-science-copy">Candidate and calibration counts not returned</small></article>
+        </section>
+
+        <section class="hapa-panel language-custody-panel" data-variant="notch" aria-labelledby="language-custody-title">
+          <div class="panel-heading"><div><p class="micro-label">Six-language custody</p><h3 id="language-custody-title">English, Italian, Japanese, Chinese, Vietnamese, and Korean</h3></div><span class="count-chip" id="data-foundation-language-count">0 / 6 verified</span></div>
+          <p class="operator-note">A language can be local and historical without being current. Partial, stale, current-debt, and quarantined are visible states, not hidden failures.</p>
+          <div class="language-custody-grid" id="data-foundation-languages" role="list" aria-label="Six-language WikiDict custody">
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong>English</strong><code>en</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong>Italiano</strong><code>it</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong lang="ja">日本語</strong><code>ja</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong lang="zh">中文</strong><code>zh</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong lang="vi">Tiếng Việt</strong><code>vi</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+            <article class="hapa-card language-custody-card" data-card-type="resource" data-granularity="mini" data-state="disabled" role="listitem"><header><strong lang="ko">한국어</strong><code>ko</code></header><p>Snapshot truth unavailable.</p><span class="status-badge">○ Awaiting protected status</span></article>
+          </div>
+          <ul class="data-truth-legend" aria-label="Snapshot truth legend"><li><span aria-hidden="true">◆</span> Verified</li><li><span aria-hidden="true">○</span> Historical</li><li><span aria-hidden="true">↓</span> Current debt</li><li><span aria-hidden="true">◐</span> Partial</li><li><span aria-hidden="true">↻</span> Stale</li><li><span aria-hidden="true">×</span> Quarantined</li></ul>
+        </section>
+
+        <div class="data-foundation-lower-grid">
+          <section class="hapa-panel" aria-labelledby="data-foundation-jobs-title"><div class="panel-heading"><div><p class="micro-label">Managed work</p><h3 id="data-foundation-jobs-title">Jobs</h3></div><span class="count-chip" id="data-foundation-job-count">— jobs</span></div><div id="data-foundation-jobs" class="data-job-list" role="list"><p class="operator-note">No job ledger returned.</p></div></section>
+          <aside class="hapa-panel" data-intent="warning" aria-labelledby="data-foundation-boundary-title"><p class="micro-label">Truth boundary</p><h3 id="data-foundation-boundary-title">Local is not current; copied is not backed up</h3><p>A historical snapshot can support reproducible local queries while a current refresh remains blocked. A same-device copy is recoverable local redundancy, not protection from device loss. Quarantined rows never enter discovery or Card forging.</p></aside>
+        </div>
+      </section>
+
+      <section class="view opportunity-view" id="opportunities" data-view="opportunities" aria-labelledby="opportunity-title" hidden>
+        <div class="view-heading">
+          <div><p class="eyebrow">Opportunity science / Candidate workbench</p><h2 id="opportunity-title">Opportunity Lab</h2><p class="lede">Inspect hypotheses about expression differences, their counterevidence, calibration, value factors, uncertainty, review cost, and lineage before any learning Card can be proposed.</p></div>
+          <button class="hapa-button secondary" id="opportunity-refresh" type="button" disabled>Refresh opportunities</button>
+        </div>
+
+        <div class="opportunity-authority-banner" id="opportunity-authority" role="status" aria-live="polite">
+          <span aria-hidden="true">○</span><p><strong>Candidate only · not accepted for teaching · not published.</strong> Mapping seeds are not translations or lexical gaps. Resource gaps are data-repair work, not evidence that another language cannot express something.</p>
+        </div>
+
+        <div class="opportunity-filter-bar" role="search" aria-label="Opportunity filters">
+          <label for="opportunity-source-filter"><span>From language</span><select id="opportunity-source-filter"><option value="all">All sources</option></select></label>
+          <label for="opportunity-target-filter"><span>To language</span><select id="opportunity-target-filter"><option value="all">All targets</option></select></label>
+          <label for="opportunity-method-filter"><span>Method</span><select id="opportunity-method-filter"><option value="all">All methods</option></select></label>
+          <label for="opportunity-domain-filter"><span>Domain</span><select id="opportunity-domain-filter"><option value="all">All domains</option></select></label>
+          <label for="opportunity-status-filter"><span>Status</span><select id="opportunity-status-filter"><option value="all">All statuses</option></select></label>
+          <button class="hapa-button quiet" id="opportunity-clear-filters" type="button">Clear filters</button>
+        </div>
+
+        <div class="opportunity-console">
+          <section class="hapa-panel opportunity-master" aria-labelledby="opportunity-list-title">
+            <div class="panel-heading"><div><p class="micro-label">Candidate queue</p><h3 id="opportunity-list-title">Expression opportunities</h3></div><output class="count-chip" id="opportunity-count" aria-live="polite">— results</output></div>
+            <div class="collection-state" id="opportunity-list-state" role="status" aria-live="polite" aria-atomic="true"><span class="state-symbol" aria-hidden="true">◌</span><div><strong>Loading opportunities</strong><p>No candidate, resource gap, score, or queue state is inferred until the protected list route answers.</p></div></div>
+            <div class="opportunity-list" id="opportunity-list" role="listbox" tabindex="0" aria-label="Expression opportunity candidates" aria-orientation="vertical" aria-describedby="opportunity-list-help"></div>
+            <p class="operator-note" id="opportunity-list-help">Use Up and Down Arrow, Home, or End to move through candidates. Enter opens exact detail. Escape returns focus from the dossier to the selected candidate.</p>
+          </section>
+
+          <aside class="hapa-panel opportunity-detail" id="opportunity-detail" tabindex="-1" aria-labelledby="opportunity-detail-title">
+            <div class="opportunity-detail-resident"><p class="micro-label">Resident dossier</p><h3 id="opportunity-detail-title">Choose an opportunity</h3><p id="opportunity-detail-summary">No evidence, gap classification, confidence, score, lineage, or action eligibility is inferred without an exact detail response.</p></div>
+            <div id="opportunity-detail-body" class="opportunity-detail-body"><div class="collection-state"><span class="state-symbol" aria-hidden="true">○</span><div><strong>No opportunity selected</strong><p>Select a protected list record to inspect its exact evidence and gates.</p></div></div></div>
+
+            <form id="opportunity-action-form" class="opportunity-action-form" novalidate aria-labelledby="opportunity-actions-title">
+              <div class="panel-heading"><div><p class="micro-label">Local-private governance</p><h4 id="opportunity-actions-title">Triage, mark, or draft</h4></div><span class="status-badge" id="opportunity-action-gate">× Select exact detail</span></div>
+              <p class="operator-note">These operations append or propose candidate-only local records. They never publish, accept teaching knowledge, or create a finished Card.</p>
+              <div class="opportunity-action-fields">
+                <label for="opportunity-actor"><span>Actor ID</span><input id="opportunity-actor" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="curator:local" required></label>
+                <label for="opportunity-triage-action"><span>Triage action</span><select id="opportunity-triage-action"><option value="needs_evidence">Needs evidence</option><option value="shortlist">Shortlist for bilingual review</option><option value="defer">Defer</option><option value="reject">Reject candidate</option><option value="route_data_repair">Route to data repair</option><option value="supersede">Supersede</option></select></label>
+                <label for="opportunity-reason-code"><span>Reason code</span><input id="opportunity-reason-code" type="text" maxlength="128" autocomplete="off" spellcheck="false" placeholder="reason:curator:reviewed" required></label>
+                <label class="checkbox-label opportunity-dry-run"><input id="opportunity-dry-run" type="checkbox" checked><span>Preview only (dry run). Uncheck only after reviewing the exact candidate and expected version.</span></label>
+              </div>
+              <details class="opportunity-draft-inputs"><summary>Optional draft inputs and typed missing evidence</summary><div>
+                <label for="opportunity-natural-explanation"><span>Natural target-language explanation</span><textarea id="opportunity-natural-explanation" rows="3" maxlength="2000" placeholder="Leave empty when evidence is missing; the service must return a typed obligation."></textarea></label>
+                <label for="opportunity-pronunciation-evidence"><span>Pronunciation evidence IDs</span><input id="opportunity-pronunciation-evidence" type="text" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="evidence:id:one, evidence:id:two"></label>
+                <label for="opportunity-context-evidence"><span>Rights-cleared context IDs</span><input id="opportunity-context-evidence" type="text" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="context:id:one"></label>
+                <label for="opportunity-register-scope"><span>Register scope</span><input id="opportunity-register-scope" type="text" maxlength="500" autocomplete="off" placeholder="Optional bounded register description"></label>
+              </div></details>
+              <div class="opportunity-action-buttons" role="group" aria-label="Opportunity candidate actions"><button class="hapa-button secondary" id="opportunity-triage-submit" type="button" disabled>Record triage</button><button class="hapa-button secondary" id="opportunity-mark-submit" type="button" disabled>Mark Card candidate</button><button class="hapa-button primary" id="opportunity-draft-submit" type="button" disabled>Generate candidate draft</button></div>
+              <div class="opportunity-action-state" id="opportunity-action-state" role="status" aria-live="polite" aria-atomic="true"><p>No mutation requested.</p></div>
+            </form>
+          </aside>
+        </div>
       </section>
 
       <section class="view" id="sources" data-view="sources" aria-labelledby="sources-title" hidden>

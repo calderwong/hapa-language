@@ -1,0 +1,227 @@
+# Data Foundation and Opportunity Lab UI
+
+Status: implemented UI contract, 2026-07-16  
+Audience: learners, curators, operators, API/CLI implementers  
+Authority: read surfaces and local-private candidate workflow only
+
+## Purpose
+
+The Data Foundation view answers a nontechnical question: *what language data is actually safe and available on this machine?* It reports the six initial WikiDict languages, corpus/query state, direction coverage, current-refresh capacity, backup truth, managed jobs, and opportunity-science state from one protected response.
+
+The Opportunity Lab is a resident master/detail workbench for expression-opportunity hypotheses. It keeps scientific confidence separate from learning value and exposes evidence, counterevidence, realization class, calibration, value factors, uncertainty, review cost, hard gates, typed obligations, lineage, decisions, Card-marker receipts, and candidate-draft state.
+
+Neither view creates teaching authority. Every opportunity remains candidate-only, not accepted for teaching, and not published. A mapping seed is not a translation or lexical gap. A resource gap routes to data repair and is never presented as evidence that another language cannot express a meaning.
+
+## Authentication and browser boundary
+
+The views reuse the application’s automatic first-party loopback session:
+
+- the browser calls `POST /session/bootstrap` with the first-party intent header;
+- the session credential stays in a same-origin HttpOnly, SameSite=Strict cookie;
+- browser mutations use the page-scoped CSRF value plus an idempotency key;
+- no access token, bootstrap code, bearer, cookie, or CSRF value is persisted in local storage, session storage, IndexedDB, URL state, or a form field;
+- all requests use `credentials: "same-origin"` and `cache: "no-store"`;
+- mutation retries reuse the exact body and idempotency key until the server acknowledges them or the operator changes the form.
+
+The UI intentionally has no token/code input. If the protected route returns 401/403, the surface becomes unauthorized and directs the user back through the automatic same-origin handshake.
+
+## Protected read contracts
+
+### Data Foundation
+
+`GET /v1/data-foundation/status`
+
+Expected envelope:
+
+```json
+{
+  "schema_version": "hapa.language.data-foundation-status.v1",
+  "truth_status": "...",
+  "languages": [
+    {
+      "language": "en",
+      "label": "English",
+      "snapshot_state": "historical",
+      "snapshot_id": "...",
+      "revision": "...",
+      "license": "...",
+      "local": true,
+      "verified": true,
+      "current": false,
+      "stale": false,
+      "eligible_rows": 0,
+      "quarantined_rows": 0
+    }
+  ],
+  "corpus": {"physical_rows": 0, "query_state": "..."},
+  "coverage": {"direction_count": 30, "available_directions": 0, "resource_gap_directions": 30},
+  "disk": {"free_bytes": 0, "required_current_bytes": 0, "capacity_status": "..."},
+  "backup": {"status": "...", "verified": false, "storage_truth": "...", "path": "..."},
+  "jobs": [],
+  "opportunity_science": {"status": "...", "candidate_count": 0, "resource_gap_count": 0, "calibration_status": "..."},
+  "candidate_only": true,
+  "accepted_for_teaching": false
+}
+```
+
+The browser always renders rows for `en`, `it`, `ja`, `zh`, `vi`, and `ko`, in that order. Missing response rows render as unavailable—not missing, empty, local, verified, or current. Supported snapshot labels include current, verified, local, historical, current-debt, partial, stale, quarantined, missing, and unavailable. Color is redundant with symbols and text.
+
+The backup panel shows both verification and `storage_truth`. In particular, same-device redundancy must not be described as device-loss protection. The disk panel shows free bytes and required-current bytes independently so a current-refresh capacity block remains visible alongside a usable historical snapshot.
+
+### Opportunity list and detail
+
+- `GET /v1/opportunities`
+- `GET /v1/opportunities/{opportunity_id}`
+
+The list envelope is expected to include `truth_status`, `page`, and `opportunities`, with the fixed candidate/teaching boundary at the envelope and record levels. List summaries never substitute for the exact detail response.
+
+The detail envelope is expected to include:
+
+- `opportunity` — exact expression-opportunity record;
+- `score` — deterministic value receipt, calibration, hard gates, exclusions, and component evidence;
+- `current_decision` and `decision_history` — append-only curator state and exact expected version;
+- `marker_receipt` — present only after a successful candidate marker;
+- `forge` or `card_forge` — `gate_results`, `missing_content`, `marking_allowed`, `drafting_allowed`, route, and reason codes when available;
+- `draft` — candidate proposal and typed missing content, never a finished or published Card;
+- `candidate_only: true` and `accepted_for_teaching: false`.
+
+Unknown fields are dropped by the browser projection. The UI uses `textContent` and DOM constructors; it never renders response HTML.
+
+## Filters and value display
+
+The list filters locally over the protected projection by:
+
+- source language;
+- target language;
+- discovery method;
+- domain;
+- truth, review, calibration, resource-gap, or mapping-seed status.
+
+Scientific confidence is shown independently from total learning value. The factor dossier exposes the returned integer basis-point components, including uncertainty and review cost, plus evidence and score digests. A missing score is rendered as unavailable; the browser never estimates one.
+
+## Mutation contracts and gates
+
+Exact routes:
+
+- `POST /v1/opportunities/{opportunity_id}/triage`
+- `POST /v1/opportunities/{opportunity_id}/mark`
+- `POST /v1/opportunities/{opportunity_id}/draft`
+
+Every mutation requires:
+
+- an authorized same-origin session;
+- page-scoped CSRF authority;
+- the advertised exact or templated capability route;
+- a valid portable actor ID and reason code where applicable;
+- exact detail and expected decision version;
+- the record-level candidate-only, not-teaching, and not-published boundary;
+- an idempotency key bound to an immutable retry body.
+
+Triage body:
+
+```json
+{
+  "action": "needs_evidence",
+  "reason_code": "reason:curator:reviewed",
+  "evidence_ids": [],
+  "actor_id": "curator:local",
+  "expected_version": 0,
+  "occurred_at": "2026-07-16T00:00:00.000Z",
+  "extensions": {"ui_surface": "opportunity_lab", "authority_boundary": "candidate_only_local_private"},
+  "dry_run": true
+}
+```
+
+Allowed triage actions are `needs_evidence`, `shortlist`, `defer`, `reject`, `route_data_repair`, and `supersede`. An uncalibrated pair can be routed only through evidence/defer/data-repair/reject paths. A resource gap can use only `route_data_repair`. Shortlisting requires inspectable evidence IDs.
+
+Mark body:
+
+```json
+{
+  "actor_id": "curator:local",
+  "expected_version": 0,
+  "reason_code": "reason:curator:reviewed",
+  "evidence_ids": ["evidence:..."],
+  "dry_run": true
+}
+```
+
+Marking is disabled for resource gaps, uncalibrated pairs, rank-ineligible scores, missing evidence, blocking counterevidence, duplicate/superseded candidates, failed provenance/rights/integrity/resource gates, or an explicit forge `marking_allowed: false`.
+
+Draft body:
+
+```json
+{
+  "marker_receipt_id": "marker:...",
+  "content_inputs": {
+    "natural_target_explanation": "...",
+    "pronunciation_evidence_ids": ["evidence:..."],
+    "rights_cleared_context_ids": ["context:..."],
+    "register_scope": "..."
+  },
+  "dry_run": true
+}
+```
+
+Drafting requires the marking gates plus an exact marker receipt and no explicit forge drafting denial. Optional content is omitted rather than invented. The service can return typed missing evidence/content; the UI displays those obligations instead of silently filling them.
+
+Dry run is checked by default. A dry-run response is never labeled durable. For non-dry-run responses, the UI displays only returned canonical receipt fields and then refreshes the list and exact detail. A response without an inspectable receipt does not produce a saved-state claim.
+
+## Operational states
+
+Both views explicitly implement:
+
+- loading — work is visibly in flight;
+- unauthorized — same-origin session authority is absent;
+- offline — prior browser content is not presented as a current protected read;
+- unavailable/error — route or response failed without inferred state;
+- empty — protected response contains no records or filters have no matches;
+- partial — declared resource or projection debt remains visible alongside valid rows;
+- stale — mutations still require a fresh exact expected version;
+- quarantined — affected data remains outside discovery and Card forging.
+
+## Keyboard, mobile, motion, and forced colors
+
+- The opportunity collection is a vertical listbox. Up/Down, Home, and End move focus without triggering a read; Enter selects and opens/focuses exact detail; Escape returns to the selected record.
+- The resident desktop dossier uses an independently scrolling master/detail console. Changing selection resets the dossier scroll position.
+- At 860 px and below, the dossier stacks and `scrollIntoView()` reveals the selected result. Reduced-motion users receive an immediate jump.
+- Every dynamic collection and mutation has an ARIA live state. Color is never the sole status channel.
+- Controls remain at least 42 px tall. Responsive layouts collapse through 1120, 860, and 620 px breakpoints.
+- `prefers-reduced-motion` freezes selection motion; `forced-colors` supplies explicit borders and selected-state highlighting.
+- No external asset, font, script, analytics call, or network dependency is introduced.
+
+## NeoBlade implementation audit
+
+Scope: `web/index.html`, `web/app.js`, `web/styles.css`; static audit because socket binding is unavailable in the managed sandbox.
+
+| Section | Score | Evidence |
+| --- | ---: | --- |
+| A. Tokens and identity | 2 | Hapa readout/token mappings and semantic resource/quest hues are reused at `web/styles.css:1068`; no external palette is introduced. |
+| B. Cards and components | 2 | Six custody records start at `web/index.html:922`; Opportunity Lab Hapa Cards and the resident dossier start at `web/index.html:960`, with state, provenance, receipts, and text-redundant boundaries. |
+| C. Motion | 2 | Reduced-motion handling is explicit at `web/styles.css:1365`, and stacked selection reveal chooses `auto` at `web/app.js:2959`. |
+| D. Operator functionality | 2 | The independent-scroll master/detail console is defined at `web/styles.css:1103`; exact detail rendering and selection consequences are handled at `web/app.js:2746`. |
+| E. Protocol gates | 2 | Data reads begin at `web/app.js:2561`; action gating and CSRF/idempotent mutation handling begin at `web/app.js:2887` and `web/app.js:3103`. |
+
+Total: 10/10, Grade A, subject to a live-browser visual re-audit when the loopback server can bind.
+
+## Verification
+
+Focused checks:
+
+```sh
+node --check web/app.js
+python3 -m unittest tests.test_data_foundation_ui
+python3 -m unittest \
+  tests.test_ui_static \
+  tests.test_design_accessibility \
+  tests.test_security_release.BrowserSessionConnectionReleaseTests \
+  tests.test_documentation_ui \
+  tests.test_contribution_studio_ui \
+  tests.test_conflict_ui \
+  tests.test_governance_ui \
+  tests.test_portfolio_ui \
+  tests.test_library_graph_ui
+git diff --check -- web/index.html web/app.js web/styles.css tests/test_data_foundation_ui.py docs/DATA_FOUNDATION_UI.md
+```
+
+The HTTP socket tests are separate and require an environment that permits loopback binding.

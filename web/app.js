@@ -1462,6 +1462,348 @@
   global.HapaDocs = Object.freeze({ normalize, filter });
 })(typeof window === "undefined" ? globalThis : window);
 
+;(function (global) {
+  "use strict";
+
+  const LANGUAGES = Object.freeze([
+    { code: "en", label: "English" },
+    { code: "it", label: "Italiano" },
+    { code: "ja", label: "日本語" },
+    { code: "zh", label: "中文" },
+    { code: "vi", label: "Tiếng Việt" },
+    { code: "ko", label: "한국어" }
+  ]);
+  const LANGUAGE_CODES = new Set(LANGUAGES.map((item) => item.code));
+  const SNAPSHOT_STATES = new Set([
+    "current", "verified", "local", "historical", "current-debt", "partial",
+    "stale", "quarantined", "missing", "unavailable"
+  ]);
+  const TRIAGE_ACTIONS = new Set([
+    "needs_evidence", "shortlist", "defer", "reject", "route_data_repair", "supersede"
+  ]);
+  const PORTABLE_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,511}$/;
+
+  function object(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+
+  function text(value, fallback, limit) {
+    return typeof value === "string" && value.trim()
+      ? value.trim().slice(0, limit || 512)
+      : (fallback == null ? null : fallback);
+  }
+
+  function optionalInteger(value) {
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+
+  function optionalBoolean(value) {
+    return typeof value === "boolean" ? value : null;
+  }
+
+  function portableIds(value) {
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.filter((item) => typeof item === "string" && PORTABLE_ID.test(item)).map((item) => item.slice(0, 512)))].sort();
+  }
+
+  function snapshotState(source) {
+    const explicit = text(source.snapshot_state || source.snapshotState, "unavailable", 64).replace(/_/g, "-");
+    if (SNAPSHOT_STATES.has(explicit)) return explicit;
+    if (source.quarantined === true) return "quarantined";
+    if (source.partial === true) return "partial";
+    if (source.stale === true) return "stale";
+    if (source.current_debt === true) return "current-debt";
+    if (source.current === true) return "current";
+    if (source.verified === true) return "verified";
+    if (source.local === true) return "local";
+    return "unavailable";
+  }
+
+  function normalizeLanguage(value, fallback) {
+    const source = object(value);
+    const state = snapshotState(source);
+    return {
+      code: fallback.code,
+      label: text(source.label, fallback.label, 80),
+      snapshotState: state,
+      snapshotId: text(source.snapshot_id, null, 512),
+      revision: text(source.revision, null, 160),
+      license: text(source.license, null, 160),
+      local: source.local === true,
+      verified: source.verified === true,
+      current: source.current === true,
+      historical: source.historical === true || state === "historical",
+      stale: source.stale === true || state === "stale",
+      eligibleRows: optionalInteger(source.eligible_rows),
+      quarantinedRows: optionalInteger(source.quarantined_rows)
+    };
+  }
+
+  function normalizeJob(value) {
+    const source = object(value);
+    const id = text(source.job_id || source.id, null, 256);
+    const name = text(source.label || source.name || source.kind, null, 160);
+    if (!id && !name) return null;
+    return {
+      id: id || name,
+      name: name || id,
+      state: text(source.state || source.status, "unknown", 64),
+      progressBasisPoints: optionalInteger(source.progress_basis_points),
+      copy: text(source.message || source.summary, "No job detail returned.", 500),
+      receiptId: text(source.receipt_id, null, 512)
+    };
+  }
+
+  function status(value) {
+    const source = object(value);
+    const byLanguage = new Map();
+    const languageRows = Array.isArray(source.languages) ? source.languages : [];
+    languageRows.forEach((row) => {
+      const item = object(row);
+      const code = text(item.language || item.code || item.language_code, null, 16);
+      if (code && LANGUAGE_CODES.has(code)) byLanguage.set(code, item);
+    });
+    const corpus = object(source.corpus);
+    const coverage = object(source.coverage);
+    const disk = object(source.disk);
+    const backup = object(source.backup);
+    const science = object(source.opportunity_science);
+    return {
+      schemaVersion: text(source.schema_version, null, 128),
+      truthStatus: text(source.truth_status, "unavailable", 96),
+      languages: LANGUAGES.map((fallback) => normalizeLanguage(byLanguage.get(fallback.code), fallback)),
+      corpus: {
+        physicalRows: optionalInteger(corpus.physical_rows),
+        queryState: text(corpus.query_state, "unavailable", 96)
+      },
+      coverage: {
+        directionCount: optionalInteger(coverage.direction_count),
+        availableDirections: optionalInteger(coverage.available_directions),
+        resourceGapDirections: optionalInteger(coverage.resource_gap_directions)
+      },
+      disk: {
+        freeBytes: optionalInteger(disk.free_bytes),
+        requiredCurrentBytes: optionalInteger(disk.required_current_bytes),
+        capacityStatus: text(disk.capacity_status, "unavailable", 96)
+      },
+      backup: {
+        status: text(backup.status, "unavailable", 96),
+        verified: optionalBoolean(backup.verified),
+        storageTruth: text(backup.storage_truth, "unavailable", 160),
+        path: text(backup.path, null, 1024)
+      },
+      jobs: (Array.isArray(source.jobs) ? source.jobs : []).map(normalizeJob).filter(Boolean),
+      science: {
+        status: text(science.status, "unavailable", 96),
+        candidateCount: optionalInteger(science.candidate_count),
+        resourceGapCount: optionalInteger(science.resource_gap_count),
+        calibrationStatus: text(science.calibration_status, "unavailable", 96)
+      },
+      candidateOnly: optionalBoolean(source.candidate_only),
+      acceptedForTeaching: optionalBoolean(source.accepted_for_teaching)
+    };
+  }
+
+  function normalizeScore(value) {
+    const source = object(value);
+    if (!Object.keys(source).length) return null;
+    const components = object(source.components);
+    const componentRows = Object.entries(components).filter((entry) => optionalInteger(entry[1]) != null).map((entry) => ({
+      key: entry[0].slice(0, 96), value: entry[1]
+    })).sort((left, right) => left.key.localeCompare(right.key));
+    const gates = object(source.hard_gates);
+    return {
+      calibrationStatus: text(source.calibration_status, "unavailable", 96),
+      scientificConfidenceBasisPoints: optionalInteger(source.scientific_confidence_basis_points),
+      totalBasisPoints: optionalInteger(source.total_basis_points),
+      positiveBasisPoints: optionalInteger(source.positive_basis_points),
+      penaltyBasisPoints: optionalInteger(source.penalty_basis_points),
+      uncertaintyBasisPoints: optionalInteger(source.uncertainty_basis_points),
+      rankEligible: optionalBoolean(source.rank_eligible),
+      route: text(source.route, "unavailable", 96),
+      components: componentRows,
+      hardGates: {
+        provenanceVerified: optionalBoolean(gates.provenance_verified),
+        rightsCleared: optionalBoolean(gates.rights_cleared),
+        integrityVerified: optionalBoolean(gates.integrity_verified),
+        resourceComplete: optionalBoolean(gates.resource_complete),
+        duplicateOf: text(gates.duplicate_of, null, 512),
+        supersededBy: text(gates.superseded_by, null, 512)
+      },
+      exclusionReasonCodes: portableIds(source.exclusion_reason_codes),
+      blockingCounterevidence: optionalBoolean(source.blocking_counterevidence),
+      scoreSha256: /^[0-9a-f]{64}$/.test(source.score_sha256 || "") ? source.score_sha256 : null
+    };
+  }
+
+  function normalizeOpportunity(value, scoreValue, boundary) {
+    const source = object(value);
+    const score = normalizeScore(scoreValue || source.score);
+    const defaults = object(boundary);
+    const id = text(source.opportunity_id || source.id, null, 512);
+    if (!id || !PORTABLE_ID.test(id)) return null;
+    const truthStatus = text(source.truth_status || (scoreValue && scoreValue.truth_status), "unavailable", 96);
+    const evidenceIds = portableIds([].concat(
+      Array.isArray(source.lexical_evidence_ids) ? source.lexical_evidence_ids : [],
+      Array.isArray(source.usage_evidence_ids) ? source.usage_evidence_ids : [],
+      Array.isArray(source.evidence_ids) ? source.evidence_ids : []
+    ));
+    return {
+      id,
+      sourceLanguage: text(source.source_language, "und", 16),
+      targetLanguage: text(source.target_language, "und", 16),
+      sourceSenseId: text(source.source_lexical_sense_id, null, 512),
+      targetRealization: text(source.target_realization, "unavailable", 96),
+      method: text(source.method, "unavailable", 160),
+      methodVersion: text(source.method_version, null, 160),
+      domain: text(source.domain || (scoreValue && scoreValue.domain), "unavailable", 160),
+      truthStatus,
+      reviewStatus: text(source.review_status || (scoreValue && scoreValue.review_status), "unavailable", 96),
+      candidateOnly: optionalBoolean(source.candidate_only) == null ? optionalBoolean(defaults.candidate_only) : source.candidate_only,
+      acceptedForTeaching: optionalBoolean(source.accepted_for_teaching) == null ? optionalBoolean(defaults.accepted_for_teaching) : source.accepted_for_teaching,
+      publicationStatus: text(source.publication_status, text(defaults.publication_status, "unavailable", 96), 96),
+      resourceGap: truthStatus === "resource_gap" || source.target_realization === "resource_gap" || source.resource_gap === true || source.kind === "resource_gap",
+      mappingSeed: truthStatus === "mapping_seed" || source.mapping_seed === true || source.kind === "mapping_seed",
+      evidenceIds,
+      lexicalEvidenceIds: portableIds(source.lexical_evidence_ids),
+      usageEvidenceIds: portableIds(source.usage_evidence_ids),
+      counterevidenceIds: portableIds(source.counterevidence_ids),
+      evidenceObligations: portableIds(source.evidence_obligations || (scoreValue && scoreValue.evidence_obligations)),
+      signalIds: portableIds(source.signal_ids),
+      snapshotIds: portableIds(source.snapshot_ids),
+      evidenceSha256: /^[0-9a-f]{64}$/.test(source.evidence_sha256 || "") ? source.evidence_sha256 : null,
+      lineageSha256: /^[0-9a-f]{64}$/.test(source.lineage_sha256 || "") ? source.lineage_sha256 : null,
+      score
+    };
+  }
+
+  function listing(value) {
+    const source = object(value);
+    const boundary = {
+      candidate_only: source.candidate_only,
+      accepted_for_teaching: source.accepted_for_teaching,
+      publication_status: source.publication_status
+    };
+    const opportunities = (Array.isArray(source.opportunities) ? source.opportunities : [])
+      .map((row) => normalizeOpportunity(row, object(row).score, boundary)).filter(Boolean);
+    const page = object(source.page);
+    return {
+      schemaVersion: text(source.schema_version, null, 128),
+      truthStatus: text(source.truth_status, "unavailable", 96),
+      opportunities,
+      candidateOnly: optionalBoolean(source.candidate_only),
+      acceptedForTeaching: optionalBoolean(source.accepted_for_teaching),
+      limit: optionalInteger(page.limit),
+      nextCursor: text(page.next_cursor, null, 512)
+    };
+  }
+
+  function receipt(value) {
+    const source = object(value);
+    if (!Object.keys(source).length) return null;
+    return {
+      id: text(source.receipt_id || source.marker_receipt_id || source.marker_id || source.draft_receipt_id || source.draft_id || source.event_id, null, 512),
+      eventId: text(source.event_id, null, 512),
+      digest: /^[0-9a-f]{64}$/.test(source.receipt_sha256 || source.digest || source.decision_sha256 || "") ? (source.receipt_sha256 || source.digest || source.decision_sha256) : null,
+      status: text(source.status || source.triage_status || source.truth_status || source.route, "acknowledged_without_status", 128),
+      idempotent: optionalBoolean(source.idempotent == null ? source.ledger_idempotent : source.idempotent),
+      candidateOnly: optionalBoolean(source.candidate_only),
+      acceptedForTeaching: optionalBoolean(source.accepted_for_teaching),
+      publicationStatus: text(source.publication_status, null, 96),
+      missingContent: portableIds(source.missing_content || source.missing_evidence || source.evidence_obligations)
+    };
+  }
+
+  function detail(value) {
+    const source = object(value);
+    const boundary = {candidate_only: source.candidate_only, accepted_for_teaching: source.accepted_for_teaching, publication_status: source.publication_status};
+    const row = normalizeOpportunity(source.opportunity, source.score, boundary);
+    if (!row) return null;
+    const decision = object(source.current_decision);
+    const history = Array.isArray(source.decision_history) ? source.decision_history : null;
+    const explicitVersion = optionalInteger(decision.decision_version == null ? decision.version : decision.decision_version);
+    const expectedVersion = explicitVersion == null && source.current_decision === null && history && history.length === 0 ? 0 : explicitVersion;
+    const markerSource = source.marker_receipt || source.marker;
+    const marker = receipt(markerSource);
+    const draft = object(source.draft);
+    const forgeSource = object(source.card_forge || source.forge || source.marker_status || markerSource);
+    const gateResults = object(forgeSource.gate_results);
+    return {
+      opportunity: row,
+      currentDecision: Object.keys(decision).length ? {
+        version: explicitVersion,
+        action: text(decision.action, "unavailable", 96),
+        status: text(decision.triage_status || decision.status, "unavailable", 96),
+        reasonCode: text(decision.reason_code, null, 256),
+        actorId: text(decision.actor_id, null, 256),
+        evidenceIds: portableIds(decision.evidence_ids)
+      } : null,
+      expectedVersion,
+      decisionHistoryCount: history ? history.length : null,
+      markerReceipt: marker,
+      forge: {
+        gateResults: Object.entries(gateResults).map((entry) => {
+          const gate = object(entry[1]);
+          if (typeof entry[1] === "boolean") return {key: entry[0].slice(0, 96), passed: entry[1], reasonCodes: []};
+          if (typeof entry[1] === "string") return {key: entry[0].slice(0, 96), passed: null, reasonCodes: [], status: entry[1].slice(0, 160)};
+          if (typeof gate.passed !== "boolean") return null;
+          return {key: entry[0].slice(0, 96), passed: gate.passed, reasonCodes: portableIds(gate.reason_codes)};
+        }).filter(Boolean).sort((left, right) => left.key.localeCompare(right.key)),
+        missingContent: portableIds(forgeSource.missing_content),
+        markingAllowed: optionalBoolean(forgeSource.marking_allowed),
+        draftingAllowed: optionalBoolean(forgeSource.drafting_allowed),
+        route: text(forgeSource.route, null, 128),
+        reasonCodes: portableIds(forgeSource.reason_codes)
+      },
+      draft: Object.keys(draft).length ? {
+        id: text(draft.draft_id || draft.candidate_draft_id, null, 512),
+        status: text(draft.status, "candidate_draft", 96),
+        missingContent: portableIds(draft.missing_content || draft.evidence_obligations),
+        receipt: receipt(draft.receipt)
+      } : null
+    };
+  }
+
+  function filter(rows, filters) {
+    const source = object(filters);
+    return (Array.isArray(rows) ? rows : []).filter((row) => {
+      if (source.source && source.source !== "all" && row.sourceLanguage !== source.source) return false;
+      if (source.target && source.target !== "all" && row.targetLanguage !== source.target) return false;
+      if (source.method && source.method !== "all" && row.method !== source.method) return false;
+      if (source.domain && source.domain !== "all" && row.domain !== source.domain) return false;
+      if (!source.status || source.status === "all") return true;
+      return [row.truthStatus, row.reviewStatus, row.score && row.score.calibrationStatus, row.resourceGap ? "resource_gap" : null, row.mappingSeed ? "mapping_seed" : null].includes(source.status);
+    });
+  }
+
+  function actionGates(model, action) {
+    const value = model && model.opportunity ? model : null;
+    const row = value && value.opportunity;
+    const score = row && row.score;
+    const boundary = Boolean(row && row.candidateOnly === true && row.acceptedForTeaching === false && row.publicationStatus === "not_published");
+    const version = Boolean(value && value.expectedVersion != null);
+    const hard = Boolean(score && score.hardGates.provenanceVerified === true && score.hardGates.rightsCleared === true && score.hardGates.integrityVerified === true && score.hardGates.resourceComplete === true && !score.hardGates.duplicateOf && !score.hardGates.supersededBy && score.blockingCounterevidence !== true);
+    const calibrated = Boolean(score && score.calibrationStatus === "pair_calibrated");
+    const evidence = Boolean(row && row.evidenceIds.length);
+    const triageAction = TRIAGE_ACTIONS.has(action) ? action : "needs_evidence";
+    const triageRouteValid = Boolean(row && (!row.resourceGap || triageAction === "route_data_repair") && (calibrated || ["needs_evidence", "defer", "route_data_repair", "reject"].includes(triageAction)) && (triageAction !== "shortlist" || evidence));
+    const forgeMark = !value || !value.forge || value.forge.markingAllowed !== false;
+    const forgeDraft = !value || !value.forge || value.forge.draftingAllowed !== false;
+    return {
+      boundary,
+      version,
+      calibrated,
+      hardGates: hard,
+      evidence,
+      triage: boundary && version && triageRouteValid,
+      mark: boundary && version && calibrated && hard && evidence && score.rankEligible === true && !row.resourceGap && forgeMark,
+      draft: boundary && version && calibrated && hard && evidence && !row.resourceGap && forgeDraft && Boolean(value.markerReceipt && value.markerReceipt.id)
+    };
+  }
+
+  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, detail, filter, listing, receipt, status });
+})(typeof window === "undefined" ? globalThis : window);
+
 (function () {
   "use strict";
 
@@ -1503,7 +1845,13 @@
     cardPlaneExport: "/v1/card-plane/export",
     cardPlaneStage: "/v1/card-plane/stage",
     recommendationPolicy: "/v1/recommendations/policy",
-    recommendationPreview: "/v1/recommendations/preview"
+    recommendationPreview: "/v1/recommendations/preview",
+    dataFoundationStatus: "/v1/data-foundation/status",
+    opportunities: "/v1/opportunities",
+    opportunityDetailTemplate: "/v1/opportunities/{opportunity_id}",
+    opportunityTriageTemplate: "/v1/opportunities/{opportunity_id}/triage",
+    opportunityMarkTemplate: "/v1/opportunities/{opportunity_id}/mark",
+    opportunityDraftTemplate: "/v1/opportunities/{opportunity_id}/draft"
   });
   const RECOMMENDATION_FACTORS = Object.freeze([
     { key: "functional_communicative_leverage", label: "Functional leverage" },
@@ -1603,7 +1951,7 @@
     { pattern: /accepted_for_teaching/i, label: "self-promotion marker" },
     { pattern: /\b(?:csrf|bearer)\s*[:=_-]\s*[a-z0-9._-]{6,}/i, label: "credential-like token" }
   ]);
-  const VIEWS = new Set(["today", "atlas", "practice", "character", "contribute", "review", "conflicts", "sources", "card-plane", "sync", "privacy", "docs", "settings"]);
+  const VIEWS = new Set(["today", "atlas", "practice", "character", "opportunities", "contribute", "review", "conflicts", "data-foundation", "sources", "card-plane", "sync", "privacy", "docs", "settings"]);
   const state = {
     csrf: null,
     cards: [],
@@ -1687,7 +2035,22 @@
     docsSelectedPath: null,
     docsLoaded: false,
     docsFailed: false,
-    docsRequestSerial: 0
+    docsRequestSerial: 0,
+    dataFoundation: null,
+    dataFoundationLoaded: false,
+    dataFoundationFailed: false,
+    dataFoundationRequestSerial: 0,
+    opportunityListing: null,
+    opportunities: [],
+    visibleOpportunities: [],
+    opportunitySelectedId: null,
+    opportunityDetails: new Map(),
+    opportunityLoaded: false,
+    opportunityFailed: false,
+    opportunityRequestSerial: 0,
+    opportunityDetailSerial: 0,
+    opportunityBusy: false,
+    opportunityReceipt: null
   };
   if (
     typeof window !== "undefined"
@@ -1697,6 +2060,7 @@
     state.unsafeBootstrapLocation = window.HapaSession.scrubLocation(location, history).unsafe;
   }
   const idempotencyKeys = new WeakMap();
+  const opportunityMutationAttempts = new WeakMap();
   let sessionBootstrapPromise = null;
   let voiceRuntime = blankVoiceRuntime(null);
   const byId = (id) => document.getElementById(id);
@@ -1986,6 +2350,9 @@
     byId("skip-link").href = "#main-content";
     byId("skip-link").textContent = "Skip to mission workspace";
     updateProfileControls(profile);
+    const active = location.hash.slice(1);
+    if (active === "data-foundation" && !state.dataFoundationLoaded) refreshDataFoundation(true);
+    if (active === "opportunities" && !state.opportunityLoaded) refreshOpportunities(true, true);
   }
 
   function activateView(name, focusMain) {
@@ -2003,6 +2370,8 @@
       else link.removeAttribute("aria-current");
     });
     if (next === "card-plane" && state.authorized) refreshCardPlane(true);
+    if (next === "data-foundation" && state.authorized && !state.dataFoundationLoaded) refreshDataFoundation(true);
+    if (next === "opportunities" && state.authorized && !state.opportunityLoaded) refreshOpportunities(true, true);
     if (focusMain) byId("main-content").focus({ preventScroll: true });
   }
 
@@ -2041,6 +2410,743 @@
       throw error;
     }
     return payload || {};
+  }
+
+  function dataFoundationApi() {
+    return window.HapaDataFoundation && typeof window.HapaDataFoundation.status === "function"
+      ? window.HapaDataFoundation
+      : null;
+  }
+
+  function routePatternMatches(pattern, path) {
+    const expected = String(pattern || "").split("/");
+    const actual = String(path || "").split("/");
+    return expected.length === actual.length && expected.every((part, index) => {
+      return /^\{[^}]+\}$/.test(part) ? Boolean(actual[index]) : part === actual[index];
+    });
+  }
+
+  function dataRouteAvailable(method, path, template) {
+    const patterns = [path, template].filter(Boolean);
+    return state.routeInventory.some((route) => {
+      if (!route || route.method !== method || !String(route.status || "").startsWith("available")) return false;
+      return patterns.some((pattern) => route.path === pattern || routePatternMatches(route.path, path) || routePatternMatches(pattern, route.path));
+    });
+  }
+
+  function opportunityMutationAvailable(path, template) {
+    const capability = [path, template].some((pattern) => pattern && state.capabilityPaths.has(pattern));
+    return Boolean(navigator.onLine && state.authorized && state.csrf && capability && dataRouteAvailable("POST", path, template));
+  }
+
+  function formatFoundationCount(value) {
+    return value == null ? "—" : Number(value).toLocaleString();
+  }
+
+  function formatFoundationBytes(value) {
+    if (value == null) return "Not returned";
+    if (value === 0) return "0 B";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
+    return (value / Math.pow(1024, index)).toLocaleString([], { maximumFractionDigits: index ? 1 : 0 }) + " " + units[index];
+  }
+
+  function dataFoundationState(kind, heading, copy, retry) {
+    const root = byId("data-foundation-state");
+    const symbols = { loading: "◌", ready: "◆", partial: "◐", stale: "↻", quarantined: "×", empty: "○", error: "!", unauthorized: "×", offline: "◇", unavailable: "×" };
+    root.replaceChildren();
+    root.dataset.state = kind;
+    const symbol = element("span", "state-symbol", symbols[kind] || "○");
+    symbol.setAttribute("aria-hidden", "true");
+    const body = element("div");
+    body.append(element("strong", "", heading), element("p", "", copy));
+    root.append(symbol, body);
+    if (retry) {
+      const control = element("button", "hapa-button secondary", "Retry local truth");
+      control.type = "button";
+      control.addEventListener("click", () => refreshDataFoundation(false));
+      root.append(control);
+    }
+  }
+
+  function foundationTruthKind(model) {
+    const truth = String(model && model.truthStatus || "unavailable").toLocaleLowerCase();
+    if (truth.includes("quarantin")) return "quarantined";
+    if (truth.includes("stale")) return "stale";
+    if (truth.includes("partial") || truth.includes("debt") || truth.includes("blocked")) return "partial";
+    if (truth === "unavailable" || truth.includes("unavailable")) return "unavailable";
+    return "ready";
+  }
+
+  function languageCustodyBadge(copy, kind) {
+    const node = element("span", "status-badge", copy);
+    node.dataset.state = kind || "idle";
+    return node;
+  }
+
+  function renderLanguageCustody(row) {
+    const card = element("article", "hapa-card language-custody-card");
+    card.dataset.cardType = "resource";
+    card.dataset.granularity = "mini";
+    card.dataset.state = ["quarantined", "stale", "partial", "current-debt"].includes(row.snapshotState) ? "blocked" : row.verified ? "active" : "disabled";
+    card.setAttribute("role", "listitem");
+    const header = element("header");
+    const title = element("strong", "", row.label);
+    title.lang = row.code;
+    header.append(title, element("code", "", row.code));
+    const badges = element("div", "language-custody-badges");
+    badges.append(
+      languageCustodyBadge(row.local ? "◆ Local" : "○ Local not established", row.local ? "ready" : "unavailable"),
+      languageCustodyBadge(row.verified ? "◆ Verified" : "○ Verification not established", row.verified ? "ready" : "unavailable"),
+      languageCustodyBadge(row.current ? "◆ Current" : "↓ Current not established", row.current ? "ready" : "warning"),
+      languageCustodyBadge(row.historical ? "○ Historical" : "○ Historical status not returned", row.historical ? "historical" : "unavailable")
+    );
+    if (row.stale || row.snapshotState === "stale") badges.append(languageCustodyBadge("↻ Stale", "stale"));
+    if (row.snapshotState === "partial") badges.append(languageCustodyBadge("◐ Partial", "partial"));
+    if (row.snapshotState === "current-debt") badges.append(languageCustodyBadge("↓ Current debt", "warning"));
+    if (row.snapshotState === "quarantined" || row.quarantinedRows > 0) badges.append(languageCustodyBadge("× Quarantined", "danger"));
+    const counts = element("p", "language-custody-counts", "Eligible rows " + formatFoundationCount(row.eligibleRows) + " · quarantined rows " + formatFoundationCount(row.quarantinedRows));
+    const provenance = element("footer", "card-provenance");
+    provenance.textContent = [row.snapshotId ? "Snapshot " + row.snapshotId : "Snapshot ID not returned", row.revision ? "revision " + row.revision : "revision not returned", row.license ? "license " + row.license : "license not returned"].join(" · ");
+    card.append(header, badges, counts, provenance);
+    return card;
+  }
+
+  function renderDataFoundation(model) {
+    state.dataFoundation = model;
+    const root = byId("data-foundation-languages");
+    root.replaceChildren();
+    const languages = model ? model.languages : window.HapaDataFoundation.LANGUAGES.map((item) => ({
+      code: item.code, label: item.label, snapshotState: "unavailable", snapshotId: null,
+      revision: null, license: null, local: false, verified: false, current: false,
+      historical: false, stale: false, eligibleRows: null, quarantinedRows: null
+    }));
+    languages.forEach((row) => root.append(renderLanguageCustody(row)));
+    setText("data-foundation-language-count", (model ? languages.filter((row) => row.verified).length : 0) + " / 6 verified");
+    setText("data-foundation-physical-rows", model ? formatFoundationCount(model.corpus.physicalRows) : "—");
+    setText("data-foundation-query-state", model ? humanize(model.corpus.queryState) : "Awaiting exact query state");
+    setText("data-foundation-direction-coverage", model ? formatFoundationCount(model.coverage.availableDirections) + " / " + formatFoundationCount(model.coverage.directionCount) : "— / —");
+    setText("data-foundation-resource-debt", model ? formatFoundationCount(model.coverage.resourceGapDirections) + " resource-gap directions" : "Resource-gap count unavailable");
+    setText("data-foundation-disk-state", model ? humanize(model.disk.capacityStatus) : "Unavailable");
+    setText("data-foundation-disk-copy", model ? formatFoundationBytes(model.disk.freeBytes) + " free · " + formatFoundationBytes(model.disk.requiredCurrentBytes) + " required for current refresh" : "Free and required bytes not returned");
+    setText("data-foundation-backup-state", model ? humanize(model.backup.status) : "Unavailable");
+    setText("data-foundation-backup-copy", model ? (model.backup.verified === true ? "Verified · " : model.backup.verified === false ? "Not verified · " : "Verification not returned · ") + humanize(model.backup.storageTruth) : "Verification and storage truth not returned");
+    setText("data-foundation-science-state", model ? humanize(model.science.status) : "Unavailable");
+    setText("data-foundation-science-copy", model ? formatFoundationCount(model.science.candidateCount) + " candidates · " + formatFoundationCount(model.science.resourceGapCount) + " resource gaps · " + humanize(model.science.calibrationStatus) : "Candidate and calibration counts not returned");
+    const jobs = byId("data-foundation-jobs");
+    jobs.replaceChildren();
+    setText("data-foundation-job-count", model ? model.jobs.length + " jobs" : "— jobs");
+    if (!model || !model.jobs.length) {
+      jobs.append(element("p", "operator-note", model ? "The protected response returned no managed jobs." : "No job ledger returned."));
+    } else {
+      model.jobs.forEach((job) => {
+        const record = element("article", "data-job-record");
+        record.setAttribute("role", "listitem");
+        const heading = element("header");
+        heading.append(element("strong", "", job.name), languageCustodyBadge(humanize(job.state), job.state));
+        record.append(heading, element("p", "", job.copy));
+        if (job.progressBasisPoints != null) {
+          const progress = element("progress");
+          progress.max = 10000;
+          progress.value = Math.min(job.progressBasisPoints, 10000);
+          progress.setAttribute("aria-label", job.name + " progress");
+          record.append(progress);
+        }
+        record.append(element("code", "", job.receiptId || "Receipt not returned"));
+        jobs.append(record);
+      });
+    }
+    if (model) {
+      const kind = foundationTruthKind(model);
+      const boundary = model.candidateOnly === true && model.acceptedForTeaching === false
+        ? "Opportunity outputs remain candidate-only and not accepted for teaching."
+        : "Opportunity authority boundary was not fully returned; candidate actions remain locked where required.";
+      dataFoundationState(kind, humanize(model.truthStatus), "Protected status loaded. " + boundary, false);
+    }
+  }
+
+  async function refreshDataFoundation(silent) {
+    const api = dataFoundationApi();
+    const serial = ++state.dataFoundationRequestSerial;
+    byId("data-foundation-refresh").disabled = true;
+    if (!silent) dataFoundationState("loading", "Loading data foundation", "Requesting exact local snapshot, corpus, disk, backup, job, and opportunity-science truth.", false);
+    if (!state.authorized) {
+      state.dataFoundationLoaded = true;
+      state.dataFoundationFailed = true;
+      renderDataFoundation(null);
+      dataFoundationState("unauthorized", "Data foundation unauthorized", "Reconnect through the automatic same-origin session. No local corpus state is inferred.", false);
+      return;
+    }
+    if (!api || !dataRouteAvailable("GET", ROUTES.dataFoundationStatus, ROUTES.dataFoundationStatus)) {
+      state.dataFoundationLoaded = true;
+      state.dataFoundationFailed = true;
+      renderDataFoundation(null);
+      dataFoundationState("unavailable", "Data foundation route unavailable", "The local service did not advertise the protected status route. No snapshot, backup, or capacity state is inferred.", false);
+      return;
+    }
+    try {
+      const model = api.status(await requestJson(ROUTES.dataFoundationStatus));
+      if (serial !== state.dataFoundationRequestSerial) return;
+      state.dataFoundationLoaded = true;
+      state.dataFoundationFailed = false;
+      renderDataFoundation(model);
+    } catch (error) {
+      if (serial !== state.dataFoundationRequestSerial) return;
+      state.dataFoundationLoaded = true;
+      state.dataFoundationFailed = true;
+      renderDataFoundation(null);
+      const unauthorized = error.status === 401 || error.status === 403;
+      const offline = !navigator.onLine;
+      dataFoundationState(unauthorized ? "unauthorized" : offline ? "offline" : "error", unauthorized ? "Data foundation unauthorized" : offline ? "Data foundation offline" : "Data foundation unavailable", unauthorized ? "Reconnect through the automatic same-origin session. No local corpus state is inferred." : "The protected status read failed. Existing browser content is not presented as current truth.", !unauthorized);
+    } finally {
+      if (serial === state.dataFoundationRequestSerial) byId("data-foundation-refresh").disabled = !state.authorized;
+    }
+  }
+
+  function opportunityCollectionState(kind, heading, copy, retry) {
+    const root = byId("opportunity-list-state");
+    const symbols = { loading: "◌", empty: "○", partial: "◐", stale: "↻", error: "!", unauthorized: "×", offline: "◇", unavailable: "×" };
+    root.hidden = false;
+    root.dataset.state = kind;
+    root.replaceChildren();
+    const symbol = element("span", "state-symbol", symbols[kind] || "○");
+    symbol.setAttribute("aria-hidden", "true");
+    const body = element("div");
+    body.append(element("strong", "", heading), element("p", "", copy));
+    root.append(symbol, body);
+    if (retry) {
+      const control = element("button", "hapa-button secondary", "Retry opportunities");
+      control.type = "button";
+      control.addEventListener("click", () => refreshOpportunities(false, true));
+      root.append(control);
+    }
+  }
+
+  function opportunityLabel(value) {
+    const code = String(value || "und");
+    const match = window.HapaDataFoundation.LANGUAGES.find((row) => row.code === code);
+    return match ? match.label + " · " + code : code;
+  }
+
+  function opportunityBoundaryLabels(row) {
+    return {
+      candidate: row && row.candidateOnly === true ? "○ Candidate only" : "× Candidate-only boundary unverified",
+      teaching: row && row.acceptedForTeaching === false ? "× Not accepted for teaching" : "× Teaching boundary unverified",
+      publication: row && row.publicationStatus === "not_published" ? "× Not published" : "× Publication boundary " + humanize(row && row.publicationStatus || "unverified")
+    };
+  }
+
+  function formatBasisPoints(value) {
+    return value == null ? "Not returned" : (value / 100).toFixed(1) + "%";
+  }
+
+  function opportunityFilters() {
+    return {
+      source: byId("opportunity-source-filter").value,
+      target: byId("opportunity-target-filter").value,
+      method: byId("opportunity-method-filter").value,
+      domain: byId("opportunity-domain-filter").value,
+      status: byId("opportunity-status-filter").value
+    };
+  }
+
+  function fillOpportunityFilter(id, firstLabel, values) {
+    const control = byId(id);
+    const prior = control.value;
+    control.replaceChildren();
+    const first = element("option", "", firstLabel);
+    first.value = "all";
+    control.append(first);
+    [...new Set(values.filter(Boolean))].sort((left, right) => String(left).localeCompare(String(right))).forEach((value) => {
+      const option = element("option", "", id.includes("source") || id.includes("target") ? opportunityLabel(value) : humanize(value));
+      option.value = value;
+      control.append(option);
+    });
+    control.value = Array.from(control.options).some((option) => option.value === prior) ? prior : "all";
+  }
+
+  function populateOpportunityFilters(rows) {
+    fillOpportunityFilter("opportunity-source-filter", "All sources", rows.map((row) => row.sourceLanguage));
+    fillOpportunityFilter("opportunity-target-filter", "All targets", rows.map((row) => row.targetLanguage));
+    fillOpportunityFilter("opportunity-method-filter", "All methods", rows.map((row) => row.method));
+    fillOpportunityFilter("opportunity-domain-filter", "All domains", rows.map((row) => row.domain));
+    fillOpportunityFilter("opportunity-status-filter", "All statuses", rows.flatMap((row) => [row.truthStatus, row.reviewStatus, row.score && row.score.calibrationStatus, row.resourceGap ? "resource_gap" : null, row.mappingSeed ? "mapping_seed" : null]));
+  }
+
+  function opportunityListRecord(row, index, total) {
+    const button = element("button", "hapa-card opportunity-list-item");
+    button.type = "button";
+    button.dataset.cardType = row.resourceGap ? "resource" : "quest";
+    button.dataset.granularity = "mini";
+    button.dataset.state = row.id === state.opportunitySelectedId ? "selected" : row.resourceGap ? "blocked" : "idle";
+    button.dataset.opportunityId = row.id;
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", row.id === state.opportunitySelectedId ? "true" : "false");
+    button.setAttribute("aria-controls", "opportunity-detail");
+    button.setAttribute("aria-posinset", String(index + 1));
+    button.setAttribute("aria-setsize", String(total));
+    const header = element("header");
+    header.append(element("strong", "", row.sourceLanguage + " → " + row.targetLanguage), languageCustodyBadge(row.resourceGap ? "Data repair" : humanize(row.truthStatus), row.resourceGap ? "warning" : "idle"));
+    const title = element("span", "opportunity-list-title", row.sourceSenseId || row.id);
+    const meta = element("p", "", humanize(row.method) + " · " + humanize(row.domain) + " · " + humanize(row.targetRealization));
+    const score = element("div", "opportunity-list-score");
+    score.append(element("span", "", "Confidence " + formatBasisPoints(row.score && row.score.scientificConfidenceBasisPoints)), element("span", "", "Value " + formatBasisPoints(row.score && row.score.totalBasisPoints)));
+    const boundary = opportunityBoundaryLabels(row);
+    const footer = element("footer", "card-provenance", boundary.candidate + " · " + boundary.teaching + " · " + boundary.publication);
+    button.append(header, title, meta, score, footer);
+    return button;
+  }
+
+  function syncOpportunitySelection() {
+    all("[data-opportunity-id]", byId("opportunity-list")).forEach((button) => {
+      const selected = button.dataset.opportunityId === state.opportunitySelectedId;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.dataset.state = selected ? "selected" : button.dataset.cardType === "resource" ? "blocked" : "idle";
+    });
+  }
+
+  function renderOpportunityList() {
+    const api = dataFoundationApi();
+    const root = byId("opportunity-list");
+    root.replaceChildren();
+    const rows = api ? api.filter(state.opportunities, opportunityFilters()) : [];
+    state.visibleOpportunities = rows;
+    setText("opportunity-count", rows.length + " / " + state.opportunities.length + " results");
+    if (!state.opportunityLoaded) {
+      opportunityCollectionState("loading", "Loading opportunities", "No candidate, resource gap, score, or queue state is inferred until the protected list route answers.", false);
+      return;
+    }
+    if (state.opportunityFailed) return;
+    if (!rows.length) {
+      const filtered = state.opportunities.length > 0;
+      opportunityCollectionState("empty", filtered ? "No matching opportunities" : "No opportunities returned", filtered ? "Change a filter to inspect the protected candidate queue. No filtered record is hidden as a success." : "The protected list returned no candidates or resource gaps. No lexical-gap claim is inferred.", false);
+      return;
+    }
+    rows.forEach((row, index) => root.append(opportunityListRecord(row, index, rows.length)));
+    const truth = String(state.opportunityListing && state.opportunityListing.truthStatus || "").toLocaleLowerCase();
+    if (truth.includes("partial") || truth.includes("resource_gap")) {
+      opportunityCollectionState("partial", "Partial opportunity projection", "The protected response includes incomplete resource directions or another declared partial state. Listed records retain their individual gates.", false);
+    } else if (truth.includes("stale")) {
+      opportunityCollectionState("stale", "Stale opportunity projection", "The list response declared stale state. Candidate mutations remain subject to exact detail and expected-version checks.", false);
+    } else {
+      byId("opportunity-list-state").hidden = true;
+    }
+  }
+
+  function opportunityFact(label, value) {
+    const wrapper = element("div");
+    wrapper.append(element("dt", "", label), element("dd", "", value == null || value === "" ? "Not returned" : value));
+    return wrapper;
+  }
+
+  function opportunityListSection(title, values, emptyCopy) {
+    const section = element("section", "opportunity-detail-section");
+    section.append(element("h4", "", title));
+    const list = element("ul", "plain-list");
+    const rows = Array.isArray(values) ? values : [];
+    if (rows.length) rows.forEach((value) => list.append(element("li", "", value)));
+    else list.append(element("li", "", emptyCopy));
+    section.append(list);
+    return section;
+  }
+
+  function renderOpportunityDetail(model, stateKind, message) {
+    const root = byId("opportunity-detail-body");
+    root.replaceChildren();
+    if (!model) {
+      setText("opportunity-detail-title", stateKind === "loading" ? "Loading exact opportunity" : "Choose an opportunity");
+      setText("opportunity-detail-summary", message || "No evidence, gap classification, confidence, score, lineage, or action eligibility is inferred without an exact detail response.");
+      const panel = element("div", "collection-state");
+      panel.dataset.state = stateKind || "empty";
+      const symbol = element("span", "state-symbol", stateKind === "loading" ? "◌" : stateKind === "error" ? "!" : stateKind === "unauthorized" ? "×" : "○");
+      symbol.setAttribute("aria-hidden", "true");
+      const copy = element("div");
+      copy.append(element("strong", "", stateKind === "loading" ? "Loading exact detail" : stateKind === "error" ? "Opportunity detail unavailable" : stateKind === "unauthorized" ? "Opportunity detail unauthorized" : "No opportunity selected"), element("p", "", message || "Select a protected list record to inspect its exact evidence and gates."));
+      panel.append(symbol, copy);
+      root.append(panel);
+      updateOpportunityActions();
+      return;
+    }
+    const row = model.opportunity;
+    const score = row.score;
+    const boundary = opportunityBoundaryLabels(row);
+    setText("opportunity-detail-title", row.sourceLanguage + " → " + row.targetLanguage + " opportunity");
+    setText("opportunity-detail-summary", row.sourceSenseId || row.id);
+
+    const authority = element("div", "opportunity-detail-authority");
+    authority.append(languageCustodyBadge(boundary.candidate, row.candidateOnly === true ? "ready" : "danger"), languageCustodyBadge(boundary.teaching, row.acceptedForTeaching === false ? "ready" : "danger"), languageCustodyBadge(boundary.publication, row.publicationStatus === "not_published" ? "ready" : "danger"));
+    root.append(authority);
+
+    if (row.resourceGap) {
+      const gap = element("section", "hapa-panel opportunity-gap");
+      gap.dataset.intent = "warning";
+      gap.append(element("p", "micro-label", "Resource gap · data repair"), element("h4", "", "Missing or incomplete source coverage"), element("p", "", "This record routes to data repair. It is not a translation, lexical-gap finding, or claim that the target language cannot express the source meaning. Marking and drafting are disabled."));
+      root.append(gap);
+    } else if (row.mappingSeed) {
+      const seed = element("section", "hapa-panel opportunity-gap");
+      seed.dataset.intent = "warning";
+      seed.append(element("p", "micro-label", "Mapping seed"), element("h4", "", "A lead for investigation, not a translation"), element("p", "", "A mapping seed needs aligned sense, usage, counterevidence, calibration, and bilingual review before it can support an expression-opportunity hypothesis."));
+      root.append(seed);
+    }
+
+    const facts = element("dl", "opportunity-fact-grid");
+    facts.append(
+      opportunityFact("Opportunity ID", row.id),
+      opportunityFact("Direction", opportunityLabel(row.sourceLanguage) + " → " + opportunityLabel(row.targetLanguage)),
+      opportunityFact("Method", humanize(row.method) + (row.methodVersion ? " · " + row.methodVersion : "")),
+      opportunityFact("Domain", humanize(row.domain)),
+      opportunityFact("Realization", humanize(row.targetRealization)),
+      opportunityFact("Truth status", humanize(row.truthStatus)),
+      opportunityFact("Review status", humanize(row.reviewStatus)),
+      opportunityFact("Expected decision version", model.expectedVersion == null ? "Not returned · mutations locked" : String(model.expectedVersion))
+    );
+    root.append(facts);
+
+    const science = element("section", "opportunity-detail-section");
+    science.append(element("h4", "", "Calibration, confidence, and value stay separate"));
+    const scienceFacts = element("dl", "opportunity-fact-grid");
+    scienceFacts.append(
+      opportunityFact("Calibration", score ? humanize(score.calibrationStatus) : "Score receipt not returned"),
+      opportunityFact("Scientific confidence", score ? formatBasisPoints(score.scientificConfidenceBasisPoints) : "Not returned"),
+      opportunityFact("Learning value", score ? formatBasisPoints(score.totalBasisPoints) : "Not returned"),
+      opportunityFact("Uncertainty", score ? formatBasisPoints(score.uncertaintyBasisPoints) : "Not returned"),
+      opportunityFact("Rank eligibility", score && score.rankEligible === true ? "Eligible" : score && score.rankEligible === false ? "Excluded" : "Not returned"),
+      opportunityFact("Queue route", score ? humanize(score.route) : "Not returned")
+    );
+    science.append(scienceFacts);
+    if (score && score.components.length) {
+      const factors = element("div", "opportunity-value-factors");
+      score.components.forEach((factor) => {
+        const record = element("div");
+        record.append(element("span", "", humanize(factor.key)), element("strong", "", formatBasisPoints(factor.value)));
+        if (factor.key === "uncertainty") record.dataset.factorRole = "uncertainty";
+        if (factor.key === "review_cost") record.dataset.factorRole = "review-cost";
+        factors.append(record);
+      });
+      science.append(factors);
+    } else science.append(element("p", "operator-note", "No inspectable value factors were returned; the interface does not invent a score."));
+    root.append(science);
+
+    if (score) {
+      const gates = score.hardGates;
+      root.append(opportunityListSection("Hard gates and exclusions", [
+        "Provenance " + (gates.provenanceVerified === true ? "verified" : "not verified"),
+        "Rights " + (gates.rightsCleared === true ? "cleared" : "not cleared"),
+        "Integrity " + (gates.integrityVerified === true ? "verified" : "not verified"),
+        "Resource coverage " + (gates.resourceComplete === true ? "complete" : "incomplete"),
+        gates.duplicateOf ? "Duplicate of " + gates.duplicateOf : "No duplicate ID returned",
+        gates.supersededBy ? "Superseded by " + gates.supersededBy : "No superseding ID returned"
+      ].concat(score.exclusionReasonCodes.map((value) => "Exclusion: " + value)), "No hard-gate receipt returned."));
+    }
+
+    root.append(
+      opportunityListSection("Lexical and usage evidence", row.evidenceIds, "No evidence IDs returned; marking and drafting remain locked."),
+      opportunityListSection("Counterevidence", row.counterevidenceIds, "No counterevidence IDs returned. This is not proof that counterevidence does not exist."),
+      opportunityListSection("Evidence and review obligations", row.evidenceObligations, "No typed obligations returned."),
+      opportunityListSection("Discovery signals and snapshots", row.signalIds.concat(row.snapshotIds), "No signal or snapshot IDs returned.")
+    );
+
+    const lineage = element("section", "opportunity-detail-section");
+    lineage.append(element("h4", "", "Lineage and integrity"));
+    const lineageFacts = element("dl", "opportunity-fact-grid");
+    lineageFacts.append(opportunityFact("Evidence digest", row.evidenceSha256), opportunityFact("Lineage digest", row.lineageSha256), opportunityFact("Score digest", score && score.scoreSha256));
+    lineage.append(lineageFacts);
+    root.append(lineage);
+
+    const decisionCopy = model.currentDecision
+      ? ["Version " + (model.currentDecision.version == null ? "not returned" : model.currentDecision.version), humanize(model.currentDecision.action), humanize(model.currentDecision.status), model.currentDecision.reasonCode || "reason not returned"].join(" · ")
+      : "No current curator decision returned.";
+    root.append(opportunityListSection("Curator history", [decisionCopy, model.decisionHistoryCount == null ? "History count not returned" : model.decisionHistoryCount + " append-only decisions"], "No decision state returned."));
+    const forge = [];
+    if (model.forge.route) forge.push("Forge route: " + humanize(model.forge.route));
+    if (model.forge.markingAllowed != null) forge.push("Marking allowed: " + (model.forge.markingAllowed ? "yes" : "no"));
+    if (model.forge.draftingAllowed != null) forge.push("Drafting allowed: " + (model.forge.draftingAllowed ? "yes" : "no"));
+    model.forge.gateResults.forEach((gate) => {
+      forge.push("Gate " + humanize(gate.key) + ": " + (gate.passed === true ? "pass" : gate.passed === false ? "blocked" : humanize(gate.status || "unavailable")));
+      gate.reasonCodes.forEach((reason) => forge.push("Gate reason: " + reason));
+    });
+    model.forge.reasonCodes.forEach((item) => forge.push("Reason: " + item));
+    model.forge.missingContent.forEach((item) => forge.push("Typed missing content: " + item));
+    if (model.markerReceipt) forge.push("Marker receipt: " + (model.markerReceipt.id || "ID not returned") + " · " + humanize(model.markerReceipt.status));
+    else forge.push("No marker receipt returned; draft generation remains locked.");
+    if (model.draft) {
+      forge.push("Draft: " + (model.draft.id || "ID not returned") + " · " + humanize(model.draft.status));
+      model.draft.missingContent.forEach((item) => forge.push("Typed missing content: " + item));
+    } else forge.push("No candidate draft returned.");
+    root.append(opportunityListSection("Candidate Card forge", forge, "No candidate forge state returned."));
+    updateOpportunityActions();
+  }
+
+  function selectedOpportunityDetail() {
+    return state.opportunitySelectedId ? state.opportunityDetails.get(state.opportunitySelectedId) || null : null;
+  }
+
+  function opportunityEndpoint(suffix) {
+    return ROUTES.opportunities + "/" + encodeURIComponent(state.opportunitySelectedId || "") + "/" + suffix;
+  }
+
+  function resetOpportunityAttempts() {
+    ["opportunity-triage-submit", "opportunity-mark-submit", "opportunity-draft-submit"].forEach((id) => opportunityMutationAttempts.delete(byId(id)));
+  }
+
+  function opportunityFormIdentityValid() {
+    const pattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+    return pattern.test(byId("opportunity-actor").value.trim()) && pattern.test(byId("opportunity-reason-code").value.trim());
+  }
+
+  function updateOpportunityActions() {
+    const api = dataFoundationApi();
+    const model = selectedOpportunityDetail();
+    const row = model && model.opportunity;
+    const select = byId("opportunity-triage-action");
+    Array.from(select.options).forEach((option) => {
+      option.disabled = Boolean(row && row.resourceGap && option.value !== "route_data_repair");
+    });
+    if (row && row.resourceGap && select.value !== "route_data_repair") select.value = "route_data_repair";
+    const action = select.value;
+    const gates = api && model ? api.actionGates(model, action) : { triage: false, mark: false, draft: false, calibrated: false, hardGates: false, boundary: false, version: false };
+    const identity = opportunityFormIdentityValid();
+    const triagePath = state.opportunitySelectedId ? opportunityEndpoint("triage") : "";
+    const markPath = state.opportunitySelectedId ? opportunityEndpoint("mark") : "";
+    const draftPath = state.opportunitySelectedId ? opportunityEndpoint("draft") : "";
+    const triageCapability = Boolean(triagePath && opportunityMutationAvailable(triagePath, ROUTES.opportunityTriageTemplate));
+    const markCapability = Boolean(markPath && opportunityMutationAvailable(markPath, ROUTES.opportunityMarkTemplate));
+    const draftCapability = Boolean(draftPath && opportunityMutationAvailable(draftPath, ROUTES.opportunityDraftTemplate));
+    byId("opportunity-triage-submit").disabled = state.opportunityBusy || !identity || !gates.triage || !triageCapability;
+    byId("opportunity-mark-submit").disabled = state.opportunityBusy || !identity || !gates.mark || !markCapability;
+    byId("opportunity-draft-submit").disabled = state.opportunityBusy || !gates.draft || !draftCapability;
+
+    const gate = byId("opportunity-action-gate");
+    let message = "× Select exact detail";
+    let stateName = "blocked";
+    if (model && !gates.boundary) message = "× Candidate authority boundary unverified";
+    else if (model && !gates.version) message = "× Expected version not returned";
+    else if (row && row.resourceGap) { message = triageCapability ? "↓ Data repair triage only" : "× Data repair capability unavailable"; stateName = triageCapability ? "warning" : "blocked"; }
+    else if (model && !gates.calibrated) { message = "◐ Pair uncalibrated · evidence triage only"; stateName = "warning"; }
+    else if (model && !gates.hardGates) message = "× Hard gates incomplete";
+    else if (model && !identity) { message = "○ Add actor and reason IDs for triage or marking"; stateName = "warning"; }
+    else if (model && (!triageCapability || !markCapability || !draftCapability)) { message = "◐ Partial mutation capability"; stateName = "warning"; }
+    else if (model) { message = "◆ Exact candidate gates ready"; stateName = "ready"; }
+    gate.textContent = message;
+    gate.dataset.state = stateName;
+  }
+
+  async function selectOpportunity(id, reveal, focusDetail, force) {
+    const api = dataFoundationApi();
+    const row = state.opportunities.find((item) => item.id === id);
+    if (!api || !row) return;
+    state.opportunitySelectedId = id;
+    state.opportunityReceipt = null;
+    resetOpportunityAttempts();
+    syncOpportunitySelection();
+    const cached = !force && state.opportunityDetails.get(id);
+    if (cached) {
+      renderOpportunityDetail(cached);
+    } else {
+      const serial = ++state.opportunityDetailSerial;
+      renderOpportunityDetail(null, "loading", "Requesting the exact protected opportunity, value receipt, decision version, marker receipt, and typed draft obligations.");
+      const path = ROUTES.opportunities + "/" + encodeURIComponent(id);
+      if (!dataRouteAvailable("GET", path, ROUTES.opportunityDetailTemplate)) {
+        renderOpportunityDetail(null, "error", "The local service did not advertise the exact opportunity-detail route. No summary value is promoted to detail truth.");
+        return;
+      }
+      try {
+        const model = api.detail(await requestJson(path));
+        if (serial !== state.opportunityDetailSerial || state.opportunitySelectedId !== id) return;
+        if (!model || model.opportunity.id !== id) throw new Error("invalid_opportunity_detail");
+        state.opportunityDetails.set(id, model);
+        renderOpportunityDetail(model);
+      } catch (error) {
+        if (serial !== state.opportunityDetailSerial || state.opportunitySelectedId !== id) return;
+        renderOpportunityDetail(null, error.status === 401 || error.status === 403 ? "unauthorized" : "error", error.status === 401 || error.status === 403 ? "Reconnect through the automatic same-origin session. No opportunity detail is inferred." : "The exact detail response failed validation or could not be read. The list summary is not presented as exact detail truth.");
+        return;
+      }
+    }
+    const detail = byId("opportunity-detail");
+    detail.scrollTop = 0;
+    if (focusDetail) detail.focus({ preventScroll: true });
+    if (reveal && window.matchMedia("(max-width: 860px)").matches) {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      detail.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      detail.focus({ preventScroll: true });
+    }
+  }
+
+  function resetOpportunityWorkbench(kind, copy) {
+    state.opportunityListing = null;
+    state.opportunities = [];
+    state.visibleOpportunities = [];
+    state.opportunitySelectedId = null;
+    state.opportunityDetails.clear();
+    state.opportunityReceipt = null;
+    renderOpportunityList();
+    renderOpportunityDetail(null, kind, copy);
+    updateOpportunityActions();
+  }
+
+  async function refreshOpportunities(silent, preserveSelection) {
+    const api = dataFoundationApi();
+    const serial = ++state.opportunityRequestSerial;
+    const prior = preserveSelection ? state.opportunitySelectedId : null;
+    byId("opportunity-refresh").disabled = true;
+    if (!silent) opportunityCollectionState("loading", "Loading opportunities", "Requesting the protected candidate and resource-gap projection.", false);
+    if (!state.authorized) {
+      state.opportunityLoaded = true;
+      state.opportunityFailed = true;
+      resetOpportunityWorkbench("unauthorized", "Reconnect through the automatic same-origin session. No opportunity queue is inferred.");
+      opportunityCollectionState("unauthorized", "Opportunity Lab unauthorized", "Reconnect through the automatic same-origin session. No candidate or resource-gap count is inferred.", false);
+      return;
+    }
+    if (!api || !dataRouteAvailable("GET", ROUTES.opportunities, ROUTES.opportunities)) {
+      state.opportunityLoaded = true;
+      state.opportunityFailed = true;
+      resetOpportunityWorkbench("error", "The protected list route is not advertised. No opportunity detail is inferred.");
+      opportunityCollectionState("unavailable", "Opportunity route unavailable", "The local service did not advertise the protected opportunity list. No queue state is inferred.", false);
+      return;
+    }
+    try {
+      const listing = api.listing(await requestJson(ROUTES.opportunities));
+      if (serial !== state.opportunityRequestSerial) return;
+      state.opportunityListing = listing;
+      state.opportunities = listing.opportunities;
+      state.opportunityLoaded = true;
+      state.opportunityFailed = false;
+      populateOpportunityFilters(state.opportunities);
+      state.opportunitySelectedId = prior && state.opportunities.some((row) => row.id === prior) ? prior : null;
+      renderOpportunityList();
+      if (state.opportunitySelectedId) await selectOpportunity(state.opportunitySelectedId, false, false, false);
+      else if (state.opportunities.length) await selectOpportunity(state.opportunities[0].id, false, false, false);
+      else renderOpportunityDetail(null, "empty", "The protected list returned no exact candidate to inspect. No gap or teaching claim is inferred.");
+    } catch (error) {
+      if (serial !== state.opportunityRequestSerial) return;
+      state.opportunityLoaded = true;
+      state.opportunityFailed = true;
+      const unauthorized = error.status === 401 || error.status === 403;
+      const offline = !navigator.onLine;
+      resetOpportunityWorkbench(unauthorized ? "unauthorized" : "error", unauthorized ? "Reconnect through the automatic same-origin session. No opportunity detail is inferred." : "The exact list response failed validation or could not be read.");
+      opportunityCollectionState(unauthorized ? "unauthorized" : offline ? "offline" : "error", unauthorized ? "Opportunity Lab unauthorized" : offline ? "Opportunity Lab offline" : "Opportunity ledger unavailable", unauthorized ? "Reconnect through the automatic same-origin session. No candidate queue is inferred." : "The protected list read failed. Existing browser content is not presented as current truth.", !unauthorized);
+    } finally {
+      if (serial === state.opportunityRequestSerial) byId("opportunity-refresh").disabled = !state.authorized;
+    }
+  }
+
+  function parseOpportunityIds(raw, field) {
+    const pattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,511}$/;
+    const values = [...new Set(String(raw || "").split(/[\s,]+/).map((value) => value.trim()).filter(Boolean))].sort();
+    if (values.some((value) => !pattern.test(value))) {
+      const error = new Error("invalid_identifier");
+      error.userMessage = field + " must contain comma-separated portable IDs.";
+      throw error;
+    }
+    return values;
+  }
+
+  function opportunityMutationCommand(kind) {
+    const model = selectedOpportunityDetail();
+    if (!model || model.expectedVersion == null) throw new Error("opportunity_detail_required");
+    const actor = byId("opportunity-actor").value.trim();
+    const reason = byId("opportunity-reason-code").value.trim();
+    if (kind !== "draft" && !opportunityFormIdentityValid()) {
+      const error = new Error("invalid_curator_identity");
+      error.userMessage = "Actor ID and reason code must be portable Hapa identifiers.";
+      throw error;
+    }
+    const dryRun = byId("opportunity-dry-run").checked;
+    if (kind === "triage") return {
+      action: byId("opportunity-triage-action").value,
+      reason_code: reason,
+      evidence_ids: model.opportunity.evidenceIds.slice(),
+      actor_id: actor,
+      expected_version: model.expectedVersion,
+      occurred_at: new Date().toISOString(),
+      extensions: { ui_surface: "opportunity_lab", authority_boundary: "candidate_only_local_private" },
+      dry_run: dryRun
+    };
+    if (kind === "mark") return {
+      actor_id: actor,
+      expected_version: model.expectedVersion,
+      reason_code: reason,
+      evidence_ids: model.opportunity.evidenceIds.slice(),
+      dry_run: dryRun
+    };
+    if (!model.markerReceipt || !model.markerReceipt.id) throw new Error("marker_receipt_required");
+    const content = {};
+    const explanation = byId("opportunity-natural-explanation").value.trim();
+    const register = byId("opportunity-register-scope").value.trim();
+    const pronunciation = parseOpportunityIds(byId("opportunity-pronunciation-evidence").value, "Pronunciation evidence");
+    const contexts = parseOpportunityIds(byId("opportunity-context-evidence").value, "Rights-cleared contexts");
+    if (explanation) content.natural_target_explanation = explanation;
+    if (pronunciation.length) content.pronunciation_evidence_ids = pronunciation;
+    if (contexts.length) content.rights_cleared_context_ids = contexts;
+    if (register) content.register_scope = register;
+    return { marker_receipt_id: model.markerReceipt.id, content_inputs: content, dry_run: dryRun };
+  }
+
+  function renderOpportunityMutationReceipt(payload, kind, dryRun) {
+    const api = dataFoundationApi();
+    const candidates = [payload && payload.receipt, payload && payload.marker_receipt, payload && payload.draft_receipt, payload && payload.draft && payload.draft.receipt, payload];
+    const receipt = candidates.map((value) => api.receipt(value)).find((value) => value && (value.id || value.digest || value.status !== "acknowledged_without_status")) || null;
+    state.opportunityReceipt = receipt;
+    const root = byId("opportunity-action-state");
+    root.replaceChildren();
+    const heading = element("strong", "", dryRun ? "Dry run returned · no saved state inferred" : receipt ? humanize(kind) + " receipt returned" : "Response returned without an inspectable canonical receipt");
+    root.append(heading);
+    if (!receipt) {
+      root.append(element("p", "", "No durable decision, marker, draft, publication, or teaching authority is claimed from this response."));
+      return;
+    }
+    const facts = element("dl", "opportunity-receipt-facts");
+    facts.append(
+      opportunityFact("Receipt ID", receipt.id),
+      opportunityFact("Event ID", receipt.eventId),
+      opportunityFact("Digest", receipt.digest),
+      opportunityFact("Status", humanize(receipt.status)),
+      opportunityFact("Replay", receipt.idempotent === true ? "Idempotent replay" : receipt.idempotent === false ? "First acknowledgement" : "Not returned"),
+      opportunityFact("Candidate boundary", receipt.candidateOnly === true ? "Candidate only" : "Not returned"),
+      opportunityFact("Teaching authority", receipt.acceptedForTeaching === false ? "Not accepted for teaching" : "Not returned"),
+      opportunityFact("Publication", receipt.publicationStatus ? humanize(receipt.publicationStatus) : "Not returned")
+    );
+    root.append(facts);
+    if (receipt.missingContent.length) root.append(opportunityListSection("Typed missing evidence", receipt.missingContent, "No typed missing evidence returned."));
+  }
+
+  async function submitOpportunityMutation(kind) {
+    const controls = { triage: byId("opportunity-triage-submit"), mark: byId("opportunity-mark-submit"), draft: byId("opportunity-draft-submit") };
+    const templates = { triage: ROUTES.opportunityTriageTemplate, mark: ROUTES.opportunityMarkTemplate, draft: ROUTES.opportunityDraftTemplate };
+    const control = controls[kind];
+    if (!control || control.disabled || !state.opportunitySelectedId) return;
+    let attempt = opportunityMutationAttempts.get(control);
+    try {
+      if (!attempt) {
+        const body = opportunityMutationCommand(kind);
+        attempt = { opportunityId: state.opportunitySelectedId, endpoint: opportunityEndpoint(kind), template: templates[kind], body, key: newIdempotencyKey("opportunity-" + kind) };
+        opportunityMutationAttempts.set(control, attempt);
+      }
+      if (attempt.opportunityId !== state.opportunitySelectedId || !opportunityMutationAvailable(attempt.endpoint, attempt.template)) throw new Error("capability_unavailable");
+      state.opportunityBusy = true;
+      updateOpportunityActions();
+      control.setAttribute("aria-busy", "true");
+      byId("opportunity-action-state").replaceChildren(element("p", "", "Submitting an exact " + humanize(kind) + " request. Candidate-only, teaching, and publication gates remain fixed."));
+      const payload = await requestJson(attempt.endpoint, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": attempt.key },
+        body: JSON.stringify(attempt.body)
+      });
+      renderOpportunityMutationReceipt(payload, kind, attempt.body.dry_run === true);
+      opportunityMutationAttempts.delete(control);
+      if (attempt.body.dry_run !== true) {
+        state.opportunityDetails.delete(state.opportunitySelectedId);
+        await refreshOpportunities(true, true);
+      }
+    } catch (error) {
+      const root = byId("opportunity-action-state");
+      root.replaceChildren();
+      root.append(element("strong", "", error.status === 409 ? "Expected version changed" : "Opportunity action not acknowledged"), element("p", "", error.userMessage || (error.status === 409 ? "Refresh exact detail before retrying. The visible command remains unsaved." : "No decision, marker, draft, publication, or teaching authority is inferred. Retry reuses the exact idempotency key and body.")));
+    } finally {
+      state.opportunityBusy = false;
+      control.removeAttribute("aria-busy");
+      updateOpportunityActions();
+    }
   }
 
   function renderCardPlane(status, failed) {
@@ -5921,6 +7027,21 @@
     state.missionCode = null;
     state.missionRecommendation = null;
     state.missionPinned = false;
+    state.dataFoundation = null;
+    state.dataFoundationLoaded = true;
+    state.dataFoundationFailed = true;
+    state.dataFoundationRequestSerial += 1;
+    state.opportunityListing = null;
+    state.opportunities = [];
+    state.visibleOpportunities = [];
+    state.opportunitySelectedId = null;
+    state.opportunityDetails.clear();
+    state.opportunityLoaded = true;
+    state.opportunityFailed = true;
+    state.opportunityRequestSerial += 1;
+    state.opportunityDetailSerial += 1;
+    state.opportunityBusy = false;
+    state.opportunityReceipt = null;
     setRecommendationStatus("error", "! Preview unavailable");
     byId("recommendation-disclosure").textContent = message;
     setText("mission-code", "PREVIEW UNAVAILABLE");
@@ -8028,6 +9149,9 @@
     updateGovernanceAvailability();
     updateConflictAvailability();
     updateRecoveryActions();
+    byId("data-foundation-refresh").disabled = !state.authorized;
+    byId("opportunity-refresh").disabled = !state.authorized;
+    updateOpportunityActions();
     const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
     conflictPushOption.disabled = !state.conflictPushAvailable;
     conflictPushOption.textContent = state.conflictPushAvailable ? "Push and verify · acknowledge only from receipt" : "Push unavailable · resident has no Hypercore acknowledgement path";
@@ -8442,6 +9566,10 @@
     renderConflictTrustRegistry();
     updateConflictAvailability();
     renderCardPlane(null, true);
+    renderDataFoundation(null);
+    dataFoundationState("unauthorized", "Data foundation unauthorized", "Reconnect through the automatic same-origin session. No corpus, snapshot, disk, backup, or job state is inferred.", false);
+    resetOpportunityWorkbench("unauthorized", "Reconnect through the automatic same-origin session. No opportunity detail is inferred.");
+    opportunityCollectionState("unauthorized", "Opportunity Lab unauthorized", "Reconnect through the automatic same-origin session. No candidate or resource-gap state is inferred.", false);
     showSessionConnection(
       "× No active browser session. Retry the automatic same-origin connection; there is no code to paste.",
       true,
@@ -8468,6 +9596,10 @@
       ]);
       state.authorized = true;
       hideSessionConnection();
+      state.dataFoundationLoaded = false;
+      state.dataFoundationFailed = false;
+      state.opportunityLoaded = false;
+      state.opportunityFailed = false;
       updateStatus(results[0]);
       state.cards = normalizeCards(results[1]);
       state.sources = normalizeSources(results[4]);
@@ -8586,6 +9718,37 @@
   }
 
   function bindActions() {
+    byId("data-foundation-refresh").addEventListener("click", () => refreshDataFoundation(false));
+    byId("opportunity-refresh").addEventListener("click", () => refreshOpportunities(false, true));
+    ["opportunity-source-filter", "opportunity-target-filter", "opportunity-method-filter", "opportunity-domain-filter", "opportunity-status-filter"].forEach((id) => byId(id).addEventListener("change", renderOpportunityList));
+    byId("opportunity-clear-filters").addEventListener("click", () => {
+      ["opportunity-source-filter", "opportunity-target-filter", "opportunity-method-filter", "opportunity-domain-filter", "opportunity-status-filter"].forEach((id) => { byId(id).value = "all"; });
+      renderOpportunityList();
+      byId("opportunity-source-filter").focus();
+    });
+    byId("opportunity-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-opportunity-id]");
+      if (button) selectOpportunity(button.dataset.opportunityId, true, false, false);
+    });
+    byId("opportunity-list").addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter"].includes(event.key)) return;
+      const buttons = all("[data-opportunity-id]", event.currentTarget);
+      if (!buttons.length) return;
+      const current = event.target.closest("[data-opportunity-id]");
+      let index = Math.max(0, buttons.indexOf(current));
+      if (event.key === "Home") index = 0;
+      else if (event.key === "End") index = buttons.length - 1;
+      else if (event.key !== "Enter") index = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      const button = buttons[index];
+      button.focus();
+      if (event.key === "Enter") selectOpportunity(button.dataset.opportunityId, true, true, false);
+      event.preventDefault();
+    });
+    byId("opportunity-action-form").addEventListener("input", () => { resetOpportunityAttempts(); updateOpportunityActions(); });
+    byId("opportunity-action-form").addEventListener("change", () => { resetOpportunityAttempts(); updateOpportunityActions(); });
+    byId("opportunity-triage-submit").addEventListener("click", () => submitOpportunityMutation("triage"));
+    byId("opportunity-mark-submit").addEventListener("click", () => submitOpportunityMutation("mark"));
+    byId("opportunity-draft-submit").addEventListener("click", () => submitOpportunityMutation("draft"));
     all("button[data-endpoint]:not([data-lesson-start])").forEach((button) => button.addEventListener("click", () => performAction(button.dataset.endpoint, { card_id: state.cards[state.selectedIndex] ? cardId(state.cards[state.selectedIndex]) : null }, button)));
     byId("card-plane-refresh").addEventListener("click", () => refreshCardPlane(false));
     byId("card-plane-stage").addEventListener("click", stageCardPlane);
@@ -8850,6 +10013,7 @@
       const contributionVisible = !byId("contribute").hidden;
       const governanceVisible = !byId("review").hidden;
       const conflictVisible = !byId("conflicts").hidden;
+      const opportunityVisible = !byId("opportunities").hidden;
       if (conflictVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("conflict-action-form").requestSubmit(); return; }
       if (governanceVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("review-action-form").requestSubmit(); return; }
       if (contributionVisible && (event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); byId("contribution-form").requestSubmit(); return; }
@@ -8887,6 +10051,13 @@
         event.preventDefault();
         return;
       }
+      if (event.key === "Escape" && opportunityVisible) {
+        const selected = document.querySelector('[data-opportunity-id][aria-selected="true"]');
+        if (selected) selected.focus();
+        else byId("opportunity-list").focus();
+        event.preventDefault();
+        return;
+      }
       if (event.key === "Escape" && state.selectedIndex >= 0) {
         const selected = document.querySelector('.library-card[aria-pressed="true"]');
         if (selected) selected.focus();
@@ -8907,9 +10078,12 @@
       if (!navigator.onLine) {
         runtime("offline", "Offline · local only");
         if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
+        dataFoundationState("offline", "Data foundation offline", "Previously rendered values, if any, are not presented as a current protected read. Retry when the local service is reachable.", false);
+        opportunityCollectionState("offline", "Opportunity Lab offline", "Previously rendered candidates, if any, are not presented as a current protected projection. Mutations are paused.", false);
       } else syncVoiceUi();
       updateGovernanceAvailability();
       updateConflictAvailability();
+      updateOpportunityActions();
     };
     window.addEventListener("online", () => { update(); load(); });
     window.addEventListener("offline", update);
