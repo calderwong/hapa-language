@@ -1,0 +1,62 @@
+{
+  "schema_version": "hapa.language.wikidict-current-capacity-audit.v1",
+  "recorded_at": "2026-07-16T14:04:55.551Z",
+  "board_card": "hlang-wikidict-current-refresh-builder",
+  "decision_id": "wikidict-refresh-20260701-page-pageprops-redirect-v1",
+  "snapshot_date": "20260701",
+  "measured_state_root": "/private/tmp/hapa-language-real-import-20260716",
+  "manifest": {
+    "languages": [
+      "en",
+      "it",
+      "ja",
+      "zh",
+      "vi",
+      "ko"
+    ],
+    "tables_per_language": [
+      "page",
+      "page_props",
+      "redirect"
+    ],
+    "artifact_records": 18,
+    "dumpstatus_records": 6,
+    "selected_compressed_bytes": 4333272398,
+    "records_sha256": "3594511d6571d268732d5ed69234d8ea83fbb4d5c132927c287d323081af1620",
+    "truth_state": "partial",
+    "production_artifact_bytes_claimed": false
+  },
+  "capacity": {
+    "result": "capacity_blocked",
+    "ok": false,
+    "free_bytes": 162430926848,
+    "minimum_free_before_start_bytes": 188978561024,
+    "shortfall_bytes": 26547634176,
+    "derived_peak_allocation_bytes": 120259084288,
+    "operating_reserve_bytes": 68719476736,
+    "physical_memory_bytes": 549755813888,
+    "logical_cpu_count": 32,
+    "current_process_max_rss_bytes": 18956288,
+    "filesystem_device": 16777234,
+    "volume_total_bytes": 7998551654400,
+    "write_probe_ok": true,
+    "claim_limit": "capacity_permission_only_not_fetch_import_backup_or_activation_proof"
+  },
+  "acquisition": {
+    "expected_records": 24,
+    "verified_records": 0,
+    "partial_records": 0,
+    "missing_records": 24,
+    "production_artifacts_downloaded": false,
+    "production_current_coverage_claimed": false,
+    "network_attempted_by_audit": false
+  },
+  "conclusion": {
+    "truth_status": "verified_local_capacity_blocker",
+    "current_snapshot_complete": false,
+    "current_snapshot_active": false,
+    "activation_performed": false,
+    "bound_may_be_weakened_from_this_measurement": false,
+    "next_action": "Free or attach at least 26547634176 additional bytes on the selected state volume, then rerun the live preflight before any acquisition attempt."
+  }
+}

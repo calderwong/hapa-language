@@ -1,0 +1,774 @@
+import gzip
+import hashlib
+import io
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import tempfile
+import unittest
+from collections import namedtuple
+from pathlib import Path
+from unittest import mock
+
+from hapa_language.wikidict_current_refresh import (
+    ACQUISITION_RECEIPT_SCHEMA,
+    AcquisitionSpec,
+    CurrentDumpAcquirer,
+    CurrentRefreshBuilder,
+    CurrentRefreshError,
+    CurrentSnapshotQuery,
+    FORBIDDEN_INFERENCES,
+    LANGUAGES,
+    MANIFEST_COMPRESSED_BYTES,
+    MANIFEST_RECORDS,
+    RELATION,
+    ResumableArtifactVault,
+    SELECTED_MANIFEST_SHA256,
+    SNAPSHOT_DATE,
+    TABLES,
+    _iter_page_rows,
+    _derive_aliases_and_edges,
+    _derive_snapshot,
+    _register_sha256,
+    _receipt_digest,
+    _sqlite_schema,
+    capacity_preflight,
+    iter_sql_tuples,
+    load_refresh_decision,
+    locked_manifest,
+    snapshot_directory,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DECISION = ROOT / "docs" / "adr" / "wikidict-refresh-decision.v1.json"
+
+
+def mysql_bytes(value):
+    escaped = (
+        value.replace(b"\\", b"\\\\")
+        .replace(b"\x00", b"\\0")
+        .replace(b"\n", b"\\n")
+        .replace(b"\r", b"\\r")
+        .replace(b"\t", b"\\t")
+        .replace(b"'", b"\\'")
+    )
+    return b"'" + escaped + b"'"
+
+
+def sql_file(table, columns, rows):
+    definitions = []
+    for column in columns:
+        kind = "int" if column in {
+            "page_id",
+            "page_namespace",
+            "page_is_redirect",
+            "pp_page",
+            "rd_from",
+            "rd_namespace",
+        } else "varbinary(255)"
+        definitions.append(("  `%s` %s NOT NULL" % (column, kind)).encode("ascii"))
+    tuples = []
+    for row in rows:
+        fields = []
+        for value in row:
+            if value is None:
+                fields.append(b"NULL")
+            elif isinstance(value, int):
+                fields.append(str(value).encode("ascii"))
+            else:
+                fields.append(mysql_bytes(value))
+        tuples.append(b"(" + b",".join(fields) + b")")
+    return (
+        b"-- synthetic, not live Wikimedia data\nCREATE TABLE `"
+        + table.encode("ascii")
+        + b"` (\n"
+        + b",\n".join(definitions)
+        + b"\n) ENGINE=InnoDB;\nINSERT INTO `"
+        + table.encode("ascii")
+        + b"` VALUES "
+        + b",".join(tuples)
+        + b";\n"
+    )
+
+
+TITLES = {
+    "en": b"Cafe\xcc\x81_topic",  # NFD is intentionally preserved.
+    "it": "Caffè_topic".encode("utf-8"),
+    "ja": "珈琲_topic".encode("utf-8"),
+    "zh": "咖啡_topic".encode("utf-8"),
+    "vi": "Cà_phê_topic".encode("utf-8"),
+    "ko": "커피_topic".encode("utf-8"),
+}
+
+
+def fixture_sql(language, table, reverse=False):
+    base = (LANGUAGES.index(language) + 1) * 100
+    canonical = base + 1
+    alias = base + 2
+    nonmain = base + 3
+    noqid = base + 4
+    malformed = base + 5
+    conflict = base + 6
+    duplicate_a = base + 7
+    duplicate_b = base + 8
+    broken = base + 9
+    cross_ns = base + 10
+    cycle_a = base + 11
+    cycle_b = base + 12
+    if table == "page":
+        columns = ("page_title", "page_is_redirect", "page_id", "page_namespace")
+        rows = [
+            (TITLES[language], 0, canonical, 0),
+            (b"Alias_" + language.encode("ascii"), 1, alias, 0),
+            (b"Talk_" + language.encode("ascii"), 0, nonmain, 1),
+            (b"No_QID_" + language.encode("ascii"), 0, noqid, 0),
+            (b"Malformed_" + language.encode("ascii"), 0, malformed, 0),
+            (b"Conflict_" + language.encode("ascii"), 0, conflict, 0),
+            (b"Duplicate_A_" + language.encode("ascii"), 0, duplicate_a, 0),
+            (b"Duplicate_B_" + language.encode("ascii"), 0, duplicate_b, 0),
+            (b"Broken_" + language.encode("ascii"), 1, broken, 0),
+            (b"Cross_NS_" + language.encode("ascii"), 1, cross_ns, 0),
+            (b"Cycle_A_" + language.encode("ascii"), 1, cycle_a, 0),
+            (b"Cycle_B_" + language.encode("ascii"), 1, cycle_b, 0),
+        ]
+    elif table == "page_props":
+        columns = ("pp_value", "pp_page", "pp_propname", "pp_sortkey")
+        rows = [
+            (b"Q100", canonical, b"wikibase_item", None),
+            (b"Q100", nonmain, b"wikibase_item", None),
+            (b"q100", malformed, b"wikibase_item", None),
+            (b"Q300", conflict, b"wikibase_item", None),
+            (b"Q301", conflict, b"wikibase_item", None),
+            (b"Q200", duplicate_a, b"wikibase_item", None),
+            (b"Q200", duplicate_b, b"wikibase_item", None),
+            (b"ignored", canonical, b"displaytitle", None),
+        ]
+    else:
+        columns = ("rd_title", "rd_from", "rd_fragment", "rd_namespace", "rd_interwiki")
+        rows = [
+            (TITLES[language], alias, b"", 0, b""),
+            (b"Missing_target", broken, b"", 0, b""),
+            (b"Talk_" + language.encode("ascii"), cross_ns, b"", 1, b""),
+            (b"Cycle_B_" + language.encode("ascii"), cycle_a, b"", 0, b""),
+            (b"Cycle_A_" + language.encode("ascii"), cycle_b, b"", 0, b""),
+        ]
+    if reverse:
+        rows = list(reversed(rows))
+    return sql_file(table, columns, rows)
+
+
+class FixtureResponse(io.BytesIO):
+    def __init__(
+        self,
+        value,
+        url,
+        offset,
+        expected_total,
+        *,
+        final_url=None,
+        status=None,
+        content_range=None,
+        content_encoding=None,
+    ):
+        super().__init__(value[offset:])
+        self.url = final_url or url
+        self.status = status if status is not None else (206 if offset else 200)
+        self.headers = {"Content-Length": str(expected_total - offset)}
+        if offset:
+            self.headers["Content-Range"] = (
+                content_range
+                if content_range is not None
+                else "bytes %d-%d/%d" % (offset, expected_total - 1, expected_total)
+            )
+        if content_encoding is not None:
+            self.headers["Content-Encoding"] = content_encoding
+
+
+class FixtureTransport:
+    def __init__(self, values, **response_options):
+        self.values = values
+        self.response_options = response_options
+        self.calls = []
+
+    def open(self, url, offset):
+        self.calls.append((url, offset))
+        value = self.values[url]
+        return FixtureResponse(value, url, offset, len(value), **self.response_options)
+
+
+def acquire_fixture(root, reverse=False):
+    vault = ResumableArtifactVault(root, chunk_bytes=17)
+    receipts = []
+    objects = {}
+    specs = []
+    for language in LANGUAGES:
+        for table in TABLES:
+            payload = gzip.compress(fixture_sql(language, table, reverse=reverse), mtime=0)
+            url = "fixture://%s/%s.sql.gz" % (language, table)
+            spec = AcquisitionSpec(
+                key="fixture-%s-%s" % (language, table),
+                language=language,
+                table=table,
+                snapshot_date=SNAPSHOT_DATE,
+                filename="%s-%s.sql.gz" % (language, table),
+                source_url=url,
+                expected_bytes=len(payload),
+                expected_sha1=hashlib.sha1(payload).hexdigest(),
+                expected_sha256=hashlib.sha256(payload).hexdigest(),
+                synthetic=True,
+            )
+            specs.append(spec)
+            objects[url] = payload
+    transport = FixtureTransport(objects)
+    for spec in specs:
+        receipts.append(vault.acquire(spec, transport))
+    return vault, receipts, transport
+
+
+class ManifestAndCapacityTests(unittest.TestCase):
+    def test_closed_manifest_is_exact_and_truthful_about_acquisition_debt(self):
+        manifest = locked_manifest()
+        self.assertEqual(manifest["record_count"], MANIFEST_RECORDS)
+        self.assertEqual(manifest["compressed_bytes"], MANIFEST_COMPRESSED_BYTES)
+        self.assertEqual(manifest["records_sha256"], SELECTED_MANIFEST_SHA256)
+        self.assertEqual(len(manifest["artifacts"]), 18)
+        self.assertEqual(len(manifest["dumpstatus_manifests"]), 6)
+        self.assertEqual(manifest["truth_state"], "partial")
+        self.assertIn("no_production_artifact_bytes", manifest["acquisition_truth"])
+        self.assertTrue(all(row["local_sha256"] is None for row in manifest["artifacts"]))
+        self.assertFalse(any("/latest/" in row["url"] for row in manifest["artifacts"]))
+
+    def test_any_machine_lock_drift_fails_closed(self):
+        original = json.loads(DECISION.read_text(encoding="utf-8"))
+        mutations = []
+        latest = json.loads(json.dumps(original))
+        latest["selected_artifacts"][0]["url"] = latest["selected_artifacts"][0]["url"].replace(
+            "/20260701/", "/latest/"
+        )
+        mutations.append(latest)
+        policy = json.loads(json.dumps(original))
+        policy["acquisition_policy"]["allow_latest_url"] = True
+        mutations.append(policy)
+        extra = json.loads(json.dumps(original))
+        extra["truth_boundary"]["translation_equivalent"] = True
+        mutations.append(extra)
+        removed = json.loads(json.dumps(original))
+        removed["selected_artifacts"].pop()
+        mutations.append(removed)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "decision.json"
+            for mutation in mutations:
+                path.write_text(json.dumps(mutation), encoding="utf-8")
+                with self.assertRaises(CurrentRefreshError) as caught:
+                    load_refresh_decision(path)
+                self.assertEqual(caught.exception.code, "decision_lock_drift")
+
+    def test_preflight_uses_live_measurements_and_types_capacity_block(self):
+        Usage = namedtuple("Usage", "total used free")
+        with tempfile.TemporaryDirectory() as temporary, mock.patch(
+            "hapa_language.wikidict_current_refresh.shutil.disk_usage",
+            return_value=Usage(300_000_000_000, 160_000_000_000, 140_000_000_000),
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._physical_memory_bytes",
+            return_value=16_000_000_000,
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._current_rss_bytes",
+            return_value=100_000_000,
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh.os.cpu_count", return_value=8
+        ):
+            report = capacity_preflight(Path(temporary) / "state")
+        self.assertEqual(report["free_bytes"], 140_000_000_000)
+        self.assertNotEqual(report["free_bytes"], 221_661_609_984)
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["capacity_blocked"])
+        self.assertEqual(report["result"], "capacity_blocked")
+        self.assertEqual(report["derived_start_gate_bytes"], 188_978_561_024)
+        self.assertEqual(
+            sum(report["peak_allocation_components"].values()), 188_978_561_024
+        )
+        self.assertEqual(report["truth_state"], "partial")
+
+    def test_production_status_does_not_download_or_invent_sha256(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            socket, "create_connection", side_effect=AssertionError("network forbidden")
+        ):
+            status = CurrentDumpAcquirer(Path(temporary) / "state").status()
+        self.assertEqual(status["expected_records"], 24)
+        self.assertEqual(status["verified_records"], 0)
+        self.assertEqual(status["missing_records"], 24)
+        self.assertFalse(status["production_artifacts_downloaded"])
+        self.assertFalse(status["current_snapshot_complete"])
+        self.assertFalse(status["production_current_coverage_claimed"])
+        self.assertFalse(status["capacity_evaluated_by_status"])
+        self.assertEqual(status["truth_state"], "partial")
+        self.assertTrue(all(row["local_sha256"] is None for row in status["records"]))
+
+
+class ResumableAcquisitionTests(unittest.TestCase):
+    def test_self_authored_receipt_cannot_replace_pinned_dumpstatus_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            acquirer = CurrentDumpAcquirer(Path(temporary) / "state")
+            spec = acquirer.dumpstatus_specs["ko"]
+            forged_bytes = b"{}" + b" " * (spec.expected_bytes - 2)
+            forged_sha256 = hashlib.sha256(forged_bytes).hexdigest()
+            forged_sha1 = hashlib.sha1(forged_bytes).hexdigest()
+            object_path = acquirer.vault.object_path(forged_sha256)
+            object_path.parent.mkdir(mode=0o700, parents=True)
+            object_path.write_bytes(forged_bytes)
+            os.chmod(object_path, 0o600)
+            forged = {
+                "schema": ACQUISITION_RECEIPT_SCHEMA,
+                "spec": spec.as_dict(),
+                "expected_bytes": spec.expected_bytes,
+                "observed_bytes": spec.expected_bytes,
+                "official_sha1": None,
+                "observed_sha1": forged_sha1,
+                "pinned_source_sha256": spec.expected_sha256,
+                "local_sha256": forged_sha256,
+                "object_relpath": "objects/sha256/%s/%s"
+                % (forged_sha256[:2], forged_sha256),
+                "verified": True,
+                "queryable": True,
+                "truth_state": "current_staged",
+                "license_provenance": {
+                    "source_terms_url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
+                    "current_snapshot_relabelled_cc0": False,
+                    "redistribution_requires_separate_rights_gate": True,
+                    "synthetic_fixture": False,
+                },
+                "claim_limit": "verified_source_bytes_not_import_backup_restore_activation_or_lexical_truth",
+            }
+            forged["receipt_digest"] = _receipt_digest(forged)
+            acquirer.vault.receipt_path(spec).write_text(
+                json.dumps(forged, sort_keys=True, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(CurrentRefreshError) as caught:
+                acquirer.status()
+        self.assertEqual(caught.exception.code, "receipt_integrity_failed")
+
+    def make_spec(self, payload, expected_sha1=None):
+        return AcquisitionSpec(
+            key="fixture-en-page",
+            language="en",
+            table="page",
+            snapshot_date=SNAPSHOT_DATE,
+            filename="fixture-page.sql.gz",
+            source_url="fixture://en/page.sql.gz",
+            expected_bytes=len(payload),
+            expected_sha1=expected_sha1 or hashlib.sha1(payload).hexdigest(),
+            expected_sha256=hashlib.sha256(payload).hexdigest(),
+            synthetic=True,
+        )
+
+    def test_interrupted_acquisition_resumes_and_publishes_only_verified_object(self):
+        payload = b"0123456789" * 19
+        spec = self.make_spec(payload)
+        transport = FixtureTransport({spec.source_url: payload})
+        with tempfile.TemporaryDirectory() as temporary:
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=7)
+            partial = vault.acquire(spec, transport, byte_budget=31)
+            self.assertEqual(partial["truth_state"], "partial")
+            self.assertFalse(partial["queryable"])
+            self.assertFalse(vault.object_path(hashlib.sha256(payload).hexdigest()).exists())
+            receipt = vault.acquire(spec, transport)
+            self.assertEqual(receipt["schema"], ACQUISITION_RECEIPT_SCHEMA)
+            self.assertTrue(receipt["verified"])
+            self.assertEqual(receipt["observed_bytes"], len(payload))
+            self.assertEqual(receipt["official_sha1"], hashlib.sha1(payload).hexdigest())
+            self.assertEqual(receipt["local_sha256"], hashlib.sha256(payload).hexdigest())
+            self.assertEqual(transport.calls, [(spec.source_url, 0), (spec.source_url, 31)])
+            self.assertEqual(oct(vault.object_path(receipt["local_sha256"]).stat().st_mode & 0o777), "0o600")
+            self.assertEqual(vault.acquire(spec, transport), receipt)
+            self.assertEqual(len(transport.calls), 2)
+
+    def test_checksum_url_range_and_partial_tamper_fail_closed(self):
+        payload = b"bounded fixture bytes"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "state"
+            wrong_sha = self.make_spec(payload, expected_sha1="0" * 40)
+            vault = ResumableArtifactVault(root, chunk_bytes=5)
+            with self.assertRaises(CurrentRefreshError) as mismatch:
+                vault.acquire(wrong_sha, FixtureTransport({wrong_sha.source_url: payload}))
+            self.assertEqual(mismatch.exception.code, "official_sha1_mismatch")
+            self.assertFalse(vault.object_path(hashlib.sha256(payload).hexdigest()).exists())
+
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = self.make_spec(payload)
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=5)
+            wrong_url = FixtureTransport(
+                {spec.source_url: payload}, final_url="fixture://attacker/drift"
+            )
+            with self.assertRaises(CurrentRefreshError) as drift:
+                vault.acquire(spec, wrong_url)
+            self.assertEqual(drift.exception.code, "redirect_or_url_drift")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = self.make_spec(payload)
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=5)
+            encoded = FixtureTransport(
+                {spec.source_url: payload}, content_encoding="gzip"
+            )
+            with self.assertRaises(CurrentRefreshError) as encoding:
+                vault.acquire(spec, encoded)
+            self.assertEqual(encoding.exception.code, "content_encoding_invalid")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = self.make_spec(payload)
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=5)
+
+            class TruncatedTransport:
+                def open(self, url, offset):
+                    return FixtureResponse(payload[:-3], url, offset, len(payload))
+
+            with self.assertRaises(CurrentRefreshError) as truncated:
+                vault.acquire(spec, TruncatedTransport())
+            self.assertEqual(truncated.exception.code, "stream_truncated")
+            self.assertTrue(vault.partial_path(spec).exists())
+            self.assertEqual(list(vault.quarantine.iterdir()), [])
+
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = self.make_spec(payload)
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=5)
+            transport = FixtureTransport({spec.source_url: payload})
+            vault.acquire(spec, transport, byte_budget=5)
+            bad_range = FixtureTransport(
+                {spec.source_url: payload}, content_range="bytes 0-1/2"
+            )
+            with self.assertRaises(CurrentRefreshError) as ranged:
+                vault.acquire(spec, bad_range)
+            self.assertEqual(ranged.exception.code, "resume_range_invalid")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = self.make_spec(payload)
+            vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=5)
+            transport = FixtureTransport({spec.source_url: payload})
+            vault.acquire(spec, transport, byte_budget=5)
+            partial_path = vault.partial_path(spec)
+            partial_path.unlink()
+            partial_path.symlink_to(Path(temporary) / "outside")
+            with self.assertRaises((CurrentRefreshError, OSError)):
+                vault.acquire(spec, transport)
+
+
+class StreamingSQLParserTests(unittest.TestCase):
+    def test_insert_parser_handles_every_byte_boundary_and_mysql_escapes(self):
+        sql = (
+            b"preamble\nINSERT INTO `page` VALUES "
+            b"(1,0,'Cafe\\'s_\\0_topic',0),(2,0,'line\\nfeed',1);\n"
+            b"INSERT INTO `other` VALUES (9);\n"
+        )
+        expected = [
+            (b"1", b"0", b"Cafe's_\x00_topic", b"0"),
+            (b"2", b"0", b"line\nfeed", b"1"),
+        ]
+        for chunk in range(1, 17):
+            self.assertEqual(list(iter_sql_tuples(io.BytesIO(sql), "page", chunk_bytes=chunk)), expected)
+
+    def test_page_parser_binds_reordered_columns_and_preserves_exact_title_bytes(self):
+        title = b"Cafe\xcc\x81_with_under_score"
+        sql = sql_file(
+            "page",
+            ("page_title", "page_is_redirect", "page_namespace", "page_id"),
+            [(title, 0, 0, 77)],
+        )
+        self.assertEqual(list(_iter_page_rows(io.BytesIO(sql), 1)), [(77, 0, title, 0)])
+        missing = sql_file("page", ("page_id", "page_title", "page_is_redirect"), [(1, title, 0)])
+        with self.assertRaises(CurrentRefreshError) as caught:
+            list(_iter_page_rows(io.BytesIO(missing), 3))
+        self.assertEqual(caught.exception.code, "sql_schema_invalid")
+
+    def test_truncated_statement_and_oversized_field_are_rejected(self):
+        with self.assertRaises(CurrentRefreshError) as caught:
+            list(iter_sql_tuples(io.BytesIO(b"INSERT INTO `page` VALUES (1,'x'"), "page", chunk_bytes=2))
+        self.assertEqual(caught.exception.code, "sql_truncated")
+        with mock.patch("hapa_language.wikidict_current_refresh.MAX_SQL_FIELD_BYTES", 3):
+            with self.assertRaises(CurrentRefreshError) as oversized:
+                list(iter_sql_tuples(io.BytesIO(b"INSERT INTO `page` VALUES ('abcd');"), "page", chunk_bytes=1))
+        self.assertEqual(oversized.exception.code, "sql_field_oversize")
+
+
+class SnapshotBuilderTests(unittest.TestCase):
+    def test_import_batches_are_inside_explicit_transactions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            statements = []
+            original_connect = sqlite3.connect
+
+            def traced_connect(*arguments, **keywords):
+                connection = original_connect(*arguments, **keywords)
+                connection.set_trace_callback(statements.append)
+                return connection
+
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh.sqlite3.connect",
+                side_effect=traced_connect,
+            ):
+                CurrentRefreshBuilder(state).build(receipts, synthetic_fixture=True)
+        in_transaction = False
+        raw_inserts = 0
+        transaction_starts = 0
+        for statement in statements:
+            normalized = statement.strip().upper()
+            if normalized.startswith("BEGIN"):
+                in_transaction = True
+                transaction_starts += 1
+            elif normalized.startswith("COMMIT") or normalized.startswith("ROLLBACK"):
+                in_transaction = False
+            elif normalized.startswith("INSERT INTO RAW_"):
+                raw_inserts += 1
+                self.assertTrue(in_transaction, statement)
+        self.assertGreater(raw_inserts, 0)
+        self.assertGreaterEqual(transaction_starts, 18)
+
+    def test_sqlite_progress_guard_enforces_rss_and_temp_data_stays_in_memory(self):
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        _register_sha256(connection)
+        _sqlite_schema(connection)
+        self.assertEqual(int(connection.execute("PRAGMA temp_store").fetchone()[0]), 2)
+        connection.close()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            builder = CurrentRefreshBuilder(state)
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh.SQLITE_PROGRESS_OPCODES", 1
+            ), mock.patch(
+                "hapa_language.wikidict_current_refresh._current_rss_bytes",
+                return_value=9_000_000_000,
+            ):
+                with self.assertRaises(CurrentRefreshError) as caught:
+                    builder.build(receipts, synthetic_fixture=True)
+            self.assertEqual(caught.exception.code, "process_rss_exceeded")
+            self.assertEqual(list(builder.staging.iterdir()), [])
+
+    def test_semantic_path_and_count_seal_rejects_self_rehashed_tampering(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            built = CurrentRefreshBuilder(state).build(receipts, synthetic_fixture=True)
+            directory = snapshot_directory(state, built["semantic_digest"])
+            copied = Path(temporary) / "copied-snapshot"
+            shutil.copytree(directory, copied)
+            with self.assertRaises(CurrentRefreshError) as wrong_path:
+                CurrentSnapshotQuery(copied)
+            self.assertEqual(wrong_path.exception.code, "snapshot_path_invalid")
+
+            receipt_path = directory / "receipt.json"
+            original_receipt = receipt_path.read_bytes()
+            count_forgery = json.loads(original_receipt.decode("utf-8"))
+            count_forgery["counts"]["directed_topic_edges"] += 1
+            count_forgery["receipt_digest"] = _receipt_digest(count_forgery)
+            receipt_path.write_text(
+                json.dumps(count_forgery, sort_keys=True, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(CurrentRefreshError) as wrong_count:
+                CurrentSnapshotQuery(directory)
+            self.assertEqual(wrong_count.exception.code, "snapshot_semantic_invalid")
+            receipt_path.write_bytes(original_receipt)
+
+            database = directory / "graph.sqlite3"
+            writer = sqlite3.connect(str(database))
+            writer.execute(
+                "UPDATE topic_edges SET target_title=? "
+                "WHERE source_language='vi' AND target_language='ko' AND qid='Q100'",
+                (sqlite3.Binary(b"EVIL!!!"),),
+            )
+            writer.commit()
+            writer.close()
+            database_bytes = database.read_bytes()
+            semantic_forgery = json.loads(original_receipt.decode("utf-8"))
+            semantic_forgery["database_bytes"] = len(database_bytes)
+            semantic_forgery["database_sha256"] = hashlib.sha256(database_bytes).hexdigest()
+            semantic_forgery["receipt_digest"] = _receipt_digest(semantic_forgery)
+            receipt_path.write_text(
+                json.dumps(semantic_forgery, sort_keys=True, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(CurrentRefreshError) as wrong_semantic:
+                CurrentSnapshotQuery(directory)
+            self.assertEqual(wrong_semantic.exception.code, "snapshot_semantic_invalid")
+            with self.assertRaises(CurrentRefreshError) as unsafe_reuse:
+                CurrentRefreshBuilder(state).build(receipts, synthetic_fixture=True)
+            self.assertEqual(unsafe_reuse.exception.code, "snapshot_conflict")
+
+    def test_production_builder_stops_at_typed_capacity_debt_before_closure_claims(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch(
+            "hapa_language.wikidict_current_refresh.capacity_preflight",
+            return_value={"ok": False, "result": "capacity_blocked"},
+        ):
+            builder = CurrentRefreshBuilder(Path(temporary) / "state")
+            with self.assertRaises(CurrentRefreshError) as caught:
+                builder.build_current()
+        self.assertEqual(caught.exception.code, "capacity_blocked")
+
+    def test_redirect_resolution_is_bounded_and_quarantines_without_repair(self):
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        _register_sha256(connection)
+        _sqlite_schema(connection)
+        pages = [("en", 1, 0, b"Canonical", 0), ("en", 2, 0, b"Alias", 1)]
+        redirects = [("en", 2, 0, b"Canonical", b"", b"")]
+        # Nine-hop chain: the first origin is over budget; every later origin
+        # that reaches the canonical page in <=8 hops remains independently valid.
+        for page_id in range(10, 19):
+            pages.append(("en", page_id, 0, ("Chain_%d" % page_id).encode("ascii"), 1))
+            target = b"Canonical" if page_id == 18 else ("Chain_%d" % (page_id + 1)).encode("ascii")
+            redirects.append(("en", page_id, 0, target, b"", b""))
+        pages.extend(
+            [
+                ("en", 30, 0, b"Cycle_A", 1),
+                ("en", 31, 0, b"Cycle_B", 1),
+                ("en", 32, 0, b"Cross_NS", 1),
+                ("en", 33, 0, b"Cross_Wiki", 1),
+                ("en", 34, 0, b"Broken", 1),
+            ]
+        )
+        redirects.extend(
+            [
+                ("en", 30, 0, b"Cycle_B", b"", b""),
+                ("en", 31, 0, b"Cycle_A", b"", b""),
+                ("en", 32, 1, b"Canonical", b"", b""),
+                ("en", 33, 0, b"Canonical", b"it", b""),
+                ("en", 34, 0, b"Missing", b"", b""),
+            ]
+        )
+        connection.executemany("INSERT INTO raw_pages VALUES (?,?,?,?,?)", pages)
+        connection.execute(
+            "INSERT INTO raw_props VALUES (?,?,?,?,?)",
+            ("en", 1, b"wikibase_item", b"Q1", 1),
+        )
+        connection.executemany("INSERT INTO raw_redirects VALUES (?,?,?,?,?,?)", redirects)
+        _derive_snapshot(connection)
+        _derive_aliases_and_edges(connection)
+        aliases = {
+            int(row[0]): (int(row[1]), bytes(row[2]), bytes(row[3]))
+            for row in connection.execute(
+                "SELECT alias_page_id,redirect_hops,target_title,resolved_canonical_title "
+                "FROM redirect_aliases ORDER BY alias_page_id"
+            )
+        }
+        self.assertEqual(aliases[2], (1, b"Canonical", b"Canonical"))
+        self.assertNotIn(10, aliases)
+        self.assertEqual(aliases[11], (8, b"Chain_12", b"Canonical"))
+        self.assertEqual(aliases[18], (1, b"Canonical", b"Canonical"))
+        categories = {
+            (int(page_id), category)
+            for page_id, category in connection.execute(
+                "SELECT page_id,category FROM quarantine WHERE page_id IS NOT NULL"
+            )
+        }
+        self.assertIn((10, "over_budget_redirect"), categories)
+        self.assertIn((30, "cyclic_redirect"), categories)
+        self.assertIn((31, "cyclic_redirect"), categories)
+        self.assertIn((32, "cross_namespace_redirect"), categories)
+        self.assertIn((33, "cross_wiki_redirect"), categories)
+        self.assertIn((34, "broken_redirect"), categories)
+        connection.close()
+
+    def test_network_disabled_six_language_rebuild_and_query_proof(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, transport = acquire_fixture(state)
+            self.assertEqual(len(receipts), 18)
+            self.assertTrue(all(receipt["verified"] for receipt in receipts))
+            with mock.patch.object(
+                socket, "create_connection", side_effect=AssertionError("network forbidden")
+            ), mock.patch(
+                "hapa_language.wikidict_current_refresh.urllib.request.OpenerDirector.open",
+                side_effect=AssertionError("network forbidden"),
+            ):
+                receipt = CurrentRefreshBuilder(state, chunk_bytes=11).build(
+                    receipts, synthetic_fixture=True
+                )
+                directory = snapshot_directory(state, receipt["semantic_digest"])
+                with CurrentSnapshotQuery(directory) as query:
+                    vi_ko = query.alignments("vi", "ko", qid="Q100")
+                    ko_vi = query.alignments("ko", "vi", qid="Q100")
+                    aliases = query.aliases("en", "Q100")
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        query._connection.execute("CREATE TABLE forbidden(value TEXT)")
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        query._connection.execute("ATTACH DATABASE ':memory:' AS attacker")
+            self.assertEqual(receipt["truth_state"], "current_staged")
+            self.assertTrue(receipt["synthetic_fixture"])
+            self.assertFalse(receipt["production_current_coverage_claimed"])
+            self.assertFalse(receipt["activation_performed"])
+            self.assertFalse(receipt["backup_verified"])
+            self.assertEqual(receipt["counts"]["canonical_pages"], 6)
+            self.assertEqual(receipt["counts"]["directed_topic_edges"], 30)
+            self.assertEqual(receipt["counts"]["wikipedia_redirect_aliases"], 6)
+            self.assertGreater(receipt["counts"]["quarantine_rows"], 0)
+            self.assertEqual(receipt["measured_vi_ko"], {"vi>ko": 1, "ko>vi": 1})
+            self.assertEqual(len(receipt["directed_pair_counts"]), 30)
+            self.assertEqual(vi_ko[0]["relation"], RELATION)
+            self.assertFalse(vi_ko[0]["lexical_equivalence_claimed"])
+            self.assertEqual(vi_ko[0]["source_title_bytes"], TITLES["vi"])
+            self.assertEqual(ko_vi[0]["target_title_bytes"], TITLES["vi"])
+            self.assertEqual(aliases[0]["alias_title_bytes"], b"Alias_en")
+            self.assertEqual(aliases[0]["target_title_bytes"], TITLES["en"])
+            self.assertEqual(aliases[0]["alias_kind"], "wikipedia_redirect")
+            self.assertEqual(tuple(receipt["forbidden_inferences"]), FORBIDDEN_INFERENCES)
+            self.assertNotIn("learning_cards", receipt["counts"])
+            self.assertEqual(len(transport.calls), 18)
+
+    def test_semantic_and_physical_rebuild_are_deterministic_across_receipt_arrival_order(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            state_a = Path(first) / "state"
+            state_b = Path(second) / "state"
+            _vault_a, receipts_a, _ = acquire_fixture(state_a, reverse=False)
+            _vault_b, receipts_b, _ = acquire_fixture(state_b, reverse=False)
+            built_a = CurrentRefreshBuilder(state_a, chunk_bytes=13).build(
+                receipts_a, synthetic_fixture=True
+            )
+            built_b = CurrentRefreshBuilder(state_b, chunk_bytes=7).build(
+                list(reversed(receipts_b)), synthetic_fixture=True
+            )
+            self.assertEqual(built_a["semantic_digest"], built_b["semantic_digest"])
+            self.assertEqual(built_a["counts"], built_b["counts"])
+            self.assertEqual(built_a["directed_pair_counts"], built_b["directed_pair_counts"])
+            self.assertEqual(built_a["database_sha256"], built_b["database_sha256"])
+
+    def test_partial_or_tampered_closure_cannot_build_or_query(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            vault, receipts, _ = acquire_fixture(state)
+            with self.assertRaises(CurrentRefreshError) as incomplete:
+                CurrentRefreshBuilder(state).build(receipts[:-1], synthetic_fixture=True)
+            self.assertEqual(incomplete.exception.code, "artifact_closure_incomplete")
+
+            tampered = json.loads(json.dumps(receipts[0]))
+            tampered["local_sha256"] = "0" * 64
+            with self.assertRaises(CurrentRefreshError) as receipt_error:
+                CurrentRefreshBuilder(state).build(
+                    [tampered] + receipts[1:], synthetic_fixture=True
+                )
+            self.assertEqual(receipt_error.exception.code, "artifact_receipt_invalid")
+
+            built = CurrentRefreshBuilder(state).build(receipts, synthetic_fixture=True)
+            directory = snapshot_directory(state, built["semantic_digest"])
+            receipt_path = directory / "receipt.json"
+            original_receipt = receipt_path.read_bytes()
+            mutated_receipt = json.loads(original_receipt.decode("utf-8"))
+            mutated_receipt["production_current_coverage_claimed"] = True
+            receipt_path.write_text(json.dumps(mutated_receipt), encoding="utf-8")
+            with self.assertRaises(CurrentRefreshError) as receipt_tamper:
+                CurrentSnapshotQuery(directory)
+            self.assertEqual(receipt_tamper.exception.code, "snapshot_receipt_invalid")
+            receipt_path.write_bytes(original_receipt)
+            database = directory / "graph.sqlite3"
+            with database.open("ab") as handle:
+                handle.write(b"tamper")
+            with self.assertRaises(CurrentRefreshError) as query_error:
+                CurrentSnapshotQuery(directory)
+            self.assertEqual(query_error.exception.code, "snapshot_database_invalid")
+
+
+if __name__ == "__main__":
+    unittest.main()
