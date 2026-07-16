@@ -169,7 +169,7 @@ gate.
 | Layer | Implemented now | Not yet wired or evidenced |
 | --- | --- | --- |
 | Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
-| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit, and fail-closed offline compaction staging | Execution and operator activation of a verified real-corpus compaction candidate, plus a current-snapshot production cutover |
+| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit, fail-closed offline compaction staging, and a verified unactivated real-corpus v5 candidate | Operator activation and post-swap review of the sealed candidate, plus a current-snapshot production cutover |
 | Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, typed state assessment, and one-shot injected shadow create/bulk client | Background builder, observation/monitoring path, reviewed alias execution, read routing, and real-corpus benchmark |
 | Redis | Digest-bound records plus a bounded injected adapter for atomic store/get, eviction, invalidation, locks, SQLite hydration, and fallback | Socket transport, production cache fill/read routing, monitoring, restart evidence, and real workload evidence |
 | Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |

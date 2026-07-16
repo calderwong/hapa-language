@@ -414,7 +414,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HYBRID_STORAGE.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "833ffc7e80c712b5161f37312e32aba4951bf58d71f246f6b288b69361aac215",
+      "sha256": "8cb189e89fc650d55b01f76998b8882f30486a550b9f8668ce58f52f8a61bcbc",
       "source_path": "docs/HYBRID_STORAGE.md",
       "status": "current",
       "summary": "Status: projection contracts, bounded injected Elasticsearch and Redis adapters, safe corpus-compaction staging, and reviewed-Card eligibility are implemented; live projection serving and reviewed Card delivery are not wired Reviewed: 2026-07-16",
