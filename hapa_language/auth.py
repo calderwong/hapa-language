@@ -1,9 +1,9 @@
-"""Loopback authority, one-time browser bootstrap, session, and CSRF helpers.
+"""Loopback authority, automatic browser sessions, and CSRF helpers.
 
 The service layer owns HTTP parsing.  This module owns the security decisions so
 API, tests, and future adapters all apply the same exact Host/Origin and token
 rules.  Secrets are persisted atomically with owner-only permissions and are
-never accepted from a request target.
+never accepted from a request target or exposed to browser JavaScript.
 """
 
 import base64
@@ -27,6 +27,8 @@ from .constants import DEFAULT_HOST, DEFAULT_PORT
 
 SESSION_COOKIE = "hapa_language_session"
 CSRF_HEADER = "X-Hapa-CSRF"
+LOCAL_UI_BOOTSTRAP_HEADER = "X-Hapa-Bootstrap"
+LOCAL_UI_BOOTSTRAP_INTENT = "first-party-ui-v1"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SENSITIVE_QUERY_NAMES = frozenset(
     {
@@ -69,6 +71,7 @@ class SessionBundle:
     csrf_token: str
     expires_at: int
     session_id: str
+    resumed: bool = False
 
 
 def _b64url(raw: bytes) -> str:
@@ -417,7 +420,6 @@ class AuthManager:
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         session_ttl_seconds: int = 900,
-        bootstrap_ttl_seconds: int = 90,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.state_root = _absolute_without_final_resolution(state_root)
@@ -426,17 +428,16 @@ class AuthManager:
         authority(self.host, self.port)
         if not (30 <= session_ttl_seconds <= 3600):
             raise ValueError("session_ttl_seconds must be between 30 and 3600")
-        if not (5 <= bootstrap_ttl_seconds <= 300):
-            raise ValueError("bootstrap_ttl_seconds must be between 5 and 300")
         self.session_ttl_seconds = session_ttl_seconds
-        self.bootstrap_ttl_seconds = bootstrap_ttl_seconds
+        self.session_renewal_window_seconds = min(
+            60, max(5, session_ttl_seconds // 10)
+        )
         self.clock = clock
         self._api_token = load_or_create_bearer_token(self.state_root)
         session_key_path = self.state_root / "secrets" / "session-key"
         self._session_key = bytes(
             load_or_create_secret(session_key_path, size=32, encode=False)
         )
-        self._bootstraps: Dict[str, int] = {}
         self._revoked_sessions = set()  # type: ignore[var-annotated]
         self._lock = threading.RLock()
 
@@ -465,34 +466,24 @@ class AuthManager:
             raise AuthorizationError("invalid_bearer", "Bearer authority is invalid")
         return AuthContext("bearer", "local-api-client", "local:full")
 
-    def create_bootstrap(self) -> str:
-        """Create an in-memory, one-time bootstrap secret.
-
-        The launcher delivers this secret out of band to the same-origin page.
-        It is never persisted and is stored only as a digest until exchange.
-        """
-
-        secret = _b64url(secrets.token_bytes(32))
-        digest = hashlib.sha256(secret.encode("ascii")).hexdigest()
-        expires = int(self.clock()) + self.bootstrap_ttl_seconds
-        with self._lock:
-            self._purge_bootstraps_locked()
-            self._bootstraps[digest] = expires
-        return secret
-
-    def _purge_bootstraps_locked(self) -> None:
-        now = int(self.clock())
-        expired = [key for key, deadline in self._bootstraps.items() if deadline < now]
-        for key in expired:
-            self._bootstraps.pop(key, None)
-
-    def exchange_bootstrap(
+    def establish_local_ui_session(
         self,
-        bootstrap_secret: str,
         *,
+        cookie_header: Optional[str],
         host_header: Optional[str],
         origin_header: Optional[str],
+        fetch_site_header: Optional[str],
+        intent_header: Optional[str],
     ) -> SessionBundle:
+        """Create or resume the bounded first-party loopback browser session.
+
+        This handshake is the Hapa same-machine UI bootstrap.  It carries no
+        bearer or bootstrap secret.  A cross-origin page cannot provide the
+        custom intent header without a preflight, and this service denies
+        preflights.  Exact Host/Origin and browser fetch metadata remain
+        defense in depth for the trusted local-OS-account boundary.
+        """
+
         validate_request_origin(
             host_header,
             origin_header,
@@ -500,18 +491,34 @@ class AuthManager:
             port=self.port,
             require_origin=True,
         )
-        if not isinstance(bootstrap_secret, str) or not bootstrap_secret:
+        if fetch_site_header != "same-origin" or not isinstance(intent_header, str):
             raise AuthorizationError(
-                "invalid_bootstrap", "Bootstrap authority is invalid"
+                "bootstrap_unavailable",
+                "Automatic local session bootstrap is available only to the first-party loopback UI",
+                403,
             )
-        digest = hashlib.sha256(bootstrap_secret.encode("utf-8")).hexdigest()
-        with self._lock:
-            self._purge_bootstraps_locked()
-            expires = self._bootstraps.pop(digest, None)
-        if expires is None or expires < int(self.clock()):
+        if not hmac.compare_digest(intent_header, LOCAL_UI_BOOTSTRAP_INTENT):
             raise AuthorizationError(
-                "invalid_bootstrap", "Bootstrap authority is invalid or expired"
+                "bootstrap_unavailable",
+                "Automatic local session bootstrap is available only to the first-party loopback UI",
+                403,
             )
+        if cookie_header:
+            try:
+                token = self._session_from_cookie(cookie_header)
+                claims = self._decode_session(token)
+            except AuthorizationError:
+                pass
+            else:
+                remaining = int(claims["exp"]) - int(self.clock())
+                if remaining > self.session_renewal_window_seconds:
+                    return SessionBundle(
+                        "",
+                        str(claims["csrf"]),
+                        int(claims["exp"]),
+                        str(claims["sid"]),
+                        resumed=True,
+                    )
         return self._create_session()
 
     def _create_session(self) -> SessionBundle:
@@ -565,9 +572,11 @@ class AuthManager:
         if claims.get("aud") != "hapa-language-browser":
             raise AuthorizationError("invalid_session", "Session audience is invalid")
         now = int(self.clock())
-        if not isinstance(claims.get("exp"), int) or claims["exp"] < now:
+        if not isinstance(claims.get("exp"), int) or claims["exp"] <= now:
             raise AuthorizationError("session_expired", "Session has expired")
-        if claims.get("sid") in self._revoked_sessions:
+        with self._lock:
+            revoked = claims.get("sid") in self._revoked_sessions
+        if revoked:
             raise AuthorizationError("session_revoked", "Session has been revoked")
         return claims
 

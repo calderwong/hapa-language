@@ -850,17 +850,14 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .onboarding-header p:last-child { margin-bottom: 0; }
 .onboarding-state { min-height: 92px; margin: 2rem 0; align-items: center; }
 .onboarding-state .hapa-button { margin-left: auto; }
-.session-claim { display: grid; grid-template-columns: minmax(0,1fr) minmax(300px,.72fr); gap: 1.25rem; margin: 1rem 0 2rem; padding: 1.2rem; border-color: rgba(0,243,255,.34); box-shadow: inset 0 0 30px rgba(0,243,255,.025); }
-.session-claim[hidden] { display: none; }
-.session-claim h3 { margin: .2rem 0 .45rem; }
-.session-claim-copy > p:last-child { margin: 0; font-size: .8rem; }
-.session-claim form { display: grid; align-content: start; gap: .65rem; }
-.session-claim label { display: grid; gap: .35rem; color: var(--hapa-muted); font-size: .72rem; font-weight: 700; }
-.session-claim input { width: 100%; min-height: 42px; padding: .58rem .7rem; color: var(--hapa-ink); border: 1px solid var(--hapa-line); border-radius: 7px; background: var(--hapa-bg-raised); font: .75rem var(--hapa-mono); }
-.session-claim-state { grid-column: 1 / -1; margin: 0; padding: .65rem .75rem; color: var(--hapa-faint); border-left: 2px solid currentColor; background: rgba(255,255,255,.025); font: 700 .68rem/1.45 var(--hapa-mono); }
-.session-claim-state[data-state="working"] { color: var(--hapa-neon-gold); background: rgba(246,201,109,.055); }
-.session-claim-state[data-state="success"] { color: var(--hapa-neon-green); background: rgba(73,255,159,.055); }
-.session-claim-state[data-state="error"] { color: var(--hapa-neon-red); background: rgba(255,77,109,.055); }
+.session-connect { display: grid; grid-template-columns: minmax(0,1fr) minmax(300px,.72fr); gap: 1.25rem; margin: 1rem 0 2rem; padding: 1.2rem; border-color: rgba(0,243,255,.34); box-shadow: inset 0 0 30px rgba(0,243,255,.025); }
+.session-connect[hidden] { display: none; }
+.session-connect h3 { margin: .2rem 0 .45rem; }
+.session-connect-copy > p:last-child { margin: 0; font-size: .8rem; }
+.session-connect-state { grid-column: 1 / -1; margin: 0; padding: .65rem .75rem; color: var(--hapa-faint); border-left: 2px solid currentColor; background: rgba(255,255,255,.025); font: 700 .68rem/1.45 var(--hapa-mono); }
+.session-connect-state[data-state="working"] { color: var(--hapa-neon-gold); background: rgba(246,201,109,.055); }
+.session-connect-state[data-state="success"] { color: var(--hapa-neon-green); background: rgba(73,255,159,.055); }
+.session-connect-state[data-state="error"] { color: var(--hapa-neon-red); background: rgba(255,77,109,.055); }
 .onboarding-console { padding: 0; overflow: visible; clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
 .onboarding-progress { padding: 1rem 1.25rem; border-bottom: 1px solid var(--hapa-line); background: rgba(2,4,10,.38); }
 .onboarding-progress ol { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
@@ -1149,8 +1146,8 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .recovery-workbench { grid-template-columns: 1fr; }
   .recovery-fact-grid, .recovery-truth-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .onboarding-shell { height: auto; min-height: 100vh; }
-  .session-claim { grid-template-columns: 1fr; }
-  .session-claim-state { grid-column: auto; }
+  .session-connect { grid-template-columns: 1fr; }
+  .session-connect-state { grid-column: auto; }
   .option-stack { grid-template-columns: 1fr; }
 }
 
@@ -1234,8 +1231,8 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .is-offline .onboarding-shell { padding-top: 102px; }
   .onboarding-main { padding: 1.15rem .75rem 2rem; }
   .onboarding-header { display: grid; gap: .75rem; }
-  .session-claim { padding: 1rem; }
-  .session-claim .hapa-button { width: 100%; }
+  .session-connect { padding: 1rem; }
+  .session-connect .hapa-button { width: 100%; }
   .onboarding-progress { padding: .75rem .4rem; overflow-x: auto; }
   .onboarding-progress ol { min-width: 430px; }
   .onboarding-progress li strong { font-size: .56rem; }
@@ -1271,7 +1268,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 
 @media (forced-colors: active) {
   * { scrollbar-color: auto; }
-  .session-claim { color: CanvasText; border: 1px solid CanvasText; background: Canvas; }
+  .session-connect { color: CanvasText; border: 1px solid CanvasText; background: Canvas; }
   .conflict-ref-catalog-panel, .conflict-ref-record { background: Canvas; color: CanvasText; border-color: CanvasText; }
   body, .topbar, .sidebar, .hapa-card, .hapa-panel, .library-master, .runtime-status, .relation-row, .source-record, .claim-record, .docs-record, .docs-content, .docs-provenance dl div, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-stage-actions, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-resident, .contribution-form-resident, .contribution-submit-bar, .contribution-list-item, .contribution-receipt, .review-availability, .review-resident, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-submit-bar, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card, .conflict-policy-card, .conflict-resident, .conflict-list-item, .conflict-record, .conflict-derived-field, .conflict-form-section, .conflict-conditional-grid fieldset, .conflict-stale-gate, .conflict-submit-bar, .conflict-fact-grid div, .conflict-custody-ledger div, .conflict-trust-registry, .conflict-trust-record { background: Canvas; color: CanvasText; }
   .hapa-card, .hapa-panel, .library-master, .nav-link, .hapa-button, .inspector-tabs button, .relation-row, .source-record, .claim-record, .multimodal-truth-banner, .multimodal-stage, .multimodal-stage-visual, .multimodal-timeline, .multimodal-lane-track, .multimodal-segment, .multimodal-captions, .multimodal-versions, .multimodal-language-boundary, .lesson-route li, .lesson-scene, .lesson-prompt, .candidate-block, .lesson-form-panel, .lesson-input, .lesson-rating, .lesson-rating-options label, .lesson-handoff, .voice-lab, .voice-capability-row, .voice-consent, .voice-recorder, .voice-paths, .voice-coded-receipt, .portfolio-truth-banner, .portfolio-summary-meter, .portfolio-dimension-card, .portfolio-retention, .review-queue-item, .portfolio-ledger-facts div, .proposal-section, .privacy-gate, .proposal-extensions, .contribution-list-item, .contribution-receipt, .review-availability, .review-case-item, .review-form-section, .review-record, .review-history li, .review-action-availability, .review-stale-gate, .review-curation-scope, .review-claim-entry, .recommendation-factors, .recommendation-bridges, .factor-control, .bridge-record, .obligation-strip > div, .deck-card, .conflict-list-item, .conflict-record, .conflict-derived-field, .conflict-form-section, .conflict-conditional-grid fieldset, .conflict-fact-grid div, .conflict-custody-ledger div, .conflict-trust-registry, .conflict-trust-record, input, select, textarea { border: 1px solid CanvasText; }

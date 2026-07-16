@@ -22,6 +22,7 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from .auth import (
     AuthManager,
     AuthorizationError,
+    LOCAL_UI_BOOTSTRAP_HEADER,
     reject_credentials_in_target,
     require_literal_loopback,
     validate_request_origin,
@@ -144,9 +145,6 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
 
         return self.auth_manager.api_token
 
-    def create_bootstrap(self) -> str:
-        return self.auth_manager.create_bootstrap()
-
     def lifecycle_status(self) -> Dict[str, Any]:
         return {
             "ok": True,
@@ -230,13 +228,27 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         if body and self.command != "HEAD":
             self.wfile.write(encoded)
 
-    def _write_error(self, code: str, message: str, status: int, *, close: bool = False) -> None:
+    def _write_error(
+        self,
+        code: str,
+        message: str,
+        status: int,
+        *,
+        close: bool = False,
+        stage: Optional[str] = None,
+    ) -> None:
         if close:
             self.close_connection = True
         headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+        value: Dict[str, Any] = {
+            "ok": False,
+            "error": {"code": code, "message": message, "status": status},
+        }
+        if stage is not None:
+            value["stage"] = stage
         self._write_json(
             status,
-            {"ok": False, "error": {"code": code, "message": message, "status": status}},
+            value,
             headers=headers,
             body=self.command != "HEAD",
         )
@@ -297,6 +309,51 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         if required and (value is None or not value.strip()):
             raise RequestError("required_header", "request is missing a required header", 400)
         return value
+
+    def _redirect_legacy_shell_credential_target(self) -> bool:
+        """Discard an obsolete credential query on the browser shell.
+
+        Credential query values are never consumed or reflected.  Other routes
+        continue to reject them with a minimized JSON error; this narrow redirect
+        lets an old root bookmark recover onto the current automatic-session UI.
+        """
+
+        if self.command != "GET" or _BAD_PERCENT.search(self.path):
+            return False
+        parsed = urlsplit(self.path)
+        if (
+            parsed.scheme
+            or parsed.netloc
+            or parsed.fragment
+            or parsed.path != "/"
+            or not parsed.query
+        ):
+            return False
+        try:
+            reject_credentials_in_target(self.path)
+        except AuthorizationError as exc:
+            if exc.code != "credential_in_url":
+                raise
+        else:
+            return False
+
+        host = self._single_header("Host", required=True)
+        origin = self._single_header("Origin")
+        validate_request_origin(
+            host,
+            origin,
+            host=self.app_server.bind_host,
+            port=self.app_server.bind_port,
+            require_origin=False,
+        )
+        self.send_response_only(303)
+        self.send_header("Location", "/")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        for name, item in SECURITY_HEADERS.items():
+            self.send_header(name, item)
+        self.end_headers()
+        return True
 
     def _metadata(self) -> Tuple[str, Optional[str], Optional[str], int]:
         reject_credentials_in_target(self.path)
@@ -428,6 +485,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         try:
+            if self._redirect_legacy_shell_credential_target():
+                return
             path, host, origin, length = self._metadata()
             if method in {"GET", "HEAD"}:
                 self._get(path, host, origin)
@@ -441,7 +500,12 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             else:
                 self._write_error("method_not_allowed", "method is not allowed", 405, close=bool(length))
         except AuthorizationError as exc:
-            self._write_error(exc.code, exc.message, exc.status)
+            self._write_error(
+                exc.code,
+                exc.message,
+                exc.status,
+                stage="auth" if exc.status == 401 else None,
+            )
         except RecoveryServiceError as exc:
             self._write_json(exc.status, exc.payload)
         except ServiceError as exc:
@@ -580,17 +644,32 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
         origin: Optional[str],
         length: int,
     ) -> None:
-        if path == "/session/exchange":
-            value = self._read_json(length)
-            if set(value) != {"bootstrap"}:
-                raise RequestError("invalid_bootstrap_request", "bootstrap request is invalid")
-            bundle = self.app_server.auth_manager.exchange_bootstrap(
-                value.get("bootstrap"), host_header=host, origin_header=origin
+        if path == "/session/bootstrap":
+            if length:
+                raise RequestError(
+                    "invalid_bootstrap_request",
+                    "automatic session bootstrap does not accept a request body",
+                    400,
+                    close=True,
+                )
+            bundle = self.app_server.auth_manager.establish_local_ui_session(
+                cookie_header=self._single_header("Cookie"),
+                host_header=host,
+                origin_header=origin,
+                fetch_site_header=self._single_header("Sec-Fetch-Site"),
+                intent_header=self._single_header(LOCAL_UI_BOOTSTRAP_HEADER),
             )
+            headers = {"Set-Cookie": bundle.cookie} if bundle.cookie else None
             self._write_json(
                 200,
-                {"ok": True, "csrf_token": bundle.csrf_token, "expires_at": bundle.expires_at},
-                headers={"Set-Cookie": bundle.cookie},
+                {
+                    "ok": True,
+                    "auth_method": "same_origin_session",
+                    "session_state": "resumed" if bundle.resumed else "created",
+                    "csrf_token": bundle.csrf_token,
+                    "expires_at": bundle.expires_at,
+                },
+                headers=headers,
             )
             return
         if path == "/capabilities" or path == "/v1" or path.startswith("/v1/"):
@@ -627,8 +706,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 value = self.app_server.lifecycle_status()
                 value.update(
                     {
-                        "bootstrap": self.app_server.create_bootstrap(),
-                        "bootstrap_scope": "one_time_in_memory_browser_exchange",
+                        "browser_session_bootstrap": "automatic_same_origin",
+                        "manual_bootstrap_required": False,
                         "url": "http://%s:%d/"
                         % (self.app_server.bind_host, self.app_server.bind_port),
                     }

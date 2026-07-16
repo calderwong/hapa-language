@@ -446,7 +446,7 @@ def _parser() -> argparse.ArgumentParser:
     server = commands.add_parser("server", help="inspect or stop the managed local server")
     server_actions = server.add_subparsers(dest="server_action", required=True)
     server_actions.add_parser("status", help="authenticate and inspect the managed process")
-    server_actions.add_parser("bootstrap", help="issue fresh one-time browser authority")
+    server_actions.add_parser("bootstrap", help="inspect automatic same-origin browser-session readiness")
     server_actions.add_parser("stop", help="authenticate and gracefully stop the managed process")
     server_actions.add_parser("repair", help="remove only a locked, proven-stale runtime receipt")
 
@@ -454,9 +454,9 @@ def _parser() -> argparse.ArgumentParser:
         serve = commands.add_parser(
             name,
             help=(
-                "serve the UI/API and emit one-time browser bootstrap authority"
+                "serve the UI/API with automatic same-origin browser sessions"
                 if name == "serve"
-                else "launch the UI/API and emit one-time browser bootstrap authority"
+                else "launch the UI/API with automatic same-origin browser sessions"
             ),
         )
         serve.add_argument("--host", default=DEFAULT_HOST)
@@ -834,8 +834,8 @@ def _serve(args: argparse.Namespace, stdout: TextIO) -> Dict[str, Any]:
         "host": server.bind_host,
         "port": server.bind_port,
         "url": "http://%s:%d/" % (server.bind_host, server.bind_port),
-        "bootstrap": server.create_bootstrap(),
-        "bootstrap_scope": "one_time_in_memory_browser_exchange",
+        "browser_session_bootstrap": "automatic_same_origin",
+        "manual_bootstrap_required": False,
     }
     _write(result, stdout, pretty=args.pretty)
     try:

@@ -670,14 +670,18 @@ class GovernanceSurfaceTests(unittest.TestCase):
         )
         self.assertEqual(self.server.service.storage.events("private"), before)
 
-        bootstrap = self.server.create_bootstrap()
         exchanged = self.request(
             "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
-            {"Origin": self.origin},
+            "/session/bootstrap",
+            None,
+            {
+                "Origin": self.origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            },
         )
         self.assertEqual(exchanged[0], 200)
+        self.assertEqual(exchanged[2]["session_state"], "created")
         cookie = exchanged[1]["Set-Cookie"].split(";", 1)[0]
         csrf = exchanged[2]["csrf_token"]
         browser_headers = {

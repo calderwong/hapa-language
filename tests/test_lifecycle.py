@@ -25,22 +25,29 @@ class ManagedLifecycleTests(unittest.TestCase):
             pass
         self.temporary.cleanup()
 
-    def test_launch_status_bootstrap_and_graceful_stop(self):
+    def test_launch_status_automatic_browser_session_and_graceful_stop(self):
         launched = lifecycle.launch(state_root=self.state_root, port=0)
         self.assertTrue(launched["ok"])
         self.assertEqual(launched["status"], "running")
         self.assertTrue(launched["managed"])
         self.assertEqual(launched["readiness"], "ready")
-        self.assertTrue(launched["bootstrap"])
-        self.assertNotIn(launched["bootstrap"], launched["url"])
+        self.assertEqual(
+            launched["browser_session_bootstrap"], "automatic_same_origin"
+        )
+        self.assertFalse(launched["manual_bootstrap_required"])
+        self.assertNotIn("bootstrap", launched)
+        self.assertNotIn("?", launched["url"])
+        self.assertNotIn("#", launched["url"])
 
         receipt_path = self.state_root / "runtime" / "server.json"
         details = receipt_path.lstat()
         self.assertTrue(stat.S_ISREG(details.st_mode))
         self.assertEqual(stat.S_IMODE(details.st_mode), 0o600)
         receipt_text = receipt_path.read_text(encoding="utf-8")
-        self.assertNotIn(launched["bootstrap"], receipt_text)
         receipt = json.loads(receipt_text)
+        self.assertNotIn("bootstrap", receipt)
+        self.assertNotIn("csrf", receipt)
+        self.assertNotIn("session", receipt)
 
         status = lifecycle.status(self.state_root)
         self.assertTrue(status["ok"])
@@ -49,7 +56,11 @@ class ManagedLifecycleTests(unittest.TestCase):
 
         renewed = lifecycle.bootstrap(self.state_root)
         self.assertTrue(renewed["ok"])
-        self.assertNotEqual(renewed["bootstrap"], launched["bootstrap"])
+        self.assertEqual(
+            renewed["browser_session_bootstrap"], "automatic_same_origin"
+        )
+        self.assertFalse(renewed["manual_bootstrap_required"])
+        self.assertNotIn("bootstrap", renewed)
 
         stopped = lifecycle.stop(self.state_root)
         self.assertTrue(stopped["ok"])

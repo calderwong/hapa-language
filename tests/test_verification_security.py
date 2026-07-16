@@ -51,13 +51,13 @@ class VerificationSecurityTests(unittest.TestCase):
                 Path(temporary),
                 clock=lambda: clock[0],
                 session_ttl_seconds=30,
-                bootstrap_ttl_seconds=5,
             )
-            secret = manager.create_bootstrap()
-            bundle = manager.exchange_bootstrap(
-                secret,
+            bundle = manager.establish_local_ui_session(
+                cookie_header=None,
                 host_header="127.0.0.1:8893",
                 origin_header="http://127.0.0.1:8893",
+                fetch_site_header="same-origin",
+                intent_header="first-party-ui-v1",
             )
             cookie = bundle.cookie.split(";", 1)[0]
             self.assertEqual(

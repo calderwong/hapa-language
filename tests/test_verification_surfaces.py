@@ -6,11 +6,12 @@ from hapa_language.service import ROUTE_INVENTORY
 
 
 # Every advertised HTTP operation has a parseable operator/agent CLI surface.
-# The session exchange maps to ``bootstrap`` because browser cookie exchange is
-# intentionally same-origin HTTP-only; the CLI owns the out-of-band bootstrap.
+# The automatic session bootstrap maps to ``bootstrap`` because the browser
+# performs the exact first-party metadata handshake while the CLI starts the
+# same loopback service without receiving browser authority.
 CLI_ROUTE_PARITY = {
     ("GET", "/health"): ("health",),
-    ("POST", "/session/exchange"): ("bootstrap",),
+    ("POST", "/session/bootstrap"): ("bootstrap",),
     ("GET", "/capabilities"): ("capabilities",),
     ("GET", "/v1/routes"): ("routes",),
     ("GET", "/v1/status"): ("status",),
@@ -161,7 +162,7 @@ class VerificationSurfaceTests(unittest.TestCase):
         ]
         self.assertEqual(len(mutation_routes), 34)
         for route in mutation_routes:
-            if route == ("POST", "/session/exchange"):
+            if route == ("POST", "/session/bootstrap"):
                 continue
             with self.subTest(route=route):
                 parsed = parser.parse_args(list(CLI_ROUTE_PARITY[route]))

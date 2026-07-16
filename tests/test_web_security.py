@@ -39,16 +39,27 @@ class WebSecurityTests(unittest.TestCase):
         connection.close()
         return result
 
-    def exchange(self):
-        bootstrap = self.server.create_bootstrap()
+    def bootstrap_session(self, *, cookie=None, headers=None):
+        request_headers = {
+            "Origin": self.origin,
+            "Sec-Fetch-Site": "same-origin",
+            "X-Hapa-Bootstrap": "first-party-ui-v1",
+        }
+        if cookie:
+            request_headers["Cookie"] = cookie
+        request_headers.update(headers or {})
         status, headers, payload = self.request(
             "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
-            {"Origin": self.origin},
+            "/session/bootstrap",
+            headers=request_headers,
         )
         self.assertEqual(status, 200)
-        return bootstrap, headers["Set-Cookie"].split(";", 1)[0], payload["csrf_token"]
+        session_cookie = (
+            headers["Set-Cookie"].split(";", 1)[0]
+            if "Set-Cookie" in headers
+            else cookie
+        )
+        return session_cookie, payload["csrf_token"], headers, payload
 
     def request_raw(self, path):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.bind_port, timeout=2)
@@ -71,6 +82,11 @@ class WebSecurityTests(unittest.TestCase):
         self.assertFalse(any(name.lower().startswith("access-control-") for name in headers))
         self.assertEqual(self.request_raw("/styles.css")[0], 200)
         self.assertEqual(self.request_raw("/app.js")[0], 200)
+        status, headers, body = self.request_raw("/?bootstrap=obsolete-value")
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], "/")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(body, b"")
 
     def test_only_health_is_public_and_security_headers_are_universal(self):
         status, headers, payload = self.request("GET", "/health")
@@ -87,26 +103,60 @@ class WebSecurityTests(unittest.TestCase):
         )
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
         self.assertFalse(any(name.lower().startswith("access-control-") for name in headers))
-        self.assertEqual(self.request("GET", "/capabilities")[0], 401)
-        self.assertEqual(self.request("GET", "/v1/cards")[0], 401)
+        capabilities = self.request("GET", "/capabilities")
+        cards = self.request("GET", "/v1/cards")
+        self.assertEqual(capabilities[0], 401)
+        self.assertEqual(cards[0], 401)
+        self.assertEqual(capabilities[2]["stage"], "auth")
+        self.assertEqual(cards[2]["stage"], "auth")
 
-    def test_bearer_and_one_time_same_origin_session_authorize_reads(self):
+    def test_bearer_and_automatic_same_origin_session_authorize_reads(self):
         bearer = {"Authorization": "Bearer " + self.server.api_token}
         status, _headers, payload = self.request("GET", "/v1/cards", headers=bearer)
         self.assertEqual(status, 200)
         self.assertEqual(payload["count"], 10)
-        bootstrap, cookie, _csrf = self.exchange()
+        cookie, csrf, response_headers, created = self.bootstrap_session()
+        self.assertEqual(created["session_state"], "created")
+        self.assertEqual(created["auth_method"], "same_origin_session")
+        self.assertIn("HttpOnly", response_headers["Set-Cookie"])
+        self.assertIn("SameSite=Strict", response_headers["Set-Cookie"])
         self.assertEqual(
             self.request("GET", "/capabilities", headers={"Cookie": cookie})[0], 200
         )
-        replay = self.request(
-            "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
-            {"Origin": self.origin},
+        resumed_cookie, resumed_csrf, resumed_headers, resumed = self.bootstrap_session(
+            cookie=cookie
         )
-        self.assertEqual(replay[0], 401)
-        self.assertNotIn(bootstrap, json.dumps(replay[2]))
+        self.assertEqual(resumed_cookie, cookie)
+        self.assertEqual(resumed_csrf, csrf)
+        self.assertEqual(resumed["session_state"], "resumed")
+        self.assertNotIn("Set-Cookie", resumed_headers)
+
+    def test_automatic_session_requires_zero_body_and_exact_first_party_metadata(self):
+        base = {
+            "Origin": self.origin,
+            "Sec-Fetch-Site": "same-origin",
+            "X-Hapa-Bootstrap": "first-party-ui-v1",
+        }
+        cases = (
+            ("missing_origin", {"Sec-Fetch-Site": "same-origin", "X-Hapa-Bootstrap": "first-party-ui-v1"}, "origin_required"),
+            ("wrong_origin", dict(base, Origin="http://127.0.0.1:9999"), "invalid_origin"),
+            ("missing_fetch_site", {"Origin": self.origin, "X-Hapa-Bootstrap": "first-party-ui-v1"}, "bootstrap_unavailable"),
+            ("cross_site", dict(base, **{"Sec-Fetch-Site": "cross-site"}), "bootstrap_unavailable"),
+            ("missing_intent", {"Origin": self.origin, "Sec-Fetch-Site": "same-origin"}, "bootstrap_unavailable"),
+            ("wrong_intent", dict(base, **{"X-Hapa-Bootstrap": "first-party-ui-v0"}), "bootstrap_unavailable"),
+        )
+        for label, headers, code in cases:
+            with self.subTest(label=label):
+                status, _response_headers, payload = self.request(
+                    "POST", "/session/bootstrap", headers=headers
+                )
+                self.assertEqual(status, 403)
+                self.assertEqual(payload["error"]["code"], code)
+        status, _headers, payload = self.request(
+            "POST", "/session/bootstrap", {}, base
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_bootstrap_request")
 
     def test_host_origin_url_credentials_and_csrf_are_denied(self):
         self.assertEqual(
@@ -117,7 +167,7 @@ class WebSecurityTests(unittest.TestCase):
             self.request("GET", "/health", headers={"Origin": "http://evil.example"})[0],
             403,
         )
-        _bootstrap, cookie, csrf = self.exchange()
+        cookie, csrf, _headers, _payload = self.bootstrap_session()
         mutation_headers = {"Cookie": cookie, "Origin": self.origin}
         self.assertEqual(
             self.request("POST", "/v1/cards", {}, mutation_headers)[0], 403
@@ -136,7 +186,7 @@ class WebSecurityTests(unittest.TestCase):
         self.assertEqual(
             self.request(
                 "POST",
-                "/session/exchange",
+                "/session/bootstrap",
                 headers={
                     "Origin": self.origin,
                     "Content-Type": "application/json",
@@ -147,12 +197,12 @@ class WebSecurityTests(unittest.TestCase):
         )
         status, _headers, payload = self.request(
             "POST",
-            "/session/exchange",
+            "/session/bootstrap",
             b"not-json",
             {"Origin": self.origin, "Content-Type": "text/plain"},
         )
-        self.assertEqual(status, 415)
-        self.assertEqual(payload["error"]["code"], "json_content_type_required")
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_bootstrap_request")
 
 
 if __name__ == "__main__":

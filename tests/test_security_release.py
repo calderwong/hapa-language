@@ -437,19 +437,27 @@ class HttpSecurityReleaseTests(unittest.TestCase):
         connection.close()
         return result
 
-    def exchange(self):
-        bootstrap = self.server.create_bootstrap()
+    def bootstrap_session(self, cookie=None):
+        request_headers = {
+            "Origin": self.origin,
+            "Sec-Fetch-Site": "same-origin",
+            "X-Hapa-Bootstrap": "first-party-ui-v1",
+        }
+        if cookie:
+            request_headers["Cookie"] = cookie
         status, headers, payload = self.request(
             "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
-            {"Origin": self.origin},
+            "/session/bootstrap",
+            headers=request_headers,
         )
         self.assertEqual(status, 200)
         return (
-            headers["Set-Cookie"].split(";", 1)[0],
+            headers["Set-Cookie"].split(";", 1)[0]
+            if "Set-Cookie" in headers
+            else cookie,
             payload["csrf_token"],
-            bootstrap,
+            headers,
+            payload,
         )
 
     def histories(self):
@@ -474,7 +482,7 @@ class HttpSecurityReleaseTests(unittest.TestCase):
             if row["method"] == "POST" and row["path"].startswith("/v1/")
         )
         self.assertGreaterEqual(len(paths), 30)
-        cookie, csrf, bootstrap = self.exchange()
+        cookie, csrf, _session_headers, _session_payload = self.bootstrap_session()
         before = self.histories()
         for path in paths:
             with self.subTest(path=path, gate="authentication"):
@@ -485,7 +493,7 @@ class HttpSecurityReleaseTests(unittest.TestCase):
                 self.assertIn(
                     payload["error"]["code"], {"session_required", "bearer_required"}
                 )
-                self.assert_minimized(payload, bootstrap, csrf, self.server.api_token)
+                self.assert_minimized(payload, csrf, self.server.api_token)
             with self.subTest(path=path, gate="origin"):
                 status, _headers, payload = self.request(
                     "POST",
@@ -498,7 +506,7 @@ class HttpSecurityReleaseTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 403)
                 self.assertEqual(payload["error"]["code"], "invalid_origin")
-                self.assert_minimized(payload, bootstrap, csrf, self.server.api_token)
+                self.assert_minimized(payload, csrf, self.server.api_token)
             with self.subTest(path=path, gate="csrf"):
                 status, _headers, payload = self.request(
                     "POST",
@@ -508,7 +516,7 @@ class HttpSecurityReleaseTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 403)
                 self.assertEqual(payload["error"]["code"], "csrf_required")
-                self.assert_minimized(payload, bootstrap, csrf, self.server.api_token)
+                self.assert_minimized(payload, csrf, self.server.api_token)
         self.assertEqual(self.histories(), before)
 
     def test_every_advertised_stored_mutation_requires_safe_idempotency_key(self):
@@ -631,14 +639,9 @@ class HttpSecurityReleaseTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(payload["error"]["code"], "invalid_request_target")
 
-    def test_bootstrap_is_one_time_memory_only_and_never_echoed_or_logged(self):
+    def test_automatic_session_bootstrap_is_first_party_resumable_and_never_persisted(self):
         captured = io.StringIO()
         with contextlib.redirect_stderr(captured):
-            bootstrap = self.server.create_bootstrap()
-            self.assertNotIn(
-                bootstrap, self.server.auth_manager._bootstraps  # pylint: disable=protected-access
-            )
-
             for path, headers in (
                 ("/health", {}),
                 ("/capabilities", {"Authorization": self.bearer}),
@@ -648,67 +651,114 @@ class HttpSecurityReleaseTests(unittest.TestCase):
                     "GET", path, headers=headers
                 )
                 self.assertEqual(status, 200)
-                self.assert_minimized(payload, bootstrap, self.server.api_token)
+                self.assert_minimized(payload, self.server.api_token)
 
+            url_canary = CANARY + "_AUTOMATIC_BOOTSTRAP"
             status, _response_headers, payload = self.request(
-                "GET", "/health?bootstrap=" + bootstrap
+                "GET", "/health?bootstrap=" + url_canary
             )
             self.assertEqual(status, 400)
             self.assertEqual(payload["error"]["code"], "credential_in_url")
-            self.assert_minimized(payload, bootstrap, self.server.api_token)
+            self.assert_minimized(payload, url_canary, self.server.api_token)
+
+            base_headers = {
+                "Origin": self.origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            }
+            denials = (
+                ("missing_origin", {"Sec-Fetch-Site": "same-origin", "X-Hapa-Bootstrap": "first-party-ui-v1"}, "origin_required"),
+                ("wrong_origin", dict(base_headers, Origin="http://127.0.0.1:9999"), "invalid_origin"),
+                ("missing_fetch_site", {"Origin": self.origin, "X-Hapa-Bootstrap": "first-party-ui-v1"}, "bootstrap_unavailable"),
+                ("cross_site", dict(base_headers, **{"Sec-Fetch-Site": "cross-site"}), "bootstrap_unavailable"),
+                ("missing_intent", {"Origin": self.origin, "Sec-Fetch-Site": "same-origin"}, "bootstrap_unavailable"),
+                ("wrong_intent", dict(base_headers, **{"X-Hapa-Bootstrap": "first-party-ui-v0"}), "bootstrap_unavailable"),
+            )
+            for label, request_headers, error_code in denials:
+                with self.subTest(label=label):
+                    status, _headers, payload = self.request(
+                        "POST", "/session/bootstrap", headers=request_headers
+                    )
+                    self.assertEqual(status, 403)
+                    self.assertEqual(payload["error"]["code"], error_code)
+                    self.assert_minimized(payload, self.server.api_token)
 
             status, response_headers, payload = self.request(
                 "POST",
-                "/session/exchange",
-                {"bootstrap": bootstrap},
-                {"Origin": self.origin},
+                "/session/bootstrap",
+                headers=base_headers,
             )
             self.assertEqual(status, 200)
+            self.assertEqual(payload["auth_method"], "same_origin_session")
+            self.assertEqual(payload["session_state"], "created")
+            self.assertEqual(
+                set(payload),
+                {"ok", "auth_method", "session_state", "csrf_token", "expires_at"},
+            )
             self.assertIn("HttpOnly", response_headers["Set-Cookie"])
             self.assertIn("SameSite=Strict", response_headers["Set-Cookie"])
-            csrf = payload["csrf_token"]
-            self.assert_minimized(payload, bootstrap, self.server.api_token)
-
-            status, _response_headers, payload = self.request(
-                "POST",
-                "/session/exchange",
-                {"bootstrap": bootstrap},
-                {"Origin": self.origin},
+            self.assertFalse(
+                any(name.lower().startswith("access-control-") for name in response_headers)
             )
-            self.assertEqual(status, 401)
-            self.assertEqual(payload["error"]["code"], "invalid_bootstrap")
-            self.assert_minimized(payload, bootstrap, csrf, self.server.api_token)
+            cookie = response_headers["Set-Cookie"].split(";", 1)[0]
+            session_token = cookie.split("=", 1)[1]
+            csrf = payload["csrf_token"]
+            self.assert_minimized(payload, session_token, self.server.api_token)
 
-        self.assertNotIn(bootstrap, captured.getvalue())
+            status, resumed_headers, resumed = self.request(
+                "POST",
+                "/session/bootstrap",
+                headers=dict(base_headers, Cookie=cookie),
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(resumed["session_state"], "resumed")
+            self.assertEqual(resumed["csrf_token"], csrf)
+            self.assertEqual(resumed["expires_at"], payload["expires_at"])
+            self.assertNotIn("Set-Cookie", resumed_headers)
+            self.assert_minimized(resumed, session_token, self.server.api_token)
+
+            status, _headers, invalid_body = self.request(
+                "POST", "/session/bootstrap", {}, base_headers
+            )
+            self.assertEqual(status, 400)
+            self.assertEqual(
+                invalid_body["error"]["code"], "invalid_bootstrap_request"
+            )
+
+        self.assertNotIn(csrf, captured.getvalue())
+        self.assertNotIn(session_token, captured.getvalue())
         self.assertNotIn(self.server.api_token, captured.getvalue())
         for path in Path(self.temporary.name).rglob("*"):
             if path.is_file() and not path.is_symlink():
                 content = path.read_bytes()
-                self.assertNotIn(bootstrap.encode("utf-8"), content, path.name)
                 self.assertNotIn(csrf.encode("utf-8"), content, path.name)
+                self.assertNotIn(session_token.encode("utf-8"), content, path.name)
+                self.assertNotIn(url_canary.encode("utf-8"), content, path.name)
 
 
-class BrowserSessionClaimReleaseTests(unittest.TestCase):
+class BrowserSessionConnectionReleaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         cls.javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         cls.styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
 
-    def test_claim_form_is_accessible_nonpersistent_and_never_defaults_to_url(self):
+    def test_automatic_connection_is_accessible_nonpersistent_and_has_no_secret_input(self):
         for token in (
-            'id="session-claim" aria-labelledby="session-claim-title"',
-            'id="session-claim-form" method="post" action="/session/exchange" autocomplete="off"',
-            'id="session-claim-value" name="bootstrap" type="password" autocomplete="off"',
-            'autocapitalize="none" spellcheck="false"',
-            'aria-describedby="session-claim-help session-claim-state"',
-            'id="session-claim-state" data-state="ready" role="status" aria-live="polite"',
-            "Never append it to a URL",
+            'id="session-connect" aria-labelledby="session-connect-title"',
+            'id="session-connect-retry" type="button"',
+            'aria-describedby="session-connect-help session-connect-state"',
+            'id="session-connect-state" data-state="ready" role="status" aria-live="polite"',
+            "There is no code to find, copy, paste, or store.",
         ):
             self.assertIn(token, self.html)
-        self.assertNotIn("takeBootstrap", self.javascript)
-        self.assertNotIn('values.get("bootstrap")', self.javascript)
-        self.assertNotIn("#bootstrap", self.html + self.javascript)
+        self.assertIn('sessionBootstrap: "/session/bootstrap"', self.javascript)
+        self.assertIn('"X-Hapa-Bootstrap": "first-party-ui-v1"', self.javascript)
+        self.assertIn("state.csrf =", self.javascript)
+        self.assertNotIn("/session/exchange", self.html + self.javascript)
+        self.assertNotIn('id="session-claim-form"', self.html)
+        self.assertNotIn('id="session-claim-value"', self.html)
+        self.assertNotIn('name="bootstrap"', self.html)
         for forbidden in (
             "localStorage",
             "sessionStorage",
@@ -717,15 +767,13 @@ class BrowserSessionClaimReleaseTests(unittest.TestCase):
             "navigator.clipboard",
         ):
             self.assertNotIn(forbidden, self.javascript)
-        self.assertIn('input.value = ""', self.javascript)
-        self.assertIn("transient = null", self.javascript)
         self.assertIn("finally", self.javascript)
-        self.assertIn(".session-claim[hidden]", self.styles)
-        self.assertIn(".session-claim { grid-template-columns: 1fr; }", self.styles)
+        self.assertIn(".session-connect[hidden]", self.styles)
+        self.assertIn(".session-connect { grid-template-columns: 1fr; }", self.styles)
         forced = self.styles[self.styles.index("@media (forced-colors: active)") :]
-        self.assertIn(".session-claim", forced)
+        self.assertIn(".session-connect", forced)
 
-    def test_query_fragment_scrub_and_claim_lifecycle_are_executable(self):
+    def test_query_fragment_scrub_remains_executable_without_secret_exchange(self):
         source = self.javascript.split("\n(function () {", 1)[0]
         harness = source + r'''
 const canary = %s;
@@ -743,28 +791,7 @@ const safe = HapaSession.scrubLocation(
   { pathname: "/", search: "?keep=three", hash: "#today" },
   history
 );
-let successClears = 0;
-let failureClears = 0;
-let exchanged = false;
-let replayCode = null;
-(async () => {
-  const result = await HapaSession.claim(
-    canary,
-    async (value) => { exchanged = value === canary; return { ok: true }; },
-    () => { successClears += 1; }
-  );
-  try {
-    await HapaSession.claim(
-      canary,
-      async () => { const error = new Error("invalid_bootstrap"); error.code = "invalid_bootstrap"; throw error; },
-      () => { failureClears += 1; }
-    );
-  } catch (error) { replayCode = error.code; }
-  process.stdout.write(JSON.stringify({
-    query, fragment, safe, replacements, exchanged, resultOk: result.ok,
-    successClears, failureClears, replayCode
-  }));
-})().catch((error) => { console.error(error); process.exit(1); });
+process.stdout.write(JSON.stringify({ query, fragment, safe, replacements }));
 ''' % json.dumps(CANARY)
         result = subprocess.run(
             ["node"],
@@ -785,11 +812,6 @@ let replayCode = null;
         self.assertFalse(payload["safe"]["unsafe"])
         self.assertEqual(len(payload["replacements"]), 2)
         self.assertNotIn(CANARY, json.dumps(payload, sort_keys=True))
-        self.assertTrue(payload["exchanged"])
-        self.assertTrue(payload["resultOk"])
-        self.assertEqual(payload["successClears"], 1)
-        self.assertEqual(payload["failureClears"], 1)
-        self.assertEqual(payload["replayCode"], "invalid_bootstrap")
 
 
 if __name__ == "__main__":

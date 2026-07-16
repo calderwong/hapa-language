@@ -815,10 +815,17 @@ class LearningIntelligenceTests(unittest.TestCase):
             denied_rendered = json.dumps(denied_authority[2])
             self.assertNotIn("HAPA_PRIVATE_CANARY", denied_rendered)
             self.assertNotIn("wrong.scope", denied_rendered)
-            bootstrap = server.create_bootstrap()
             exchanged = request(
-                "POST", "/session/exchange", {"bootstrap": bootstrap}, {"Origin": origin}
+                "POST",
+                "/session/bootstrap",
+                None,
+                {
+                    "Origin": origin,
+                    "Sec-Fetch-Site": "same-origin",
+                    "X-Hapa-Bootstrap": "first-party-ui-v1",
+                },
             )
+            self.assertEqual(exchanged[2]["session_state"], "created")
             cookie = exchanged[1]["Set-Cookie"].split(";", 1)[0]
             denied = request(
                 "POST",

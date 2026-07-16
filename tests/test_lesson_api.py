@@ -66,15 +66,18 @@ class LessonApiTests(unittest.TestCase):
         self.assertEqual(missing_key[0], 400)
         self.assertEqual(missing_key[2]["error"]["code"], "idempotency_key_required")
 
-        bootstrap = self.server.create_bootstrap()
         exchanged = self.request(
             "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
+            "/session/bootstrap",
             bearer=False,
-            headers={"Origin": self.origin},
+            headers={
+                "Origin": self.origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            },
         )
         self.assertEqual(exchanged[0], 200)
+        self.assertEqual(exchanged[2]["session_state"], "created")
         cookie = exchanged[1]["Set-Cookie"].split(";", 1)[0]
         csrf = exchanged[2]["csrf_token"]
         browser_headers = {

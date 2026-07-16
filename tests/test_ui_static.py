@@ -79,9 +79,19 @@ class StaticUiTests(unittest.TestCase):
         self.assertNotRegex(self.html, r'(?:src|href)=["\']https?://')
 
     def test_client_uses_same_origin_session_without_browser_token_storage(self):
-        for route in ("/session/exchange", "/v1/cards", "/v1/status"):
+        for route in ("/session/bootstrap", "/v1/cards", "/v1/status"):
             self.assertIn(route, self.js)
+        self.assertIn('"X-Hapa-Bootstrap": "first-party-ui-v1"', self.js)
         self.assertIn('credentials: "same-origin"', self.js)
+        self.assertIn('error.stage === "auth"', self.js)
+        self.assertIn('id="session-connect"', self.html)
+        self.assertIn('id="session-connect-retry"', self.html)
+        self.assertIn('id="session-connect-state"', self.html)
+        self.assertIn("There is no code to find, copy, paste, or store.", self.html)
+        self.assertNotIn("/session/exchange", self.html + self.js)
+        self.assertNotIn('id="session-claim-form"', self.html)
+        self.assertNotIn('id="session-claim-value"', self.html)
+        self.assertNotIn('name="bootstrap"', self.html)
         self.assertIn("textContent", self.js)
         self.assertNotIn("innerHTML", self.js)
         self.assertNotIn("insertAdjacentHTML", self.js)

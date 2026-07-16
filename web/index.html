@@ -54,17 +54,14 @@
         <div><strong>Loading profile</strong><p>Checking the protected local profile before showing setup.</p></div>
       </div>
 
-      <section class="session-claim hapa-panel" id="session-claim" aria-labelledby="session-claim-title" hidden>
-        <div class="session-claim-copy">
-          <p class="micro-label">Local session / one-time claim</p>
-          <h3 id="session-claim-title">Paste the value shown by the local launcher</h3>
-          <p id="session-claim-help">Use a fresh one-time bootstrap value from <code>hapa-language serve</code> or <code>hapa-language bootstrap</code>. Never append it to a URL. It is exchanged once for an HttpOnly same-origin session and is not saved by this page.</p>
+      <section class="session-connect hapa-panel" id="session-connect" aria-labelledby="session-connect-title" hidden>
+        <div class="session-connect-copy">
+          <p class="micro-label">Local session / automatic seal</p>
+          <h3 id="session-connect-title">Connecting to this Hapa node</h3>
+          <p id="session-connect-help">The first-party loopback UI establishes a short-lived HttpOnly same-origin session automatically. There is no code to find, copy, paste, or store.</p>
         </div>
-        <form id="session-claim-form" method="post" action="/session/exchange" autocomplete="off">
-          <label for="session-claim-value"><span>One-time bootstrap value</span><input id="session-claim-value" name="bootstrap" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="32" maxlength="256" aria-describedby="session-claim-help session-claim-state" required></label>
-          <button class="hapa-button primary" id="session-claim-submit" type="submit">Claim local session</button>
-        </form>
-        <p class="session-claim-state" id="session-claim-state" data-state="ready" role="status" aria-live="polite">○ Ready for a fresh one-time value · no session claimed yet</p>
+        <button class="hapa-button primary" id="session-connect-retry" type="button" aria-describedby="session-connect-help session-connect-state">Retry automatic connection</button>
+        <p class="session-connect-state" id="session-connect-state" data-state="ready" role="status" aria-live="polite">○ Establishing a bounded local session</p>
       </section>
 
       <form class="onboarding-console hapa-panel" id="onboarding-form" novalidate hidden>
@@ -1032,7 +1029,7 @@
 
       <section class="view" id="settings" data-view="settings" aria-labelledby="settings-title" hidden>
         <div class="view-heading"><div><p class="eyebrow">Settings</p><h2 id="settings-title">Interface and local runtime</h2><p class="lede">The shell follows system contrast and motion preferences without persisting credentials or private state in browser storage.</p></div></div>
-        <div class="split-grid"><section class="hapa-panel"><p class="micro-label">Accessibility</p><h3>System preferences honored</h3><ul class="plain-list"><li>Reduced motion freezes decorative loops and scan sweeps.</li><li>Forced colors preserve focus, boundaries, and written status.</li><li>Keyboard focus remains visible across every control.</li></ul></section><section class="hapa-panel"><p class="micro-label">Session custody</p><h3>No browser token storage</h3><p>A one-time value is pasted into the explicit local claim form, exchanged for an HttpOnly same-origin session, and cleared. It never belongs in a URL. CSRF authority remains only in memory for the current page.</p><button class="hapa-button secondary" id="reconnect-button" type="button">Enter a fresh one-time value</button></section></div>
+        <div class="split-grid"><section class="hapa-panel"><p class="micro-label">Accessibility</p><h3>System preferences honored</h3><ul class="plain-list"><li>Reduced motion freezes decorative loops and scan sweeps.</li><li>Forced colors preserve focus, boundaries, and written status.</li><li>Keyboard focus remains visible across every control.</li></ul></section><section class="hapa-panel"><p class="micro-label">Session custody</p><h3>No browser token storage</h3><p>The loopback UI establishes an HttpOnly same-origin session automatically without exposing bearer or bootstrap authority to the page. CSRF authority remains only in memory for the current page.</p><button class="hapa-button secondary" id="reconnect-button" type="button">Reconnect local session</button></section></div>
       </section>
     </main>
   </div>

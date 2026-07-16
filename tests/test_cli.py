@@ -642,7 +642,7 @@ class CliTests(unittest.TestCase):
         self.assertTrue(smoke["checks"]["lesson_idempotency"]["ok"])
         self.assertTrue(smoke["checks"]["peer_sync_doctor"]["ok"])
 
-    def test_serve_and_bootstrap_emit_authority_before_the_loop(self):
+    def test_serve_and_bootstrap_emit_nonsecret_automatic_session_status(self):
         class FakeServer:
             bind_host = "127.0.0.1"
             bind_port = 8893
@@ -650,9 +650,6 @@ class CliTests(unittest.TestCase):
             def __init__(self):
                 self.served = False
                 self.closed = False
-
-            def create_bootstrap(self):
-                return "one-time-test-bootstrap"
 
             def serve_forever(self):
                 self.served = True
@@ -666,7 +663,11 @@ class CliTests(unittest.TestCase):
                 code, result, _, _ = self.invoke(command)
             self.assertEqual(code, 0)
             self.assertEqual(result["status"], "serving")
-            self.assertEqual(result["bootstrap"], "one-time-test-bootstrap")
+            self.assertEqual(
+                result["browser_session_bootstrap"], "automatic_same_origin"
+            )
+            self.assertFalse(result["manual_bootstrap_required"])
+            self.assertNotIn("bootstrap", result)
             self.assertTrue(fake.served)
             self.assertTrue(fake.closed)
 

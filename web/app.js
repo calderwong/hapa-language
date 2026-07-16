@@ -1403,22 +1403,7 @@
     return plan;
   }
 
-  async function claim(secret, exchange, clear) {
-    let transient = typeof secret === "string" ? secret.trim() : "";
-    try {
-      if (!transient) {
-        const error = new Error("bootstrap_required");
-        error.code = "bootstrap_required";
-        throw error;
-      }
-      return await exchange(transient);
-    } finally {
-      transient = null;
-      clear();
-    }
-  }
-
-  global.HapaSession = Object.freeze({ claim, hasBootstrapKey, scrubLocation, scrubPlan });
+  global.HapaSession = Object.freeze({ hasBootstrapKey, scrubLocation, scrubPlan });
 })(typeof window === "undefined" ? globalThis : window);
 
 ;(function (global) {
@@ -1481,7 +1466,7 @@
   "use strict";
 
   const ROUTES = Object.freeze({
-    exchange: "/session/exchange",
+    sessionBootstrap: "/session/bootstrap",
     cards: "/v1/cards",
     status: "/v1/status",
     capabilities: "/capabilities",
@@ -1696,7 +1681,7 @@
     missionRecommendation: null,
     missionPinned: false,
     unsafeBootstrapLocation: false,
-    sessionClaimBusy: false,
+    sessionConnectBusy: false,
     docsEntries: [],
     docsVisible: [],
     docsSelectedPath: null,
@@ -1712,6 +1697,7 @@
     state.unsafeBootstrapLocation = window.HapaSession.scrubLocation(location, history).unsafe;
   }
   const idempotencyKeys = new WeakMap();
+  let sessionBootstrapPromise = null;
   let voiceRuntime = blankVoiceRuntime(null);
   const byId = (id) => document.getElementById(id);
   const all = (selector, root) => Array.from((root || document).querySelectorAll(selector));
@@ -2031,7 +2017,7 @@
       const plan = window.HapaSession.scrubLocation(location, history);
       if (plan.unsafe) {
         state.unsafeBootstrapLocation = true;
-        beginSessionClaim("Unsafe bootstrap URL rejected and removed. It was not exchanged. Paste a fresh one-time value from the local launcher.", true);
+        showSessionConnection("Unsafe credential URL removed. Reconnect through the automatic first-party session handshake.", true);
         return;
       }
       activateView(location.hash.slice(1), false);
@@ -2051,6 +2037,7 @@
       error.status = response.status;
       error.code = payload && payload.error && payload.error.code;
       error.detail = payload && payload.error && payload.error.message;
+      error.stage = payload && payload.stage;
       throw error;
     }
     return payload || {};
@@ -2167,92 +2154,91 @@
     }
   }
 
-  async function exchange(secret) {
-    if (!secret) return;
-    const payload = await requestJson(ROUTES.exchange, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ bootstrap: secret })
-    });
-    state.csrf = typeof payload.csrf_token === "string" ? payload.csrf_token : null;
-    return payload;
-  }
-
-  function setSessionClaimState(kind, message) {
-    const node = byId("session-claim-state");
+  function setSessionConnectionState(kind, message) {
+    const node = byId("session-connect-state");
     node.dataset.state = kind;
     node.textContent = message;
   }
 
-  function showSessionClaim(message, unsafe) {
-    const panel = byId("session-claim");
-    const input = byId("session-claim-value");
+  function showSessionConnection(message, failed, focus) {
+    const panel = byId("session-connect");
+    const retry = byId("session-connect-retry");
     panel.hidden = false;
-    setSessionClaimState(
-      unsafe ? "error" : "ready",
-      message || "○ Ready for a fresh one-time value · no session claimed yet"
+    setSessionConnectionState(
+      failed ? "error" : "working",
+      message || "◌ Establishing a bounded local session automatically"
     );
-    input.disabled = false;
-    byId("session-claim-submit").disabled = false;
-    input.focus({ preventScroll: true });
+    retry.disabled = state.sessionConnectBusy;
+    if (focus) retry.focus({ preventScroll: true });
   }
 
-  function hideSessionClaim() {
-    const input = byId("session-claim-value");
-    input.value = "";
-    input.disabled = false;
-    byId("session-claim-submit").disabled = false;
-    byId("session-claim").hidden = true;
+  function hideSessionConnection() {
+    byId("session-connect-retry").disabled = false;
+    byId("session-connect").hidden = true;
   }
 
-  function beginSessionClaim(message, unsafe) {
-    state.authorized = false;
-    state.csrf = null;
-    runtime("unauthorized", unsafe ? "Unsafe session URL rejected" : "Session claim required");
-    showOnboardingState(
-      "unauthorized",
-      unsafe ? "Unsafe session link rejected" : "Claim a local session",
-      unsafe
-        ? "A bootstrap value was found in the URL and removed without exchange. Paste a fresh value below."
-        : "Paste a fresh one-time value from the local launcher below. No profile choice can be saved before the claim succeeds.",
+  async function establishLocalSession(reason) {
+    if (sessionBootstrapPromise) return sessionBootstrapPromise;
+    state.sessionConnectBusy = true;
+    const retry = byId("session-connect-retry");
+    retry.disabled = true;
+    retry.setAttribute("aria-busy", "true");
+    runtime("loading", reason === "recovery" ? "Reconnecting local session" : "Establishing local session");
+    showSessionConnection(
+      reason === "recovery"
+        ? "◌ Re-establishing the protected same-origin session"
+        : "◌ Establishing the protected same-origin session automatically",
+      false,
       false
     );
-    showSessionClaim(message, unsafe);
-  }
-
-  async function claimSession(event) {
-    event.preventDefault();
-    if (state.sessionClaimBusy) return;
-    const input = byId("session-claim-value");
-    const submit = byId("session-claim-submit");
-    state.sessionClaimBusy = true;
-    input.disabled = true;
-    submit.disabled = true;
-    submit.setAttribute("aria-busy", "true");
-    setSessionClaimState("working", "◌ Exchanging one-time value · nothing has been persisted by this page");
-    try {
-      await window.HapaSession.claim(input.value, exchange, () => { input.value = ""; });
+    sessionBootstrapPromise = (async () => {
+      const payload = await requestJson(ROUTES.sessionBootstrap, {
+        method: "POST",
+        headers: { Accept: "application/json", "X-Hapa-Bootstrap": "first-party-ui-v1" }
+      });
+      state.csrf = typeof payload.csrf_token === "string" && payload.csrf_token ? payload.csrf_token : null;
+      if (!state.csrf || payload.auth_method !== "same_origin_session") {
+        const error = new Error("invalid_session_bootstrap");
+        error.code = "invalid_session_bootstrap";
+        throw error;
+      }
       state.unsafeBootstrapLocation = false;
-      setSessionClaimState("success", "◆ Session claimed once · loading protected local state");
-      await load();
-      if (state.authorized) hideSessionClaim();
+      setSessionConnectionState("success", "◆ Local session sealed · loading protected local state");
+      return payload;
+    })();
+    try {
+      return await sessionBootstrapPromise;
     } catch (error) {
       state.csrf = null;
-      const required = error && error.code === "bootstrap_required";
-      setSessionClaimState(
-        "error",
-        required
-          ? "× Paste a fresh one-time value. No exchange was attempted."
-          : "× Claim failed. The value was expired, already used, or invalid; it created no new session. Paste a fresh value."
+      showSessionConnection(
+        "× Automatic local session connection failed. No browser token was exposed or stored; retry after the loopback service is ready.",
+        true,
+        true
       );
-      input.disabled = false;
-      input.focus({ preventScroll: true });
+      throw error;
     } finally {
-      input.value = "";
-      state.sessionClaimBusy = false;
-      input.disabled = false;
-      submit.disabled = false;
-      submit.removeAttribute("aria-busy");
+      sessionBootstrapPromise = null;
+      state.sessionConnectBusy = false;
+      retry.disabled = false;
+      retry.removeAttribute("aria-busy");
+    }
+  }
+
+  async function reconnectLocalSession() {
+    state.authorized = false;
+    state.csrf = null;
+    try {
+      await establishLocalSession("recovery");
+      await load(false);
+      if (state.authorized) hideSessionConnection();
+    } catch (_error) {
+      runtime("unauthorized", "Automatic local session unavailable");
+      showOnboardingState(
+        "unauthorized",
+        "Local session unavailable",
+        "The loopback first-party handshake did not complete. Retry after confirming the local service is running.",
+        true
+      );
     }
   }
 
@@ -6219,7 +6205,7 @@
 
   function lessonCapabilityBlockMessage() {
     if (!state.authorized) return "Reconnect to the protected local service before beginning or continuing a lesson.";
-    if (!state.csrf) return "This recovered session is read-only. Relaunch or reconnect with a fresh one-time local session before continuing.";
+    if (!state.csrf) return "This recovered session is read-only. Reconnect through the automatic local session handshake before continuing.";
     if (!lessonMutationRoutesAdvertised()) return "Lesson launch is paused because the local service did not advertise the complete protected start, checkpoint, practice, and completion route bundle.";
     return "Lesson mutations are unavailable in the current local session.";
   }
@@ -8049,7 +8035,7 @@
     byId("lesson-resume-form").hidden = !resumable;
     let recoveryNote = "Active-lesson recovery is unavailable because the local service did not advertise a protected read route.";
     if (resumable && lessonMutationBundleReady()) recoveryNote = "Active recovery is available by private lesson ID. The browser does not persist that ID, page-only entries, or session audio.";
-    else if (resumable && !state.csrf) recoveryNote = "Private checkpoints can be recovered read-only. Relaunch or reconnect with a fresh one-time local session before continuing; the browser does not persist the lesson ID, page-only entries, or session audio.";
+    else if (resumable && !state.csrf) recoveryNote = "Private checkpoints can be recovered read-only. Reconnect through the automatic local session handshake before continuing; the browser does not persist the lesson ID, page-only entries, or session audio.";
     else if (resumable) recoveryNote = "Private checkpoints can be inspected read-only, but lesson launch and continuation are paused because the complete protected mutation bundle is unavailable.";
     setText("lesson-resume-note", recoveryNote);
     byId("review-refresh-button").disabled = !state.authorized;
@@ -8377,6 +8363,7 @@
   function unauthorized() {
     if (voiceRuntime.lessonId) disposeVoiceMedia("unauthorized", true);
     state.authorized = false;
+    state.csrf = null;
     state.cards = [];
     state.sources = [];
     state.sourceStatus = "unauthorized";
@@ -8426,7 +8413,7 @@
     state.missionRecommendation = null;
     state.missionPinned = false;
     runtime("unauthorized", "Session required");
-    showLibraryState("unauthorized", "Unauthorized", "Launch from the local Hapa Language service or reconnect with a fresh one-time session.", true);
+    showLibraryState("unauthorized", "Unauthorized", "Reconnect through the automatic first-party loopback session.", true);
     byId("card-grid").replaceChildren();
     byId("card-grid").setAttribute("aria-busy", "false");
     setText("mission-code", "SESSION REQUIRED");
@@ -8455,20 +8442,14 @@
     renderConflictTrustRegistry();
     updateConflictAvailability();
     renderCardPlane(null, true);
-    beginSessionClaim(
-      "× No active browser session. Paste a fresh one-time value; expired or replayed values fail closed.",
+    showSessionConnection(
+      "× No active browser session. Retry the automatic same-origin connection; there is no code to paste.",
+      true,
       false
     );
   }
 
-  async function load() {
-    if (state.unsafeBootstrapLocation) {
-      beginSessionClaim(
-        "× Unsafe bootstrap URL rejected and removed. It was not exchanged. Paste a fresh one-time value from the local launcher.",
-        true
-      );
-      return;
-    }
+  async function load(recoverAuth = true) {
     runtime("loading", "Checking local session");
     showLibraryState("loading", "Loading library", "Requesting Cards from the authenticated local service.", false);
     byId("card-grid").setAttribute("aria-busy", "true");
@@ -8486,7 +8467,7 @@
         requestJson(ROUTES.recommendationPolicy).catch(() => null)
       ]);
       state.authorized = true;
-      hideSessionClaim();
+      hideSessionConnection();
       updateStatus(results[0]);
       state.cards = normalizeCards(results[1]);
       state.sources = normalizeSources(results[4]);
@@ -8550,7 +8531,14 @@
         }
       }
     } catch (error) {
-      if (error.status === 401 || error.status === 403) unauthorized();
+      if (error.status === 401 && error.stage === "auth" && recoverAuth) {
+        try {
+          await establishLocalSession("recovery");
+          await load(false);
+        } catch (_bootstrapError) {
+          unauthorized();
+        }
+      } else if (error.status === 401 || error.status === 403) unauthorized();
       else {
         runtime(navigator.onLine ? "error" : "offline", navigator.onLine ? "Local service unavailable" : "Offline");
         showLibraryState("error", navigator.onLine ? "Service unavailable" : "Offline", "The local Card response could not be loaded. Existing browser content is not presented as current truth.", true);
@@ -8832,13 +8820,8 @@
     byId("conflict-trust-review").addEventListener("change", updateConflictTrustState);
     byId("conflict-trust-submit").addEventListener("click", submitConflictTrust);
     byId("refresh-button").addEventListener("click", load);
-    byId("session-claim-form").addEventListener("submit", claimSession);
-    byId("reconnect-button").addEventListener("click", () => {
-      beginSessionClaim(
-        "○ Ready for a fresh one-time value · the current page will not store it",
-        false
-      );
-    });
+    byId("session-connect-retry").addEventListener("click", reconnectLocalSession);
+    byId("reconnect-button").addEventListener("click", reconnectLocalSession);
     byId("card-search").addEventListener("input", renderCards);
     ["type-filter", "language-filter", "field-filter", "truth-filter", "evidence-filter"].forEach((id) => byId(id).addEventListener("change", renderCards));
     byId("clear-filters").addEventListener("click", () => {
@@ -8944,5 +8927,5 @@
   const initial = location.hash.slice(1);
   activateView(VIEWS.has(initial) ? initial : "today", false);
   loadDocumentation();
-  load();
+  reconnectLocalSession();
 }());

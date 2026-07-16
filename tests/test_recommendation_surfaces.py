@@ -114,15 +114,19 @@ class RecommendationSurfaceTests(unittest.TestCase):
         rendered = stdout.getvalue() or stderr.getvalue()
         return code, rendered.encode("utf-8"), json.loads(rendered)
 
-    def exchange(self):
-        bootstrap = self.server.create_bootstrap()
+    def bootstrap_session(self):
         status, headers, _raw, payload = self.request(
             "POST",
-            "/session/exchange",
-            {"bootstrap": bootstrap},
-            {"Origin": self.origin},
+            "/session/bootstrap",
+            None,
+            {
+                "Origin": self.origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            },
         )
         self.assertEqual(status, 200)
+        self.assertEqual(payload["session_state"], "created")
         return headers["Set-Cookie"].split(";", 1)[0], payload["csrf_token"]
 
     def history(self):
@@ -206,7 +210,7 @@ class RecommendationSurfaceTests(unittest.TestCase):
             "POST", "/v1/recommendations/preview", command(), self.bearer
         )[0]
         self.assertEqual(status, 200)
-        cookie, csrf = self.exchange()
+        cookie, csrf = self.bootstrap_session()
         browser = {"Cookie": cookie, "Origin": self.origin}
         self.assertEqual(
             self.request("POST", "/v1/recommendations/preview", command(), browser)[0],

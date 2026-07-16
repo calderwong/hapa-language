@@ -209,7 +209,7 @@ LEARNER_EVENT_FIELDS = (
 
 ROUTE_INVENTORY = (
     ("GET", "/health", "public", False, "available"),
-    ("POST", "/session/exchange", "bootstrap", True, "available"),
+    ("POST", "/session/bootstrap", "local_ui_bootstrap", True, "available"),
     ("GET", "/capabilities", "protected", False, "available"),
     ("GET", "/v1/routes", "protected", False, "available"),
     ("GET", "/v1/status", "protected", False, "available"),

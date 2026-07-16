@@ -1,8 +1,8 @@
 """Owner-local background server lifecycle for the macOS launcher.
 
-The runtime receipt contains no authority.  Status, bootstrap renewal, and stop
-are confirmed against the authenticated loopback API and an instance nonce, so
-a stale PID file cannot silently target an unrelated process.
+The runtime receipt contains no authority.  Status, automatic browser-session
+readiness, and stop are confirmed against the authenticated loopback API and an
+instance nonce, so a stale PID file cannot silently target an unrelated process.
 """
 
 from __future__ import annotations
@@ -502,8 +502,8 @@ def _worker(args: argparse.Namespace) -> int:
         startup.update(
             {
                 "url": "http://%s:%d/" % (server.bind_host, server.bind_port),
-                "bootstrap": server.create_bootstrap(),
-                "bootstrap_scope": "one_time_in_memory_browser_exchange",
+                "browser_session_bootstrap": "automatic_same_origin",
+                "manual_bootstrap_required": False,
                 "readiness": readiness.get("status"),
             }
         )

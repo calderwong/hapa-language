@@ -493,14 +493,12 @@ class TransferTrajectoryAdapterTests(unittest.TestCase):
         connection = http.client.HTTPConnection(
             "127.0.0.1", self.server.bind_port, timeout=3
         )
-        request_headers = {
-            "Host": "127.0.0.1:%d" % self.server.bind_port,
-            "Content-Type": "application/json",
-        }
+        request_headers = {"Host": "127.0.0.1:%d" % self.server.bind_port}
+        encoded = None if body is None else json.dumps(body)
+        if encoded is not None:
+            request_headers["Content-Type"] = "application/json"
         request_headers.update(headers or {})
-        connection.request(
-            "POST", path, body=json.dumps(body), headers=request_headers
-        )
+        connection.request("POST", path, body=encoded, headers=request_headers)
         response = connection.getresponse()
         result = json.loads(response.read())
         response_headers = dict(response.getheaders())
@@ -712,12 +710,17 @@ class TransferTrajectoryAdapterTests(unittest.TestCase):
             self.assertEqual(payload["error"]["code"], "session_required")
             self.assertNotIn(CANARY, json.dumps(payload))
 
-        status, headers, exchange = self.browser_api(
-            "/session/exchange",
-            {"bootstrap": self.server.create_bootstrap()},
-            {"Origin": origin},
+        status, headers, bootstrap = self.browser_api(
+            "/session/bootstrap",
+            None,
+            {
+                "Origin": origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            },
         )
         self.assertEqual(status, 200)
+        self.assertEqual(bootstrap["session_state"], "created")
         cookie = headers["Set-Cookie"].split(";", 1)[0]
         for path, body in probes.items():
             status, _headers, payload = self.browser_api(

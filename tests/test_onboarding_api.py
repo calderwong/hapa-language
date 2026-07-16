@@ -130,11 +130,17 @@ class OnboardingApiTests(unittest.TestCase):
 
     def test_browser_onboarding_requires_same_origin_session_csrf_and_idempotency(self):
         origin = "http://" + self.host
-        bootstrap = self.server.create_bootstrap()
         exchanged = self.browser_request(
-            "POST", "/session/exchange", {"bootstrap": bootstrap}, {"Origin": origin}
+            "POST",
+            "/session/bootstrap",
+            headers={
+                "Origin": origin,
+                "Sec-Fetch-Site": "same-origin",
+                "X-Hapa-Bootstrap": "first-party-ui-v1",
+            },
         )
         self.assertEqual(exchanged[0], 200)
+        self.assertEqual(exchanged[2]["session_state"], "created")
         cookie = exchanged[1]["Set-Cookie"].split(";", 1)[0]
         csrf = exchanged[2]["csrf_token"]
         base_headers = {"Origin": origin, "Cookie": cookie, "Idempotency-Key": "browser-onboard"}
