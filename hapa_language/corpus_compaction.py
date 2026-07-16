@@ -27,8 +27,11 @@ from .corpus import (
     CorpusError,
     CorpusStore,
 )
-from .events import canonical_json, utc_now
-from .wikidict_current_refresh import capacity_receipt_is_live
+from .events import canonical_json
+from .wikidict_current_refresh import (
+    CAPACITY_RECEIPT_TTL_SECONDS,
+    capacity_receipt_is_live,
+)
 
 
 COMPACTION_RECEIPT_SCHEMA = "hapa.language.corpus-compaction-stage.v1"
@@ -41,6 +44,37 @@ COPY_CHUNK_BYTES = 4 * 1024 * 1024
 MAX_RECEIPT_BYTES = 1024 * 1024
 HEX64 = frozenset("0123456789abcdef")
 _SQLITE_HEADER = b"SQLite format 3\x00"
+FINAL_PROBE_NAME = ".source-final-probe.sqlite3"
+PHASE_NAMES = (
+    "rollback_snapshot",
+    "staged_copy",
+    "vacuum_candidate",
+    "source_final_probe",
+)
+ACTIVATION_PRECONDITIONS = (
+    "quiesce every corpus reader and writer and keep them stopped",
+    "checkpoint the canonical WAL with TRUNCATE and require a non-busy result",
+    "close the checkpoint connection and require canonical -wal, -shm, and -journal sidecars to be absent",
+    "verify the canonical path is still an owned single-link file on the recorded filesystem and inode",
+    "create a fresh read-only logical snapshot and require its schema, content, and query digests to match the retained rollback snapshot",
+    "obtain a new live capacity receipt and repeat the immediate-free reserve gate",
+    "verify rollback and candidate SHA-256, mode 0600, and single-link identity",
+    "fsync candidate, rollback, and both parent directories",
+)
+ACTIVATION_STEPS = (
+    "atomically replace the canonical database with the verified candidate",
+    "fsync the canonical parent directory",
+    "reopen through CorpusStore so WAL and custody checks are re-established",
+    "repeat integrity, foreign-key, schema, content, and query verification",
+    "retain rollback until post-activation review is explicitly accepted",
+)
+ROLLBACK_PROCEDURE = (
+    "quiesce every corpus reader and writer",
+    "copy the verified rollback artifact to a new mode-0600 restore candidate",
+    "fsync the restore candidate and parent",
+    "atomically replace the failed canonical database with the restore candidate",
+    "fsync the canonical parent and repeat all verification",
+)
 
 
 class CorpusCompactionError(RuntimeError):
@@ -49,6 +83,24 @@ class CorpusCompactionError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def _wall_clock_utc() -> datetime:
+    """Return the trusted process wall clock; caller data never substitutes for it."""
+
+    return datetime.now(timezone.utc)
+
+
+def _render_utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace(
+        "+00:00", "Z"
+    )
+
+
+def _disk_usage(path: Path) -> Any:
+    """Small patch boundary for phase-by-phase filesystem capacity tests."""
+
+    return shutil.disk_usage(str(path))
 
 
 def _sha256_json(value: Any) -> str:
@@ -299,6 +351,155 @@ def _open_readonly(path: Path) -> sqlite3.Connection:
         raise CorpusCompactionError("database_invalid", "SQLite database is unreadable") from exc
 
 
+def _sqlite_generation(connection: sqlite3.Connection) -> Dict[str, Any]:
+    """Bind the logical generation visible to one persistent read-only observer."""
+
+    try:
+        data_version = int(connection.execute("PRAGMA data_version").fetchone()[0])
+        schema_version = int(connection.execute("PRAGMA schema_version").fetchone()[0])
+        user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        page_size = int(connection.execute("PRAGMA page_size").fetchone()[0])
+        page_count = int(connection.execute("PRAGMA page_count").fetchone()[0])
+        freelist = int(connection.execute("PRAGMA freelist_count").fetchone()[0])
+        journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+    except sqlite3.Error as exc:
+        raise CorpusCompactionError(
+            "source_generation_unreadable", "source SQLite generation is unreadable"
+        ) from exc
+    if (
+        data_version < 0
+        or schema_version < 0
+        or user_version < 0
+        or page_size <= 0
+        or page_count <= 0
+        or freelist < 0
+        or freelist > page_count
+    ):
+        raise CorpusCompactionError(
+            "source_generation_invalid", "source SQLite generation is invalid"
+        )
+    return {
+        "data_version": data_version,
+        "schema_version": schema_version,
+        "user_version": user_version,
+        "page_size_bytes": page_size,
+        "page_count": page_count,
+        "freelist_page_count": freelist,
+        "logical_page_bytes": page_size * page_count,
+        "journal_mode": journal_mode,
+    }
+
+
+def _sidecar_state(source: Path, suffix: str, maximum_bytes: int) -> Dict[str, Any]:
+    path = Path(str(source) + suffix)
+    try:
+        details = path.lstat()
+    except FileNotFoundError:
+        return {
+            "present": False,
+            "logical_bytes": 0,
+            "sha256": None,
+            "content_custody": "not_present",
+        }
+    except OSError as exc:
+        raise CorpusCompactionError(
+            "sidecar_unavailable", "%s sidecar is unavailable" % suffix
+        ) from exc
+    if (
+        stat.S_ISLNK(details.st_mode)
+        or not stat.S_ISREG(details.st_mode)
+        or details.st_nlink != 1
+        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+        or stat.S_IMODE(details.st_mode) & 0o022
+    ):
+        raise CorpusCompactionError(
+            "unsafe_sidecar", "%s sidecar is not an owned safe regular file" % suffix
+        )
+    if details.st_size > maximum_bytes:
+        raise CorpusCompactionError(
+            "sidecar_bound_exceeded", "%s sidecar exceeds the explicit bound" % suffix
+        )
+    if suffix == "-shm":
+        return {
+            "present": True,
+            "logical_bytes": int(details.st_size),
+            "sha256": None,
+            "content_custody": "transient_lock_state_not_logical_content",
+        }
+    digest, verified = _hash_regular(
+        path, expected=details, maximum_bytes=maximum_bytes
+    )
+    return {
+        "present": True,
+        "logical_bytes": int(verified.st_size),
+        "sha256": digest,
+        "content_custody": "hashed_logical_sidecar",
+    }
+
+
+def _source_sidecars(source: Path, maximum_bytes: int) -> Dict[str, Any]:
+    state = {
+        "wal": _sidecar_state(source, "-wal", maximum_bytes),
+        "shm": _sidecar_state(source, "-shm", maximum_bytes),
+        "journal": _sidecar_state(source, "-journal", maximum_bytes),
+    }
+    if state["journal"]["present"]:
+        raise CorpusCompactionError(
+            "source_transaction_active",
+            "source rollback journal must be absent before online staging",
+        )
+    return state
+
+
+def _phase_capacity_check(
+    staging_root: Path,
+    *,
+    phase: str,
+    allocation_bytes: int,
+    reserve_bytes: int,
+    expected_device: int,
+    measured_at: datetime,
+) -> Dict[str, Any]:
+    if phase not in PHASE_NAMES:
+        raise CorpusCompactionError("capacity_phase_invalid", "capacity phase is invalid")
+    if allocation_bytes < 0 or reserve_bytes < 0:
+        raise CorpusCompactionError("capacity_phase_invalid", "capacity phase bytes are invalid")
+    details = _safe_private_directory(staging_root, "staging root")
+    if int(details.st_dev) != expected_device:
+        raise CorpusCompactionError(
+            "volume_mismatch", "staging filesystem changed during compaction"
+        )
+    try:
+        usage = _disk_usage(staging_root)
+        total = int(usage.total)
+        free = int(usage.free)
+    except (OSError, TypeError, ValueError, AttributeError) as exc:
+        raise CorpusCompactionError(
+            "capacity_recheck_failed", "phase capacity could not be measured"
+        ) from exc
+    required = allocation_bytes + reserve_bytes
+    if total <= 0 or free < 0 or free > total:
+        raise CorpusCompactionError(
+            "capacity_recheck_failed", "phase capacity measurement is invalid"
+        )
+    if free < required:
+        raise CorpusCompactionError(
+            "capacity_drift_blocked",
+            "%s capacity no longer preserves its allocation and reserve" % phase,
+        )
+    return {
+        "phase": phase,
+        "measured_at": _render_utc(measured_at),
+        "filesystem_device": expected_device,
+        "volume_total_bytes": total,
+        "immediately_free_bytes": free,
+        "remaining_allocation_bytes": allocation_bytes,
+        "untouched_reserve_bytes": reserve_bytes,
+        "required_free_bytes": required,
+        "passed": True,
+    }
+
+
 def _validate_corpus_metadata(
     connection: sqlite3.Connection, *, allow_supported_prior: bool
 ) -> Tuple[int, int, Tuple[Tuple[int, str, str], ...], int]:
@@ -494,9 +695,10 @@ def _database_report(
     }
 
 
-def _online_backup(source: Path, destination: Path) -> None:
+def _online_backup_connection(
+    source_connection: sqlite3.Connection, destination: Path
+) -> None:
     _private_empty_file(destination)
-    source_connection = _open_readonly(source)
     target_connection: Optional[sqlite3.Connection] = None
     try:
         _validate_corpus_metadata(source_connection, allow_supported_prior=True)
@@ -508,24 +710,67 @@ def _online_backup(source: Path, destination: Path) -> None:
     finally:
         if target_connection is not None:
             target_connection.close()
-        source_connection.close()
+    _normalize_staged_snapshot(destination)
     os.chmod(str(destination), 0o600)
     _fsync_regular(destination)
 
 
+def _normalize_staged_snapshot(path: Path) -> None:
+    """Make an isolated snapshot self-contained without touching its source."""
+
+    connection: Optional[sqlite3.Connection] = None
+    try:
+        connection = sqlite3.connect(str(path), timeout=30.0)
+        checkpoint = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if checkpoint is None or int(checkpoint[0]) != 0:
+            raise CorpusCompactionError(
+                "snapshot_normalization_failed", "staged snapshot checkpoint was busy"
+            )
+        mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()
+        if mode is None or str(mode[0]).lower() != "delete":
+            raise CorpusCompactionError(
+                "snapshot_normalization_failed", "staged snapshot could not leave WAL mode"
+            )
+        connection.commit()
+    except sqlite3.Error as exc:
+        raise CorpusCompactionError(
+            "snapshot_normalization_failed", "staged snapshot normalization failed"
+        ) from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(path) + suffix)
+        try:
+            details = sidecar.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISREG(details.st_mode):
+            raise CorpusCompactionError(
+                "snapshot_normalization_failed", "staged snapshot sidecar is unsafe"
+            )
+        sidecar.unlink()
+    _fsync_directory(path.parent)
+
+
 def _immutable_snapshot(source: Path, destination: Path, maximum_bytes: int) -> None:
-    def require_no_sidecars() -> None:
-        for suffix in ("-journal", "-wal", "-shm"):
-            sidecar = Path(str(source) + suffix)
-            if sidecar.exists() or sidecar.is_symlink():
+    def require_no_logical_sidecar_bytes() -> None:
+        # A stable shared-memory lock file carries no database pages.  A
+        # persistent read-only observer plus before/after generation, main-file,
+        # and WAL custody checks make it safe to tolerate.  Any WAL or rollback
+        # journal bytes still make a raw main-file copy ineligible.
+        for suffix in ("-journal", "-wal"):
+            sidecar = _sidecar_state(source, suffix, maximum_bytes)
+            if sidecar["logical_bytes"] != 0:
                 raise CorpusCompactionError(
                     "immutable_copy_unsafe",
-                    "immutable copy requires a quiesced source with no SQLite sidecars",
+                    "immutable copy requires no logical WAL or journal bytes",
                 )
 
-    require_no_sidecars()
+    require_no_logical_sidecar_bytes()
     _copy_exact(source, destination, maximum_bytes)
-    require_no_sidecars()
+    require_no_logical_sidecar_bytes()
+    _normalize_staged_snapshot(destination)
     _fsync_regular(destination)
 
 
@@ -534,6 +779,9 @@ def _capacity_gate(
     *,
     source_details: os.stat_result,
     staging_details: os.stat_result,
+    source_generation: Mapping[str, Any],
+    source_wal_bytes: int,
+    backup_method: str,
     at: datetime,
 ) -> Dict[str, Any]:
     if not isinstance(receipt, Mapping) or not capacity_receipt_is_live(receipt, at=at):
@@ -570,16 +818,23 @@ def _capacity_gate(
     important = receipt.get("important_usage_available_bytes")
     available = max(immediate, int(important) if important is not None else 0)
     reserve = int(receipt["untouched_reserve_bytes"])
-    estimated_peak = int(source_details.st_size) * 3
+    logical_page_bytes = int(source_generation["logical_page_bytes"])
+    logical_snapshot_bytes = max(int(source_details.st_size), logical_page_bytes)
+    snapshot_upper_bound = logical_snapshot_bytes + source_wal_bytes
+    staged_file_count = 3
+    wal_growth_headroom = logical_snapshot_bytes if backup_method == "online_backup" else 0
+    estimated_peak = snapshot_upper_bound * staged_file_count + wal_growth_headroom
     required_start = estimated_peak + reserve
     if immediate < reserve or available < required_start:
         raise CorpusCompactionError(
-            "capacity_blocked", "live receipt does not cover three staged files plus reserve"
+            "capacity_blocked",
+            "live receipt does not cover staged snapshots, WAL headroom, and reserve",
         )
     return {
         "capacity_receipt_sha256": str(receipt["receipt_digest"]),
         "measured_at": str(receipt["measured_at"]),
         "expires_at": str(receipt["expires_at"]),
+        "checked_at": _render_utc(at),
         "filesystem_device": device,
         "volume_total_bytes": int(receipt["volume_total_bytes"]),
         "immediately_free_bytes": immediate,
@@ -587,6 +842,13 @@ def _capacity_gate(
         "estimated_reclaimable_bytes": receipt.get("estimated_reclaimable_bytes"),
         "build_peak_bytes": int(receipt["build_peak_bytes"]),
         "untouched_reserve_bytes": reserve,
+        "available_for_start_bytes": available,
+        "source_main_bytes": int(source_details.st_size),
+        "source_logical_page_bytes": logical_page_bytes,
+        "source_wal_bytes": source_wal_bytes,
+        "snapshot_upper_bound_bytes": snapshot_upper_bound,
+        "staged_file_count_at_peak": staged_file_count,
+        "wal_growth_headroom_bytes": wal_growth_headroom,
         "compaction_estimated_peak_bytes": estimated_peak,
         "compaction_required_start_bytes": required_start,
         "capacity_basis": (
@@ -594,7 +856,7 @@ def _capacity_gate(
             if important is not None
             else "immediately_free_conservative_fallback"
         ),
-        "live_and_same_volume": True,
+        "live_at_trusted_wall_clock_and_same_volume": True,
     }
 
 
@@ -624,83 +886,621 @@ def _artifact_receipt(path: Path, maximum_bytes: int) -> Dict[str, Any]:
     }
 
 
+def _require_keys(value: Any, keys: Iterable[str], field: str) -> Dict[str, Any]:
+    if not isinstance(value, dict) or set(value) != set(keys):
+        raise CorpusCompactionError(
+            "receipt_invalid", "%s has missing or unknown fields" % field
+        )
+    return value
+
+
+def _receipt_integer(value: Any, field: str, *, positive: bool = False) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < (1 if positive else 0)
+    ):
+        raise CorpusCompactionError("receipt_invalid", "%s is invalid" % field)
+    return value
+
+
+def _validate_generation(value: Any, field: str) -> Dict[str, Any]:
+    generation = _require_keys(
+        value,
+        {
+            "data_version",
+            "schema_version",
+            "user_version",
+            "page_size_bytes",
+            "page_count",
+            "freelist_page_count",
+            "logical_page_bytes",
+            "journal_mode",
+        },
+        field,
+    )
+    for key in ("data_version", "schema_version", "user_version", "freelist_page_count"):
+        _receipt_integer(generation[key], "%s.%s" % (field, key))
+    page_size = _receipt_integer(
+        generation["page_size_bytes"], "%s.page_size_bytes" % field, positive=True
+    )
+    page_count = _receipt_integer(
+        generation["page_count"], "%s.page_count" % field, positive=True
+    )
+    if generation["freelist_page_count"] > page_count:
+        raise CorpusCompactionError("receipt_invalid", "%s freelist is invalid" % field)
+    if generation["logical_page_bytes"] != page_size * page_count:
+        raise CorpusCompactionError("receipt_invalid", "%s page arithmetic is invalid" % field)
+    if generation["journal_mode"] not in {"delete", "wal"}:
+        raise CorpusCompactionError("receipt_invalid", "%s journal mode is invalid" % field)
+    return generation
+
+
+def _validate_sidecar(value: Any, field: str, kind: str) -> Dict[str, Any]:
+    sidecar = _require_keys(
+        value,
+        {"present", "logical_bytes", "sha256", "content_custody"},
+        field,
+    )
+    size = _receipt_integer(sidecar["logical_bytes"], "%s.logical_bytes" % field)
+    if sidecar["present"] is False:
+        if size != 0 or sidecar["sha256"] is not None or sidecar["content_custody"] != "not_present":
+            raise CorpusCompactionError("receipt_invalid", "%s absence is invalid" % field)
+    elif sidecar["present"] is True and kind == "shm":
+        if (
+            sidecar["sha256"] is not None
+            or sidecar["content_custody"] != "transient_lock_state_not_logical_content"
+        ):
+            raise CorpusCompactionError("receipt_invalid", "%s custody is invalid" % field)
+    elif sidecar["present"] is True:
+        if (
+            not _is_digest(sidecar["sha256"])
+            or sidecar["content_custody"] != "hashed_logical_sidecar"
+        ):
+            raise CorpusCompactionError("receipt_invalid", "%s custody is invalid" % field)
+    else:
+        raise CorpusCompactionError("receipt_invalid", "%s presence is invalid" % field)
+    return sidecar
+
+
+def _validate_database_report(value: Any, field: str) -> Dict[str, Any]:
+    report = _require_keys(
+        value,
+        {
+            "application_id",
+            "user_version",
+            "migration_count",
+            "schema_sha256",
+            "integrity_check",
+            "foreign_key_violation_count",
+            "journal_mode",
+            "page_size_bytes",
+            "page_count",
+            "freelist_page_count",
+            "content",
+            "query_probe",
+            "duplicate_index_present",
+            "surviving_unique_index_present",
+        },
+        field,
+    )
+    if report["application_id"] != CORPUS_APPLICATION_ID:
+        raise CorpusCompactionError("receipt_invalid", "%s ownership is invalid" % field)
+    version = _receipt_integer(report["user_version"], "%s.user_version" % field, positive=True)
+    if version not in {4, 5} or report["migration_count"] != version:
+        raise CorpusCompactionError("receipt_invalid", "%s migration custody is invalid" % field)
+    if not _is_digest(report["schema_sha256"]):
+        raise CorpusCompactionError("receipt_invalid", "%s schema digest is invalid" % field)
+    if report["integrity_check"] != "ok" or report["foreign_key_violation_count"] != 0:
+        raise CorpusCompactionError("receipt_invalid", "%s database checks failed" % field)
+    if report["journal_mode"] not in {"delete", "wal"}:
+        raise CorpusCompactionError("receipt_invalid", "%s journal mode is invalid" % field)
+    page_size = _receipt_integer(report["page_size_bytes"], "%s.page_size_bytes" % field, positive=True)
+    page_count = _receipt_integer(report["page_count"], "%s.page_count" % field, positive=True)
+    freelist = _receipt_integer(report["freelist_page_count"], "%s.freelist_page_count" % field)
+    if freelist > page_count or page_size & (page_size - 1):
+        raise CorpusCompactionError("receipt_invalid", "%s page accounting is invalid" % field)
+    content = _require_keys(
+        report["content"],
+        {"excluded_table", "table_count", "row_count", "tables", "content_sha256"},
+        "%s.content" % field,
+    )
+    if content["excluded_table"] != "schema_migrations" or not _is_digest(content["content_sha256"]):
+        raise CorpusCompactionError("receipt_invalid", "%s content custody is invalid" % field)
+    table_count = _receipt_integer(content["table_count"], "%s.table_count" % field)
+    row_count = _receipt_integer(content["row_count"], "%s.row_count" % field)
+    if not isinstance(content["tables"], list) or len(content["tables"]) != table_count:
+        raise CorpusCompactionError("receipt_invalid", "%s table custody is invalid" % field)
+    names: List[str] = []
+    counted_rows = 0
+    for index, item in enumerate(content["tables"]):
+        table = _require_keys(
+            item,
+            {"table", "row_count", "content_sha256"},
+            "%s.tables[%d]" % (field, index),
+        )
+        if not isinstance(table["table"], str) or not table["table"] or not _is_digest(table["content_sha256"]):
+            raise CorpusCompactionError("receipt_invalid", "%s table receipt is invalid" % field)
+        names.append(table["table"])
+        counted_rows += _receipt_integer(table["row_count"], "%s table row count" % field)
+    if names != sorted(set(names)) or counted_rows != row_count:
+        raise CorpusCompactionError("receipt_invalid", "%s content totals are invalid" % field)
+    query = _require_keys(
+        report["query_probe"],
+        {
+            "contract",
+            "parameter_sha256",
+            "result_row_count",
+            "result_sha256",
+            "accepted_index",
+            "plan",
+        },
+        "%s.query_probe" % field,
+    )
+    if (
+        query["contract"] != "namespace_unique_lookup_v1"
+        or not _is_digest(query["parameter_sha256"])
+        or not _is_digest(query["result_sha256"])
+        or query["accepted_index"] != "sqlite_autoindex_wikidict_namespace_quarantines_3"
+        or not isinstance(query["plan"], list)
+        or not query["plan"]
+        or not all(isinstance(item, str) for item in query["plan"])
+        or not any(query["accepted_index"] in item for item in query["plan"])
+    ):
+        raise CorpusCompactionError("receipt_invalid", "%s query custody is invalid" % field)
+    _receipt_integer(query["result_row_count"], "%s query result count" % field)
+    if (
+        not isinstance(report["duplicate_index_present"], bool)
+        or report["surviving_unique_index_present"] is not True
+    ):
+        raise CorpusCompactionError("receipt_invalid", "%s index custody is invalid" % field)
+    return report
+
+
 def validate_compaction_receipt(value: Mapping[str, Any]) -> Dict[str, Any]:
-    """Validate a sealed compaction-stage receipt without trusting locators."""
+    """Strictly validate a sealed compaction-stage receipt without locators."""
 
     if not isinstance(value, Mapping):
         raise CorpusCompactionError("receipt_invalid", "compaction receipt must be an object")
     receipt = json.loads(canonical_json(dict(value)))
-    if receipt.get("schema_version") != COMPACTION_RECEIPT_SCHEMA:
+    _require_keys(
+        receipt,
+        {
+            "schema_version",
+            "started_at",
+            "completed_at",
+            "source",
+            "capacity",
+            "workflow",
+            "artifacts",
+            "verification",
+            "activation",
+            "rollback",
+            "cleanup",
+            "claims",
+            "receipt_sha256",
+        },
+        "receipt",
+    )
+    if receipt["schema_version"] != COMPACTION_RECEIPT_SCHEMA:
         raise CorpusCompactionError("receipt_invalid", "compaction receipt schema is invalid")
-    if receipt.get("receipt_sha256") != _receipt_digest(receipt):
+    if receipt["receipt_sha256"] != _receipt_digest(receipt):
         raise CorpusCompactionError("receipt_invalid", "compaction receipt digest is invalid")
-    started = _utc_datetime(receipt.get("started_at"), "started_at")
-    completed = _utc_datetime(receipt.get("completed_at"), "completed_at")
+    started = _utc_datetime(receipt["started_at"], "started_at")
+    completed = _utc_datetime(receipt["completed_at"], "completed_at")
     if completed < started:
         raise CorpusCompactionError("receipt_invalid", "receipt completed before it started")
-    source = receipt.get("source")
-    artifacts = receipt.get("artifacts")
-    verification = receipt.get("verification")
-    if not isinstance(source, dict) or source.get("bytes_and_identity_unchanged") is not True:
-        raise CorpusCompactionError("receipt_invalid", "source immutability proof is absent")
-    if source.get("path_disclosed") is not False or not _is_digest(source.get("sha256")):
+
+    source = _require_keys(
+        receipt["source"],
+        {
+            "path_disclosed",
+            "filesystem_device",
+            "inode",
+            "logical_bytes",
+            "mode",
+            "mtime_ns",
+            "sha256",
+            "opened_sqlite_uri_mode_ro",
+            "query_only_verified",
+            "bytes_and_identity_unchanged",
+            "logical_state_unchanged_through_final_probe",
+            "schema_version_before",
+            "logical_state",
+            "sidecar_custody",
+        },
+        "source",
+    )
+    if (
+        source["path_disclosed"] is not False
+        or source["mode"] != "0600"
+        or not _is_digest(source["sha256"])
+        or source["opened_sqlite_uri_mode_ro"] is not True
+        or source["query_only_verified"] is not True
+        or source["bytes_and_identity_unchanged"] is not True
+        or source["logical_state_unchanged_through_final_probe"] is not True
+        or source["schema_version_before"] not in {4, 5}
+    ):
         raise CorpusCompactionError("receipt_invalid", "source custody proof is invalid")
-    if not isinstance(artifacts, dict) or set(artifacts) != {"rollback", "candidate"}:
-        raise CorpusCompactionError("receipt_invalid", "artifact custody is invalid")
-    for name, expected in (("rollback", ROLLBACK_NAME), ("candidate", CANDIDATE_NAME)):
-        item = artifacts[name]
+    for key in ("filesystem_device", "inode", "logical_bytes"):
+        _receipt_integer(source[key], "source.%s" % key, positive=True)
+    _receipt_integer(source["mtime_ns"], "source.mtime_ns")
+    logical_state = _require_keys(
+        source["logical_state"],
+        {
+            "generation_before",
+            "generation_after",
+            "generation_unchanged",
+            "rollback_content_sha256",
+            "final_probe_content_sha256",
+            "rollback_schema_sha256",
+            "final_probe_schema_sha256",
+            "final_probe_matches_rollback",
+        },
+        "source.logical_state",
+    )
+    generation_before = _validate_generation(
+        logical_state["generation_before"], "source.logical_state.generation_before"
+    )
+    generation_after = _validate_generation(
+        logical_state["generation_after"], "source.logical_state.generation_after"
+    )
+    if (
+        generation_before != generation_after
+        or logical_state["generation_unchanged"] is not True
+        or logical_state["final_probe_matches_rollback"] is not True
+        or logical_state["rollback_content_sha256"] != logical_state["final_probe_content_sha256"]
+        or logical_state["rollback_schema_sha256"] != logical_state["final_probe_schema_sha256"]
+        or not _is_digest(logical_state["rollback_content_sha256"])
+        or not _is_digest(logical_state["rollback_schema_sha256"])
+    ):
+        raise CorpusCompactionError("receipt_invalid", "source logical custody is invalid")
+    sidecar_custody = _require_keys(
+        source["sidecar_custody"],
+        {
+            "before",
+            "after",
+            "wal_unchanged",
+            "journal_absent_before_and_after",
+            "shm_is_transient_not_logical_content",
+        },
+        "source.sidecar_custody",
+    )
+    sidecar_sets = []
+    for boundary in ("before", "after"):
+        sidecars = _require_keys(
+            sidecar_custody[boundary], {"wal", "shm", "journal"},
+            "source.sidecar_custody.%s" % boundary,
+        )
+        for kind in ("wal", "shm", "journal"):
+            _validate_sidecar(
+                sidecars[kind], "source.sidecar_custody.%s.%s" % (boundary, kind), kind
+            )
+        sidecar_sets.append(sidecars)
+    if (
+        sidecar_sets[0]["wal"] != sidecar_sets[1]["wal"]
+        or sidecar_sets[0]["journal"]["present"] is not False
+        or sidecar_sets[1]["journal"]["present"] is not False
+        or sidecar_custody["wal_unchanged"] is not True
+        or sidecar_custody["journal_absent_before_and_after"] is not True
+        or sidecar_custody["shm_is_transient_not_logical_content"] is not True
+    ):
+        raise CorpusCompactionError("receipt_invalid", "source sidecar custody is invalid")
+
+    workflow = _require_keys(
+        receipt["workflow"],
+        {
+            "bounded_source_bytes",
+            "bounded_content_rows",
+            "backup_method",
+            "consistent_rollback_snapshot",
+            "source_final_logical_probe",
+            "migration_applied_only_to_staged_copy",
+            "activate_storage_optimization_flag",
+            "vacuum_into_new_file",
+            "production_path_mutated",
+            "automatic_swap_available",
+            "staging_root_fsynced_after_session_create",
+            "retained_session_linkage_fsynced",
+        },
+        "workflow",
+    )
+    _receipt_integer(workflow["bounded_source_bytes"], "workflow.bounded_source_bytes", positive=True)
+    _receipt_integer(workflow["bounded_content_rows"], "workflow.bounded_content_rows", positive=True)
+    if workflow["backup_method"] not in {"online_backup", "immutable_copy"}:
+        raise CorpusCompactionError("receipt_invalid", "workflow backup method is invalid")
+    for key in (
+        "consistent_rollback_snapshot",
+        "source_final_logical_probe",
+        "migration_applied_only_to_staged_copy",
+        "activate_storage_optimization_flag",
+        "vacuum_into_new_file",
+        "staging_root_fsynced_after_session_create",
+        "retained_session_linkage_fsynced",
+    ):
+        if workflow[key] is not True:
+            raise CorpusCompactionError("receipt_invalid", "workflow truth is invalid")
+    if workflow["production_path_mutated"] is not False or workflow["automatic_swap_available"] is not False:
+        raise CorpusCompactionError("receipt_invalid", "workflow mutation boundary is invalid")
+
+    capacity = _require_keys(
+        receipt["capacity"],
+        {
+            "capacity_receipt_sha256",
+            "measured_at",
+            "expires_at",
+            "checked_at",
+            "filesystem_device",
+            "volume_total_bytes",
+            "immediately_free_bytes",
+            "important_usage_available_bytes",
+            "estimated_reclaimable_bytes",
+            "build_peak_bytes",
+            "untouched_reserve_bytes",
+            "available_for_start_bytes",
+            "source_main_bytes",
+            "source_logical_page_bytes",
+            "source_wal_bytes",
+            "snapshot_upper_bound_bytes",
+            "staged_file_count_at_peak",
+            "wal_growth_headroom_bytes",
+            "compaction_estimated_peak_bytes",
+            "compaction_required_start_bytes",
+            "capacity_basis",
+            "live_at_trusted_wall_clock_and_same_volume",
+            "phase_checks",
+        },
+        "capacity",
+    )
+    if not _is_digest(capacity["capacity_receipt_sha256"]):
+        raise CorpusCompactionError("receipt_invalid", "capacity receipt digest is invalid")
+    measured = _utc_datetime(capacity["measured_at"], "capacity.measured_at")
+    expires = _utc_datetime(capacity["expires_at"], "capacity.expires_at")
+    checked = _utc_datetime(capacity["checked_at"], "capacity.checked_at")
+    if not (
+        measured <= checked < expires
+        and (expires - measured).total_seconds() <= CAPACITY_RECEIPT_TTL_SECONDS
+        and started <= checked <= completed
+    ):
+        raise CorpusCompactionError("receipt_invalid", "capacity live window is invalid")
+    integer_fields = (
+        "filesystem_device",
+        "immediately_free_bytes",
+        "build_peak_bytes",
+        "untouched_reserve_bytes",
+        "available_for_start_bytes",
+        "source_main_bytes",
+        "source_logical_page_bytes",
+        "source_wal_bytes",
+        "snapshot_upper_bound_bytes",
+        "staged_file_count_at_peak",
+        "wal_growth_headroom_bytes",
+        "compaction_estimated_peak_bytes",
+        "compaction_required_start_bytes",
+    )
+    for key in integer_fields:
+        _receipt_integer(capacity[key], "capacity.%s" % key)
+    total = _receipt_integer(capacity["volume_total_bytes"], "capacity.volume_total_bytes", positive=True)
+    if capacity["filesystem_device"] != source["filesystem_device"]:
+        raise CorpusCompactionError("receipt_invalid", "capacity filesystem custody is invalid")
+    immediate = capacity["immediately_free_bytes"]
+    important = capacity["important_usage_available_bytes"]
+    reclaimable = capacity["estimated_reclaimable_bytes"]
+    if immediate > total:
+        raise CorpusCompactionError("receipt_invalid", "capacity free bytes are invalid")
+    if important is None:
+        if reclaimable is not None or capacity["capacity_basis"] != "immediately_free_conservative_fallback":
+            raise CorpusCompactionError("receipt_invalid", "capacity fallback basis is invalid")
+        available = immediate
+    else:
+        _receipt_integer(important, "capacity.important_usage_available_bytes")
+        _receipt_integer(reclaimable, "capacity.estimated_reclaimable_bytes")
+        if important < immediate or important > total or reclaimable != important - immediate:
+            raise CorpusCompactionError("receipt_invalid", "capacity reclaimable bytes are invalid")
+        if capacity["capacity_basis"] != "important_usage_with_immediate_reserve":
+            raise CorpusCompactionError("receipt_invalid", "capacity important-use basis is invalid")
+        available = important
+    logical_snapshot = max(capacity["source_main_bytes"], capacity["source_logical_page_bytes"])
+    snapshot_upper = logical_snapshot + capacity["source_wal_bytes"]
+    expected_headroom = logical_snapshot if workflow["backup_method"] == "online_backup" else 0
+    peak = snapshot_upper * 3 + expected_headroom
+    required = peak + capacity["untouched_reserve_bytes"]
+    if (
+        source["logical_bytes"] != capacity["source_main_bytes"]
+        or generation_before["logical_page_bytes"] != capacity["source_logical_page_bytes"]
+        or sidecar_sets[0]["wal"]["logical_bytes"] != capacity["source_wal_bytes"]
+        or capacity["snapshot_upper_bound_bytes"] != snapshot_upper
+        or capacity["staged_file_count_at_peak"] != 3
+        or capacity["wal_growth_headroom_bytes"] != expected_headroom
+        or capacity["compaction_estimated_peak_bytes"] != peak
+        or capacity["compaction_required_start_bytes"] != required
+        or capacity["available_for_start_bytes"] != available
+        or immediate < capacity["untouched_reserve_bytes"]
+        or available < required
+        or capacity["live_at_trusted_wall_clock_and_same_volume"] is not True
+    ):
+        raise CorpusCompactionError("receipt_invalid", "capacity arithmetic or truth is invalid")
+    if not isinstance(capacity["phase_checks"], list) or len(capacity["phase_checks"]) != 4:
+        raise CorpusCompactionError("receipt_invalid", "capacity phase checks are incomplete")
+    expected_allocations = (
+        peak,
+        snapshot_upper * 2 + expected_headroom,
+        snapshot_upper + expected_headroom,
+        snapshot_upper + expected_headroom,
+    )
+    for index, (phase, allocation) in enumerate(
+        zip(capacity["phase_checks"], expected_allocations)
+    ):
+        phase = _require_keys(
+            phase,
+            {
+                "phase",
+                "measured_at",
+                "filesystem_device",
+                "volume_total_bytes",
+                "immediately_free_bytes",
+                "remaining_allocation_bytes",
+                "untouched_reserve_bytes",
+                "required_free_bytes",
+                "passed",
+            },
+            "capacity.phase_checks[%d]" % index,
+        )
+        phase_time = _utc_datetime(phase["measured_at"], "capacity phase measured_at")
+        for key in (
+            "filesystem_device",
+            "volume_total_bytes",
+            "immediately_free_bytes",
+            "remaining_allocation_bytes",
+            "untouched_reserve_bytes",
+            "required_free_bytes",
+        ):
+            _receipt_integer(phase[key], "capacity phase %s" % key)
         if (
-            not isinstance(item, dict)
-            or item.get("filename") != expected
-            or item.get("mode") != "0600"
-            or item.get("single_link_regular_file") is not True
-            or item.get("fsynced") is not True
-            or not _is_digest(item.get("sha256"))
-            or isinstance(item.get("logical_bytes"), bool)
-            or not isinstance(item.get("logical_bytes"), int)
-            or item.get("logical_bytes") <= 0
+            phase["phase"] != PHASE_NAMES[index]
+            or not started <= phase_time <= completed
+            or phase["filesystem_device"] != source["filesystem_device"]
+            or phase["volume_total_bytes"] != total
+            or phase["immediately_free_bytes"] > total
+            or phase["remaining_allocation_bytes"] != allocation
+            or phase["untouched_reserve_bytes"] != capacity["untouched_reserve_bytes"]
+            or phase["required_free_bytes"] != allocation + capacity["untouched_reserve_bytes"]
+            or phase["immediately_free_bytes"] < phase["required_free_bytes"]
+            or phase["passed"] is not True
+        ):
+            raise CorpusCompactionError("receipt_invalid", "capacity phase truth is invalid")
+
+    artifacts = _require_keys(receipt["artifacts"], {"rollback", "candidate"}, "artifacts")
+    for name, expected in (("rollback", ROLLBACK_NAME), ("candidate", CANDIDATE_NAME)):
+        item = _require_keys(
+            artifacts[name],
+            {"filename", "logical_bytes", "sha256", "mode", "single_link_regular_file", "fsynced"},
+            "artifacts.%s" % name,
+        )
+        if (
+            item["filename"] != expected
+            or item["mode"] != "0600"
+            or item["single_link_regular_file"] is not True
+            or item["fsynced"] is not True
+            or not _is_digest(item["sha256"])
+            or _receipt_integer(item["logical_bytes"], "artifact bytes", positive=True) > snapshot_upper
         ):
             raise CorpusCompactionError("receipt_invalid", "artifact receipt is invalid")
-    if not isinstance(verification, dict):
-        raise CorpusCompactionError("receipt_invalid", "verification receipt is invalid")
-    reports = [verification.get(key) for key in ("rollback", "migrated_stage", "candidate")]
-    if any(not isinstance(report, dict) for report in reports):
-        raise CorpusCompactionError("receipt_invalid", "verification reports are incomplete")
-    rollback, migrated, candidate = reports
-    if rollback.get("user_version") not in {4, 5}:
-        raise CorpusCompactionError("receipt_invalid", "rollback schema version is invalid")
-    if rollback.get("user_version") == 4 and rollback.get("duplicate_index_present") is not True:
+
+    verification = _require_keys(
+        receipt["verification"],
+        {
+            "rollback",
+            "migrated_stage",
+            "candidate",
+            "source_final_probe",
+            "content_parity",
+            "query_parity",
+            "source_logical_state_unchanged",
+            "schema_change_limited_to_operator_gated_v5",
+        },
+        "verification",
+    )
+    rollback_report = _validate_database_report(verification["rollback"], "verification.rollback")
+    migrated_report = _validate_database_report(verification["migrated_stage"], "verification.migrated_stage")
+    candidate_report = _validate_database_report(verification["candidate"], "verification.candidate")
+    final_report = _validate_database_report(verification["source_final_probe"], "verification.source_final_probe")
+    if rollback_report != final_report:
+        raise CorpusCompactionError("receipt_invalid", "source final logical probe does not match")
+    if rollback_report["user_version"] != source["schema_version_before"]:
+        raise CorpusCompactionError("receipt_invalid", "source schema custody does not match")
+    if rollback_report["user_version"] == 4 and rollback_report["duplicate_index_present"] is not True:
         raise CorpusCompactionError("receipt_invalid", "v4 rollback is missing its duplicate index")
-    if migrated.get("user_version") != 5 or candidate.get("user_version") != 5:
-        raise CorpusCompactionError("receipt_invalid", "candidate did not reach schema v5")
-    for report in reports:
-        if (
-            report.get("integrity_check") != "ok"
-            or report.get("foreign_key_violation_count") != 0
-            or report.get("surviving_unique_index_present") is not True
-        ):
-            raise CorpusCompactionError("receipt_invalid", "database verification is incomplete")
-    if migrated.get("duplicate_index_present") is not False or candidate.get("duplicate_index_present") is not False:
-        raise CorpusCompactionError("receipt_invalid", "duplicate index survived staged migration")
-    content_digests = [report.get("content", {}).get("content_sha256") for report in reports]
-    query_digests = [report.get("query_probe", {}).get("result_sha256") for report in reports]
-    if len(set(content_digests)) != 1 or not _is_digest(content_digests[0]):
-        raise CorpusCompactionError("receipt_invalid", "content parity is not proven")
-    if len(set(query_digests)) != 1 or not _is_digest(query_digests[0]):
-        raise CorpusCompactionError("receipt_invalid", "query parity is not proven")
-    activation = receipt.get("activation")
-    rollback_plan = receipt.get("rollback")
-    claims = receipt.get("claims")
     if (
-        not isinstance(activation, dict)
-        or activation.get("executed") is not False
-        or activation.get("status") != "operator_required_not_executed"
-        or not isinstance(rollback_plan, dict)
-        or rollback_plan.get("retained") is not True
-        or not isinstance(claims, dict)
-        or claims.get("apfs_unique_extent_bytes") is not None
+        migrated_report["user_version"] != 5
+        or candidate_report["user_version"] != 5
+        or migrated_report["duplicate_index_present"] is not False
+        or candidate_report["duplicate_index_present"] is not False
+        or migrated_report["schema_sha256"] != candidate_report["schema_sha256"]
     ):
-        raise CorpusCompactionError("receipt_invalid", "activation/rollback claim boundary is invalid")
+        raise CorpusCompactionError("receipt_invalid", "staged v5 schema custody is invalid")
+    reports = (rollback_report, migrated_report, candidate_report, final_report)
+    if len({item["content"]["content_sha256"] for item in reports}) != 1:
+        raise CorpusCompactionError("receipt_invalid", "content parity is not proven")
+    if len({item["query_probe"]["result_sha256"] for item in reports}) != 1:
+        raise CorpusCompactionError("receipt_invalid", "query parity is not proven")
+    if (
+        logical_state["rollback_content_sha256"] != rollback_report["content"]["content_sha256"]
+        or logical_state["rollback_schema_sha256"] != rollback_report["schema_sha256"]
+        or any(
+            verification[key] is not True
+            for key in (
+                "content_parity",
+                "query_parity",
+                "source_logical_state_unchanged",
+                "schema_change_limited_to_operator_gated_v5",
+            )
+        )
+    ):
+        raise CorpusCompactionError("receipt_invalid", "verification truth is invalid")
+
+    activation = _require_keys(
+        receipt["activation"],
+        {"status", "executed", "atomic_primitive", "preconditions", "operator_steps"},
+        "activation",
+    )
+    if (
+        activation["status"] != "operator_required_not_executed"
+        or activation["executed"] is not False
+        or activation["atomic_primitive"] != "os.replace candidate onto canonical path on the same filesystem"
+        or activation["preconditions"] != list(ACTIVATION_PRECONDITIONS)
+        or activation["operator_steps"] != list(ACTIVATION_STEPS)
+    ):
+        raise CorpusCompactionError("receipt_invalid", "activation boundary is invalid")
+    rollback_plan = _require_keys(receipt["rollback"], {"retained", "artifact", "procedure"}, "rollback")
+    if (
+        rollback_plan["retained"] is not True
+        or rollback_plan["artifact"] != ROLLBACK_NAME
+        or rollback_plan["procedure"] != list(ROLLBACK_PROCEDURE)
+    ):
+        raise CorpusCompactionError("receipt_invalid", "rollback boundary is invalid")
+    cleanup = _require_keys(
+        receipt["cleanup"],
+        {
+            "automatic_on_failure",
+            "success_is_retained_until_operator_decision",
+            "exact_names",
+            "refuse_unknown_session_entries",
+            "cleanup_api",
+        },
+        "cleanup",
+    )
+    if cleanup != {
+        "automatic_on_failure": True,
+        "success_is_retained_until_operator_decision": True,
+        "exact_names": [CANDIDATE_NAME, ROLLBACK_NAME, RECEIPT_NAME],
+        "refuse_unknown_session_entries": True,
+        "cleanup_api": "cleanup_compaction_session",
+    }:
+        raise CorpusCompactionError("receipt_invalid", "cleanup boundary is invalid")
+    claims = _require_keys(
+        receipt["claims"],
+        {
+            "logical_file_bytes_measured",
+            "logical_sqlite_state_bound",
+            "allocated_file_blocks_measured",
+            "apfs_unique_extent_bytes",
+            "apfs_unique_extent_status",
+            "candidate_is_not_activated",
+            "production_corpus_mutated",
+        },
+        "claims",
+    )
+    if claims != {
+        "logical_file_bytes_measured": True,
+        "logical_sqlite_state_bound": True,
+        "allocated_file_blocks_measured": False,
+        "apfs_unique_extent_bytes": None,
+        "apfs_unique_extent_status": "not_measured_not_claimed",
+        "candidate_is_not_activated": True,
+        "production_corpus_mutated": False,
+    }:
+        raise CorpusCompactionError("receipt_invalid", "measurement claims are invalid")
     return receipt
 
 
@@ -721,6 +1521,11 @@ def stage_corpus_compaction(
     The returned locator fields are deliberately outside the sealed receipt.
     """
 
+    if completed_at is not None:
+        raise CorpusCompactionError(
+            "caller_timestamp_prohibited",
+            "caller-supplied timestamps cannot authorize or backdate compaction",
+        )
     if backup_method not in {"online_backup", "immutable_copy"}:
         raise CorpusCompactionError("backup_method_invalid", "backup method is unsupported")
     for value, field in (
@@ -729,34 +1534,65 @@ def stage_corpus_compaction(
     ):
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise CorpusCompactionError("bound_invalid", "%s must be a positive integer" % field)
-    started_at = completed_at or utc_now()
-    at = _utc_datetime(started_at, "started_at")
+    operation_started = _wall_clock_utc()
     source = _absolute_real(source_database, "source database")
     stage_root = _absolute_real(staging_root, "staging root")
     source_details = _safe_regular(source, "source database")
     stage_details = _safe_private_directory(stage_root, "staging root")
+    if stat.S_IMODE(source_details.st_mode) != 0o600:
+        raise CorpusCompactionError(
+            "unsafe_path", "source database must retain Hapa owner-only mode 0600"
+        )
     if source_details.st_size <= len(_SQLITE_HEADER) or source_details.st_size > maximum_source_bytes:
         raise CorpusCompactionError("source_bound_exceeded", "source database size is ineligible")
     if _inside(source, stage_root):
         raise CorpusCompactionError("unsafe_path", "source database cannot be inside staging root")
-    capacity = _capacity_gate(
-        capacity_receipt,
-        source_details=source_details,
-        staging_details=stage_details,
-        at=at,
-    )
-    source_sha, source_after_hash = _hash_regular(
-        source, expected=source_details, maximum_bytes=maximum_source_bytes
-    )
-    session = Path(tempfile.mkdtemp(prefix=".hapa-corpus-compaction-", dir=str(stage_root)))
-    os.chmod(str(session), 0o700)
-    rollback_path = session / ROLLBACK_NAME
-    candidate_path = session / CANDIDATE_NAME
-    receipt_path = session / RECEIPT_NAME
-    staged_state = session / "staged-state"
+    source_observer: Optional[sqlite3.Connection] = None
+    session: Optional[Path] = None
     try:
+        source_observer = _open_readonly(source)
+        _validate_corpus_metadata(source_observer, allow_supported_prior=True)
+        generation_before = _sqlite_generation(source_observer)
+        sidecars_before = _source_sidecars(source, maximum_source_bytes)
+        source_sha, source_after_hash = _hash_regular(
+            source, expected=source_details, maximum_bytes=maximum_source_bytes
+        )
+        capacity_checked_at = _wall_clock_utc()
+        capacity = _capacity_gate(
+            capacity_receipt,
+            source_details=source_details,
+            staging_details=stage_details,
+            source_generation=generation_before,
+            source_wal_bytes=int(sidecars_before["wal"]["logical_bytes"]),
+            backup_method=backup_method,
+            at=capacity_checked_at,
+        )
+        session = Path(
+            tempfile.mkdtemp(prefix=".hapa-corpus-compaction-", dir=str(stage_root))
+        )
+        os.chmod(str(session), 0o700)
+        _fsync_directory(stage_root)
+        rollback_path = session / ROLLBACK_NAME
+        candidate_path = session / CANDIDATE_NAME
+        final_probe_path = session / FINAL_PROBE_NAME
+        receipt_path = session / RECEIPT_NAME
+        staged_state = session / "staged-state"
+        upper_bound = int(capacity["snapshot_upper_bound_bytes"])
+        wal_headroom = int(capacity["wal_growth_headroom_bytes"])
+        reserve = int(capacity["untouched_reserve_bytes"])
+        phase_checks: List[Dict[str, Any]] = []
+        phase_checks.append(
+            _phase_capacity_check(
+                stage_root,
+                phase="rollback_snapshot",
+                allocation_bytes=int(capacity["compaction_estimated_peak_bytes"]),
+                reserve_bytes=reserve,
+                expected_device=int(stage_details.st_dev),
+                measured_at=_wall_clock_utc(),
+            )
+        )
         if backup_method == "online_backup":
-            _online_backup(source, rollback_path)
+            _online_backup_connection(source_observer, rollback_path)
         else:
             _immutable_snapshot(source, rollback_path, maximum_source_bytes)
         rollback_report = _database_report(
@@ -764,21 +1600,32 @@ def stage_corpus_compaction(
             allow_supported_prior=True,
             maximum_rows=maximum_content_rows,
         )
+        phase_checks.append(
+            _phase_capacity_check(
+                stage_root,
+                phase="staged_copy",
+                allocation_bytes=upper_bound * 2 + wal_headroom,
+                reserve_bytes=reserve,
+                expected_device=int(stage_details.st_dev),
+                measured_at=_wall_clock_utc(),
+            )
+        )
         staged_corpus = staged_state / "corpus"
         staged_corpus.mkdir(mode=0o700, parents=True)
         os.chmod(str(staged_state), 0o700)
         os.chmod(str(staged_corpus), 0o700)
         staged_database = staged_corpus / CORPUS_DATABASE_NAME
         _copy_exact(rollback_path, staged_database, maximum_source_bytes)
-        staged_store = CorpusStore(
-            staged_state,
-            activate_storage_optimization=True,
-        )
+        staged_store = CorpusStore(staged_state, activate_storage_optimization=True)
         staged_store.close()
         stage_connection: Optional[sqlite3.Connection] = None
         try:
             stage_connection = sqlite3.connect(str(staged_database), timeout=30.0)
-            stage_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            checkpoint = stage_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if checkpoint is None or int(checkpoint[0]) != 0:
+                raise CorpusCompactionError(
+                    "stage_checkpoint_failed", "staged WAL checkpoint was busy"
+                )
             mode = stage_connection.execute("PRAGMA journal_mode=DELETE").fetchone()
             if mode is None or str(mode[0]).lower() != "delete":
                 raise CorpusCompactionError(
@@ -802,6 +1649,16 @@ def stage_corpus_compaction(
             raise CorpusCompactionError("migration_failed", "duplicate index survived v5")
         if not migrated_report["surviving_unique_index_present"]:
             raise CorpusCompactionError("migration_failed", "surviving unique index is absent")
+        phase_checks.append(
+            _phase_capacity_check(
+                stage_root,
+                phase="vacuum_candidate",
+                allocation_bytes=upper_bound + wal_headroom,
+                reserve_bytes=reserve,
+                expected_device=int(stage_details.st_dev),
+                measured_at=_wall_clock_utc(),
+            )
+        )
         vacuum_connection: Optional[sqlite3.Connection] = None
         try:
             vacuum_connection = sqlite3.connect(str(staged_database), timeout=30.0)
@@ -823,22 +1680,62 @@ def stage_corpus_compaction(
             raise CorpusCompactionError("content_parity_failed", "content parity failed")
         if len({report["query_probe"]["result_sha256"] for report in reports}) != 1:
             raise CorpusCompactionError("query_parity_failed", "query parity failed")
+        shutil.rmtree(staged_state)
+        _fsync_directory(session)
+        phase_checks.append(
+            _phase_capacity_check(
+                stage_root,
+                phase="source_final_probe",
+                allocation_bytes=upper_bound + wal_headroom,
+                reserve_bytes=reserve,
+                expected_device=int(stage_details.st_dev),
+                measured_at=_wall_clock_utc(),
+            )
+        )
+        if backup_method == "online_backup":
+            _online_backup_connection(source_observer, final_probe_path)
+        else:
+            _immutable_snapshot(source, final_probe_path, maximum_source_bytes)
+        final_probe_report = _database_report(
+            final_probe_path,
+            allow_supported_prior=True,
+            maximum_rows=maximum_content_rows,
+        )
+        generation_after_backup = _sqlite_generation(source_observer)
         source_final_sha, source_final = _hash_regular(
             source, expected=source_after_hash, maximum_bytes=maximum_source_bytes
         )
-        if source_final_sha != source_sha or _identity(source_final) != _identity(source_details):
+        sidecars_after = _source_sidecars(source, maximum_source_bytes)
+        generation_final = _sqlite_generation(source_observer)
+        main_unchanged = (
+            source_final_sha == source_sha
+            and _identity(source_final) == _identity(source_details)
+        )
+        generation_unchanged = (
+            generation_before == generation_after_backup == generation_final
+        )
+        wal_unchanged = sidecars_before["wal"] == sidecars_after["wal"]
+        logical_snapshot_unchanged = rollback_report == final_probe_report
+        if not (
+            main_unchanged
+            and generation_unchanged
+            and wal_unchanged
+            and logical_snapshot_unchanged
+        ):
             raise CorpusCompactionError(
-                "source_changed", "source bytes or identity changed during staging"
+                "source_logical_state_changed",
+                "source main/WAL generation or logical snapshot changed during staging",
             )
+        final_probe_path.unlink()
+        _fsync_directory(session)
         rollback_artifact = _artifact_receipt(rollback_path, maximum_source_bytes)
         candidate_artifact = _artifact_receipt(candidate_path, maximum_source_bytes)
-        shutil.rmtree(staged_state)
-        _fsync_directory(session)
-        finished_at = completed_at or utc_now()
+        capacity["phase_checks"] = phase_checks
+        operation_finished = _wall_clock_utc()
         receipt: Dict[str, Any] = {
             "schema_version": COMPACTION_RECEIPT_SCHEMA,
-            "started_at": started_at,
-            "completed_at": finished_at,
+            "started_at": _render_utc(operation_started),
+            "completed_at": _render_utc(operation_finished),
             "source": {
                 "path_disclosed": False,
                 "filesystem_device": int(source_details.st_dev),
@@ -850,7 +1747,25 @@ def stage_corpus_compaction(
                 "opened_sqlite_uri_mode_ro": True,
                 "query_only_verified": True,
                 "bytes_and_identity_unchanged": True,
+                "logical_state_unchanged_through_final_probe": True,
                 "schema_version_before": rollback_report["user_version"],
+                "logical_state": {
+                    "generation_before": generation_before,
+                    "generation_after": generation_final,
+                    "generation_unchanged": True,
+                    "rollback_content_sha256": rollback_report["content"]["content_sha256"],
+                    "final_probe_content_sha256": final_probe_report["content"]["content_sha256"],
+                    "rollback_schema_sha256": rollback_report["schema_sha256"],
+                    "final_probe_schema_sha256": final_probe_report["schema_sha256"],
+                    "final_probe_matches_rollback": True,
+                },
+                "sidecar_custody": {
+                    "before": sidecars_before,
+                    "after": sidecars_after,
+                    "wal_unchanged": True,
+                    "journal_absent_before_and_after": True,
+                    "shm_is_transient_not_logical_content": True,
+                },
             },
             "capacity": capacity,
             "workflow": {
@@ -858,53 +1773,37 @@ def stage_corpus_compaction(
                 "bounded_content_rows": maximum_content_rows,
                 "backup_method": backup_method,
                 "consistent_rollback_snapshot": True,
+                "source_final_logical_probe": True,
                 "migration_applied_only_to_staged_copy": True,
                 "activate_storage_optimization_flag": True,
                 "vacuum_into_new_file": True,
                 "production_path_mutated": False,
                 "automatic_swap_available": False,
+                "staging_root_fsynced_after_session_create": True,
+                "retained_session_linkage_fsynced": True,
             },
-            "artifacts": {
-                "rollback": rollback_artifact,
-                "candidate": candidate_artifact,
-            },
+            "artifacts": {"rollback": rollback_artifact, "candidate": candidate_artifact},
             "verification": {
                 "rollback": rollback_report,
                 "migrated_stage": migrated_report,
                 "candidate": candidate_report,
+                "source_final_probe": final_probe_report,
                 "content_parity": True,
                 "query_parity": True,
+                "source_logical_state_unchanged": True,
                 "schema_change_limited_to_operator_gated_v5": True,
             },
             "activation": {
                 "status": "operator_required_not_executed",
                 "executed": False,
                 "atomic_primitive": "os.replace candidate onto canonical path on the same filesystem",
-                "preconditions": [
-                    "quiesce every corpus reader and writer",
-                    "obtain a new live capacity receipt",
-                    "verify canonical device, inode, size, mtime_ns, mode, and SHA-256 against source receipt",
-                    "verify rollback and candidate SHA-256, mode 0600, and single-link identity",
-                    "fsync candidate, rollback, and both parent directories",
-                ],
-                "operator_steps": [
-                    "atomically replace the canonical database with the verified candidate",
-                    "fsync the canonical parent directory",
-                    "reopen through CorpusStore so WAL and custody checks are re-established",
-                    "repeat integrity, foreign-key, schema, content, and query verification",
-                    "retain rollback until post-activation review is explicitly accepted",
-                ],
+                "preconditions": list(ACTIVATION_PRECONDITIONS),
+                "operator_steps": list(ACTIVATION_STEPS),
             },
             "rollback": {
                 "retained": True,
                 "artifact": ROLLBACK_NAME,
-                "procedure": [
-                    "quiesce every corpus reader and writer",
-                    "copy the verified rollback artifact to a new mode-0600 restore candidate",
-                    "fsync the restore candidate and parent",
-                    "atomically replace the failed canonical database with the restore candidate",
-                    "fsync the canonical parent and repeat all verification",
-                ],
+                "procedure": list(ROLLBACK_PROCEDURE),
             },
             "cleanup": {
                 "automatic_on_failure": True,
@@ -915,10 +1814,12 @@ def stage_corpus_compaction(
             },
             "claims": {
                 "logical_file_bytes_measured": True,
+                "logical_sqlite_state_bound": True,
                 "allocated_file_blocks_measured": False,
                 "apfs_unique_extent_bytes": None,
                 "apfs_unique_extent_status": "not_measured_not_claimed",
                 "candidate_is_not_activated": True,
+                "production_corpus_mutated": False,
             },
         }
         receipt["receipt_sha256"] = _receipt_digest(receipt)
@@ -939,6 +1840,7 @@ def stage_corpus_compaction(
         finally:
             os.close(descriptor)
         _fsync_directory(session)
+        _fsync_directory(stage_root)
         return {
             "receipt": receipt,
             "session_directory": str(session),
@@ -949,10 +1851,11 @@ def stage_corpus_compaction(
             },
         }
     except Exception as exc:
-        try:
-            _cleanup_failed_session(session)
-        except CorpusCompactionError as cleanup_exc:
-            raise cleanup_exc from exc
+        if session is not None:
+            try:
+                _cleanup_failed_session(session)
+            except CorpusCompactionError as cleanup_exc:
+                raise cleanup_exc from exc
         if isinstance(exc, CorpusCompactionError):
             raise
         if isinstance(exc, CorpusError):
@@ -960,6 +1863,9 @@ def stage_corpus_compaction(
         raise CorpusCompactionError(
             "stage_failed", "compaction staging failed: %s" % exc.__class__.__name__
         ) from exc
+    finally:
+        if source_observer is not None:
+            source_observer.close()
 
 
 def cleanup_compaction_session(
