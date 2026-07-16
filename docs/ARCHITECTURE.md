@@ -185,4 +185,5 @@ Technical integrity proves bytes, ancestry, and custody. It does not prove lingu
 - [ADR 0004 — Media, voice, and multimodal privacy](adr/0004-media-voice-multimodal-privacy.md)
 - [ADR 0005 — Claims, review, and governance](adr/0005-claims-review-governance.md)
 - [ADR 0006 — Packaging, port, and recovery](adr/0006-packaging-port-recovery.md)
+- [ADR 0008 — Local corpus and expression-opportunity boundary](adr/0008-local-corpus-and-opportunity-boundary.md)
 - [Threat and assumption register](THREAT_AND_ASSUMPTION_REGISTER.md)

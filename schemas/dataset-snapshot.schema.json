@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/dataset-snapshot.schema.json",
+  "title": "Immutable local dataset snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "snapshot_id", "catalog_source_id", "source_kind",
+    "source_uri", "resolved_revision", "acquired_at", "extraction_date",
+    "license", "artifacts", "languages", "storage_scope", "status",
+    "contains_learner_data", "manifest_digest", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.dataset-snapshot.v1"},
+    "snapshot_id": {"$ref": "#/$defs/id"},
+    "catalog_source_id": {"$ref": "#/$defs/id"},
+    "source_kind": {"enum": ["wikidict_git_tree", "wikimedia_dated_dump", "lexical_snapshot", "corpus_snapshot", "human_annotation_snapshot"]},
+    "source_uri": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "resolved_revision": {"type": "string", "minLength": 7, "maxLength": 256},
+    "acquired_at": {"$ref": "#/$defs/timestamp"},
+    "extraction_date": {"oneOf": [{"$ref": "#/$defs/date"}, {"type": "null"}]},
+    "license": {"$ref": "#/$defs/license"},
+    "artifacts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/artifact"}},
+    "languages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/language"}},
+    "storage_scope": {"const": "state_root_outside_git_and_wheel"},
+    "status": {"enum": ["staged", "verified", "quarantined", "active", "superseded", "retired"]},
+    "contains_learner_data": {"const": false},
+    "manifest_digest": {"$ref": "#/$defs/digest"},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "date": {"type": "string", "format": "date"},
+    "language": {"type": "string", "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"},
+    "license": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "evidence_artifact_sha256", "attribution_required", "redistribution_status"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "evidence_artifact_sha256": {"$ref": "#/$defs/digest"},
+        "attribution_required": {"type": "boolean"},
+        "redistribution_status": {"enum": ["allowed", "allowed_with_attribution", "local_use_only", "unknown_blocked"]}
+      }
+    },
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "sha256", "bytes", "physical_rows", "role"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/digest"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "physical_rows": {"type": ["integer", "null"], "minimum": 0},
+        "role": {"enum": ["data", "readme", "license", "source_manifest", "checksum"]}
+      }
+    }
+  },
+  "x-hapa-custody": {"record_owner": "hapa-language-node", "bulk_rows_are_events": false}
+}

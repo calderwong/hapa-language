@@ -231,6 +231,30 @@ One Card must open without a designated English source; keep concept, sense, con
 - Claiming pedagogical superiority without a real, ethically designed study.
 - Shipping thirty gold Cards before community and licensing evidence exists.
 
+## Activated local data-foundation quest
+
+After the verified Prototype 0.1 loop, the user activated board milestones
+M7–M9. The application must now add a fully local, reproducible, backed-up data
+foundation for Italian, English, Japanese, Chinese, Vietnamese, and Korean,
+followed by catalog-driven language expansion. Bulk source bytes and corpus
+indexes live under `HAPA_LANGUAGE_STATE_ROOT`, outside Git and wheels; the ten
+curated candidate Cards remain immutable packaged content.
+
+WikiDict is used as CC0 interwiki-title seed evidence, not as a sense dictionary.
+A row never asserts lexical equivalence and a missing row never asserts lexical
+absence. Opportunity discovery across all 30 directed language pairs must add
+separate lexical-sense and usage/corpus evidence, preserve counterevidence and
+uncertainty, and keep pair-specific scientific confidence separate from
+inspectable pedagogical value.
+
+Programmatic output may create a private triage record and a deterministic
+review-required Card candidate brief. It cannot accept teaching knowledge,
+claim community authority, or publish. The complete capability must share one
+core across UI, API, and JSON CLI and must prove immutable source lineage,
+offline use, full-data backup/restore, bounded failure states, documentation,
+and release evidence. [ADR 0008](adr/0008-local-corpus-and-opportunity-boundary.md)
+owns the custody and truth boundary.
+
 ## Next milestone
 
 After Prototype 0.1 proves the loop, expand from ten candidates to thirty gold Cards through independent evidence where feasible, native/community review, realistic examples, literal and natural glosses, licensed audio/video, regional scope, pronunciation, construction, misconception, delayed review, and measured learning outcomes. Automated discovery and a 200-item candidate catalog follow only after review quality remains stable.

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/corpus-edge.schema.json",
+  "title": "Direct corpus evidence edge",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "edge_id", "snapshot_id", "source_language",
+    "target_language", "source_text", "target_text", "source_nfc",
+    "target_nfc", "evidence_kind", "source_locator", "eligibility",
+    "truth_status", "translation_equivalence_claimed",
+    "lexical_absence_claimed", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.corpus-edge.v1"},
+    "edge_id": {"$ref": "#/$defs/id"},
+    "snapshot_id": {"$ref": "#/$defs/id"},
+    "source_language": {"$ref": "#/$defs/language"},
+    "target_language": {"$ref": "#/$defs/language"},
+    "source_text": {"type": "string", "minLength": 1},
+    "target_text": {"type": "string", "minLength": 1},
+    "source_nfc": {"type": "string", "minLength": 1},
+    "target_nfc": {"type": "string", "minLength": 1},
+    "evidence_kind": {"enum": ["interwiki_title_alignment", "monolingual_title_membership", "lexical_sense_mapping", "usage_attestation", "parallel_context_attestation", "human_annotation"]},
+    "source_locator": {"$ref": "#/$defs/locator"},
+    "eligibility": {"enum": ["eligible_namespace_zero", "quarantined_non_main_namespace", "quarantined_corrupt_source", "quarantined_conflict", "unknown_namespace", "ineligible_resource_gap"]},
+    "truth_status": {"enum": ["source_observation", "quarantined_source_observation", "coverage_unknown"]},
+    "translation_equivalence_claimed": {"const": false},
+    "lexical_absence_claimed": {"const": false},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "language": {"type": "string", "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"},
+    "locator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_sha256", "path", "line", "source_revision"],
+      "properties": {
+        "artifact_sha256": {"$ref": "#/$defs/digest"},
+        "path": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "source_revision": {"type": "string", "minLength": 1}
+      }
+    }
+  },
+  "x-hapa-truth-boundary": {"title_alignment_is_translation_equivalence": false, "missing_edge_is_lexical_absence": false}
+}

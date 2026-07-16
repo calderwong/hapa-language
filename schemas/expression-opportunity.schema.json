@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/expression-opportunity.schema.json",
+  "title": "Directional candidate-only expression opportunity",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "opportunity_id", "source_language",
+    "source_lexical_sense_id", "target_language", "target_realization",
+    "truth_status", "snapshot_ids", "signal_ids", "lexical_evidence_ids",
+    "usage_evidence_ids", "counterevidence_ids", "evidence_obligations",
+    "review_status", "candidate_only", "accepted_for_teaching",
+    "publication_status", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.expression-opportunity.v1"},
+    "opportunity_id": {"$ref": "#/$defs/id"},
+    "source_language": {"$ref": "#/$defs/language"},
+    "source_lexical_sense_id": {"$ref": "#/$defs/id"},
+    "target_language": {"$ref": "#/$defs/language"},
+    "target_realization": {"enum": ["exact_lexeme", "lexicalized_mwe", "broader", "narrower", "partial_overlap", "target_colexifies_senses", "productive_morphology_or_grammar", "free_paraphrase", "borrowing_or_transliteration", "culture_referential_lacuna", "no_evidence", "resource_gap"]},
+    "truth_status": {"enum": ["mapping_gap_candidate", "lexical_gap_hypothesis", "reviewed_expression_opportunity", "resource_gap"]},
+    "snapshot_ids": {"$ref": "#/$defs/nonemptyIds"},
+    "signal_ids": {"$ref": "#/$defs/nonemptyIds"},
+    "lexical_evidence_ids": {"$ref": "#/$defs/ids"},
+    "usage_evidence_ids": {"$ref": "#/$defs/ids"},
+    "counterevidence_ids": {"$ref": "#/$defs/ids"},
+    "evidence_obligations": {"$ref": "#/$defs/strings"},
+    "review_status": {"enum": ["unreviewed", "evidence_pending", "bilingual_review_required", "bilingual_reviewed_candidate", "adjudication_required"]},
+    "candidate_only": {"const": true},
+    "accepted_for_teaching": {"const": false},
+    "publication_status": {"const": "not_published"},
+    "extensions": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"truth_status": {"const": "lexical_gap_hypothesis"}}, "required": ["truth_status"]},
+      "then": {
+        "properties": {
+          "target_realization": {"const": "free_paraphrase"},
+          "lexical_evidence_ids": {"minItems": 1},
+          "usage_evidence_ids": {"minItems": 1},
+          "evidence_obligations": {"maxItems": 0}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"truth_status": {"const": "mapping_gap_candidate"}}, "required": ["truth_status"]},
+      "then": {"properties": {"evidence_obligations": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"truth_status": {"const": "resource_gap"}}, "required": ["truth_status"]},
+      "then": {"properties": {"target_realization": {"const": "resource_gap"}}}
+    },
+    {
+      "if": {"properties": {"truth_status": {"const": "reviewed_expression_opportunity"}}, "required": ["truth_status"]},
+      "then": {"properties": {"review_status": {"const": "bilingual_reviewed_candidate"}}}
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "language": {"type": "string", "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"},
+    "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "nonemptyIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "strings": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+  },
+  "x-hapa-authority": {"machine_may_publish": false, "machine_may_accept_for_teaching": false, "missing_mapping_is_lexical_absence": false},
+  "x-hapa-semantic-constraints": {"source_and_target_languages_must_differ": true, "lexical_and_usage_evidence_ids_must_be_disjoint_for_lexical_gap_hypothesis": true}
+}

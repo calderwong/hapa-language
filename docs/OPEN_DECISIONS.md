@@ -17,6 +17,9 @@ This register prevents convenient implementation choices from silently becoming 
 | Gesture implementation | Video-first; pose optional later | Consent, context, and interpretation matter before coordinates. |
 | Private learner data | Local/private feed, export-denied by default | Raw struggle is not public knowledge. |
 | Product surfaces | Local web/desktop launcher + API + JSON CLI | Satisfies user mandate and one Hapa feature spine. |
+| Bulk language data | Immutable STATE_ROOT snapshots + dedicated corpus SQLite | Keeps multi-million-row source evidence outside Git, wheels, and signed learner/governance ledgers. |
+| WikiDict truth | Interwiki-title seed only | A title pair is not a lexical sense/equivalence; a missing pair is not lexical absence. |
+| Opportunity output | Directional, sense-anchored, candidate-only | Separate scientific confidence, pedagogical value, and human authority. |
 
 ## Architecture decisions requiring ADR evidence
 
@@ -44,9 +47,14 @@ These decisions belong in scoped, attributed claim histories—not in hard-coded
 ## Deferred beyond 0.1
 
 - A 30-Card community-reviewed corpus and real comparative learning study.
-- Corpus/dictionary ingestion and 200 ranked discovery candidates.
-- Automated lexical-gap, translation-residual, construction, phonetic, and multimodal mining.
 - Pose recognition and gesture similarity search.
 - Broad peer discovery, moderation, anti-abuse, and community dataset federation.
 - Optional RDF/SPARQL, Graph CRDT, and DID adapters after workload evidence.
 - Mobile-native packaging and quantified production SLOs.
+
+## Activated after Prototype 0.1
+
+The user activated corpus/dictionary ingestion, ranked expression-opportunity
+discovery, and programmatic candidate-Card marking through board milestones
+M7–M9. These capabilities remain local, evidence-bounded, and candidate-only;
+the activation does not supply bilingual/community review or prove lexical gaps.

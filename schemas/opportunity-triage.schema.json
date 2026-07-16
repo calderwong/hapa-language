@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/opportunity-triage.schema.json",
+  "title": "Append-only local opportunity triage action",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "action_id", "opportunity_id", "sequence",
+    "expected_version", "idempotency_key", "occurred_at", "actor_id",
+    "action", "reason_code", "evidence_ids", "privacy_class",
+    "export_class", "publication_side_effect", "accepted_for_teaching",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.opportunity-triage.v1"},
+    "action_id": {"$ref": "#/$defs/id"},
+    "opportunity_id": {"$ref": "#/$defs/id"},
+    "sequence": {"type": "integer", "minimum": 1},
+    "expected_version": {"type": "integer", "minimum": 0},
+    "idempotency_key": {"$ref": "#/$defs/id"},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "actor_id": {"$ref": "#/$defs/id"},
+    "action": {"enum": ["needs_evidence", "shortlist", "defer", "reject", "route_data_repair", "mark_card_candidate", "supersede"]},
+    "reason_code": {"$ref": "#/$defs/id"},
+    "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "privacy_class": {"const": "local_private"},
+    "export_class": {"const": "never"},
+    "publication_side_effect": {"const": false},
+    "accepted_for_teaching": {"const": false},
+    "extensions": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"action": {"enum": ["shortlist", "mark_card_candidate"]}}, "required": ["action"]},
+      "then": {"properties": {"evidence_ids": {"minItems": 1}}}
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"}
+  },
+  "x-hapa-custody": {"append_only": true, "machine_action_is_publication": false}
+}

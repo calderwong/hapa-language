@@ -20,3 +20,24 @@ Claims express scoped propositions, authorship, evidence, confidence, uncertaint
 
 Every mutation returns a typed result or receipt and uses deterministic validation. API, CLI, and UI call the same service model. Unknown fields fail closed; extensions are allowed only where their contract explicitly permits them.
 
+## Bulk corpus and expression opportunities
+
+Large dictionary/corpus sources are not packaged Card content and do not become
+one event per row. Immutable raw snapshots and a dedicated corpus SQLite store
+live below `HAPA_LANGUAGE_STATE_ROOT`; small source catalogs and schemas may
+ship in the package. The private append-only ledger records only curator triage
+and Card-candidate marking decisions. See
+[ADR 0008](adr/0008-local-corpus-and-opportunity-boundary.md).
+
+The bulk-data contract has eight independent records: dataset snapshot, import
+receipt, corpus edge, coverage projection, expression opportunity, score
+projection, triage action, and Card candidate brief. A WikiDict edge is an
+`interwiki_title_alignment` source observation. It cannot set translation
+equivalence or lexical absence. Missing coverage begins as
+`coverage_unknown`/`mapping_gap_candidate` and carries evidence obligations.
+
+An expression opportunity is directed and sense-anchored. A strict
+`lexical_gap_hypothesis` is allowed only for a `free_paraphrase` realization
+with independent lexical and usage evidence and no unresolved obligation. It
+still cannot self-publish or become accepted for teaching. A generated Card
+brief is proposal-only and enters the existing scoped governance path.

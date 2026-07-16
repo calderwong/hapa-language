@@ -28,7 +28,7 @@ All 59 v2.0 coded requirements appear in the six source ranges above.
 | `CARD-001..009` | Nine Card formats | `hlang-card-manifest`, `hlang-ten-card-gate`, `hlang-library-graph` | One valid fixture per format, invalid fixtures, and Library filters |
 | `LAYER-001..004` | Knowledge, pedagogy, private learner, aggregate research | `hlang-learning-privacy`, `hlang-local-store`, `hlang-learning-aggregate`, `hlang-security-privacy-audit` | Physical/logical partition and leak tests |
 | `MULTI-001..005` | Independent tiers, overlapping dimensions, object distinctions, video-first, flexible timing | `hlang-artifact-store`, `hlang-gesture-timeline`, `hlang-test-suite` | Multimodal per-ID fixture, alignment/phase assertions, and no-invented-gesture test |
-| `DISC-001..007` | Candidate-only multilingual discovery and human validation | `hlang-contribution-studio`, `hlang-review-workbench`, `hlang-source-registry` | Candidate cannot self-promote; source gap visible; post-0.1 roadmap boundary |
+| `DISC-001..007` | Candidate-only multilingual discovery and human validation | `hlang-contribution-studio`, `hlang-review-workbench`, `hlang-source-registry`, M7–M9 data-foundation quest | Candidate cannot self-promote; source gap visible; corpus/opportunity contract rejects equivalence, absence, acceptance, and publication overclaim |
 | `SYNC-001..008` | Hypercore source direction, event materialization, no LWW, bounded CRDT, no Locorda dependency, JSON-LD boundary, deferred DID, measured indexes | `hlang-event-ledger`, `hlang-local-store`, `hlang-peer-bundles`, `hlang-hypercore-adapter`, `hlang-jsonld`, `hlang-architecture-adrs` | Replay, two-peer selective replication, working adapter, CRDT boundary, and measured index audit |
 | `GOV-001..006` | No global truth vote, scoped communities, curated views, domain reputation, dissent, teaching-vs-cultural separation | `hlang-claims-evidence`, `hlang-contribution-studio`, `hlang-review-workbench` | Competing claim, scoped reputation, dissent, and separation-of-duty tests |
 | `LEARN-001..005` | Transfer, trajectories, bridge personalization, separate credits, impact value | `hlang-practice-evidence`, `hlang-transfer-trajectories`, `hlang-recommendation`, `hlang-learning-aggregate` | Trajectory, three-ledger credit, impact-value, and aggregate-to-later-lesson tests |
@@ -47,7 +47,7 @@ All 82 v0.2 coded requirements appear in the eleven source ranges above.
 | `MEAN-001..004` | Adapted from a universal intermediate meaning into plural parallel representations and explicit residuals/uncertainty. | `hlang-meaning-graph-schema`, `hlang-jsonld` |
 | `CUR-001..005` | Carried forward and expanded into the inspectable twelve-factor priority vector with review/misconception/evidence obligations ahead of growth. | `hlang-recommendation`, `hlang-test-suite` |
 | `LOOP-001..005` | Carried forward: confusion/trajectory evidence, later-learner feedback, cultural-vs-pedagogical separation, and measured benchmark claims. | `hlang-transfer-trajectories`, `hlang-learning-aggregate`, `hlang-first-card-e2e` |
-| `DISC-001..006` | Candidate discovery intent carried forward; large-scale ingestion/mining and corpus expansion deferred until after 0.1 validation. | `hlang-source-registry`, contribution/review work, documented next milestone |
+| `DISC-001..006` | Candidate discovery intent carried forward; large-scale ingestion/mining is now activated after the verified 0.1 loop under the stricter local corpus/opportunity boundary. | `hlang-data-contract` through `hlang-data-foundation-release-drain`; contribution/review governance remains authoritative |
 | `MM-001..005` | Carried forward with consent/degraded boundaries: voice, visual concepts, scripts, gesture, and multilingual literary Cards. | `hlang-voice-pronunciation`, `hlang-gesture-timeline`, seed Cards and accessibility audit |
 
 All 46 older coded requirements are covered by the nine family dispositions above.
@@ -63,6 +63,7 @@ All 46 older coded requirements are covered by the nine family dispositions abov
 | Hapa Cards/mechanics | `hlang-card-manifest`, `hlang-practice-evidence` | Evidence-derived affixes/quality/XP, receipts, success tests |
 | Standard Kanban and board drain | `hlang-board-pass`, `hlang-board-drain` | Dependency health, comments, telemetry, final smoke |
 | Ecosystem registration | manifest, Card Plane, front-door, Wiki/Flow, Second Brain cards | Registry/links/outbox and sanitized writeback proofs |
+| Fully local multilingual data foundation and ranked Card opportunities | M7–M9 Cards from `hlang-data-contract` through `hlang-data-foundation-release-drain` | Pinned/current snapshots, restore proof, 30-direction evidence/calibration, transparent value trace, candidate-only Card receipts, UI/API/CLI parity |
 
 ## Evidence classes
 

@@ -65,3 +65,22 @@ JSON-LD is an interchange projection. CRDTs are selected only for genuine concur
 The source documents summarize research but do not provide a complete redistributable bibliography or licensed media set. Dictionary attestation is not community validation, corpus frequency, regional consensus, or proof that a lesson works. All prototype content therefore starts `candidate` and `not_accepted_for_teaching`.
 
 The initial Card quantity conflicts across roadmap passages: one begins with ten audited prototypes; another proposes 30–50. Prototype 0.1 uses ten product-selected candidate/inference Cards, each subject to a source-registry gap audit, as its complete engineering and learning-loop gate. Thirty community-reviewed gold Cards is the next content milestone, not a hidden claim about the first release.
+
+## WikiDict data-foundation addendum
+
+The M7–M9 data-foundation quest adds WikiDict only as an immutable local seed.
+The pinned repositories contain Wikipedia/Wikidata interwiki title pairs and
+monolingual title lists, not dictionary senses, definitions, part of speech,
+examples, pronunciation, frequency, or proof of translation equivalence.
+Italian and Chinese use declared Calder forks; English and Japanese use pinned
+upstream repositories. Vietnamese and Korean have wordlists and source-side
+pairs but no target repositories, so missing directions are source coverage
+gaps.
+
+Legacy files also contain non-main namespaces, corrupt placeholder rows,
+reverse-pair disagreements, split wordlist artifacts, and physical row counts
+that differ from README statistics. Raw bytes remain immutable; import QA must
+report physical, namespace-zero, quarantined, and unknown-namespace counts
+separately. No title-row absence can become a lexical-gap, inexpressibility,
+community-acceptance, or pedagogical claim. Lexical hypotheses require separate
+licensed sense and usage evidence plus review.

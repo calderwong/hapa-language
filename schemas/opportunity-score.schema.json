@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/opportunity-score.schema.json",
+  "title": "Inspectable expression-opportunity score projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "score_projection_id", "opportunity_id", "policy_version",
+    "as_of", "pair_domain_scope", "gap_confidence", "evidence_quality_bp",
+    "learning_utility_bp", "card_readiness_bp", "review_cost_bp",
+    "priority_bp", "factors", "uncertainty_bp", "excluded_inputs",
+    "candidate_only", "projection_digest", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.opportunity-score.v1"},
+    "score_projection_id": {"$ref": "#/$defs/id"},
+    "opportunity_id": {"$ref": "#/$defs/id"},
+    "policy_version": {"$ref": "#/$defs/id"},
+    "as_of": {"type": "string", "format": "date-time"},
+    "pair_domain_scope": {"type": "string", "minLength": 1},
+    "gap_confidence": {"$ref": "#/$defs/confidence"},
+    "evidence_quality_bp": {"$ref": "#/$defs/bp"},
+    "learning_utility_bp": {"$ref": "#/$defs/bp"},
+    "card_readiness_bp": {"$ref": "#/$defs/bp"},
+    "review_cost_bp": {"$ref": "#/$defs/bp"},
+    "priority_bp": {"type": "integer", "minimum": 0},
+    "factors": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/factor"}},
+    "uncertainty_bp": {"$ref": "#/$defs/bp"},
+    "excluded_inputs": {
+      "type": "array", "minItems": 3, "uniqueItems": true,
+      "contains": {"const": "hidden_llm_or_popularity_score"},
+      "items": {"type": "string", "minLength": 1}
+    },
+    "candidate_only": {"const": true},
+    "projection_digest": {"$ref": "#/$defs/digest"},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bp": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "confidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["p_gap_bp", "calibration_status", "calibration_version", "evidence_ids"],
+      "properties": {
+        "p_gap_bp": {"$ref": "#/$defs/bp"},
+        "calibration_status": {"enum": ["calibrated", "uncalibrated_review_required", "insufficient_labels", "not_applicable_resource_gap"]},
+        "calibration_version": {"type": ["string", "null"]},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "factor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "value_bp", "uncertainty_bp", "weight_bp", "contribution", "basis", "evidence_ids"],
+      "properties": {
+        "name": {"enum": ["usage_dispersion", "information_loss", "learner_confusion", "learner_relevance", "compositional_leverage", "domain_breadth", "cultural_explanatory_value", "emotional_value", "cross_pair_reuse", "novelty", "card_readiness", "register_currency", "evidence_quality", "review_cost"]},
+        "value_bp": {"$ref": "#/$defs/bp"},
+        "uncertainty_bp": {"$ref": "#/$defs/bp"},
+        "weight_bp": {"$ref": "#/$defs/bp"},
+        "contribution": {"type": "integer"},
+        "basis": {"type": "string", "minLength": 1},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+      }
+    }
+  },
+  "x-hapa-ranking": {"arithmetic": "integer_basis_points", "scientific_confidence_is_learning_value": false}
+}

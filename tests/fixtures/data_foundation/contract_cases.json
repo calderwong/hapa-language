@@ -1,0 +1,219 @@
+{
+  "schema_version": "hapa.language.data-foundation-contract-fixtures.v1",
+  "truth_status": "synthetic_engineering_fixture_not_linguistic_evidence",
+  "positive": {
+    "dataset_snapshot": {
+      "schema_version": "hapa.language.dataset-snapshot.v1",
+      "snapshot_id": "snapshot:fixture:wikidict-it",
+      "catalog_source_id": "source:wikidict-it",
+      "source_kind": "wikidict_git_tree",
+      "source_uri": "https://github.com/calderwong/wikidict-it",
+      "resolved_revision": "fc2d8fdece6efdc33e51a1251dc90b6289779f08",
+      "acquired_at": "2026-07-15T12:00:00Z",
+      "extraction_date": null,
+      "license": {
+        "id": "CC0-1.0",
+        "evidence_artifact_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attribution_required": false,
+        "redistribution_status": "allowed"
+      },
+      "artifacts": [
+        {
+          "path": "data/en-it_wiki.txt",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bytes": 42,
+          "physical_rows": 1,
+          "role": "data"
+        }
+      ],
+      "languages": ["en", "it"],
+      "storage_scope": "state_root_outside_git_and_wheel",
+      "status": "verified",
+      "contains_learner_data": false,
+      "manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "extensions": {}
+    },
+    "dataset_import_receipt": {
+      "schema_version": "hapa.language.dataset-import-receipt.v1",
+      "run_id": "import:fixture:1",
+      "snapshot_id": "snapshot:fixture:wikidict-it",
+      "status": "imported",
+      "started_at": "2026-07-15T12:00:00Z",
+      "finished_at": "2026-07-15T12:00:01Z",
+      "counts": {
+        "physical": 1,
+        "namespace_zero": 1,
+        "imported": 1,
+        "duplicate": 0,
+        "conflict": 0,
+        "quarantined": 0,
+        "unknown_namespace": 0
+      },
+      "import_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "corpus_schema_version": 1,
+      "prior_active_snapshot_unchanged": true,
+      "network_required": false,
+      "errors": [],
+      "extensions": {}
+    },
+    "corpus_edge": {
+      "schema_version": "hapa.language.corpus-edge.v1",
+      "edge_id": "edge:fixture:it-en:1",
+      "snapshot_id": "snapshot:fixture:wikidict-it",
+      "source_language": "en",
+      "target_language": "it",
+      "source_text": "Africa",
+      "target_text": "Africa",
+      "source_nfc": "Africa",
+      "target_nfc": "Africa",
+      "evidence_kind": "interwiki_title_alignment",
+      "source_locator": {
+        "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "path": "data/en-it_wiki.txt",
+        "line": 1,
+        "source_revision": "fc2d8fde"
+      },
+      "eligibility": "eligible_namespace_zero",
+      "truth_status": "source_observation",
+      "translation_equivalence_claimed": false,
+      "lexical_absence_claimed": false,
+      "extensions": {}
+    },
+    "corpus_coverage": {
+      "schema_version": "hapa.language.corpus-coverage.v1",
+      "projection_id": "coverage:fixture:1",
+      "snapshot_ids": ["snapshot:fixture:wikidict-it"],
+      "languages": ["en", "it"],
+      "directed_pairs": [
+        {
+          "source_language": "en",
+          "target_language": "it",
+          "status": "available",
+          "physical_rows": 1,
+          "eligible_rows": 1,
+          "quarantined_rows": 0,
+          "evidence_snapshot_ids": ["snapshot:fixture:wikidict-it"]
+        }
+      ],
+      "no_absence_claim": true,
+      "projection_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "extensions": {}
+    },
+    "expression_opportunity": {
+      "schema_version": "hapa.language.expression-opportunity.v1",
+      "opportunity_id": "opportunity:fixture:en-it:1",
+      "source_language": "en",
+      "source_lexical_sense_id": "sense:fixture:en:1",
+      "target_language": "it",
+      "target_realization": "no_evidence",
+      "truth_status": "mapping_gap_candidate",
+      "snapshot_ids": ["snapshot:fixture:wikidict-it"],
+      "signal_ids": ["signal:missing-direct-edge"],
+      "lexical_evidence_ids": [],
+      "usage_evidence_ids": [],
+      "counterevidence_ids": [],
+      "evidence_obligations": ["lexical_and_usage_evidence_required"],
+      "review_status": "evidence_pending",
+      "candidate_only": true,
+      "accepted_for_teaching": false,
+      "publication_status": "not_published",
+      "extensions": {}
+    },
+    "opportunity_score": {
+      "schema_version": "hapa.language.opportunity-score.v1",
+      "score_projection_id": "score:fixture:1",
+      "opportunity_id": "opportunity:fixture:en-it:1",
+      "policy_version": "policy:fixture:1",
+      "as_of": "2026-07-15T12:00:00Z",
+      "pair_domain_scope": "en-it:general",
+      "gap_confidence": {
+        "p_gap_bp": 0,
+        "calibration_status": "insufficient_labels",
+        "calibration_version": null,
+        "evidence_ids": ["evidence:fixture:1"]
+      },
+      "evidence_quality_bp": 2500,
+      "learning_utility_bp": 3000,
+      "card_readiness_bp": 1000,
+      "review_cost_bp": 8000,
+      "priority_bp": 625,
+      "factors": [
+        {
+          "name": "evidence_quality",
+          "value_bp": 2500,
+          "uncertainty_bp": 7500,
+          "weight_bp": 2500,
+          "contribution": 625,
+          "basis": "synthetic fixture only",
+          "evidence_ids": ["evidence:fixture:1"]
+        }
+      ],
+      "uncertainty_bp": 7500,
+      "excluded_inputs": [
+        "hidden_llm_or_popularity_score",
+        "raw_learner_private_records",
+        "community_authority_without_review"
+      ],
+      "candidate_only": true,
+      "projection_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "extensions": {}
+    },
+    "opportunity_triage": {
+      "schema_version": "hapa.language.opportunity-triage.v1",
+      "action_id": "triage:fixture:1",
+      "opportunity_id": "opportunity:fixture:en-it:1",
+      "sequence": 1,
+      "expected_version": 0,
+      "idempotency_key": "triage-fixture-1",
+      "occurred_at": "2026-07-15T12:00:00Z",
+      "actor_id": "actor:fixture:curator",
+      "action": "needs_evidence",
+      "reason_code": "lexical-and-usage-evidence-required",
+      "evidence_ids": [],
+      "privacy_class": "local_private",
+      "export_class": "never",
+      "publication_side_effect": false,
+      "accepted_for_teaching": false,
+      "extensions": {}
+    },
+    "card_candidate_brief": {
+      "schema_version": "hapa.language.card-candidate-brief.v1",
+      "brief_id": "brief:fixture:1",
+      "opportunity_id": "opportunity:fixture:en-it:1",
+      "proposed_card_type": "contrast",
+      "proposed_mechanic": "compare scoped realization evidence",
+      "graph_entity_ids": ["hapa://hapa.language/lexical_sense/00000000-0000-4000-8000-000000000001"],
+      "claim_proposal_ids": [],
+      "evidence_ids": ["evidence:fixture:1"],
+      "source_ids": ["source:fixture:1"],
+      "score_projection_id": "score:fixture:1",
+      "triage_action_id": "triage:fixture:1",
+      "rights_status": "review_required",
+      "review_requirements": ["bilingual_review", "teaching_curator_review"],
+      "missing_evidence": ["natural target context"],
+      "candidate_only": true,
+      "accepted_for_teaching": false,
+      "publication_status": "not_published",
+      "extensions": {}
+    }
+  },
+  "schema_negative_mutations": [
+    {"schema": "dataset-snapshot.schema.json", "field": "contains_learner_data", "value": true},
+    {"schema": "dataset-import-receipt.schema.json", "field": "network_required", "value": true},
+    {"schema": "corpus-edge.schema.json", "field": "translation_equivalence_claimed", "value": true},
+    {"schema": "corpus-coverage.schema.json", "field": "no_absence_claim", "value": false},
+    {"schema": "expression-opportunity.schema.json", "field": "accepted_for_teaching", "value": true},
+    {"schema": "opportunity-score.schema.json", "field": "candidate_only", "value": false},
+    {"schema": "opportunity-triage.schema.json", "field": "publication_side_effect", "value": true},
+    {"schema": "card-candidate-brief.schema.json", "field": "publication_status", "value": "published"}
+  ],
+  "negative_mutations": [
+    {"validator": "corpus_edge", "field": "translation_equivalence_claimed", "value": true, "error_code": "const"},
+    {"validator": "corpus_edge", "field": "truth_status", "value": "translation_equivalent", "error_code": "truth_status"},
+    {"validator": "expression_opportunity", "field": "target_realization", "value": "untranslatable", "error_code": "target_realization"},
+    {"validator": "expression_opportunity", "field": "accepted_for_teaching", "value": true, "error_code": "const"},
+    {"validator": "expression_opportunity", "field": "publication_status", "value": "published", "error_code": "const"},
+    {"validator": "card_candidate_brief", "field": "accepted_for_teaching", "value": true, "error_code": "const"},
+    {"validator": "card_candidate_brief", "field": "publication_status", "value": "published", "error_code": "const"}
+  ]
+}

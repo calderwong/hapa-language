@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/card-candidate-brief.schema.json",
+  "title": "Review-required Hapa Card candidate brief",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "brief_id", "opportunity_id", "proposed_card_type",
+    "proposed_mechanic", "graph_entity_ids", "claim_proposal_ids",
+    "evidence_ids", "source_ids", "score_projection_id", "triage_action_id",
+    "rights_status", "review_requirements", "missing_evidence",
+    "candidate_only", "accepted_for_teaching", "publication_status", "extensions"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.card-candidate-brief.v1"},
+    "brief_id": {"$ref": "#/$defs/id"},
+    "opportunity_id": {"$ref": "#/$defs/id"},
+    "proposed_card_type": {"enum": ["concept", "contrast", "construction", "gesture", "sound_script", "pragmatic", "bridge", "bilingual_writer", "discovery"]},
+    "proposed_mechanic": {"type": "string", "minLength": 1},
+    "graph_entity_ids": {"$ref": "#/$defs/nonemptyIds"},
+    "claim_proposal_ids": {"$ref": "#/$defs/ids"},
+    "evidence_ids": {"$ref": "#/$defs/nonemptyIds"},
+    "source_ids": {"$ref": "#/$defs/nonemptyIds"},
+    "score_projection_id": {"$ref": "#/$defs/id"},
+    "triage_action_id": {"$ref": "#/$defs/id"},
+    "rights_status": {"enum": ["verified_local_sources", "review_required", "blocked_missing_rights"]},
+    "review_requirements": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["bilingual_review", "community_scope_review", "teaching_curator_review", "rights_review", "natural_context_review", "pronunciation_review"]}},
+    "missing_evidence": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "candidate_only": {"const": true},
+    "accepted_for_teaching": {"const": false},
+    "publication_status": {"const": "not_published"},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "nonemptyIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+  },
+  "x-hapa-authority": {"proposal_only": true, "requires_existing_governance": true, "may_self_publish": false}
+}
