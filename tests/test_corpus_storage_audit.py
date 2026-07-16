@@ -122,6 +122,30 @@ class CorpusStorageAuditTests(unittest.TestCase):
                 with self.assertRaises(CorpusStorageAuditError):
                     validate_corpus_storage_audit(reseal(mutation))
 
+    def test_real_deferred_open_audit_is_digest_bound_and_non_activating(self):
+        path = (
+            Path(__file__).resolve().parents[1]
+            / "docs"
+            / "audits"
+            / "2026-07-16-corpus-v4-deferred-open.json"
+        )
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        basis = {
+            key: item for key, item in receipt.items() if key != "receipt_sha256"
+        }
+        self.assertEqual(
+            receipt["receipt_sha256"],
+            hashlib.sha256(canonical_json(basis).encode("utf-8")).hexdigest(),
+        )
+        self.assertFalse(receipt["paths_disclosed"])
+        self.assertEqual(receipt["main_database"]["user_version_after"], 4)
+        self.assertTrue(receipt["open_policy"]["operator_migration_deferred"])
+        self.assertFalse(receipt["open_policy"]["activation_performed"])
+        self.assertTrue(all(receipt["preservation_checks"].values()))
+        self.assertFalse(
+            receipt["truth_boundary"]["receipt_proves_content_digest_parity"]
+        )
+
     def test_v5_duplicate_index_drop_becomes_reusable_pages_without_row_change(self):
         sentinel = self.store.put_title("en", "storage migration sentinel")
         self.store.close()

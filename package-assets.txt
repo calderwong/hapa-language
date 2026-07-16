@@ -214,6 +214,7 @@ docs/audits/2026-07-16-data-foundation-scale-security.md
 docs/audits/2026-07-16-data-foundation-scale-security-post-restore.json
 docs/audits/2026-07-16-data-foundation-scale-security-post-restore.md
 docs/audits/2026-07-16-corpus-storage-baseline.json
+docs/audits/2026-07-16-corpus-v4-deferred-open.json
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.json
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.md
 docs/audits/2026-07-16-wikidict-legacy-import.json

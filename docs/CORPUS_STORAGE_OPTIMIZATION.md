@@ -74,8 +74,15 @@ The 46 GB measured corpus has not been rewritten by the baseline audit. Schema
 v5 is operator-gated for an existing corpus: an ordinary `CorpusStore` open
 continues to serve the compatible v4 schema and leaves the duplicate index in
 place. Only an explicit `activate_storage_optimization=True` maintenance open
-may apply v5, and it must be used only inside the gated procedure below. A real
-compaction activation must:
+may apply v5, and it must be used only inside the gated procedure below.
+
+The bounded historical-corpus proof is recorded in
+[the deferred-open audit](audits/2026-07-16-corpus-v4-deferred-open.json). A
+normal open retained schema v4 and the duplicate index while preserving the
+main database device, inode, length, mtime, ctime, and schema metadata. It did
+not run a content scan, apply v5, compact, or activate a replacement.
+
+A real compaction activation must:
 
 1. quiesce writers and verify WAL checkpoint plus database identity;
 2. retain an exact pre-migration database or verified full-data backup;

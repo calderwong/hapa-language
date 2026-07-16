@@ -1,0 +1,37 @@
+{
+  "schema_version": "hapa.language.corpus-operator-gate-audit.v1",
+  "measured_at": "2026-07-16T21:20:57.000Z",
+  "source_class": "historical_local_corpus",
+  "paths_disclosed": false,
+  "main_database": {
+    "logical_bytes": 49051172864,
+    "user_version_before": 4,
+    "user_version_during_open": 4,
+    "user_version_after": 4,
+    "duplicate_index_present_before": true,
+    "duplicate_index_present_during_open": true,
+    "duplicate_index_present_after": true
+  },
+  "open_policy": {
+    "activate_storage_optimization": false,
+    "operator_migration_deferred": true,
+    "content_scan_performed": false,
+    "compaction_performed": false,
+    "activation_performed": false
+  },
+  "preservation_checks": {
+    "filesystem_device_unchanged": true,
+    "inode_unchanged": true,
+    "logical_size_unchanged": true,
+    "modification_time_unchanged": true,
+    "change_time_unchanged": true,
+    "schema_metadata_unchanged": true
+  },
+  "truth_boundary": {
+    "ordinary_open_can_serve_compatible_v4": true,
+    "receipt_proves_content_digest_parity": false,
+    "receipt_proves_compaction_or_recovery": false,
+    "explicit_activation_still_requires_backup_parity_and_rollback_gate": true
+  },
+  "receipt_sha256": "7235d86fef7e9538c98be910d490b06d639a952ca867d1ee63ec0124c405e2e8"
+}

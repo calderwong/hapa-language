@@ -176,7 +176,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "d2b22037e85602281fe758ef49b59ee45907981772bfa5b1f1a8b6c5542ae25c",
+      "sha256": "404eafcb1d9fd7c0ba5750dd303cd1880bf4aa4bd2d061cc67c9697a9cc2b1a6",
       "source_path": "docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "status": "current",
       "summary": "SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind serve different bounded workloads; none is a replacement for exact local source custody. Storage optimization therefore starts with measured SQLite pages and removes only rebuildable duplication whose q",
@@ -722,7 +722,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "3908bff0007ca97d1a3b1af0acb60161791009c39f7d1a39869bc19ea55f50af",
+      "sha256": "a5bade228f38edff67d89c80e0c8534079516d64dd90e43fc2d91b2ec6efaae8",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1413,6 +1413,20 @@
       "status": "historical_evidence",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "2026 07 16 Corpus Storage Baseline"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.corpus.v4.deferred.open.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-corpus-v4-deferred-open.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "8b2384db4e9b6fbdd245954165fff0239b211eb9a88a70ef2186aa3f7568a505",
+      "source_path": "docs/audits/2026-07-16-corpus-v4-deferred-open.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Corpus V4 Deferred Open"
     },
     {
       "category": "audit",
