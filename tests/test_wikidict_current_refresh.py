@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from hapa_language.events import canonical_json
 from hapa_language.wikidict_current_refresh import (
     ACQUISITION_RECEIPT_SCHEMA,
     CAPACITY_RECEIPT_TTL_SECONDS,
@@ -392,6 +393,33 @@ class ManifestAndCapacityTests(unittest.TestCase):
                 ).total_seconds()
             ),
         )
+
+    def test_real_v2_capacity_audit_is_digest_bound_and_claim_limited(self):
+        path = (
+            ROOT
+            / "docs"
+            / "audits"
+            / "2026-07-16-wikidict-current-capacity-v2.json"
+        )
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        basis = {
+            key: item for key, item in receipt.items() if key != "receipt_sha256"
+        }
+        self.assertEqual(
+            receipt["receipt_sha256"],
+            hashlib.sha256(canonical_json(basis).encode("utf-8")).hexdigest(),
+        )
+        capacity = receipt["capacity"]
+        self.assertEqual(capacity["result"], "capacity_ready_for_attempt_only")
+        self.assertIsNone(capacity["important_usage_available_bytes"])
+        self.assertIsNone(capacity["estimated_reclaimable_bytes"])
+        self.assertEqual(
+            capacity["margin_bytes"],
+            capacity["available_for_start_gate_bytes"]
+            - capacity["required_start_gate_bytes"],
+        )
+        self.assertTrue(receipt["truth_boundary"]["phase_bound_recheck_required"])
+        self.assertFalse(receipt["truth_boundary"]["current_snapshot_complete"])
 
     def test_non_macos_capacity_falls_back_without_inventing_reclaimable_bytes(self):
         with mock.patch("hapa_language.wikidict_current_refresh.sys.platform", "linux"):

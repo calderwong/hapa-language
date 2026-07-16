@@ -1,0 +1,38 @@
+{
+  "schema_version": "hapa.language.wikidict-current-capacity-audit.v2",
+  "recorded_at": "2026-07-16T21:24:07.998Z",
+  "board_card": "hlang-macos-capacity-accounting",
+  "implementation_commit": "bf31889",
+  "private_receipt_sha256": "6836ceba9141dc124d8ed507a8c2fccef9aee3fde9dddc01e2e93fe1f5e31a22",
+  "private_receipt_path_disclosed": false,
+  "capacity": {
+    "result": "capacity_ready_for_attempt_only",
+    "ok": true,
+    "volume_total_bytes": 7998551654400,
+    "immediately_free_bytes": 256273227776,
+    "important_usage_available_bytes": null,
+    "important_usage_measurement_status": "measurement_unavailable",
+    "estimated_reclaimable_bytes": null,
+    "build_peak_bytes": 120259084288,
+    "untouched_reserve_bytes": 68719476736,
+    "available_for_start_gate_bytes": 256273227776,
+    "required_start_gate_bytes": 188978561024,
+    "margin_bytes": 67294666752,
+    "capacity_basis": "immediately_free_conservative_fallback",
+    "checks_passed": 10,
+    "checks_total": 10,
+    "measured_at": "2026-07-16T21:24:07.998Z",
+    "expires_at": "2026-07-16T21:29:07.998Z",
+    "receipt_ttl_seconds": 300
+  },
+  "truth_boundary": {
+    "prior_storage_blocker_superseded": true,
+    "macos_reclaimable_bytes_invented": false,
+    "receipt_is_historical_after_expiry": true,
+    "phase_bound_recheck_required": true,
+    "acquisition_or_import_proven": false,
+    "backup_or_activation_proven": false,
+    "current_snapshot_complete": false
+  },
+  "receipt_sha256": "558b72f99060ed3b78b094d43379dd543d933e05b216f0171bea8494873f8dc2"
+}

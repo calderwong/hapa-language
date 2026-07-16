@@ -221,6 +221,8 @@ docs/audits/2026-07-16-wikidict-legacy-import.json
 docs/audits/2026-07-16-wikidict-legacy-import.md
 docs/audits/2026-07-16-wikidict-current-capacity.json
 docs/audits/2026-07-16-wikidict-current-capacity.md
+docs/audits/2026-07-16-wikidict-current-capacity-v2.json
+docs/audits/2026-07-16-wikidict-current-capacity-v2.md
 docs/audits/2026-07-16-wikidict-namespace-qa.json
 docs/audits/2026-07-16-wikidict-namespace-qa.md
 docs/audits/2026-07-16-wikidict-six-language-seal.json

@@ -722,7 +722,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "a5bade228f38edff67d89c80e0c8534079516d64dd90e43fc2d91b2ec6efaae8",
+      "sha256": "0fc6ca9d9614bb871da8a26b5550c07f8898753b85f663925c3b1cfc5f49473c",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1525,6 +1525,34 @@
       "status": "historical_evidence",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "2026 07 16 Opportunity Discovery Production Readiness"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.current.capacity.v2.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-current-capacity-v2.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "cbae52e1c585bca10f7082dd67ca9bf2111e11c71df6d820463c01b4b9bf52d7",
+      "source_path": "docs/audits/2026-07-16-wikidict-current-capacity-v2.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Wikidict Current Capacity V2"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.current.capacity.v2.md",
+      "kind": "evidence",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-current-capacity-v2.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "115504fe51914bfa777bb43f02fc0e9ce0ebf074f84ed13aa871b1e310b8cde6",
+      "source_path": "docs/audits/2026-07-16-wikidict-current-capacity-v2.md",
+      "status": "historical_evidence",
+      "summary": "Date: 2026-07-16 Board Card: `hlang-macos-capacity-accounting` Implementation: `bf31889`",
+      "title": "WikiDict macOS-aware capacity supersession audit"
     },
     {
       "category": "audit",
