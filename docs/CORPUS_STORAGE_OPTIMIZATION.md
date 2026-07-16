@@ -1,8 +1,8 @@
 # Canonical corpus storage optimization
 
-Status: the real baseline and deferred-open proof are recorded, and an offline
-fail-closed compaction staging workflow is implemented. No candidate has been
-built from or activated over the real historical corpus.
+Status: the real baseline, deferred-open proof, and verified offline v5
+candidate are recorded. The candidate has not been activated over the real
+historical corpus.
 
 SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind
 serve different bounded workloads; none is a replacement for exact local
@@ -138,6 +138,25 @@ TRUNCATE checkpoint, closing the checkpoint connection, absence of WAL, SHM,
 and rollback-journal sidecars, a fresh logical snapshot that matches the sealed
 rollback report, and a fresh capacity observation. Those gates are an operator
 plan; the staging API cannot perform the swap.
+
+## Real staging result
+
+The dated [real compaction staging audit](audits/2026-07-16-corpus-v5-compaction-stage.md)
+records one successful immutable staging run. The 49,051,172,864-byte v4 source
+and rollback share exact schema/content/query custody. The verified v5
+candidate is 44,611,334,144 bytes, a prospective 4,439,838,720-byte (9.05%)
+logical reduction. All 23,769,868 content rows match at SHA-256
+`acdaf278381a4aae51097eba9a668292d81e0731f366f8f587a4d3b308b9f865`;
+the namespace query digest also matches, integrity is `ok`, and foreign-key
+violations are zero.
+
+The source main bytes, SQLite generation, zero-byte WAL digest, and final
+logical probe remained unchanged. Four live capacity checks preserved the
+untouched reserve. Receipt
+`91427405d543186dced6002f4cbbb82a97af5894ee486d431e579bac2edba78f`
+retains a mode-0600 rollback and candidate but reports
+`operator_required_not_executed`. Therefore the measured file-length delta is
+not production space reclaimed, and no APFS unique-extent claim is made.
 
 A real compaction activation must still:
 

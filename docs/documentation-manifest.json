@@ -176,10 +176,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "16768a8597276a76fd4bcc3f7d3717477a7c6cad0ef2cad8c53c1937feb705ba",
+      "sha256": "c45398fbb3697d06395cab875a306ff05eee34e88531f6d054e1f675e82d40d3",
       "source_path": "docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "status": "current",
-      "summary": "Status: the real baseline and deferred-open proof are recorded, and an offline fail-closed compaction staging workflow is implemented. No candidate has been built from or activated over the real historical corpus.",
+      "summary": "Status: the real baseline, deferred-open proof, and verified offline v5 candidate are recorded. The candidate has not been activated over the real historical corpus.",
       "title": "Canonical corpus storage optimization"
     },
     {
@@ -722,7 +722,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "0fc6ca9d9614bb871da8a26b5550c07f8898753b85f663925c3b1cfc5f49473c",
+      "sha256": "0a3c24477f378d5c4aac84fd2ece881d14a5adb52cb41acdca68234d206d634c",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1427,6 +1427,34 @@
       "status": "historical_evidence",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "2026 07 16 Corpus V4 Deferred Open"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.corpus.v5.compaction.stage.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-corpus-v5-compaction-stage.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "0c4ac42fc5ef494bdd88a1ca1690a1f5d7160a53ac76d16073363dcf73c6a2d6",
+      "source_path": "docs/audits/2026-07-16-corpus-v5-compaction-stage.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Corpus V5 Compaction Stage"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.corpus.v5.compaction.stage.md",
+      "kind": "evidence",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-corpus-v5-compaction-stage.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "fe7304ea043a49f15f69d31ffe10f3a85f81a0ffe5d70004bd4e6db769a24963",
+      "source_path": "docs/audits/2026-07-16-corpus-v5-compaction-stage.md",
+      "status": "historical_evidence",
+      "summary": "Recorded: 2026-07-16T23:12:20.008Z Status: verified staging only; activation not executed",
+      "title": "Real corpus v5 compaction staging audit"
     },
     {
       "category": "audit",

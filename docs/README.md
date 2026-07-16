@@ -78,6 +78,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [Real WikiDict full-data backup/restore audit](audits/2026-07-16-wikidict-full-data-backup-restore.md)
 - [Real corpus storage baseline](audits/2026-07-16-corpus-storage-baseline.json)
 - [Real corpus deferred-open safety audit](audits/2026-07-16-corpus-v4-deferred-open.json)
+- [Real corpus v5 compaction staging audit](audits/2026-07-16-corpus-v5-compaction-stage.md)
 - [macOS-aware capacity supersession audit](audits/2026-07-16-wikidict-current-capacity-v2.md)
 - [Data-foundation release verification](DATA_FOUNDATION_RELEASE.md)
 - [Offline peer-snapshot recovery](OFFLINE_RECOVERY.md)

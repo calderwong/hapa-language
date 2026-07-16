@@ -1,0 +1,121 @@
+{
+  "schema_version": "hapa.language.corpus-compaction-stage-audit.v1",
+  "recorded_at": "2026-07-16T23:12:20.008Z",
+  "board_card": "hlang-corpus-storage-optimization",
+  "implementation_commits": [
+    "e360fd8",
+    "7b1acf2"
+  ],
+  "private_receipt_sha256": "91427405d543186dced6002f4cbbb82a97af5894ee486d431e579bac2edba78f",
+  "private_session_path_disclosed": false,
+  "source": {
+    "logical_bytes": 49051172864,
+    "sha256": "f457fe6cea6276b040b3e4a20c61924cd575869ad736f4e1859e5e317d4928c3",
+    "schema_version": 4,
+    "content_row_count": 23769868,
+    "content_sha256": "acdaf278381a4aae51097eba9a668292d81e0731f366f8f587a4d3b308b9f865",
+    "query_sha256": "5e0ab5014a85032f174e0c8d94a34635e37cb990446faa65561f5388ea01f9c1",
+    "main_bytes_identity_and_generation_unchanged": true,
+    "final_probe_matches_rollback": true,
+    "wal_bytes_before_and_after": 0,
+    "wal_sha256_before_and_after": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rollback_journal_absent_before_and_after": true,
+    "shm_truth": "stable_transient_lock_state_not_logical_content"
+  },
+  "capacity": {
+    "capacity_receipt_sha256": "085850e09b6960d6a8d732a1016424ba8ca8cd0bd5db4eaeeda25c7bfa75b59f",
+    "measured_at": "2026-07-16T22:02:54.962Z",
+    "expires_at": "2026-07-16T22:07:54.962Z",
+    "checked_at": "2026-07-16T22:03:19.221Z",
+    "volume_total_bytes": 7998551654400,
+    "immediately_free_bytes": 255772135424,
+    "important_usage_available_bytes": null,
+    "estimated_reclaimable_bytes": null,
+    "build_peak_bytes": 120259084288,
+    "untouched_reserve_bytes": 68719476736,
+    "compaction_estimated_peak_bytes": 147153518592,
+    "compaction_required_start_bytes": 215872995328,
+    "start_margin_bytes": 39899140096,
+    "capacity_basis": "immediately_free_conservative_fallback",
+    "live_at_trusted_wall_clock_and_same_volume": true,
+    "phase_checks": [
+      {
+        "phase": "rollback_snapshot",
+        "measured_at": "2026-07-16T22:03:19.222Z",
+        "immediately_free_bytes": 253546508288,
+        "required_free_bytes": 215872995328,
+        "passed": true
+      },
+      {
+        "phase": "staged_copy",
+        "measured_at": "2026-07-16T22:17:02.929Z",
+        "immediately_free_bytes": 205838168064,
+        "required_free_bytes": 166821822464,
+        "passed": true
+      },
+      {
+        "phase": "vacuum_candidate",
+        "measured_at": "2026-07-16T22:36:57.579Z",
+        "immediately_free_bytes": 156553973760,
+        "required_free_bytes": 117770649600,
+        "passed": true
+      },
+      {
+        "phase": "source_final_probe",
+        "measured_at": "2026-07-16T22:52:29.038Z",
+        "immediately_free_bytes": 160831803392,
+        "required_free_bytes": 117770649600,
+        "passed": true
+      }
+    ]
+  },
+  "artifacts": {
+    "rollback": {
+      "logical_bytes": 49051172864,
+      "sha256": "65a8a1e4ed925a966d2256f1a55824b107c2176adf9a0f98383f2133e1648de0",
+      "mode": "0600",
+      "single_link_regular_file": true,
+      "fsynced": true
+    },
+    "candidate": {
+      "logical_bytes": 44611334144,
+      "sha256": "e779014b373797621097c6c5746b7cfdb860278744da71cc77098d54a25c8e80",
+      "mode": "0600",
+      "single_link_regular_file": true,
+      "fsynced": true,
+      "schema_version": 5,
+      "page_count": 10891439,
+      "page_size_bytes": 4096
+    },
+    "prospective_logical_reduction_bytes": 4439838720,
+    "prospective_logical_reduction_basis_points": 905,
+    "production_bytes_reclaimed": false,
+    "apfs_unique_extent_bytes": null
+  },
+  "verification": {
+    "integrity_check": "ok",
+    "foreign_key_violation_count": 0,
+    "content_table_count": 22,
+    "content_row_count": 23769868,
+    "content_sha256": "acdaf278381a4aae51097eba9a668292d81e0731f366f8f587a4d3b308b9f865",
+    "query_sha256": "5e0ab5014a85032f174e0c8d94a34635e37cb990446faa65561f5388ea01f9c1",
+    "content_parity": true,
+    "query_parity": true,
+    "duplicate_index_removed_from_candidate": true,
+    "surviving_unique_index_present": true,
+    "source_final_probe_matches_rollback": true
+  },
+  "truth_boundary": {
+    "backup_method": "immutable_copy",
+    "production_path_mutated": false,
+    "candidate_activated": false,
+    "automatic_swap_available": false,
+    "activation_status": "operator_required_not_executed",
+    "rollback_retained": true,
+    "fresh_capacity_receipt_required_before_activation": true,
+    "quiesced_checkpoint_sidecar_and_post_swap_verification_required": true,
+    "current_wikidict_snapshot_proven": false,
+    "production_readiness_proven": false
+  },
+  "audit_sha256": "4b9602d77582cbf46f0d6e03987a43f417760c6131885109db20d29ecf82c64f"
+}
