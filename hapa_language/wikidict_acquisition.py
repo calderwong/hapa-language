@@ -1669,9 +1669,29 @@ class WikidictAcquisitionManager:
         )
 
     def verify_offline(self, job_id: str) -> Dict[str, Any]:
-        receipt = self._load_job(job_id)
-        if receipt is None or receipt.get("status") != "verified" or not isinstance(receipt.get("snapshot"), Mapping):
+        """Verify the one persisted receipt object loaded for this call."""
+
+        return self._verify_offline_receipt(job_id, self._load_job(job_id))
+
+    def _verify_offline_receipt(
+        self, job_id: str, receipt: Optional[Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        """Verify exactly ``receipt`` without reloading its mutable path."""
+
+        if (
+            receipt is None
+            or receipt.get("status") != "verified"
+            or not isinstance(receipt.get("snapshot"), Mapping)
+        ):
             return {"ok": False, "status": "unavailable", "job_id": job_id, "network_required": False, "errors": ["verified_receipt_unavailable"]}
+        if receipt.get("receipt_digest") != _receipt_digest(receipt):
+            return {
+                "ok": False,
+                "status": "quarantined",
+                "job_id": job_id,
+                "network_required": False,
+                "errors": ["receipt_digest_mismatch"],
+            }
         snapshot = receipt["snapshot"]
         manifest = dict(snapshot)
         manifest_digest = manifest.pop("manifest_digest", None)
@@ -2036,6 +2056,28 @@ class WikidictAcquisitionManager:
             except (ArtifactError, OSError):
                 errors.append("vault_git_blob_mismatch")
         return {"ok": not errors, "status": "verified" if not errors else "quarantined", "job_id": job_id, "network_required": False, "snapshot_id": snapshot.get("snapshot_id"), "manifest_digest": manifest_digest, "logical_artifact_count": snapshot.get("logical_artifact_count"), "unique_blob_count": snapshot.get("unique_blob_count"), "errors": sorted(set(errors))}
+
+    def verified_receipt(self, job_id: str) -> Dict[str, Any]:
+        """Return a defensive copy only after the complete offline closure verifies."""
+
+        job_id = _safe_id(job_id, "job_id")
+        with self._lock():
+            receipt = self._load_job(job_id)
+            verification = self._verify_offline_receipt(job_id, receipt)
+            verified_receipt = self._load_job(job_id)
+            if (
+                not verification.get("ok")
+                or receipt is None
+                or verified_receipt is None
+                or receipt != verified_receipt
+                or receipt.get("status") != "verified"
+                or receipt.get("receipt_digest") != _receipt_digest(receipt)
+            ):
+                raise AcquisitionError(
+                    "verified_receipt_unavailable",
+                    "the exact acquisition receipt and artifact closure do not verify offline",
+                )
+            return copy.deepcopy(receipt)
 
 
 __all__ = [

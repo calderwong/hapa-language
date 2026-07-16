@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWED_ON = "2026-07-15"
+REVIEWED_ON = "2026-07-16"
 API_CLI = {"API.md", "CLI.md"}
 CONTRIBUTOR = {"CONTRIBUTING.md", "CONTRIBUTION_STUDIO_UI.md", "SOURCE_REVIEW.md"}
 CURATOR = {"CONTENT_AUDIT.md", "CURATOR_GUIDE.md", "GOVERNANCE.md", "CONFLICTS_AND_LINEAGE.md"}

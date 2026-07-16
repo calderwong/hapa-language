@@ -13,7 +13,9 @@ from unittest import mock
 from hapa_language.corpus import (
     CORPUS_APPLICATION_ID,
     CORPUS_DATABASE_NAME,
+    CORPUS_SCHEMA_V1,
     CORPUS_SCHEMA_VERSION,
+    CORPUS_TRIGGER_V1,
     MAX_QUERY_LIMIT,
     MIGRATION_DIGESTS,
     CorpusError,
@@ -82,6 +84,47 @@ def opportunity(index):
         "publication_status": "not_published",
         "extensions": {"x-fixture": True},
     }
+
+
+def create_v1_database(root, *, with_title=True):
+    corpus = Path(root) / "corpus"
+    corpus.mkdir(mode=0o700)
+    path = corpus / CORPUS_DATABASE_NAME
+    connection = sqlite3.connect(str(path), isolation_level=None)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("PRAGMA application_id = %d" % CORPUS_APPLICATION_ID)
+        CorpusStore._execute_schema(
+            connection, CORPUS_SCHEMA_V1 + "\n" + CORPUS_TRIGGER_V1 + "\n"
+        )
+        connection.execute(
+            "INSERT INTO schema_migrations(version,migration_sha256,schema_sha256) VALUES (?,?,?)",
+            (1, MIGRATION_DIGESTS[1], CorpusStore._schema_digest(connection)),
+        )
+        connection.execute("PRAGMA user_version = 1")
+        if with_title:
+            identity = title_identity("en", "v1 sentinel")
+            connection.execute(
+                """
+                INSERT INTO titles(
+                    title_id,language,display_text,display_utf8,
+                    display_sha256,nfc_text,namespace
+                ) VALUES (?,?,?,?,?,?,?)
+                """,
+                (
+                    identity["title_id"],
+                    identity["language"],
+                    identity["display_text"],
+                    identity["display_utf8"],
+                    identity["display_sha256"],
+                    identity["nfc_text"],
+                    0,
+                ),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
 
 
 class CorpusStoreTests(unittest.TestCase):
@@ -157,6 +200,142 @@ class CorpusStoreTests(unittest.TestCase):
         reopened = CorpusStore(self.temporary.name)
         self.assertTrue(reopened.integrity_audit()["ok"])
         reopened.close()
+
+    def test_populated_v1_upgrades_atomically_and_preserves_exact_data(self):
+        self.store.close()
+        with tempfile.TemporaryDirectory() as root:
+            path = create_v1_database(root)
+            upgraded = CorpusStore(root)
+            connection = upgraded.connect()
+            try:
+                self.assertEqual(
+                    connection.execute("PRAGMA user_version").fetchone()[0],
+                    CORPUS_SCHEMA_VERSION,
+                )
+                self.assertEqual(
+                    [
+                        tuple(row[:2])
+                        for row in connection.execute(
+                            "SELECT version,migration_sha256 FROM schema_migrations ORDER BY version"
+                        )
+                    ],
+                    [
+                        (1, MIGRATION_DIGESTS[1]),
+                        (2, MIGRATION_DIGESTS[2]),
+                    ],
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT display_text FROM titles"
+                    ).fetchone()[0],
+                    "v1 sentinel",
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('import_authorities','file_imports','source_rows')"
+                    ).fetchone()[0],
+                    3,
+                )
+            finally:
+                connection.close()
+            self.assertTrue(upgraded.integrity_audit()["ok"])
+            upgraded.close()
+            self.assertTrue(path.exists())
+
+    def test_v1_upgrade_failure_rolls_back_and_concurrent_upgrade_serializes(self):
+        self.store.close()
+        with tempfile.TemporaryDirectory() as root:
+            path = create_v1_database(root)
+            before_failure = path.read_bytes()
+            original_execute = CorpusStore._execute_schema
+
+            def fail_v2(connection, script):
+                if script != CORPUS_SCHEMA_V1 + "\n" + CORPUS_TRIGGER_V1 + "\n":
+                    raise CorpusError("synthetic v2 failpoint")
+                return original_execute(connection, script)
+
+            with mock.patch.object(
+                CorpusStore, "_execute_schema", side_effect=fail_v2
+            ):
+                with self.assertRaisesRegex(CorpusError, "v2 failpoint"):
+                    CorpusStore(root)
+            self.assertEqual(path.read_bytes(), before_failure)
+            connection = sqlite3.connect(str(path))
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM schema_migrations"
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT name FROM sqlite_master WHERE name='source_rows'"
+                    ).fetchone()
+                )
+                self.assertEqual(
+                    connection.execute("SELECT display_text FROM titles").fetchone()[0],
+                    "v1 sentinel",
+                )
+            finally:
+                connection.close()
+
+            def open_version(_index):
+                store = CorpusStore(root, busy_timeout_ms=10000)
+                connection = store.connect()
+                try:
+                    return connection.execute("PRAGMA user_version").fetchone()[0]
+                finally:
+                    connection.close()
+                    store.close()
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                versions = list(pool.map(open_version, range(12)))
+            self.assertEqual(versions, [CORPUS_SCHEMA_VERSION] * 12)
+
+    def test_tampered_v1_schema_is_refused_before_upgrade(self):
+        self.store.close()
+        with tempfile.TemporaryDirectory() as root:
+            path = create_v1_database(root)
+            connection = sqlite3.connect(str(path))
+            connection.execute("DROP TRIGGER titles_no_update")
+            connection.commit()
+            connection.close()
+            before = path.read_bytes()
+            with self.assertRaisesRegex(CorpusError, "schema digest"):
+                CorpusStore(root)
+            self.assertEqual(path.read_bytes(), before)
+            connection = sqlite3.connect(str(path))
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(
+                    connection.execute("SELECT display_text FROM titles").fetchone()[0],
+                    "v1 sentinel",
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT name FROM sqlite_master WHERE name='source_rows'"
+                    ).fetchone()
+                )
+            finally:
+                connection.close()
+
+    def test_nonpristine_owned_v0_is_not_adopted(self):
+        self.store.close()
+        with tempfile.TemporaryDirectory() as root:
+            corpus = Path(root) / "corpus"
+            corpus.mkdir()
+            path = corpus / CORPUS_DATABASE_NAME
+            connection = sqlite3.connect(str(path))
+            connection.execute("PRAGMA application_id = %d" % CORPUS_APPLICATION_ID)
+            connection.execute("CREATE TABLE foreign_partial(value TEXT)")
+            connection.commit()
+            connection.close()
+            before = path.read_bytes()
+            with self.assertRaisesRegex(CorpusError, "schema version"):
+                CorpusStore(root)
+            self.assertEqual(path.read_bytes(), before)
 
     def test_exact_unicode_bytes_are_identity_and_aliases_are_derived(self):
         composed = "café"
@@ -990,7 +1169,10 @@ class CorpusStoreTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
 
         connection = sqlite3.connect(str(self.store.path))
-        connection.execute("UPDATE schema_migrations SET migration_sha256=?", ("0" * 64,))
+        connection.execute(
+            "UPDATE schema_migrations SET migration_sha256=? WHERE version=?",
+            ("0" * 64, CORPUS_SCHEMA_VERSION),
+        )
         connection.commit()
         connection.close()
         before = self.store.path.read_bytes()
