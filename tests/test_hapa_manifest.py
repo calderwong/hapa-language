@@ -197,6 +197,10 @@ class HapaNodeManifestTests(unittest.TestCase):
         )
         self.assertEqual(set(value["truth"]), {"product", "content", "pedagogical_effect", "network_scale"})
         self.assertEqual(
+            value["truth"]["product"],
+            "prototype_0_1_verified_data_foundation_milestone_staged_bounded_unreleased",
+        )
+        self.assertEqual(
             set(value["docs"]),
             {
                 "readme",
@@ -207,6 +211,7 @@ class HapaNodeManifestTests(unittest.TestCase):
                 "connectivity",
                 "publication_boundary",
                 "card_plane",
+                "data_foundation",
                 "packaging",
                 "limitations",
                 "documentation_manifest",
@@ -227,7 +232,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         route_pairs = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
         self.assertEqual(value["parity"]["api_cli_route_count"], len(route_pairs))
-        self.assertEqual(value["parity"]["api_cli_route_count"], 78)
+        self.assertEqual(value["parity"]["api_cli_route_count"], 91)
         for key, route in {
             "health": ("GET", "/health"),
             "capabilities": ("GET", "/capabilities"),
@@ -240,7 +245,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         leaves = cli_leaf_commands()
         self.assertEqual(value["parity"]["cli_leaf_command_count"], len(leaves))
-        self.assertEqual(len(leaves), 82)
+        self.assertEqual(len(leaves), 95)
         for field in ("health", "capabilities", "smoke"):
             parsed = parse_documented_cli(value["cli"][field])
             self.assertEqual(parsed.command, field)
@@ -263,6 +268,10 @@ class HapaNodeManifestTests(unittest.TestCase):
     def test_declared_exceptions_and_custody_are_truthful_and_closed(self):
         value = load_manifest()
         self.assertEqual(value["parity"]["status"], "verified_with_declared_surface_exceptions")
+        self.assertEqual(
+            value["parity"]["browser"],
+            "verified_bounded_static_model_live_reaudit_blocked",
+        )
         exceptions = value["parity"]["exceptions"]
         self.assertEqual({row["id"] for row in exceptions}, EXCEPTION_IDS)
         self.assertEqual(len(exceptions), len(EXCEPTION_IDS))

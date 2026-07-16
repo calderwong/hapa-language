@@ -15,6 +15,19 @@ resolved.
 
 All three surfaces call the same application core and use the same IDs, transitions, truth states, errors, and receipts.
 
+The Data Foundation and Opportunity Lab are a staged, bounded M7–M9 milestone,
+not part of the dated Prototype 0.1 release manifest and not a drained release.
+They add local WikiDict custody and bounded
+query/search mechanics for English, Italian, Japanese, Chinese, Vietnamese,
+and Korean; all 30
+directed opportunity routes; inspectable filtering, calibration, and learning
+value; append-only private triage; and candidate-only Hapa Card proposals. The
+real historical source-row corpus and a verified same-device offline restore
+are local. The real title/search plane remains empty and QA-gated; independent
+lexical/usage evidence, the capacity-blocked current refresh, and
+independent-device protection remain visible resource debt.
+See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
+
 The Today screen now obtains its mission from a deterministic, non-storing
 recommendation preview. Review, misconception, and evidence-gap obligations
 always precede the twelve adjustable growth factors; the browser displays the
@@ -78,6 +91,7 @@ HttpOnly and SameSite=Strict.
 - [Canonical product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md)
 - [Verified feature parity and declared surface exceptions](docs/FEATURE_PARITY.md)
 - [Hapa connectivity and degraded-state contract](docs/HAPA_CONNECTIVITY.md)
 - [Publication and custody boundary](docs/PUBLICATION_BOUNDARY.md)

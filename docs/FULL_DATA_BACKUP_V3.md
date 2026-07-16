@@ -189,6 +189,42 @@ displaced target is restored. Backup and target paths may not overlap. Runtime
 adapters must stop the application before invoking this primitive; a live API
 restore must remain dry-run only.
 
+## Real historical restore evidence
+
+The frozen six-language WikiDict foundation has one dated real recovery
+receipt. Backup
+`urn:hapa:language:full-data-backup:654c8e21-a3fe-4f40-a1b9-9b38d67bd0f1`
+has control-manifest SHA-256
+`7cf9ddf6b99f45e396f1f61bc998da3a58d98f407adc3c245bbe28795f9a9b9a`,
+72 members, and 49,630,505,512 logical bytes. All 72 creation methods are APFS
+clones and the storage receipt is
+`same_device_copy_not_device_loss_protection`.
+
+Restore fully verified every member and inner authority before creating its
+stage, materialized an exact isolated tree offline, matched staged and
+installed corpus/application/index/job audits, and then passed a separate deep
+read-only historical-oracle requery with zero mismatches. A first attempt
+against root-owned `/private/tmp` was safely rejected as
+`foreign_directory_owner` before staging; the successful attempt used a new
+owner-only parent. After all verification readers closed and before the final
+audit seal, the exact restore target and that parent were deleted and
+independently observed absent; the backup bundle remains retained.
+
+This bundle is the older valid v3 shape. Its application recovery audit is
+`legacy_v3_not_included`; event ledgers, the Card-plane spool, opportunity
+index, and managed data-foundation jobs are absent. It contains the historical
+snapshot/import/QA planes and current-capacity debt receipts, not a current
+snapshot. The receipt therefore proves historical local recoverability only.
+It does not prove independent-device disaster recovery, freshness, complete
+application recovery, expression absence, translation equivalence, Card
+readiness, or teaching acceptance. See the
+[dated machine and prose audit](audits/2026-07-16-wikidict-full-data-backup-restore.md).
+
+This dated bundle is an owner-selected external destination. It is not under
+the Data Foundation service's derived managed-backup root, so live status does
+not list it; that UI/CLI projection remains `not_present` until a separate
+service-managed create operation succeeds.
+
 ## Bounded evidence
 
 The focused suite uses only synthetic bytes and never copies the production

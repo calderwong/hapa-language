@@ -17,12 +17,21 @@ socket. It separates two kinds of evidence that must not be conflated:
 The machine-readable receipts are:
 
 - `docs/audits/2026-07-16-data-foundation-scale-security.json`
+- `docs/audits/2026-07-16-data-foundation-scale-security-post-restore.json`
 - `docs/audits/2026-07-16-data-foundation-golden.json`
+- `docs/audits/2026-07-16-wikidict-full-data-backup-restore.json`
 
 Each receipt uses canonical JSON SHA-256. Dynamic acquisition timestamps,
 backup UUIDs, free-space observations, and temporary paths are intentionally
 excluded from the golden receipt so two identical runs produce the same
 content receipt.
+
+`release/manifest.json` remains the dated Prototype 0.1 snapshot from
+2026-07-15. Its 568-test/65-Card evidence and artifact digests describe those
+historical bytes; it is not a current Data Foundation release manifest and
+must not be used to verify the changed documentation or node manifest. The
+receipts above are a separate bounded milestone record. They do not seal the
+M7–M9 release while the staged board still has blocked Cards.
 
 ## Historical scale oracle
 
@@ -124,11 +133,28 @@ gate, not a general-purpose secret detector.
 
 ## Real-backup boundary
 
-If the real full-data backup destination exists, the scale report reads its
-control manifest and verifies `manifest.sha256` without modifying the bundle.
-That result is labelled `manifest_digest_verified_read_only`, not a fresh full
-member verification. If the destination does not yet exist, the report emits
-the typed blocker `real_full_data_backup_unavailable`.
+The original scale receipt is preserved as historical evidence from the run
+before the real destination existed. The post-restore scale receipt reads the
+now-present bundle's control manifest and verifies `manifest.sha256` without
+modifying the bundle. That probe is labelled
+`manifest_digest_verified_read_only`; it remains control-only and is not
+silently upgraded into fresh full-member proof.
+
+The harness selects the baseline filename while the real backup is unavailable
+and the distinct `-post-restore` filename after its control manifest verifies.
+Both JSON/Markdown pairs are write-once: exact reruns are idempotent, while any
+different bytes at an existing dated path fail with
+`evidence_path_already_sealed` and require a distinct `--output-root`.
+
+The separate real backup/restore audit records the stronger operation: full
+verification as the restore precondition, exact staged and installed closure,
+offline isolated install, and a separate deep read-only corpus requery with
+zero historical-oracle mismatches. It also records exact-path cleanup after all
+verification readers closed and before the final audit seal while retaining the
+backup bundle. This is the valid
+legacy-v3 shape without expanded application-state closure or current snapshot
+bytes. If the configured destination is absent in a future run, the harness
+still emits the typed blocker `real_full_data_backup_unavailable`.
 
 A same-device APFS clone or byte copy is not device-loss protection. Only a
 separately observed and operator-attested independent device can close that
@@ -153,7 +179,8 @@ Run the scale/security receipt without the large fresh byte-marker scan:
 ```sh
 python3 scripts/data_foundation_release.py \
   --mode scale-security \
-  --fast-oracle
+  --fast-oracle \
+  --output-root /private/tmp/hapa-language-data-foundation-fast-audit
 ```
 
 Run the focused regression suite:

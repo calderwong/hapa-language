@@ -90,6 +90,11 @@ REAL_BACKUP = Path(
     "/Users/calderwong/Documents/Codex/2026-07-14/re/"
     "hapa-language-full-data-backup-20260716"
 )
+GOLDEN_AUDIT_FILENAME = "2026-07-16-data-foundation-golden.json"
+SCALE_BASELINE_AUDIT_FILENAME = "2026-07-16-data-foundation-scale-security.json"
+SCALE_POST_RESTORE_AUDIT_FILENAME = (
+    "2026-07-16-data-foundation-scale-security-post-restore.json"
+)
 
 EXPECTED_REAL = {
     "physical_data_blob_count": 27,
@@ -1390,9 +1395,49 @@ def build_scale_security_report(
     return _seal(value)
 
 
-def _write_json(path: Path, value: Mapping[str, Any]) -> None:
+class EvidenceSealError(RuntimeError):
+    """Raised rather than rewriting a dated evidence path with new bytes."""
+
+
+def _scale_audit_filename(value: Mapping[str, Any]) -> str:
+    backup = value.get("real_full_data_backup", {})
+    if backup.get("status") == "manifest_digest_verified_read_only":
+        return SCALE_POST_RESTORE_AUDIT_FILENAME
+    return SCALE_BASELINE_AUDIT_FILENAME
+
+
+def _write_evidence_pair(
+    path: Path,
+    value: Mapping[str, Any],
+    markdown: str,
+) -> None:
+    """Create a dated JSON/Markdown pair once, or accept exact idempotence.
+
+    Dated release evidence is append-only. A caller must select a distinct
+    output root or filename when the bytes differ; silently overwriting an
+    earlier machine observation would destroy its chronology.
+    """
+
+    path = Path(path)
+    markdown_path = path.with_suffix(".md")
+    payloads = {
+        path: (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(
+            "utf-8"
+        ),
+        markdown_path: markdown.encode("utf-8"),
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    for target, payload in payloads.items():
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise EvidenceSealError("unsafe_evidence_path: %s" % target)
+        if target.exists() and target.read_bytes() != payload:
+            raise EvidenceSealError(
+                "evidence_path_already_sealed: %s; choose a distinct --output-root"
+                % target
+            )
+    for target, payload in payloads.items():
+        if not target.exists():
+            target.write_bytes(payload)
 
 
 def _markdown_golden(value: Mapping[str, Any]) -> str:
@@ -1444,6 +1489,7 @@ def _markdown_golden(value: Mapping[str, Any]) -> str:
 def _markdown_scale(value: Mapping[str, Any]) -> str:
     oracle = value.get("real_historical_oracle", {})
     observed = oracle.get("observed", {})
+    backup = value.get("real_full_data_backup", {})
     lines = [
         "# Data-foundation scale and security audit",
         "",
@@ -1477,6 +1523,20 @@ def _markdown_scale(value: Mapping[str, Any]) -> str:
         "",
         "The English cross-shard zero-overlap value is a reviewed prior attestation, explicitly not a fresh fast-run rederivation. All other deep byte markers are freshly counted when deep scan is enabled.",
         "",
+        "## Real full-data backup control",
+        "",
+        "- Status: `%s`; backup ID: `%s`; members: `%s`." % (
+            backup.get("status"),
+            backup.get("backup_id"),
+            backup.get("member_count"),
+        ),
+        "- Control manifest SHA-256: `%s`; storage truth: `%s`." % (
+            backup.get("manifest_digest"),
+            backup.get("storage_truth"),
+        ),
+        "",
+        "This scale receipt hashes the backup control manifest only. A separate restore audit is required to claim fresh full-member verification, isolated offline restore, and restored-corpus requery. Same-device custody is not device-loss protection.",
+        "",
         "## Blockers and limits",
         "",
     ]
@@ -1503,12 +1563,10 @@ def write_release_audits(
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     golden = run_golden_journey()
     scale = build_scale_security_report(golden=golden, deep_scan=deep_scan)
-    golden_json = output_root / "2026-07-16-data-foundation-golden.json"
-    scale_json = output_root / "2026-07-16-data-foundation-scale-security.json"
-    _write_json(golden_json, golden)
-    _write_json(scale_json, scale)
-    golden_json.with_suffix(".md").write_text(_markdown_golden(golden), encoding="utf-8")
-    scale_json.with_suffix(".md").write_text(_markdown_scale(scale), encoding="utf-8")
+    golden_json = output_root / GOLDEN_AUDIT_FILENAME
+    scale_json = output_root / _scale_audit_filename(scale)
+    _write_evidence_pair(golden_json, golden, _markdown_golden(golden))
+    _write_evidence_pair(scale_json, scale, _markdown_scale(scale))
     return golden, scale
 
 
@@ -1524,22 +1582,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.mode == "golden":
         golden = run_golden_journey()
-        path = arguments.output_root / "2026-07-16-data-foundation-golden.json"
-        _write_json(path, golden)
-        path.with_suffix(".md").write_text(_markdown_golden(golden), encoding="utf-8")
+        path = arguments.output_root / GOLDEN_AUDIT_FILENAME
+        try:
+            _write_evidence_pair(path, golden, _markdown_golden(golden))
+        except EvidenceSealError as exc:
+            print(canonical_json({"status": "blocked", "blocker_code": "evidence_path_already_sealed", "detail": str(exc)}))
+            return 2
         print(canonical_json({"status": golden["status"], "receipt_sha256": golden["receipt_sha256"]}))
         return 0 if golden["status"] == "passed" else 1
     if arguments.mode == "scale-security":
         scale = build_scale_security_report(deep_scan=not arguments.fast_oracle)
-        path = arguments.output_root / "2026-07-16-data-foundation-scale-security.json"
-        _write_json(path, scale)
-        path.with_suffix(".md").write_text(_markdown_scale(scale), encoding="utf-8")
+        path = arguments.output_root / _scale_audit_filename(scale)
+        try:
+            _write_evidence_pair(path, scale, _markdown_scale(scale))
+        except EvidenceSealError as exc:
+            print(canonical_json({"status": "blocked", "blocker_code": "evidence_path_already_sealed", "detail": str(exc)}))
+            return 2
         print(canonical_json({"status": scale["status"], "receipt_sha256": scale["receipt_sha256"]}))
         return 0 if scale["status"] in {"passed", "passed_with_external_blockers"} else 1
-    golden, scale = write_release_audits(
-        output_root=arguments.output_root,
-        deep_scan=not arguments.fast_oracle,
-    )
+    try:
+        golden, scale = write_release_audits(
+            output_root=arguments.output_root,
+            deep_scan=not arguments.fast_oracle,
+        )
+    except EvidenceSealError as exc:
+        print(canonical_json({"status": "blocked", "blocker_code": "evidence_path_already_sealed", "detail": str(exc)}))
+        return 2
     print(
         canonical_json(
             {

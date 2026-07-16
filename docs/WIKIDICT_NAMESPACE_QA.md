@@ -166,7 +166,7 @@ python3 -W error::ResourceWarning -m unittest \
   tests.test_wikidict_namespace_qa
 ```
 
-The focused suite covers populated v2-to-v3 migration with foreign keys on,
+The focused suite covers populated v2-through-current-v4 migration with foreign keys on,
 independent Japanese, Chinese, Vietnamese, and Korean exact localized-prefix
 positives; unsafe-guess negatives; explicit numeric namespace zero; placeholder
 occurrence preservation; reciprocal disagreements; source conflicts; exact

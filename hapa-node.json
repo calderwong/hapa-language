@@ -3,7 +3,7 @@
   "node_type": "hapa-language-node",
   "node_id": "hapa-language-node",
   "display_name": "Hapa Language · Meaning Cards",
-  "description": "Local-first multilingual Meaning Cards with candidate-safe learning, provenance, private practice, governed contribution, and receipt-bound publication.",
+  "description": "Local-first multilingual Meaning Cards with local corpus custody, candidate-safe opportunity discovery, provenance, private practice, governed contribution, and receipt-bound publication.",
   "version": "0.1.0",
   "status": "prototype_0_1_verified",
   "origin_namespace": "hapa.language",
@@ -54,7 +54,7 @@
       "path": "/",
       "status": "verified_bounded",
       "auth": "same_origin_session",
-      "scope": "learner_curator_lineage_recovery_and_documentation_workbenches"
+      "scope": "learner_curator_data_foundation_opportunity_lineage_recovery_and_documentation_workbenches"
     },
     "api": {
       "path": "/v1",
@@ -77,6 +77,7 @@
     "card_plane",
     "cards",
     "contributions",
+    "data_foundation",
     "governance",
     "graph",
     "health",
@@ -94,9 +95,9 @@
   "parity": {
     "status": "verified_with_declared_surface_exceptions",
     "api_cli": "verified",
-    "api_cli_route_count": 78,
-    "cli_leaf_command_count": 82,
-    "browser": "verified_for_declared_scope",
+    "api_cli_route_count": 91,
+    "cli_leaf_command_count": 95,
+    "browser": "verified_bounded_static_model_live_reaudit_blocked",
     "matrix": "docs/FEATURE_PARITY.md",
     "exceptions": [
       {
@@ -194,7 +195,7 @@
     "anvil_role": "offline_validation_only_no_custody_no_forge_no_apply"
   },
   "truth": {
-    "product": "prototype_0_1",
+    "product": "prototype_0_1_verified_data_foundation_milestone_staged_bounded_unreleased",
     "content": "candidate_not_accepted_for_teaching",
     "pedagogical_effect": "unproven",
     "network_scale": "local_two_peer_engineering_target_not_internet_scale"
@@ -208,6 +209,7 @@
     "connectivity": "docs/HAPA_CONNECTIVITY.md",
     "publication_boundary": "docs/PUBLICATION_BOUNDARY.md",
     "card_plane": "docs/CARD_PLANE.md",
+    "data_foundation": "docs/DATA_FOUNDATION.md",
     "packaging": "docs/PACKAGING_AND_LIFECYCLE.md",
     "limitations": "docs/LIMITATIONS.md",
     "documentation_manifest": "docs/documentation-manifest.json"

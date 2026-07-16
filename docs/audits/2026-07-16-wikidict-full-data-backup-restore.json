@@ -1,0 +1,338 @@
+{
+  "schema_version": "hapa.language.wikidict-full-data-backup-restore-audit.v1",
+  "status": "verified_historical_same_device_offline_restore",
+  "restore_verified_at": "2026-07-16T16:58:30Z",
+  "sealed_at": "2026-07-16T17:02:54Z",
+  "source_kind": "frozen_local_historical_oracle",
+  "backup": {
+    "format": "hapa.language.full-data-backup.v3",
+    "backup_label": "hapa-language-full-data-backup-20260716",
+    "backup_id": "urn:hapa:language:full-data-backup:654c8e21-a3fe-4f40-a1b9-9b38d67bd0f1",
+    "operation_id": "hapa-language-foundation-2026-07-16",
+    "created_at": "2026-07-16T15:28:24.926Z",
+    "manifest_sha256": "7cf9ddf6b99f45e396f1f61bc998da3a58d98f407adc3c245bbe28795f9a9b9a",
+    "manifest_sidecar_match": true,
+    "member_count": 72,
+    "logical_bytes": 49630505512,
+    "copy_methods": {
+      "apfs_clone": 72
+    },
+    "scope_member_counts": {
+      "acquisition_job_receipt": 1,
+      "corpus_sqlite_backup_image": 1,
+      "current_receipt": 2,
+      "raw_artifact_metadata": 33,
+      "raw_artifact_object": 33,
+      "source_catalog": 2
+    },
+    "corpus_member_sha256": "a8b7e99790d767b2b25b75c26706c54457ea3d2e9fcfa39e65cbd3c4c592952a",
+    "corpus_member_bytes": 49051172864,
+    "artifact_closure": {
+      "raw_objects": 33,
+      "derived_objects": 0,
+      "metadata_records": 33,
+      "logical_bytes": 579212806
+    },
+    "protection": {
+      "bundle": "owner_selected_local_copy",
+      "private_annotations": "not_present",
+      "secrets": "excluded_fail_closed"
+    }
+  },
+  "storage": {
+    "truth": "same_device_copy_not_device_loss_protection",
+    "same_device": true,
+    "distinct_device_observed": false,
+    "operator_attested_independent_storage": false,
+    "independent_storage": false,
+    "apfs_clone_is_same_device_cow_not_independent": true
+  },
+  "restore_attempts": [
+    {
+      "sequence": 1,
+      "status": "rejected_preflight",
+      "error_code": "foreign_directory_owner",
+      "reason": "The direct restore parent was owned by uid 0 rather than the effective owner uid 501.",
+      "staging_target_created": false,
+      "timestamp": null,
+      "timestamp_claim": "not_recorded_do_not_infer"
+    },
+    {
+      "sequence": 2,
+      "status": "verified",
+      "offline": true,
+      "replace": false,
+      "owner_controlled_parent": true,
+      "isolated_target": "/private/tmp/hapa-language-restore-owner-20260716/state",
+      "network_claim": "restore primitive performed no network operation",
+      "built_in_receipt": {
+        "ok": true,
+        "backup_id": "urn:hapa:language:full-data-backup:654c8e21-a3fe-4f40-a1b9-9b38d67bd0f1",
+        "manifest_digest": "7cf9ddf6b99f45e396f1f61bc998da3a58d98f407adc3c245bbe28795f9a9b9a",
+        "member_count": 72,
+        "offline": true,
+        "replaced": false,
+        "empty_planes": [
+          "coverage",
+          "decision",
+          "opportunity",
+          "search"
+        ],
+        "application_recovery_audit": {
+          "schema": "hapa.language.full-data-application-recovery-audit.v1",
+          "status": "legacy_v3_not_included",
+          "plaintext_owner_backup": false,
+          "ok": true
+        },
+        "opportunity_index_audit": {
+          "schema": "hapa.language.full-data-opportunity-index-audit.v1",
+          "status": "not_present",
+          "ok": true
+        },
+        "data_foundation_job_audit": {
+          "schema": "hapa.language.full-data-job-recovery-audit.v1",
+          "status": "not_present",
+          "job_count": 0,
+          "job_sha256s": [],
+          "plaintext_owner_backup": false,
+          "ok": true,
+          "audit_sha256": "81ebd928f77750fa7c6603494f7468a0e7aafdc8e9a8e7b9e80b0e7854443555"
+        },
+        "corpus_recovery_claims": {
+          "schema": "hapa.language.full-data-recovery-claims.v1",
+          "application_id": 1212957522,
+          "schema_version": 3,
+          "claims_sha256": "e732f44a0512d818ec19e0bc0063924416e50ef99173ccc0dc31162865b982c4",
+          "planes": {
+            "coverage": {
+              "empty": true,
+              "row_count": 0,
+              "sha256": "93d60095eeb3db3ca33abaeec31feada5c24e14e314afe4842af5c5c6faf0185"
+            },
+            "decision": {
+              "empty": true,
+              "row_count": 0,
+              "sha256": "17b2d5fb12dfc276e85509184eb7f31c8b88fa9afc2ddf2e70ceb064f89294db"
+            },
+            "import": {
+              "empty": false,
+              "row_count": 18882257,
+              "sha256": "0bc656fcf291d50b9ffadaa2aff7ca5547fa93bdba4d0cbffe971ce8c8e03bca"
+            },
+            "opportunity": {
+              "empty": true,
+              "row_count": 0,
+              "sha256": "6a153cefc06364993ee2db3bbc89aa43391c8548de6586170fb01f37dacec845"
+            },
+            "qa": {
+              "empty": false,
+              "row_count": 4887573,
+              "sha256": "9fe66caeb0b2886e0c471d0409e27383e7c43e025ec8d7abc4a84736d50c0b95"
+            },
+            "search": {
+              "empty": true,
+              "row_count": 0,
+              "sha256": "f2e4630f120bff077324c01fd28107982b2c0d3f5db0924db0368871b69a07d4"
+            },
+            "snapshot": {
+              "empty": false,
+              "row_count": 38,
+              "sha256": "043d74c43875b1005fe36a2a970851c4568bf715397f938ca487b42a7eb07bbd"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "independent_post_restore_audit": {
+    "read_only": true,
+    "immutable_sqlite": true,
+    "sqlite": {
+      "query_only": true,
+      "journal_mode_observed": "delete",
+      "integrity_check": "ok",
+      "foreign_key_violations": 0,
+      "application_id": 1212957522,
+      "user_version": 3
+    },
+    "filesystem_closure": {
+      "manifest_paths": 72,
+      "restored_paths": 72,
+      "path_diff_count": 0,
+      "symlink_count": 0,
+      "multi_link_file_count": 0,
+      "raw_artifact_object_count": 33,
+      "raw_artifact_metadata_count": 33
+    },
+    "historical_oracle": {
+      "schema_version": "hapa.language.wikidict-real-oracle-audit.v1",
+      "status": "verified",
+      "receipt_sha256": "42f096598deaeb9221a966e6853cfb7a7c9d9602cbc60a406c9481ed00bfff31",
+      "deep_scan_status": "fresh_read_only_sql_rederivation",
+      "mismatches": {},
+      "observed": {
+        "physical_data_blob_count": 27,
+        "total_byte_length": 579179529,
+        "physical_row_count": 18882228,
+        "logical_inventory_row_count": 37,
+        "pair_tsv_count": 20,
+        "wordlist_count": 7,
+        "observation_rows": 18882184,
+        "duplicate_rows": 44,
+        "conflict_rows": 0,
+        "anomaly_rows": 740,
+        "anomaly_fact_count": 850,
+        "anomaly_occurrences": 1135,
+        "literal_ampersand_occurrences": 43455,
+        "rows_with_u_feff": 8,
+        "rows_with_u_200b": 22,
+        "rows_with_u_00ad": 1,
+        "rows_with_placeholder_marker": 740,
+        "maximum_raw_row_payload_bytes": 480
+      },
+      "italian_target_boundary": {
+        "physical_rows": 1893275,
+        "anomaly_rows": 740,
+        "pair_file_count": 5,
+        "all_anomaly_rows_are_italian_target": true,
+        "marker_bytes_retained_no_auto_repair": true
+      },
+      "split_english_wordlist_boundary": {
+        "status": "reviewed_attestation_not_fresh_rederivation",
+        "cross_shard_overlap": 0,
+        "passed": true,
+        "seal_receipt_sha256": "0fbfde396394edbf0729dcdab884d1fd3628e91048e6777f7d3497244a802608"
+      },
+      "receipt_evidence": {
+        "import_dataset_id": "urn:hapa:language:corpus:dataset:sha256:56df7f2aa18d25a61aeeb834c5f1ea738e53856be41b10acb47c90f9391a56b5",
+        "import_digest": "0b44cdcd241e16bc049787fe23de58a431b74e41726903d53b8d2251867b2930",
+        "import_receipt_sha256": "9542a9dded1bae35e1f3d461ba1624543fc7474c4f6d67607178f73b8cb9fa2a",
+        "qa_receipt_sha256": "f190ca81900e63a705aed3502bb0470aed56ad072116b251381b75c1547dcb94",
+        "qa_facts_sha256": "ff774504fa0a08d8542b3e62bb785f0c112125e2770871f16333d69184916a8d"
+      }
+    },
+    "owned_language_inventory": [
+      {
+        "language": "en",
+        "physical_files": 7,
+        "owned_pair_files": 5,
+        "wordlist_files": 2,
+        "owned_rows": 8784746
+      },
+      {
+        "language": "it",
+        "physical_files": 6,
+        "owned_pair_files": 5,
+        "wordlist_files": 1,
+        "owned_rows": 3333907
+      },
+      {
+        "language": "ja",
+        "physical_files": 6,
+        "owned_pair_files": 5,
+        "wordlist_files": 1,
+        "owned_rows": 2545270
+      },
+      {
+        "language": "ko",
+        "physical_files": 1,
+        "owned_pair_files": 0,
+        "wordlist_files": 1,
+        "owned_rows": 446215
+      },
+      {
+        "language": "vi",
+        "physical_files": 1,
+        "owned_pair_files": 0,
+        "wordlist_files": 1,
+        "owned_rows": 1242296
+      },
+      {
+        "language": "zh",
+        "physical_files": 6,
+        "owned_pair_files": 5,
+        "wordlist_files": 1,
+        "owned_rows": 2529794
+      }
+    ],
+    "qa": {
+      "physical_rows": 18882228,
+      "classified_namespace_zero_rows": 0,
+      "namespace_quarantined_rows": 3527405,
+      "known_non_main_namespace_rows": 3042554,
+      "unknown_colon_prefix_rows": 1188362,
+      "unknown_namespace_rows": 15354823,
+      "quarantined_rows": 3528418,
+      "namespace_fact_count": 4886413,
+      "anomaly_fact_count": 850,
+      "anomaly_rows": 740,
+      "anomaly_occurrences": 1135,
+      "reciprocal_disagreement_count": 309,
+      "reciprocal_member_rows": 618,
+      "discovery_eligible_rows": 0,
+      "gap_job_eligible_rows": 0,
+      "card_job_eligible_rows": 0
+    },
+    "plane_rows": {
+      "snapshot": 38,
+      "import": 18882257,
+      "qa": 4887573,
+      "coverage": 0,
+      "search": 0,
+      "opportunity": 0,
+      "decision": 0
+    },
+    "historical_topology": {
+      "ordered_directions": 30,
+      "historical_resources": 20,
+      "resource_debt_directions": 10,
+      "unordered_pairs": 15,
+      "reciprocal_pairs": 6,
+      "one_way_pairs": 8,
+      "absent_pairs": 1,
+      "absent_unordered_pair": [
+        "ko",
+        "vi"
+      ],
+      "truth_boundary": "Missing historical resources are source-resource debt, not lexical absence."
+    },
+    "current_snapshot_debt": {
+      "receipt_count": 2,
+      "statuses": [
+        "capacity_blocked"
+      ],
+      "codes": [
+        "current_capacity_gate_failed"
+      ],
+      "production_current_fabricated": false,
+      "queryable": false,
+      "debt_sha256s": [
+        "6f49204b7836a7c82f6d6b17ddb968ac30bfc944f52ffa6dac7f684861b0de17",
+        "a8d0950c9d4018eb81b394e38776fca421bc60cdd1b818f9ccf98d9acb48c90e"
+      ],
+      "active_pointer_present": false,
+      "active_mirror_present": false
+    }
+  },
+  "cleanup": {
+    "status": "verified_exact_path_cleanup",
+    "completed_at": "2026-07-16T17:01:37Z",
+    "target_retained_at_final_audit_seal": false,
+    "target_absent": true,
+    "owner_controlled_parent_absent": true,
+    "effective_owner_uid": 501,
+    "claim": "After all verification readers closed and before the final audit seal, the owner validated the exact isolated target and parent, rejected symlink, foreign-owner, resolved-path, and unexpected-member states, deleted only that target, removed its now-empty parent, and independently observed both paths absent. The backup bundle was retained."
+  },
+  "claim_boundary": "This audit proves exact same-device custody and an isolated offline restore of the frozen historical data foundation. It does not upgrade historical title evidence into linguistic truth or establish current, independent-device, application-state, opportunity, Card, or teaching readiness.",
+  "nonclaims": [
+    "independent-device disaster recovery",
+    "current or fresh WikiDict snapshot",
+    "lexical absence or expression-gap truth",
+    "translation or lexical-sense equivalence",
+    "production opportunity candidates",
+    "authoritative Card creation or teaching acceptance",
+    "expanded application-state recovery",
+    "fresh rederivation of the English cross-shard overlap attestation"
+  ],
+  "audit_sha256": "9084ade56fffc6e2f8aafe3702a3d1fa10d7672cb0d5371de9024fdb38a1b9c5"
+}

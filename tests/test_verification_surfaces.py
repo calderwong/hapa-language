@@ -21,6 +21,56 @@ CLI_ROUTE_PARITY = {
     ("GET", "/v1/readiness"): ("readiness",),
     ("GET", "/v1/cards"): ("cards",),
     ("GET", "/v1/cards/{card}"): ("card", "C01"),
+    ("GET", "/v1/data-foundation/status"): ("data", "status"),
+    ("GET", "/v1/data-foundation/catalog"): ("data", "catalog"),
+    ("GET", "/v1/data-foundation/jobs"): ("data", "jobs"),
+    ("GET", "/v1/lexicon/search"): (
+        "data",
+        "search",
+        "fixture",
+        "--language",
+        "it",
+    ),
+    ("POST", "/v1/full-data-backup/create"): (
+        "data",
+        "full-backup",
+        "create",
+        "--backup-id",
+        "fixture-backup",
+    ),
+    ("POST", "/v1/full-data-backup/verify"): (
+        "data",
+        "full-backup",
+        "verify",
+        "--backup-id",
+        "fixture-backup",
+    ),
+    ("GET", "/v1/opportunities"): ("opportunities", "list"),
+    ("GET", "/v1/opportunities/{id}"): (
+        "opportunities",
+        "show",
+        "opportunity:fixture",
+    ),
+    ("POST", "/v1/opportunities/discover"): (
+        "opportunities",
+        "discover",
+    ),
+    ("POST", "/v1/opportunities/rank"): ("opportunities", "rank"),
+    ("POST", "/v1/opportunities/{id}/triage"): (
+        "opportunities",
+        "triage",
+        "opportunity:fixture",
+    ),
+    ("POST", "/v1/opportunities/{id}/mark"): (
+        "opportunities",
+        "mark",
+        "opportunity:fixture",
+    ),
+    ("POST", "/v1/opportunities/{id}/draft"): (
+        "opportunities",
+        "draft",
+        "opportunity:fixture",
+    ),
     ("GET", "/v1/card-plane/status"): ("card-plane", "status"),
     ("GET", "/v1/card-plane/export"): ("card-plane", "export"),
     ("POST", "/v1/card-plane/stage"): ("card-plane", "stage"),
@@ -142,7 +192,7 @@ CLI_ROUTE_PARITY = {
 class VerificationSurfaceTests(unittest.TestCase):
     def test_every_advertised_route_has_one_parseable_cli_surface(self):
         inventory = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
-        self.assertEqual(len(ROUTE_INVENTORY), 78)
+        self.assertEqual(len(ROUTE_INVENTORY), 91)
         self.assertEqual(len(inventory), len(ROUTE_INVENTORY))
         self.assertEqual(set(CLI_ROUTE_PARITY), inventory)
 
@@ -160,7 +210,7 @@ class VerificationSurfaceTests(unittest.TestCase):
             for method, path, _auth, mutation, _status in ROUTE_INVENTORY
             if mutation
         ]
-        self.assertEqual(len(mutation_routes), 34)
+        self.assertEqual(len(mutation_routes), 39)
         for route in mutation_routes:
             if route == ("POST", "/session/bootstrap"):
                 continue

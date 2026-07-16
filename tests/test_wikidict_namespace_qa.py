@@ -1139,7 +1139,7 @@ class WikidictNamespaceQATests(unittest.TestCase):
                 corpus.close()
                 manager.close()
 
-    def test_populated_v2_migrates_to_v3_and_composite_foreign_keys_insert(self):
+    def test_populated_v2_migrates_to_current_and_composite_foreign_keys_insert(self):
         with tempfile.TemporaryDirectory() as root:
             path = create_v2_database(root)
             store = CorpusStore(root)
@@ -1170,6 +1170,7 @@ class WikidictNamespaceQATests(unittest.TestCase):
                             (1, MIGRATION_DIGESTS[1]),
                             (2, MIGRATION_DIGESTS[2]),
                             (3, MIGRATION_DIGESTS[3]),
+                            (4, MIGRATION_DIGESTS[4]),
                         ],
                     )
                     self.assertEqual(

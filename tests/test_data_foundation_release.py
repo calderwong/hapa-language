@@ -7,16 +7,51 @@ from pathlib import Path
 from hapa_language.events import canonical_json
 from scripts.data_foundation_release import (
     EXPECTED_REAL,
+    EvidenceSealError,
     GOLDEN_SCHEMA,
     REAL_ROOT,
+    SCALE_BASELINE_AUDIT_FILENAME,
+    SCALE_POST_RESTORE_AUDIT_FILENAME,
     SCALE_SCHEMA,
     _markdown_golden,
     _markdown_scale,
+    _scale_audit_filename,
     _sha_json,
+    _write_evidence_pair,
     audit_real_oracle,
     build_scale_security_report,
     run_golden_journey,
 )
+
+
+class DataFoundationEvidenceWriterTests(unittest.TestCase):
+    def test_scale_filename_preserves_pre_and_post_restore_receipts(self):
+        self.assertEqual(
+            _scale_audit_filename({"real_full_data_backup": {"status": "blocked"}}),
+            SCALE_BASELINE_AUDIT_FILENAME,
+        )
+        self.assertEqual(
+            _scale_audit_filename(
+                {
+                    "real_full_data_backup": {
+                        "status": "manifest_digest_verified_read_only"
+                    }
+                }
+            ),
+            SCALE_POST_RESTORE_AUDIT_FILENAME,
+        )
+
+    def test_evidence_pair_is_idempotent_but_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "receipt.json"
+            _write_evidence_pair(path, {"status": "first"}, "# First\n")
+            _write_evidence_pair(path, {"status": "first"}, "# First\n")
+            with self.assertRaisesRegex(
+                EvidenceSealError, "evidence_path_already_sealed"
+            ):
+                _write_evidence_pair(path, {"status": "second"}, "# Second\n")
+            self.assertEqual(json.loads(path.read_text()), {"status": "first"})
+            self.assertEqual(path.with_suffix(".md").read_text(), "# First\n")
 
 
 class DataFoundationGoldenReleaseTests(unittest.TestCase):
@@ -176,7 +211,10 @@ class DataFoundationRealOracleTests(unittest.TestCase):
             "not_applicable_by_design",
         )
         self.assertEqual(report["package_secret_scan"]["status"], "passed")
-        self.assertIn("Blockers and limits", _markdown_scale(report))
+        rendered = _markdown_scale(report)
+        self.assertIn("Real full-data backup control", rendered)
+        self.assertIn("Same-device custody is not device-loss protection", rendered)
+        self.assertIn("Blockers and limits", rendered)
         basis = dict(report)
         supplied = basis.pop("receipt_sha256")
         self.assertEqual(supplied, _sha_json(basis))

@@ -535,8 +535,11 @@ catalog publication remains unavailable pending typed signing/outbox/receipt
 orchestration.
 
 The source checkout contains the tested sidecar and locked Node dependencies.
-The current Python wheel config does not package the sibling `sidecar/` tree,
-so an installed wheel may truthfully report peer sync `unavailable`.
+The wheel packages the sidecar sources, manifest, and exact lockfile under its
+closed asset tree, but deliberately excludes platform-specific `node_modules`.
+An installed wheel therefore reports peer sync `unavailable` until the pinned
+Hypercore dependencies are installed beside those packaged sources; source
+presence alone never counts as peer availability or acknowledgement.
 
 The backup adapter is available through the same service used by the CLI.
 Creation requires `acknowledge_private_plaintext: true` and an

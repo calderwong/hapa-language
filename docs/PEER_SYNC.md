@@ -249,10 +249,12 @@ to accept the exact receipt. `select` and `pull` return transfer evidence with
 `acknowledged: false` and never call the origin acknowledgement method. The
 network boundary is literal loopback in 0.1.
 
-The source checkout is the tested packaging boundary today. Setuptools includes
-the Python package but not sibling `sidecar/`, so a wheel-only installation can
-truthfully report the optional adapter unavailable. API and CLI support are
-implemented independently of browser UI; no browser peer-sync controls are
+The source checkout and clean wheel are both tested packaging boundaries. The
+wheel includes the sidecar sources, manifest, and exact lockfile under its
+closed asset tree, but not platform-specific `node_modules`; a wheel-only
+installation therefore reports the optional adapter unavailable until the
+pinned dependencies are installed beside those sources. API and CLI support
+are implemented independently of browser UI; no browser peer-sync controls are
 claimed.
 
 ## Runtime custody and recovery

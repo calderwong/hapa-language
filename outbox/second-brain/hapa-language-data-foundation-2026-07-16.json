@@ -1,0 +1,168 @@
+{
+  "schema_version": "hapa.language.second-brain-writeback.v1",
+  "packet_id": "hapa-language-data-foundation-2026-07-16",
+  "generated_at": "2026-07-16T17:02:54Z",
+  "status": "staged_unapplied",
+  "source_node": "hapa-language-node",
+  "record_owner": "hapa-language-node",
+  "intended_consumer": "hapa-second-brain",
+  "milestone": {
+    "name": "Hapa Language data foundation and opportunity lab",
+    "board_project_id": "hapa-app-hapa-language",
+    "board_owner": "hapa-overwatch-kanban",
+    "summary": "A local-first six-language corpus-custody, query-mechanics, opportunity-discovery, ranking, private-triage, and candidate-only learning-Card foundation is implemented through one shared core across API, CLI, and a bounded browser workbench. Browser verification is static/model-scoped pending a live re-audit. Real historical lookup remains historical_qa_gated with zero eligible search/title rows. Current linguistic evidence, current-snapshot capacity, and independent-device protection blockers remain explicit."
+  },
+  "languages": [
+    "en",
+    "it",
+    "ja",
+    "zh",
+    "vi",
+    "ko"
+  ],
+  "historical_wikidict_corpus": {
+    "truth_status": "verified_historical_physical_custody_not_linguistic_truth",
+    "data_blobs": 27,
+    "source_bytes": 579179529,
+    "physical_rows": 18882228,
+    "owned_language_rows": {
+      "en": 8784746,
+      "it": 3333907,
+      "ja": 2545270,
+      "zh": 2529794,
+      "vi": 1242296,
+      "ko": 446215
+    },
+    "historical_direction_resources_available": 20,
+    "historical_direction_resources_total": 30,
+    "query_state": "historical_qa_gated",
+    "real_search_title_plane_rows": 0,
+    "real_bounded_lookup_available": false,
+    "query_mechanics_fixture_verified": true,
+    "claim_boundary": "The corpus proves local byte custody, lossless import, and quarantine behavior. Wiki title alignment does not prove lexical sense equivalence, expression absence, conventional usage, or teaching truth."
+  },
+  "current_refresh": {
+    "status": "capacity_blocked",
+    "current_snapshot_created": false,
+    "freshness_claimed": false,
+    "summary": "The six-wiki QID and namespace-aware refresh route is specified, but acquisition capacity is not available for the current build."
+  },
+  "opportunity_foundation": {
+    "production_direction_count": 30,
+    "production_resource_gap_direction_count": 30,
+    "production_candidate_count": 0,
+    "synthetic_fixtures_can_promote": false,
+    "method": [
+      "preserve independently addressable entries, forms, senses, concepts, expressions, and entities",
+      "generate candidates across all directed language pairs without an English pivot",
+      "filter namespace, entity, artifact, variant, coverage, rights, counterevidence, and unsupported-claim failures",
+      "classify realization relationships before any gap claim",
+      "calibrate only against exact pair and domain evidence",
+      "rank with an inspectable learning-value vector, uncertainty, review cost, diversity ceilings, and deterministic ties",
+      "keep triage private and export-never",
+      "forge only deterministic candidate proposals after every hard gate passes"
+    ]
+  },
+  "learning_card_boundary": {
+    "status": "candidate_only",
+    "accepted_for_teaching": false,
+    "authoritative_card_created": false,
+    "publication_side_effect": false,
+    "summary": "Opportunity marking and Card forging fail closed. A successful future forge produces a proposal, not an authoritative or teaching-accepted Card."
+  },
+  "backup": {
+    "format": "hapa.language.full-data-backup.v3",
+    "bounded_synthetic_restore_verified": true,
+    "real_historical_full_data_backup": "verified_and_restored_offline",
+    "backup_id": "urn:hapa:language:full-data-backup:654c8e21-a3fe-4f40-a1b9-9b38d67bd0f1",
+    "manifest_sha256": "7cf9ddf6b99f45e396f1f61bc998da3a58d98f407adc3c245bbe28795f9a9b9a",
+    "member_count": 72,
+    "logical_bytes": 49630505512,
+    "copy_methods": {
+      "apfs_clone": 72
+    },
+    "storage_truth": "same_device_copy_not_device_loss_protection",
+    "application_recovery_state": "legacy_v3_not_included",
+    "isolated_offline_restore_verified": true,
+    "restored_historical_oracle_mismatch_count": 0,
+    "restore_audit_sha256": "9084ade56fffc6e2f8aafe3702a3d1fa10d7672cb0d5371de9024fdb38a1b9c5",
+    "isolated_restore_target_cleanup_verified": true,
+    "backup_bundle_retained": true,
+    "current_snapshot_included": false,
+    "surfaced_by_service_managed_backup_status": false,
+    "independent_device_disaster_recovery_verified": false,
+    "claim_boundary": "The exact historical data closure is locally recoverable. Same-device APFS custody is not device-loss protection and does not establish currentness, linguistic truth, Card readiness, or complete application-state recovery."
+  },
+  "surfaces": {
+    "ui": "implemented_local_first_static_model_verified_live_reaudit_blocked",
+    "cli": "implemented_json_first",
+    "api": "implemented_authenticated_loopback",
+    "browser_bootstrap": "automatic_same_origin_session_no_copy_paste_value"
+  },
+  "evidence_documents": [
+    "docs/DATA_FOUNDATION.md",
+    "docs/audits/2026-07-16-data-foundation-golden.md",
+    "docs/audits/2026-07-16-data-foundation-scale-security.md",
+    "docs/audits/2026-07-16-data-foundation-scale-security-post-restore.md",
+    "docs/audits/2026-07-16-wikidict-full-data-backup-restore.md"
+  ],
+  "next_actions": [
+    {
+      "id": "current-six-wiki-refresh",
+      "status": "blocked",
+      "action": "Provision enough local capacity, then acquire and seal the dated six-wiki QID and namespace-aware refresh before making a freshness claim."
+    },
+    {
+      "id": "independent-linguistic-evidence",
+      "status": "pending",
+      "action": "Acquire rights-compatible lexical, usage, morphology, pronunciation, and annotation evidence before production gap discovery."
+    },
+    {
+      "id": "human-calibration",
+      "status": "pending",
+      "action": "Create held-out pair and domain gold sets with bilingual review; never borrow calibration across pairs or domains."
+    },
+    {
+      "id": "independent-device-full-data-backup",
+      "status": "pending",
+      "action": "Replicate the verified v3 bundle to separately observed and operator-attested independent storage, then fully verify it there."
+    }
+  ],
+  "paths": {
+    "working_repository": "/Users/calderwong/Documents/Codex/2026-07-14/re/hapa-language-work",
+    "working_documentation": "/Users/calderwong/Documents/Codex/2026-07-14/re/hapa-language-work/docs",
+    "canonical_application_target": "/Users/calderwong/Desktop/hapa-language",
+    "canonical_application_updated": false,
+    "front_door": "/Users/calderwong/Desktop/hapa",
+    "wiki": "/Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki",
+    "second_brain": "/Users/calderwong/Documents/Codex/2026-05-25/can-you-grab-my-1-amazon/hapa_second_brain",
+    "board": "/Users/calderwong/Documents/Codex/2026-05-27/can-you-generate-me-some-concept/hapa-overwatch-kanban"
+  },
+  "truth_boundaries": {
+    "packet_application": "staged_only_not_imported",
+    "canonical_wiki_updated": false,
+    "canonical_second_brain_updated": false,
+    "bundled_or_generated_content": "candidate_not_accepted_for_teaching",
+    "historical_wikidict": "physical_custody_not_expression_absence",
+    "current_refresh": "capacity_blocked_no_current_snapshot_claim",
+    "opportunity_evidence": "thirty_resource_gaps_zero_production_candidates",
+    "backup": "historical_same_device_backup_restore_verified_independent_device_unverified",
+    "second_brain": "sanitized_retrieval_projection_not_runtime_or_learner_source"
+  },
+  "privacy": {
+    "classification": "sanitized_ecosystem_metadata",
+    "contains_private_learner_data": false,
+    "contains_private_decision_content": false,
+    "contains_credentials": false,
+    "contains_authentication_material": false,
+    "contains_card_plane_receipts": false,
+    "contains_raw_linguistic_evidence": false
+  },
+  "retrieval_keys": [
+    "hapa-language-node",
+    "hapa-app-hapa-language",
+    "hapa-language-data-foundation-2026-07-16",
+    "Hapa Language Data Foundation",
+    "Hapa Language Opportunity Lab"
+  ]
+}

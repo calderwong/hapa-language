@@ -648,10 +648,12 @@ and leave origin publication unchanged. Catalog selection does not grant peer
 trust or publish a catalog.
 
 The source checkout has the tested sidecar and locked Node dependencies. The
-current Python wheel does not package sibling `sidecar/`, so installed-wheel
-doctor may truthfully report `unavailable`. API/CLI support does not imply
-remote ingestion support: the recovery browser can inspect and annotate
-already retained peer snapshots, but it does not discover or pull peers.
+wheel packages the sidecar sources, manifest, and exact lockfile, but excludes
+platform-specific `node_modules`; installed-wheel doctor therefore reports
+`unavailable` until the pinned Hypercore dependencies are installed beside the
+packaged sources. API/CLI support does not imply remote ingestion support: the
+recovery browser can inspect and annotate already retained peer snapshots, but
+it does not discover or pull peers.
 
 ## Offline recovery center
 
