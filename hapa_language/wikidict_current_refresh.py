@@ -30,6 +30,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -81,7 +82,8 @@ DEFAULT_CHUNK_BYTES = 1024 * 1024
 ACQUISITION_RECEIPT_SCHEMA = "hapa.language.wikidict-current-artifact-receipt.v1"
 PARTIAL_RECEIPT_SCHEMA = "hapa.language.wikidict-current-partial.v1"
 SNAPSHOT_RECEIPT_SCHEMA = "hapa.language.wikidict-current-snapshot-receipt.v1"
-CAPACITY_SCHEMA = "hapa.language.wikidict-current-capacity-preflight.v1"
+CAPACITY_SCHEMA = "hapa.language.wikidict-current-capacity-preflight.v2"
+CAPACITY_RECEIPT_TTL_SECONDS = 300
 MANIFEST_SCHEMA = "hapa.language.wikidict-current-manifest.v1"
 QID_RE = re.compile(br"Q[1-9][0-9]*\Z")
 HEX40_RE = re.compile(r"[0-9a-f]{40}\Z")
@@ -123,6 +125,18 @@ def _sha256_json(value: Any) -> str:
 
 def _receipt_digest(value: Mapping[str, Any]) -> str:
     return _sha256_json({key: item for key, item in value.items() if key != "receipt_digest"})
+
+
+def _capacity_receipt_digest(value: Mapping[str, Any]) -> str:
+    """Hash one immutable capacity observation, excluding locator metadata."""
+
+    return _sha256_json(
+        {
+            key: item
+            for key, item in value.items()
+            if key not in {"receipt_digest", "receipt_path", "receipt_freshness"}
+        }
+    )
 
 
 def _read_json(path: Path, maximum: int = MAX_RECEIPT_BYTES) -> Dict[str, Any]:
@@ -367,6 +381,122 @@ def _current_rss_bytes() -> Optional[int]:
     return int(value) * 1024
 
 
+def _capacity_window() -> Tuple[str, str]:
+    measured = datetime.now(timezone.utc)
+    expires = measured + timedelta(seconds=CAPACITY_RECEIPT_TTL_SECONDS)
+
+    def render(value: datetime) -> str:
+        return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    return render(measured), render(expires)
+
+
+def _parse_capacity_timestamp(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def capacity_receipt_is_live(
+    receipt: Mapping[str, Any], *, at: Optional[datetime] = None
+) -> bool:
+    """Return whether a verified v2 capacity observation is still actionable."""
+
+    if not isinstance(receipt, Mapping) or receipt.get("schema") != CAPACITY_SCHEMA:
+        return False
+    if receipt.get("append_only_observation") is not True:
+        return False
+    if receipt.get("receipt_digest") != _capacity_receipt_digest(receipt):
+        return False
+    measured = _parse_capacity_timestamp(receipt.get("measured_at"))
+    expires = _parse_capacity_timestamp(receipt.get("expires_at"))
+    if measured is None or expires is None:
+        return False
+    if expires <= measured or (expires - measured).total_seconds() > CAPACITY_RECEIPT_TTL_SECONDS:
+        return False
+    current = at or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    else:
+        current = current.astimezone(timezone.utc)
+    return measured <= current < expires
+
+
+def _important_usage_capacity(path: Path) -> Tuple[Optional[int], Dict[str, Any]]:
+    """Optionally measure macOS capacity available for important app usage.
+
+    PyObjC is not a package dependency, so its absence is a truthful optional
+    state rather than a preflight failure.  Non-macOS hosts use the conservative
+    immediately-free fallback.
+    """
+
+    provider = "Foundation.NSURLVolumeAvailableCapacityForImportantUsageKey"
+    if sys.platform != "darwin":
+        return None, {
+            "status": "unsupported_platform",
+            "provider": None,
+        }
+    try:
+        from Foundation import (  # type: ignore[import-not-found]
+            NSURL,
+            NSURLVolumeAvailableCapacityForImportantUsageKey,
+        )
+    except Exception:  # The optional bridge is outside the packaged runtime contract.
+        return None, {
+            "status": "provider_unavailable",
+            "provider": provider,
+        }
+    try:
+        url = NSURL.fileURLWithPath_(str(path))
+        values, error = url.resourceValuesForKeys_error_(
+            [NSURLVolumeAvailableCapacityForImportantUsageKey], None
+        )
+        raw = (
+            values.get(NSURLVolumeAvailableCapacityForImportantUsageKey)
+            if values is not None and error is None
+            else None
+        )
+        value = int(raw) if raw is not None else 0
+    except Exception:  # Optional system bridge failures must degrade truthfully.
+        return None, {
+            "status": "measurement_unavailable",
+            "provider": provider,
+        }
+    if value <= 0:
+        return None, {
+            "status": "measurement_unavailable",
+            "provider": provider,
+        }
+    return value, {
+        "status": "measured",
+        "provider": provider,
+    }
+
+
+def _persist_capacity_receipt(root: Path, receipt: Mapping[str, Any]) -> Path:
+    receipts = _private_directory(
+        _private_directory(root / "wikidict-current-refresh") / "capacity-receipts"
+    )
+    digest = receipt.get("receipt_digest")
+    if not isinstance(digest, str) or HEX64_RE.fullmatch(digest) is None:
+        raise CurrentRefreshError("capacity_receipt_invalid", "capacity receipt digest is invalid")
+    path = receipts / ("capacity-" + digest + ".json")
+    try:
+        _write_json_exclusive(path, receipt)
+    except FileExistsError:
+        if _read_json(path) != dict(receipt):
+            raise CurrentRefreshError(
+                "capacity_receipt_conflict", "immutable capacity receipt conflicts"
+            )
+    return path
+
+
 def capacity_preflight(
     state_root: Union[str, Path],
     decision_path: Optional[Union[str, Path]] = None,
@@ -381,6 +511,13 @@ def capacity_preflight(
     decision = load_refresh_decision(decision_path)
     root = _canonical_state_root(state_root, create=True)
     usage = shutil.disk_usage(str(root))
+    important_usage, important_usage_measurement = _important_usage_capacity(root)
+    if important_usage is not None and important_usage < usage.free:
+        important_usage = None
+        important_usage_measurement = {
+            **important_usage_measurement,
+            "status": "measurement_inconsistent_below_immediate_free",
+        }
     memory = _physical_memory_bytes()
     cpus = os.cpu_count()
     rss = _current_rss_bytes()
@@ -412,12 +549,23 @@ def capacity_preflight(
         + budgets["backup_bundle_and_working_headroom_max_bytes"]
     )
     required_start = peak_allocation + budgets["operating_reserve_bytes"]
+    available_for_start = max(
+        usage.free,
+        important_usage if important_usage is not None else 0,
+    )
+    capacity_basis = (
+        "macos_important_usage_with_immediate_reserve"
+        if important_usage is not None
+        else "immediately_free_conservative_fallback"
+    )
     checks = {
         "state_root_owner_write_probe": writable,
         "selected_manifest_within_compressed_ceiling": MANIFEST_COMPRESSED_BYTES
         <= budgets["selected_compressed_artifacts_max_bytes"],
-        "current_free_space_at_or_above_start_gate": usage.free
+        "current_free_space_at_or_above_start_gate": available_for_start
         >= budgets["minimum_free_before_start_bytes"],
+        "immediately_free_space_preserves_untouched_reserve": usage.free
+        >= budgets["operating_reserve_bytes"],
         "budget_arithmetic_matches_start_gate": required_start
         == budgets["minimum_free_before_start_bytes"],
         "physical_memory_measured": memory is not None,
@@ -430,16 +578,33 @@ def capacity_preflight(
         <= budgets["process_rss_max_bytes"],
     }
     ok = all(checks.values())
-    return {
+    measured_at, expires_at = _capacity_window()
+    report: Dict[str, Any] = {
         "schema": CAPACITY_SCHEMA,
         "decision_id": DECISION_ID,
         "snapshot_date": SNAPSHOT_DATE,
-        "measured_at": utc_now(),
+        "measured_at": measured_at,
+        "expires_at": expires_at,
+        "receipt_ttl_seconds": CAPACITY_RECEIPT_TTL_SECONDS,
+        "append_only_observation": True,
         "measured_path": str(root),
         "filesystem_device": int(os.stat(str(root)).st_dev),
         "measurements_are_current_not_frozen_adr_facts": True,
-        "free_bytes": usage.free,
         "volume_total_bytes": usage.total,
+        "immediately_free_bytes": usage.free,
+        "important_usage_available_bytes": important_usage,
+        "important_usage_measurement": important_usage_measurement,
+        "estimated_reclaimable_bytes": (
+            max(0, important_usage - usage.free)
+            if important_usage is not None
+            else None
+        ),
+        "build_peak_bytes": peak_allocation,
+        "untouched_reserve_bytes": budgets["operating_reserve_bytes"],
+        "available_for_start_gate_bytes": available_for_start,
+        "capacity_basis": capacity_basis,
+        # Backward-compatible aliases retained for v1 readers.
+        "free_bytes": usage.free,
         "physical_memory_bytes": memory,
         "logical_cpu_count": cpus,
         "current_process_max_rss_bytes": rss,
@@ -463,6 +628,15 @@ def capacity_preflight(
         "capacity_blocked": not ok,
         "truth_state": "partial",
         "claim_limit": "capacity_permission_only_not_fetch_import_backup_or_activation_proof",
+    }
+    report["receipt_digest"] = _capacity_receipt_digest(report)
+    receipt_path = _persist_capacity_receipt(root, report)
+    return {
+        **report,
+        "receipt_path": str(receipt_path),
+        "receipt_freshness": (
+            "live" if capacity_receipt_is_live(report) else "expired"
+        ),
     }
 
 

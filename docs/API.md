@@ -169,8 +169,15 @@ The data-foundation routes are local-only. They accept no URL, raw upload, or
 caller-selected filesystem path. WikiDict is a pinned historical title-
 alignment source, not lexical equivalence. Status and catalog responses expose
 historical/current, partial, stale, quarantined, and uncalibrated states.
-Current acquisition remains `capacity_blocked` until the measured free-space
-gate passes; an adapter cannot weaken that gate or start a network fetch.
+Current acquisition requires a live, unexpired capacity receipt; an adapter
+cannot weaken that gate or start a network fetch. The status response exposes
+`volume_total_bytes`, `immediately_free_bytes`, optional
+`important_usage_available_bytes`, optional `estimated_reclaimable_bytes`,
+`build_peak_bytes`, `untouched_reserve_bytes`, `measured_at`, `expires_at`, and
+the immutable receipt digest. A dated failed receipt remains audit evidence but
+does not remain a current blocker after expiry. Optional macOS capacity is never
+fabricated; unavailable providers fall back to the conservative immediately-
+free gate.
 
 `GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
 `target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-

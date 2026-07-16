@@ -168,6 +168,29 @@ the staged run and leaves the prior active snapshot untouched. Passing this
 capacity plan is permission to attempt the later builder, not proof of measured
 production size or duration.
 
+### Live macOS accounting amendment
+
+The dated measurement above remains decision provenance, not reusable live
+capacity. The implemented v2 preflight appends a content-addressed observation
+with separate volume total, immediately free, optional macOS
+important-usage-available, estimated reclaimable, build peak, untouched
+reserve, measurement time, and five-minute expiry fields.
+
+When Foundation returns a consistent positive important-usage value, that value
+may satisfy the 176 GiB start gate only while immediately free space independently
+preserves the full 64 GiB reserve. If Foundation is absent, unsupported, returns
+zero, or disagrees with immediately free space, no reclaimable capacity is
+credited and the conservative 176 GiB immediately-free check remains in force.
+Thus System Settings' purgeable estimate can be disclosed without converting a
+prediction into durable free bytes.
+
+Capacity observations are append-only and expiring. An old failed receipt
+remains audit evidence but is not a permanent current blocker; an expired pass
+cannot authorize a new phase. Production acquisition and build entry points
+rerun the same live preflight, and long transforms continue to enforce the
+untouched reserve and allocation ceilings while they run. This amendment does
+not change any byte budget in the machine decision lock.
+
 The full Wikidata diagnostic object alone would consume 46–70% of measured free
 space before decompression, indexing, or backup. It therefore fails this gate.
 No `latest` Wikidata URL may be converted into an acquisition pin.

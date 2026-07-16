@@ -55,9 +55,11 @@ disagreements. The real corpus query state is `historical_qa_gated`: its exact
 source-row custody is auditable, but the title/search plane is empty and real
 lexicon searches return no rows. Query and search providers are implemented
 and fixture-tested; no populated real legacy search index or lookup claim is
-made. A dated six-wiki QID/namespace-aware refresh route is specified, but its
-acquisition preflight is currently `capacity_blocked`; no current snapshot
-bytes or freshness claim were fabricated.
+made. A dated six-wiki QID/namespace-aware refresh route is specified. Its
+historical capacity audit recorded `capacity_blocked`, but that short-lived
+observation is now expired and cannot represent current capacity. The v2 live
+preflight appends a fresh expiring receipt before production work. No current
+snapshot bytes or freshness claim have been fabricated.
 
 ## Why the Opportunity Lab currently shows no production candidates
 

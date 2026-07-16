@@ -29,6 +29,7 @@ from .wikidict_slices import (
     SLICE_RECEIPT_SCHEMA,
     TRUTH_BOUNDARY,
 )
+from .wikidict_current_refresh import capacity_receipt_is_live
 
 
 QUERY_INDEX_SCHEMA = "hapa.language.wikidict-query-index.v1"
@@ -736,18 +737,34 @@ def current_snapshot_debt(
     capacity_receipt: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     capacity = dict(capacity_receipt or {})
-    capacity_blocked = bool(capacity) and capacity.get("ok") is not True
+    capacity_live = bool(capacity) and capacity_receipt_is_live(capacity)
+    capacity_blocked = capacity_live and capacity.get("ok") is not True
+    capacity_observation_expired = bool(capacity) and not capacity_live
     basis = {
         "schema": CURRENT_DEBT_SCHEMA,
         "status": "capacity_blocked" if capacity_blocked else "missing_current_snapshot",
-        "code": "current_capacity_gate_failed" if capacity_blocked else "current_snapshot_not_built",
+        "code": (
+            "current_capacity_gate_failed"
+            if capacity_blocked
+            else (
+                "current_capacity_observation_expired"
+                if capacity_observation_expired
+                else "current_snapshot_not_built"
+            )
+        ),
         "queryable": False,
         "production_current_fabricated": False,
         "capacity_receipt": capacity if capacity else None,
+        "capacity_receipt_live": capacity_live,
+        "capacity_observation_expired": capacity_observation_expired,
         "next_action": (
             "free capacity and rerun the locked preflight"
             if capacity_blocked
-            else "supply one verified staged-current snapshot receipt"
+            else (
+                "rerun the live capacity preflight before production work"
+                if capacity_observation_expired
+                else "supply one verified staged-current snapshot receipt"
+            )
         ),
     }
     return {**basis, "debt_sha256": _digest_json(basis)}

@@ -38,8 +38,9 @@ The new packet carries these bounded claims:
   579,179,529 source bytes, and 18,882,228 physical rows;
 - the historical topology supplies 20 of 30 directed resources, which is not
   lexical absence evidence;
-- the current six-wiki QID/namespace-aware refresh is capacity-blocked, so no
-  current snapshot or freshness claim exists;
+- the current six-wiki QID/namespace-aware refresh is not yet acquired; the
+  dated capacity failure is expired historical evidence, so no current
+  snapshot or freshness claim exists;
 - production opportunity readiness has 30 `resource_gap` directions and zero
   candidates;
 - Card marking and forging are candidate-only, with no authoritative Card,
@@ -143,7 +144,9 @@ publication, or external production availability.
   expression absence, conventional usage, or teaching truth.
 - Opportunity Lab: 30 production resource gaps and zero candidates until
   independent evidence and exact pair/domain calibration exist.
-- Current refresh: capacity-blocked; no current snapshot or freshness claim.
+- Current refresh: the dated capacity failure is expired historical evidence;
+  each production phase requires a fresh append-only live receipt. No current
+  snapshot or freshness claim exists yet.
 - Historical full-data backup: fully verified and restored offline in
   isolation; same-device legacy-v3 custody is not current-snapshot, expanded
   application-state, or independent-device disaster recovery proof.

@@ -51,8 +51,10 @@ class DataFoundationUiTests(unittest.TestCase):
         combined = (HTML + APP).lower()
         for phrase in (
             "snapshot truth unavailable", "local and historical without being current",
-            "partial", "stale", "current debt", "quarantined", "free and required bytes",
-            "same-device copy", "not protection from device loss",
+            "partial", "stale", "current debt", "quarantined",
+            "same-device copy", "not protection from device loss", "immediately free",
+            "important-use/reclaimable unavailable", "build peak", "expires",
+            "capacity is a short-lived observation",
         ):
             self.assertIn(phrase, combined)
         self.assertIn('id="data-foundation-physical-rows">—</strong>', HTML)
@@ -150,7 +152,7 @@ const status = HapaDataFoundation.status({
   schema_version:"hapa.language.data-foundation-status.v1", truth_status:"historical_partial",
   languages:[{language:"en",label:"English",snapshot_state:"historical",snapshot_id:"snapshot:en:1",local:true,verified:true,current:false,eligible_rows:12,quarantined_rows:3,raw_transcript:"DROP"}],
   corpus:{physical_rows:15,query_state:"verified"}, coverage:{direction_count:30,available_directions:20,resource_gap_directions:10},
-  disk:{free_bytes:100,required_current_bytes:200,capacity_status:"capacity_blocked"},
+  disk:{free_bytes:100,volume_total_bytes:1000,immediately_free_bytes:100,important_usage_available_bytes:260,important_usage_measurement_status:"measured",estimated_reclaimable_bytes:160,build_peak_bytes:120,untouched_reserve_bytes:80,available_for_start_gate_bytes:260,required_current_bytes:200,capacity_status:"capacity_ready_for_attempt_only",capacity_basis:"macos_important_usage_with_immediate_reserve",measured_at:"2026-07-16T20:00:00.000Z",expires_at:"2026-07-16T20:05:00.000Z",capacity_receipt_sha256:d,capacity_receipt_state:"live"},
   backup:{status:"verified",verified:true,storage_truth:"same_device_not_device_loss_protection",path:"/safe/backup"},
   jobs:[{job_id:"job:one",name:"Verify",state:"complete",progress_basis_points:10000,private_note:"DROP"}],
   opportunity_science:{status:"resource_debt",candidate_count:0,resource_gap_count:30,calibration_status:"pair_uncalibrated"},
@@ -179,6 +181,12 @@ process.stdout.write(JSON.stringify({status,listing,detail,gapDetail,
         self.assertTrue(value["status"]["languages"][0]["verified"])
         self.assertEqual(value["status"]["languages"][1]["snapshotState"], "unavailable")
         self.assertEqual(value["status"]["coverage"], {"directionCount": 30, "availableDirections": 20, "resourceGapDirections": 10})
+        self.assertEqual(value["status"]["disk"]["immediatelyFreeBytes"], 100)
+        self.assertEqual(value["status"]["disk"]["importantUsageAvailableBytes"], 260)
+        self.assertEqual(value["status"]["disk"]["estimatedReclaimableBytes"], 160)
+        self.assertEqual(value["status"]["disk"]["buildPeakBytes"], 120)
+        self.assertEqual(value["status"]["disk"]["untouchedReserveBytes"], 80)
+        self.assertEqual(value["status"]["disk"]["receiptDigest"], "a" * 64)
         self.assertNotIn("DROP", json.dumps(value, sort_keys=True))
         self.assertEqual(value["filterDirection"], 1)
         self.assertEqual(value["filterStatus"], 1)

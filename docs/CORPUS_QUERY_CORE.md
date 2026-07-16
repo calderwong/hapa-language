@@ -29,10 +29,14 @@ unknown and discovery eligibility remains false. Topic alignment is never
 reported as lexical equivalence or teaching acceptance.
 
 If a staged-current provider is absent, `CorpusQueryCore.status()` returns
-`missing_current_snapshot`; when a failed capacity receipt is supplied it
-returns `capacity_blocked`. Neither state is promoted or described as current
-production coverage. `persist_current_snapshot_debt(state_root, receipt)`
-writes that typed state under `state/receipts/current/` for backup custody.
+`missing_current_snapshot`; when a verified, unexpired failed capacity receipt
+is supplied it returns `capacity_blocked`. An expired or legacy capacity
+observation remains embedded as audit evidence but returns
+`current_capacity_observation_expired` rather than acting as a permanent
+blocker. Neither state is promoted or described as current production coverage.
+`persist_current_snapshot_debt(state_root, receipt)` writes that typed state
+under `state/receipts/current/` for backup custody without rewriting older
+receipts.
 
 Run focused verification with:
 

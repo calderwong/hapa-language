@@ -64,9 +64,26 @@ are implied.
 
 `capacity_preflight(state_root)` measures the selected state volume and current
 host at call time. It does not reuse the workstation measurements frozen in the
-ADR as current evidence. It records the measurement time, filesystem device,
-free and total bytes, physical memory, logical CPU count, process maximum RSS,
-and an owner-only write probe.
+ADR or a prior failed receipt as current evidence. Every observation is written
+once under
+`STATE_ROOT/wikidict-current-refresh/capacity-receipts/capacity-<sha256>.json`;
+the application never overwrites an earlier pass or failure.
+
+The v2 receipt separately records:
+
+- `volume_total_bytes`;
+- `immediately_free_bytes`, from the filesystem's currently allocatable blocks;
+- optional `important_usage_available_bytes`, from macOS Foundation when that
+  provider is present and returns a consistent positive value;
+- `estimated_reclaimable_bytes`, computed only from that optional measurement;
+- `build_peak_bytes`, the 112 GiB allocation ceiling;
+- `untouched_reserve_bytes`, the 64 GiB operating reserve;
+- `measured_at` and `expires_at`, separated by five minutes.
+
+The optional macOS value is never invented. A missing bridge, unsupported
+platform, zero/unavailable result, or value inconsistent with immediately free
+space is typed in `important_usage_measurement`, leaves both optional byte
+fields null, and falls back to the stricter immediately-free start gate.
 
 The accepted bounds remain unchanged:
 
@@ -83,10 +100,16 @@ The accepted bounds remain unchanged:
 | Fetch / transform / backup / total time | 6 h / 12 h / 6 h / 24 h |
 
 The 8 + 24 + 32 + 48 GiB allocation ceiling plus the 64 GiB untouched reserve
-is the 176 GiB start gate. A failed report is explicitly typed
-`capacity_blocked`. A passing report is only
+is the 176 GiB start gate. On macOS, a verified important-usage measurement may
+cover the start gate only while immediately free space still preserves the full
+64 GiB reserve. When that optional measurement is unavailable, immediately
+free space must cover all 176 GiB. A failed report is explicitly typed
+`capacity_blocked`. A passing, unexpired report is only
 `capacity_ready_for_attempt_only`; it is not fetch, import, backup, restore, or
-activation proof. Do not weaken this bound from an observed low-space result.
+activation proof. Expired reports remain historical evidence but cannot keep a
+current query/status projection blocked or authorize production work. Each
+fetch/build phase reruns the live gate. Do not weaken this bound from an
+observed low-space result.
 
 Example inspection, which performs no network request:
 

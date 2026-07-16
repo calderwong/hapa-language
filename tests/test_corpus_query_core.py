@@ -3,6 +3,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from hapa_language.corpus_query import (
@@ -12,11 +13,34 @@ from hapa_language.corpus_query import (
     LegacySnapshotIndex,
     persist_current_snapshot_debt,
 )
+from hapa_language.wikidict_current_refresh import (
+    CAPACITY_SCHEMA,
+    _capacity_receipt_digest,
+)
 from hapa_language.wikidict_slices import WikidictSliceProjector
 from tests.test_wikidict_slices import import_and_qa, make_slice_fixture
 
 
 class CorpusQueryCoreTests(unittest.TestCase):
+    @staticmethod
+    def _live_capacity_block() -> dict:
+        measured = datetime.now(timezone.utc)
+        expires = measured + timedelta(minutes=5)
+        receipt = {
+            "schema": CAPACITY_SCHEMA,
+            "append_only_observation": True,
+            "measured_at": measured.isoformat(timespec="milliseconds").replace(
+                "+00:00", "Z"
+            ),
+            "expires_at": expires.isoformat(timespec="milliseconds").replace(
+                "+00:00", "Z"
+            ),
+            "ok": False,
+            "result": "capacity_blocked",
+        }
+        receipt["receipt_digest"] = _capacity_receipt_digest(receipt)
+        return receipt
+
     def _build(self, root):
         root.mkdir(parents=True, exist_ok=True)
         fixture = root / "fixture"
@@ -91,14 +115,19 @@ class CorpusQueryCoreTests(unittest.TestCase):
                 self.assertTrue(core.query_plan_audit()["ok"])
                 status = core.status()
                 self.assertEqual(status["current"]["status"], "missing_current_snapshot")
-                persisted = persist_current_snapshot_debt(
+                legacy = persist_current_snapshot_debt(
                     state, {"ok": False, "result": "insufficient_capacity"}
                 )
+                self.assertEqual(legacy["status"], "missing_current_snapshot")
+                self.assertTrue(legacy["capacity_observation_expired"])
+                capacity_block = self._live_capacity_block()
+                persisted = persist_current_snapshot_debt(state, capacity_block)
                 self.assertEqual(persisted["status"], "capacity_blocked")
+                self.assertTrue(persisted["capacity_receipt_live"])
                 self.assertTrue(Path(persisted["receipt_path"]).is_file())
                 blocked = CorpusQueryCore(
                     directory,
-                    current_capacity_receipt={"ok": False, "result": "insufficient_capacity"},
+                    current_capacity_receipt=capacity_block,
                 )
                 try:
                     self.assertEqual(blocked.status()["current"]["status"], "capacity_blocked")

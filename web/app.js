@@ -1584,9 +1584,22 @@
         resourceGapDirections: optionalInteger(coverage.resource_gap_directions)
       },
       disk: {
-        freeBytes: optionalInteger(disk.free_bytes),
+        freeBytes: optionalInteger(disk.immediately_free_bytes != null ? disk.immediately_free_bytes : disk.free_bytes),
+        volumeTotalBytes: optionalInteger(disk.volume_total_bytes),
+        immediatelyFreeBytes: optionalInteger(disk.immediately_free_bytes != null ? disk.immediately_free_bytes : disk.free_bytes),
+        importantUsageAvailableBytes: optionalInteger(disk.important_usage_available_bytes),
+        importantUsageMeasurementStatus: text(disk.important_usage_measurement_status, "unavailable", 96),
+        estimatedReclaimableBytes: optionalInteger(disk.estimated_reclaimable_bytes),
+        buildPeakBytes: optionalInteger(disk.build_peak_bytes),
+        untouchedReserveBytes: optionalInteger(disk.untouched_reserve_bytes),
+        availableForStartGateBytes: optionalInteger(disk.available_for_start_gate_bytes),
         requiredCurrentBytes: optionalInteger(disk.required_current_bytes),
-        capacityStatus: text(disk.capacity_status, "unavailable", 96)
+        capacityStatus: text(disk.capacity_status, "unavailable", 96),
+        capacityBasis: text(disk.capacity_basis, "unavailable", 96),
+        measuredAt: text(disk.measured_at, null, 64),
+        expiresAt: text(disk.expires_at, null, 64),
+        receiptDigest: /^[0-9a-f]{64}$/.test(disk.capacity_receipt_sha256 || "") ? disk.capacity_receipt_sha256 : null,
+        receiptState: text(disk.capacity_receipt_state, "unavailable", 64)
       },
       backup: {
         status: text(backup.status, "unavailable", 96),
@@ -2530,7 +2543,21 @@
     setText("data-foundation-direction-coverage", model ? formatFoundationCount(model.coverage.availableDirections) + " / " + formatFoundationCount(model.coverage.directionCount) : "— / —");
     setText("data-foundation-resource-debt", model ? formatFoundationCount(model.coverage.resourceGapDirections) + " resource-gap directions" : "Resource-gap count unavailable");
     setText("data-foundation-disk-state", model ? humanize(model.disk.capacityStatus) : "Unavailable");
-    setText("data-foundation-disk-copy", model ? formatFoundationBytes(model.disk.freeBytes) + " free · " + formatFoundationBytes(model.disk.requiredCurrentBytes) + " required for current refresh" : "Free and required bytes not returned");
+    if (model) {
+      const disk = model.disk;
+      const reclaimable = disk.importantUsageAvailableBytes != null
+        ? formatFoundationBytes(disk.importantUsageAvailableBytes) + " important-use available · " + formatFoundationBytes(disk.estimatedReclaimableBytes) + " estimated reclaimable"
+        : "important-use/reclaimable unavailable (" + humanize(disk.importantUsageMeasurementStatus) + ")";
+      setText(
+        "data-foundation-disk-copy",
+        formatFoundationBytes(disk.immediatelyFreeBytes) + " immediately free of " + formatFoundationBytes(disk.volumeTotalBytes) +
+        " · " + reclaimable +
+        " · " + formatFoundationBytes(disk.buildPeakBytes) + " build peak + " + formatFoundationBytes(disk.untouchedReserveBytes) + " reserve" +
+        " · measured " + (disk.measuredAt || "time unavailable") + ", expires " + (disk.expiresAt || "unavailable")
+      );
+    } else {
+      setText("data-foundation-disk-copy", "Live capacity fields and receipt expiry not returned");
+    }
     setText("data-foundation-backup-state", model ? humanize(model.backup.status) : "Unavailable");
     setText("data-foundation-backup-copy", model ? (model.backup.verified === true ? "Verified · " : model.backup.verified === false ? "Not verified · " : "Verification not returned · ") + humanize(model.backup.storageTruth) : "Verification and storage truth not returned");
     setText("data-foundation-science-state", model ? humanize(model.science.status) : "Unavailable");

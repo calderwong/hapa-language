@@ -24,8 +24,9 @@ directed opportunity routes; inspectable filtering, calibration, and learning
 value; append-only private triage; and candidate-only Hapa Card proposals. The
 real historical source-row corpus and a verified same-device offline restore
 are local. The real title/search plane remains empty and QA-gated; independent
-lexical/usage evidence, the capacity-blocked current refresh, and
-independent-device protection remain visible resource debt.
+lexical/usage evidence, the not-yet-acquired current refresh, and independent-
+device protection remain visible resource debt. Capacity is now a live,
+append-only, expiring preflight rather than a permanent dated blocker.
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
 The Today screen now obtains its mission from a deterministic, non-storing

@@ -5,7 +5,7 @@ Reviewed: 2026-07-16
 
 - All ten bundled Cards remain candidate/inference and are not accepted for teaching. Source citations and signatures do not establish community consensus or learning effectiveness.
 - The local WikiDict foundation is a sealed historical physical corpus. Its title alignments and wordlists do not establish lexical senses, translation equivalence, conventional expression, lexical absence, or teaching truth; legacy rows remain discovery-ineligible because numeric namespace evidence is unavailable.
-- The dated six-wiki QID/namespace-aware refresh is capacity-blocked. No current snapshot, freshness result, Vietnamese–Korean coverage result, or real legacy-to-current diff exists.
+- A dated six-wiki capacity audit recorded a low-space block, but its receipt is expired and is historical evidence rather than current capacity truth. The app now remeasures through an append-only five-minute receipt before each production phase. No current snapshot, freshness result, Vietnamese–Korean coverage result, or real legacy-to-current diff exists yet.
 - The historical 72-member same-device backup and an isolated offline restore are verified. Independent-device recovery, current-snapshot recovery, expanded application-state recovery, and any linguistic or Card-truth claim remain unverified.
 - Independent lexical, usage, morphology, pronunciation, annotation, and exact pair/domain bilingual calibration evidence has not been acquired. Production opportunity discovery therefore reports 30 resource-gap directions and zero candidates; synthetic fixtures cannot promote.
 - No internet discovery or remote snapshot ingestion is implemented. Peer recovery consumes operator-provided local bytes, and the snapshot list is currently unpaginated.

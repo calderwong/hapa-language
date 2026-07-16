@@ -108,6 +108,13 @@ hapa-language --state-root ~/.hapa-language opportunities rank \
   --input ./score-inputs.json --limit 100 --store
 ```
 
+`data status` performs a fresh, network-free capacity preflight and appends its
+content-addressed receipt. Its JSON separates volume total, immediately free,
+optional macOS important-usage/reclaimable capacity, build peak, untouched
+reserve, measurement time, and five-minute expiry. An unavailable optional
+provider is explicit and uses the conservative immediately-free fallback. The
+command does not download, import, activate, back up, or delete anything.
+
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).
 Current production discovery truthfully returns 30 `resource_gap` directions

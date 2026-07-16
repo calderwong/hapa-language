@@ -55,7 +55,23 @@ Expected envelope:
   ],
   "corpus": {"physical_rows": 0, "query_state": "..."},
   "coverage": {"direction_count": 30, "available_directions": 0, "resource_gap_directions": 30},
-  "disk": {"free_bytes": 0, "required_current_bytes": 0, "capacity_status": "..."},
+  "disk": {
+    "volume_total_bytes": 0,
+    "immediately_free_bytes": 0,
+    "important_usage_available_bytes": null,
+    "important_usage_measurement_status": "measurement_unavailable",
+    "estimated_reclaimable_bytes": null,
+    "build_peak_bytes": 0,
+    "untouched_reserve_bytes": 0,
+    "available_for_start_gate_bytes": 0,
+    "required_current_bytes": 0,
+    "capacity_status": "...",
+    "capacity_basis": "...",
+    "measured_at": "...",
+    "expires_at": "...",
+    "capacity_receipt_sha256": "...",
+    "capacity_receipt_state": "live"
+  },
   "backup": {"status": "...", "verified": false, "storage_truth": "...", "path": "..."},
   "jobs": [],
   "opportunity_science": {"status": "...", "candidate_count": 0, "resource_gap_count": 0, "calibration_status": "..."},
@@ -66,7 +82,14 @@ Expected envelope:
 
 The browser always renders rows for `en`, `it`, `ja`, `zh`, `vi`, and `ko`, in that order. Missing response rows render as unavailable—not missing, empty, local, verified, or current. Supported snapshot labels include current, verified, local, historical, current-debt, partial, stale, quarantined, missing, and unavailable. Color is redundant with symbols and text.
 
-The backup panel shows both verification and `storage_truth`. In particular, same-device redundancy must not be described as device-loss protection. The disk panel shows free bytes and required-current bytes independently so a current-refresh capacity block remains visible alongside a usable historical snapshot.
+The backup panel shows both verification and `storage_truth`. In particular,
+same-device redundancy must not be described as device-loss protection. The
+disk panel distinguishes immediately allocatable bytes from optional macOS
+important-usage/reclaimable estimates, shows the build peak and untouched
+reserve separately, and displays the measurement and expiry times. A null
+important-usage value is rendered as unavailable rather than zero. Capacity is
+a short-lived permission observation; it is neither snapshot proof nor a
+permanent blocker.
 
 ### Opportunity list and detail
 

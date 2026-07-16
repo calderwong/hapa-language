@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import tempfile
 import threading
@@ -58,7 +57,7 @@ from .wikidict_catalog import (
     project_wikidict_coverage,
     validate_wikidict_source_catalog,
 )
-from .wikidict_current_refresh import EXPECTED_BUDGETS
+from .wikidict_current_refresh import CurrentRefreshError, capacity_preflight
 
 
 STATUS_SCHEMA = "hapa.language.data-foundation-status.v1"
@@ -349,25 +348,39 @@ class DataFoundationService:
         return result
 
     def _current_capacity(self) -> Dict[str, Any]:
-        required = int(EXPECTED_BUDGETS["minimum_free_before_start_bytes"])
         try:
-            free = int(shutil.disk_usage(self.state_root).free)
-        except OSError as exc:
+            report = capacity_preflight(self.state_root)
+        except (CurrentRefreshError, OSError) as exc:
             raise DataFoundationError(
                 "capacity_unavailable", "current-refresh capacity is unavailable", 503
             ) from exc
-        status = (
-            "capacity_ready_for_attempt_only" if free >= required else "capacity_blocked"
-        )
+        required = int(report["derived_start_gate_bytes"])
+        immediately_free = int(report["immediately_free_bytes"])
+        available_for_start = int(report["available_for_start_gate_bytes"])
         result: Dict[str, Any] = {
-            "status": status,
+            "status": report["result"],
             "queryable": False,
             "network_used": False,
             "required_free_bytes": required,
-            "observed_free_bytes": free,
-            "shortfall_bytes": max(0, required - free),
+            "observed_free_bytes": immediately_free,
+            "volume_total_bytes": report["volume_total_bytes"],
+            "immediately_free_bytes": immediately_free,
+            "important_usage_available_bytes": report[
+                "important_usage_available_bytes"
+            ],
+            "important_usage_measurement": report["important_usage_measurement"],
+            "estimated_reclaimable_bytes": report["estimated_reclaimable_bytes"],
+            "build_peak_bytes": report["build_peak_bytes"],
+            "untouched_reserve_bytes": report["untouched_reserve_bytes"],
+            "available_for_start_gate_bytes": available_for_start,
+            "capacity_basis": report["capacity_basis"],
+            "shortfall_bytes": max(0, required - available_for_start),
+            "measured_at": report["measured_at"],
+            "expires_at": report["expires_at"],
+            "capacity_receipt_sha256": report["receipt_digest"],
+            "capacity_receipt_state": report["receipt_freshness"],
             "truth_status": "partial",
-            "measurement_scope": "current_state_root_device",
+            "measurement_scope": "live_expiring_current_state_root_device",
             "claim_limit": "capacity_permission_only_not_snapshot_or_query_proof",
         }
         receipt_root = self.state_root / "receipts" / "current"
@@ -450,10 +463,31 @@ class DataFoundationService:
                 "basis": "pinned_historical_catalog_not_lexical_equivalence",
             },
             "disk": {
-                "free_bytes": current["observed_free_bytes"],
+                "free_bytes": current["immediately_free_bytes"],
+                "volume_total_bytes": current["volume_total_bytes"],
+                "immediately_free_bytes": current["immediately_free_bytes"],
+                "important_usage_available_bytes": current[
+                    "important_usage_available_bytes"
+                ],
+                "important_usage_measurement_status": current[
+                    "important_usage_measurement"
+                ]["status"],
+                "estimated_reclaimable_bytes": current[
+                    "estimated_reclaimable_bytes"
+                ],
+                "build_peak_bytes": current["build_peak_bytes"],
+                "untouched_reserve_bytes": current["untouched_reserve_bytes"],
+                "available_for_start_gate_bytes": current[
+                    "available_for_start_gate_bytes"
+                ],
                 "required_current_bytes": current["required_free_bytes"],
                 "capacity_status": current["status"],
+                "capacity_basis": current["capacity_basis"],
                 "shortfall_bytes": current["shortfall_bytes"],
+                "measured_at": current["measured_at"],
+                "expires_at": current["expires_at"],
+                "capacity_receipt_sha256": current["capacity_receipt_sha256"],
+                "capacity_receipt_state": current["capacity_receipt_state"],
             },
             "backup": backup_status,
             "catalogs": {

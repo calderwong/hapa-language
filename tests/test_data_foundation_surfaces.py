@@ -123,6 +123,25 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         self.assertEqual(
             status["opportunity_science"]["production_status"], "resource_gap"
         )
+        disk = status["disk"]
+        self.assertEqual(disk["free_bytes"], disk["immediately_free_bytes"])
+        self.assertGreater(disk["volume_total_bytes"], 0)
+        self.assertGreater(disk["build_peak_bytes"], 0)
+        self.assertGreater(disk["untouched_reserve_bytes"], 0)
+        self.assertIn(
+            disk["important_usage_measurement_status"],
+            {
+                "measured",
+                "measurement_unavailable",
+                "measurement_inconsistent_below_immediate_free",
+                "provider_unavailable",
+                "unsupported_platform",
+            },
+        )
+        self.assertRegex(disk["capacity_receipt_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(disk["capacity_receipt_state"], "live")
+        self.assertLess(disk["measured_at"], disk["expires_at"])
+        self.assertNotIn("receipt_path", json.dumps(status))
         self.assertFalse(status["accepted_for_teaching"])
         catalog = self.service.data_foundation_catalog()
         self.assertEqual(catalog["wikidict"]["coverage"]["ordered_direction_count"], 30)
@@ -350,12 +369,30 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         service_status = self.service.data_foundation_status()
         for value in (cli_status, service_status):
             value.pop("status_sha256", None)
-            value["disk"].pop("free_bytes", None)
-            value["disk"].pop("shortfall_bytes", None)
-            value["corpus"]["current_snapshot"].pop(
-                "observed_free_bytes", None
-            )
-            value["corpus"]["current_snapshot"].pop("shortfall_bytes", None)
+            for field in (
+                "free_bytes",
+                "immediately_free_bytes",
+                "important_usage_available_bytes",
+                "estimated_reclaimable_bytes",
+                "available_for_start_gate_bytes",
+                "shortfall_bytes",
+                "measured_at",
+                "expires_at",
+                "capacity_receipt_sha256",
+            ):
+                value["disk"].pop(field, None)
+            for field in (
+                "observed_free_bytes",
+                "immediately_free_bytes",
+                "important_usage_available_bytes",
+                "estimated_reclaimable_bytes",
+                "available_for_start_gate_bytes",
+                "shortfall_bytes",
+                "measured_at",
+                "expires_at",
+                "capacity_receipt_sha256",
+            ):
+                value["corpus"]["current_snapshot"].pop(field, None)
         self.assertEqual(cli_status, service_status)
         code, listed = self.invoke("opportunities", "list", "--limit", "5")
         self.assertEqual(code, 0)

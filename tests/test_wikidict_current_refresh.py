@@ -9,11 +9,14 @@ import sqlite3
 import tempfile
 import unittest
 from collections import namedtuple
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from hapa_language.wikidict_current_refresh import (
     ACQUISITION_RECEIPT_SCHEMA,
+    CAPACITY_RECEIPT_TTL_SECONDS,
+    CAPACITY_SCHEMA,
     AcquisitionSpec,
     CurrentDumpAcquirer,
     CurrentRefreshBuilder,
@@ -29,12 +32,14 @@ from hapa_language.wikidict_current_refresh import (
     SNAPSHOT_DATE,
     TABLES,
     _iter_page_rows,
+    _important_usage_capacity,
     _derive_aliases_and_edges,
     _derive_snapshot,
     _register_sha256,
     _receipt_digest,
     _sqlite_schema,
     capacity_preflight,
+    capacity_receipt_is_live,
     iter_sql_tuples,
     load_refresh_decision,
     locked_manifest,
@@ -279,9 +284,28 @@ class ManifestAndCapacityTests(unittest.TestCase):
             return_value=100_000_000,
         ), mock.patch(
             "hapa_language.wikidict_current_refresh.os.cpu_count", return_value=8
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._important_usage_capacity",
+            return_value=(
+                None,
+                {
+                    "status": "provider_unavailable",
+                    "provider": None,
+                },
+            ),
         ):
             report = capacity_preflight(Path(temporary) / "state")
+            receipt_path = Path(report["receipt_path"])
+            persisted = json.loads(receipt_path.read_text(encoding="utf-8"))
+            receipt_exists = receipt_path.is_file()
+        self.assertEqual(report["schema"], CAPACITY_SCHEMA)
         self.assertEqual(report["free_bytes"], 140_000_000_000)
+        self.assertEqual(report["immediately_free_bytes"], 140_000_000_000)
+        self.assertIsNone(report["important_usage_available_bytes"])
+        self.assertIsNone(report["estimated_reclaimable_bytes"])
+        self.assertEqual(report["build_peak_bytes"], 120_259_084_288)
+        self.assertEqual(report["untouched_reserve_bytes"], 68_719_476_736)
+        self.assertEqual(report["capacity_basis"], "immediately_free_conservative_fallback")
         self.assertNotEqual(report["free_bytes"], 221_661_609_984)
         self.assertFalse(report["ok"])
         self.assertTrue(report["capacity_blocked"])
@@ -291,6 +315,90 @@ class ManifestAndCapacityTests(unittest.TestCase):
             sum(report["peak_allocation_components"].values()), 188_978_561_024
         )
         self.assertEqual(report["truth_state"], "partial")
+        self.assertTrue(receipt_exists)
+        self.assertNotIn("receipt_path", persisted)
+        self.assertEqual(persisted["receipt_digest"], report["receipt_digest"])
+        self.assertTrue(capacity_receipt_is_live(report))
+        expired_at = datetime.fromisoformat(report["expires_at"].replace("Z", "+00:00"))
+        self.assertFalse(
+            capacity_receipt_is_live(report, at=expired_at + timedelta(milliseconds=1))
+        )
+
+    def test_macos_important_usage_credit_keeps_immediate_reserve_and_receipts_append(self):
+        Usage = namedtuple("Usage", "total used free")
+        base = datetime.now(timezone.utc)
+
+        def render(value):
+            return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        first_window = (
+            render(base - timedelta(seconds=2)),
+            render(base + timedelta(minutes=4, seconds=58)),
+        )
+        second_window = (
+            render(base - timedelta(seconds=1)),
+            render(base + timedelta(minutes=4, seconds=59)),
+        )
+        with tempfile.TemporaryDirectory() as temporary, mock.patch(
+            "hapa_language.wikidict_current_refresh.shutil.disk_usage",
+            return_value=Usage(8_000_000_000_000, 7_900_000_000_000, 100_000_000_000),
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._important_usage_capacity",
+            return_value=(
+                250_000_000_000,
+                {
+                    "status": "measured",
+                    "provider": "fixture",
+                },
+            ),
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._physical_memory_bytes",
+            return_value=16_000_000_000,
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._current_rss_bytes",
+            return_value=100_000_000,
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh.os.cpu_count", return_value=8
+        ), mock.patch(
+            "hapa_language.wikidict_current_refresh._capacity_window",
+            side_effect=(first_window, second_window),
+        ):
+            state = Path(temporary) / "state"
+            first = capacity_preflight(state)
+            first_bytes = Path(first["receipt_path"]).read_bytes()
+            second = capacity_preflight(state)
+            receipt_paths = sorted(
+                (state / "wikidict-current-refresh" / "capacity-receipts").glob(
+                    "capacity-*.json"
+                )
+            )
+            first_bytes_after = Path(first["receipt_path"]).read_bytes()
+        self.assertTrue(first["ok"])
+        self.assertTrue(second["ok"])
+        self.assertEqual(first["receipt_freshness"], "live")
+        self.assertEqual(second["receipt_freshness"], "live")
+        self.assertEqual(first["capacity_basis"], "macos_important_usage_with_immediate_reserve")
+        self.assertEqual(first["estimated_reclaimable_bytes"], 150_000_000_000)
+        self.assertTrue(first["checks"]["immediately_free_space_preserves_untouched_reserve"])
+        self.assertNotEqual(first["receipt_digest"], second["receipt_digest"])
+        self.assertEqual(len(receipt_paths), 2)
+        self.assertEqual(first_bytes_after, first_bytes)
+        self.assertEqual(
+            CAPACITY_RECEIPT_TTL_SECONDS,
+            int(
+                (
+                    datetime.fromisoformat(first["expires_at"].replace("Z", "+00:00"))
+                    - datetime.fromisoformat(first["measured_at"].replace("Z", "+00:00"))
+                ).total_seconds()
+            ),
+        )
+
+    def test_non_macos_capacity_falls_back_without_inventing_reclaimable_bytes(self):
+        with mock.patch("hapa_language.wikidict_current_refresh.sys.platform", "linux"):
+            value, measurement = _important_usage_capacity(Path("/tmp"))
+        self.assertIsNone(value)
+        self.assertEqual(measurement["status"], "unsupported_platform")
+        self.assertIsNone(measurement["provider"])
 
     def test_production_status_does_not_download_or_invent_sha256(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
