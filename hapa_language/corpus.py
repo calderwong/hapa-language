@@ -1548,7 +1548,8 @@ class CorpusStore:
                 opened = os.fstat(descriptor)
                 if not self._safe_file(opened) or not _same_object(opened, expected):
                     raise CorpusError("corpus database sidecar is unsafe")
-                os.fchmod(descriptor, mode)
+                if stat.S_IMODE(opened.st_mode) != mode:
+                    os.fchmod(descriptor, mode)
             return True
         except OSError as exc:
             raise CorpusError("corpus database sidecar is unsafe") from exc
@@ -1650,7 +1651,8 @@ class CorpusStore:
             opened = os.fstat(descriptor)
             if not self._safe_file(opened) or not _same_object(opened, expected):
                 raise CorpusError("corpus database path is unsafe")
-            os.fchmod(descriptor, mode)
+            if stat.S_IMODE(opened.st_mode) != mode:
+                os.fchmod(descriptor, mode)
         except OSError as exc:
             raise CorpusError("corpus database path is unsafe") from exc
         finally:

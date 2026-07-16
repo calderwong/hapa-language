@@ -1062,6 +1062,17 @@ class CorpusStoreTests(unittest.TestCase):
             writer.rollback()
             writer.close()
 
+        before = self.store.path.stat()
+        reopened = CorpusStore(self.temporary.name)
+        connection = reopened.connect()
+        connection.close()
+        reopened.close()
+        after = self.store.path.stat()
+        self.assertEqual(
+            (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns),
+            (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns),
+        )
+
     def test_corpus_root_open_failure_does_not_leak_descriptor(self):
         if not Path("/dev/fd").exists():
             self.skipTest("descriptor inventory is unavailable")
