@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -131,6 +132,44 @@ class CardPlaneContractTests(unittest.TestCase):
             encoded = (ROOT / "schemas" / name).read_bytes()
             self.assertEqual(hashlib.sha256(encoded).hexdigest(), digest)
             self.assertIsInstance(json.loads(encoded), dict)
+
+    def test_delivery_eligibility_blocks_candidates_without_io_or_outbox_state(self):
+        with tempfile.TemporaryDirectory() as state:
+            service, _records = self.records(state)
+            card_plane_root = Path(state) / "card-plane"
+            self.assertFalse(card_plane_root.exists())
+
+            with mock.patch(
+                "hapa_language.service.CardPlaneOutbox",
+                side_effect=AssertionError("eligibility must not open the outbox"),
+            ), mock.patch(
+                "hapa_language.overwind_card_client.OverwindCardClient",
+                side_effect=AssertionError("eligibility must not create a client"),
+            ), mock.patch.object(
+                Path,
+                "open",
+                side_effect=AssertionError("eligibility must not read a token"),
+            ):
+                first = service.card_plane_delivery_eligibility()
+                second = service.card_plane_delivery_eligibility()
+
+            self.assertEqual(first, second)
+            self.assertEqual(
+                first["schema_version"],
+                "hapa.language.overwind-card-delivery-eligibility.v1",
+            )
+            self.assertEqual(first["status"], "blocked")
+            self.assertEqual(first["reason_code"], "review_required")
+            self.assertEqual(
+                first["truth_state"], "candidate_not_accepted_for_teaching"
+            )
+            self.assertEqual(first["catalog_count"], 10)
+            self.assertEqual(first["review_required_count"], 10)
+            self.assertEqual(first["eligible_event_count"], 0)
+            self.assertFalse(first["network_attempted"])
+            self.assertFalse(first["token_loaded"])
+            self.assertFalse(first["outbox_mutated"])
+            self.assertFalse(card_plane_root.exists())
 
     def test_export_is_byte_deterministic_and_keeps_origin_custody(self):
         with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
@@ -1031,10 +1070,37 @@ class CardPlaneContractTests(unittest.TestCase):
         self.assertIn("Stage locally — never send", html)
         self.assertIn("not delivery, sync, or acknowledgement", script)
         self.assertIn('cardPlaneStatus: "/v1/card-plane/status"', script)
+        self.assertIn(
+            'cardPlaneDeliveryEligibility: "/v1/card-plane/delivery-eligibility"',
+            script,
+        )
         self.assertIn('cardPlaneExport: "/v1/card-plane/export"', script)
         self.assertIn('cardPlaneStage: "/v1/card-plane/stage"', script)
         self.assertIn('advertisedRoute("GET", ROUTES.cardPlaneStatus)', script)
+        self.assertIn(
+            'advertisedRoute("GET", ROUTES.cardPlaneDeliveryEligibility)',
+            script,
+        )
         self.assertIn('advertisedRoute("GET", ROUTES.cardPlaneExport)', script)
+        self.assertIn('id="card-plane-delivery-state"', html)
+        self.assertIn('id="card-plane-eligible-events"', html)
+        self.assertNotIn('id="card-plane-deliver"', html)
+        eligibility = script.split(
+            "function renderCardPlaneDeliveryEligibility", 1
+        )[1].split("async function stageCardPlane", 1)[0]
+        self.assertIn("Blocked — reviewer approval required", eligibility)
+        self.assertIn("Network not attempted · token not loaded · outbox unchanged", eligibility)
+        self.assertNotIn('method: "POST"', eligibility)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for JavaScript syntax verification")
+    def test_card_plane_browser_delivery_gate_keeps_valid_javascript(self):
+        result = subprocess.run(
+            ["node", "--check", str(ROOT / "web" / "app.js")],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_card_plane_modules_have_no_network_or_process_path(self):
         forbidden = {

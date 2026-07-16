@@ -132,6 +132,21 @@ class CliTests(unittest.TestCase):
             self.invoke("card-plane", "status")[1]["quarantine_count"], 1
         )
 
+    def test_card_plane_delivery_eligibility_is_stable_read_only_json(self):
+        code, result, stdout, stderr = self.invoke(
+            "card-plane", "delivery-eligibility"
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(stdout)
+        self.assertFalse(stderr)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason_code"], "review_required")
+        self.assertEqual(result["eligible_event_count"], 0)
+        self.assertFalse(result["network_attempted"])
+        self.assertFalse(result["token_loaded"])
+        self.assertFalse(result["outbox_mutated"])
+        self.assertFalse((self.state_root / "card-plane").exists())
+
     def test_usage_and_json_failures_are_single_stable_json_errors(self):
         code, error, stdout, stderr = self.invoke("card")
         self.assertEqual(code, 2)

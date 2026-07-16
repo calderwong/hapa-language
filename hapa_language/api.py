@@ -663,6 +663,11 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.cards())
         elif path == "/v1/card-plane/status":
             self._write_json(200, self.app_server.service.card_plane_status())
+        elif path == "/v1/card-plane/delivery-eligibility":
+            self._write_json(
+                200,
+                self.app_server.service.card_plane_delivery_eligibility(),
+            )
         elif path == "/v1/card-plane/export":
             self._write_json(200, self.app_server.service.card_plane_export())
         elif path.startswith("/v1/cards/") and path != "/v1/cards/":
