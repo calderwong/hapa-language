@@ -25,10 +25,33 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .backup import BACKUP_FORMAT, BackupManager
+from .backup import (
+    BACKUP_FORMAT,
+    BackupError,
+    BackupManager,
+    _card_plane_audit,
+    _database_audit,
+)
 from .constants import asset_root
 from .corpus import CORPUS_APPLICATION_ID, CORPUS_DATABASE_NAME, CORPUS_SCHEMA_VERSION, CorpusStore
+from .evidence_catalog import catalog_digest, validate_evidence_source_catalog
 from .events import canonical_json, utc_now
+from .opportunity_evidence import (
+    INDEX_APPLICATION_ID,
+    INDEX_SCHEMA_ID,
+    INDEX_SCHEMA_VERSION,
+    _INDEX_SCHEMA,
+    validate_alignment_edge_record,
+    validate_lexical_sense_record,
+    validate_usage_evidence_record,
+)
+from .storage import (
+    COMMON_SCHEMA,
+    DATABASE_FILENAMES,
+    PARTITIONS,
+    PRIVATE_SCHEMA,
+    PUBLIC_SCHEMA,
+)
 
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
@@ -62,6 +85,16 @@ _SECRET_KEYS = frozenset(
     }
 )
 _RECEIPT_SCOPES = ("slice", "current", "diff", "query")
+_APPLICATION_MEMBER_SCOPES: Mapping[str, str] = {
+    "database/private.sqlite3": "private_event_ledger_sqlite_backup_image",
+    "database/public.sqlite3": "public_event_ledger_sqlite_backup_image",
+    "card-plane/outbox.sqlite3": "card_plane_sqlite_backup_image",
+}
+_OPPORTUNITY_INDEX_PATH = "data-foundation/opportunity-evidence.sqlite"
+_OPPORTUNITY_INDEX_SCOPE = "opportunity_evidence_sqlite_backup_image"
+_DATA_FOUNDATION_JOB_PREFIX = "data-foundation/jobs/"
+_DATA_FOUNDATION_JOB_SCOPE = "data_foundation_job_receipt"
+_DATA_FOUNDATION_JOB_SCHEMA = "hapa.language.data-foundation-job.v1"
 _CORPUS_PLANES: Mapping[str, Tuple[str, ...]] = {
     "snapshot": ("datasets", "dataset_files"),
     "import": ("import_runs", "import_authorities", "file_imports", "source_rows"),
@@ -422,6 +455,442 @@ def _corpus_artifact_digests(path: Path) -> set:
     return result
 
 
+def _record_domain_digest(domain: str, value: Mapping[str, Any]) -> str:
+    """Re-derive an opportunity-index record identity without opening it live."""
+
+    marker = domain.encode("ascii")
+    payload = canonical_json(value).encode("utf-8")
+    digest = hashlib.sha256()
+    digest.update(len(marker).to_bytes(8, "big"))
+    digest.update(marker)
+    digest.update(len(payload).to_bytes(8, "big"))
+    digest.update(payload)
+    return digest.hexdigest()
+
+
+def _sqlite_schema_fingerprint(connection: sqlite3.Connection) -> Tuple[Tuple[Any, ...], ...]:
+    rows = connection.execute(
+        "SELECT type,name,tbl_name,sql FROM sqlite_master "
+        "WHERE type IN ('table','index','trigger') AND name NOT LIKE 'sqlite_%' "
+        "ORDER BY type,name"
+    ).fetchall()
+    return tuple(tuple(row) for row in rows)
+
+
+def _expected_storage_fingerprint(partition: str) -> Tuple[Tuple[Any, ...], ...]:
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.executescript(COMMON_SCHEMA)
+        connection.executescript(
+            PRIVATE_SCHEMA if partition == "private" else PUBLIC_SCHEMA
+        )
+        return _sqlite_schema_fingerprint(connection)
+    finally:
+        connection.close()
+
+
+_STORAGE_SCHEMA_FINGERPRINTS = {
+    partition: _expected_storage_fingerprint(partition)
+    for partition in sorted(PARTITIONS)
+}
+
+
+def _storage_schema_audit(path: Path, partition: str) -> Dict[str, Any]:
+    try:
+        connection = sqlite3.connect(
+            path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True
+        )
+        connection.execute("PRAGMA query_only=ON")
+    except sqlite3.Error as exc:
+        raise FullDataBackupError(
+            "application_event_ledger_invalid",
+            "application event-ledger schema is unreadable",
+        ) from exc
+    try:
+        if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise FullDataBackupError(
+                "application_event_ledger_invalid",
+                "application event-ledger foreign keys do not verify",
+            )
+        observed = _sqlite_schema_fingerprint(connection)
+        if observed != _STORAGE_SCHEMA_FINGERPRINTS[partition]:
+            raise FullDataBackupError(
+                "application_event_ledger_invalid",
+                "application event-ledger schema fingerprint is invalid",
+            )
+        return {
+            "schema_fingerprint_sha256": hashlib.sha256(
+                canonical_json(observed).encode("utf-8")
+            ).hexdigest(),
+            "foreign_key_check": "ok",
+        }
+    except sqlite3.Error as exc:
+        raise FullDataBackupError(
+            "application_event_ledger_invalid",
+            "application event-ledger schema audit failed",
+        ) from exc
+    finally:
+        connection.close()
+
+
+def _expected_opportunity_index_fingerprint() -> Tuple[Tuple[Any, ...], ...]:
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.executescript(_INDEX_SCHEMA)
+        return _sqlite_schema_fingerprint(connection)
+    finally:
+        connection.close()
+
+
+_OPPORTUNITY_INDEX_SCHEMA_FINGERPRINT = _expected_opportunity_index_fingerprint()
+
+
+def _opportunity_index_audit(
+    path: Path,
+    *,
+    immutable: bool = True,
+    catalog_candidates: Sequence[Mapping[str, Any]] = (),
+) -> Dict[str, Any]:
+    """Deep-audit the immutable M8 index without mutating or migrating it."""
+
+    _hash_file(path)
+    try:
+        connection = sqlite3.connect(
+            path.resolve().as_uri()
+            + ("?mode=ro&immutable=1" if immutable else "?mode=ro"),
+            uri=True,
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+    except sqlite3.Error as exc:
+        raise FullDataBackupError(
+            "opportunity_index_open_failed", "opportunity evidence index is unreadable"
+        ) from exc
+    try:
+        if str(connection.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
+            raise FullDataBackupError(
+                "opportunity_index_integrity_failed",
+                "opportunity evidence index SQLite integrity failed",
+            )
+        if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise FullDataBackupError(
+                "opportunity_index_foreign_key_failed",
+                "opportunity evidence index foreign keys do not verify",
+            )
+        application_id = int(connection.execute("PRAGMA application_id").fetchone()[0])
+        schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if application_id != INDEX_APPLICATION_ID or schema_version != INDEX_SCHEMA_VERSION:
+            raise FullDataBackupError(
+                "opportunity_index_identity_invalid",
+                "opportunity evidence index identity is invalid",
+            )
+        if _sqlite_schema_fingerprint(connection) != _OPPORTUNITY_INDEX_SCHEMA_FINGERPRINT:
+            raise FullDataBackupError(
+                "opportunity_index_schema_invalid",
+                "opportunity evidence index schema fingerprint is invalid",
+            )
+        metadata_rows = connection.execute(
+            "SELECT schema_id,schema_version,mode,catalog_sha256 "
+            "FROM index_metadata ORDER BY singleton"
+        ).fetchall()
+        if len(metadata_rows) != 1:
+            raise FullDataBackupError(
+                "opportunity_index_metadata_invalid",
+                "opportunity evidence index metadata is not a singleton",
+            )
+        schema_id, metadata_version, mode, catalog_sha256 = tuple(metadata_rows[0])
+        if schema_id != INDEX_SCHEMA_ID or int(metadata_version) != INDEX_SCHEMA_VERSION:
+            raise FullDataBackupError(
+                "opportunity_index_metadata_invalid",
+                "opportunity evidence index metadata identity is invalid",
+            )
+        if mode not in {"production", "synthetic_fixture"}:
+            raise FullDataBackupError(
+                "opportunity_index_metadata_invalid",
+                "opportunity evidence index mode is invalid",
+            )
+        if (
+            (mode == "production" and (
+                not isinstance(catalog_sha256, str)
+                or _DIGEST_RE.fullmatch(catalog_sha256) is None
+            ))
+            or (mode == "synthetic_fixture" and catalog_sha256 is not None)
+        ):
+            raise FullDataBackupError(
+                "opportunity_index_metadata_invalid",
+                "opportunity evidence index catalog binding is invalid",
+            )
+        selected_catalog: Optional[Mapping[str, Any]] = None
+        if mode == "production":
+            for candidate in catalog_candidates:
+                try:
+                    normalized_candidate = validate_evidence_source_catalog(candidate)
+                except (TypeError, ValueError):
+                    continue
+                if catalog_digest(normalized_candidate) == catalog_sha256:
+                    selected_catalog = normalized_candidate
+                    break
+            if selected_catalog is None:
+                raise FullDataBackupError(
+                    "opportunity_index_catalog_unavailable",
+                    "production opportunity index lacks its exact backed-up source catalog",
+                )
+
+        table_contracts = (
+            (
+                "lexical_senses",
+                "sense_id",
+                "hapa.language.lexical-sense-evidence.v1",
+                (
+                    "sense_id", "language", "part_of_speech", "scope_id",
+                    "source_id", "source_revision", "independence_key", "mode",
+                ),
+            ),
+            (
+                "usage_evidence",
+                "usage_id",
+                "hapa.language.usage-evidence.v1",
+                (
+                    "usage_id", "sense_id", "language", "usage_branch",
+                    "register_scope", "frequency_status", "occurrence_count",
+                    "dispersion_status", "document_hit_count", "source_id",
+                    "source_revision", "independence_key", "mode",
+                ),
+            ),
+            (
+                "alignment_edges",
+                "alignment_id",
+                "hapa.language.concept-alignment-edge.v1",
+                (
+                    "alignment_id", "source_sense_id", "target_sense_id",
+                    "source_language", "target_language", "relationship", "scope_id",
+                    "support_kind", "source_id", "source_revision", "independence_key",
+                    "mode",
+                ),
+            ),
+        )
+        counts: Dict[str, int] = {}
+        content_digest = hashlib.sha256()
+        content_digest.update(b"hapa.language.full-data-opportunity-index-content.v1\n")
+        content_digest.update(
+            (canonical_json({"mode": mode, "catalog_sha256": catalog_sha256}) + "\n").encode(
+                "utf-8"
+            )
+        )
+        for table, identifier, domain, columns in table_contracts:
+            rows = connection.execute(
+                "SELECT %s,record_sha256,record_json,%s FROM %s ORDER BY %s"
+                % (
+                    _quoted_identifier(identifier),
+                    ",".join(_quoted_identifier(column) for column in columns),
+                    _quoted_identifier(table),
+                    _quoted_identifier(identifier),
+                )
+            )
+            table_count = 0
+            for row in rows:
+                table_count += 1
+                try:
+                    record = json.loads(
+                        str(row["record_json"]),
+                        object_pairs_hook=_reject_duplicate_keys,
+                        parse_constant=_reject_nonfinite,
+                    )
+                except (TypeError, json.JSONDecodeError, FullDataBackupError) as exc:
+                    raise FullDataBackupError(
+                        "opportunity_index_record_invalid",
+                        "opportunity evidence index contains invalid record JSON",
+                    ) from exc
+                if not isinstance(record, Mapping) or canonical_json(record) != row["record_json"]:
+                    raise FullDataBackupError(
+                        "opportunity_index_record_invalid",
+                        "opportunity evidence index record JSON is not canonical",
+                    )
+                _assert_no_secret_fields(record)
+                binding = record.get("source_binding")
+                if not isinstance(binding, Mapping):
+                    raise FullDataBackupError(
+                        "opportunity_index_record_invalid",
+                        "opportunity evidence index source binding is invalid",
+                    )
+                if table == "lexical_senses":
+                    try:
+                        validated_record = validate_lexical_sense_record(
+                            record,
+                            mode=str(mode),
+                            source_catalog=selected_catalog,
+                        )
+                    except (TypeError, ValueError) as exc:
+                        raise FullDataBackupError(
+                            "opportunity_index_record_invalid",
+                            "opportunity evidence index lexical record is invalid",
+                        ) from exc
+                    expected_columns = (
+                        validated_record.get("sense_id"), validated_record.get("language"),
+                        validated_record.get("part_of_speech"), validated_record.get("scope_id"),
+                        binding.get("source_id"), binding.get("source_revision"),
+                        binding.get("independence_key"), mode,
+                    )
+                elif table == "usage_evidence":
+                    try:
+                        validated_record = validate_usage_evidence_record(
+                            record,
+                            mode=str(mode),
+                            source_catalog=selected_catalog,
+                        )
+                    except (TypeError, ValueError) as exc:
+                        raise FullDataBackupError(
+                            "opportunity_index_record_invalid",
+                            "opportunity evidence index usage record is invalid",
+                        ) from exc
+                    frequency = record.get("frequency_observation")
+                    dispersion = record.get("dispersion_observation")
+                    if not isinstance(frequency, Mapping) or not isinstance(dispersion, Mapping):
+                        raise FullDataBackupError(
+                            "opportunity_index_record_invalid",
+                            "opportunity evidence index observations are invalid",
+                        )
+                    expected_columns = (
+                        record.get("usage_id"), record.get("sense_id"), record.get("language"),
+                        record.get("usage_branch"), record.get("register_scope"),
+                        frequency.get("status"), frequency.get("occurrence_count"),
+                        dispersion.get("status"), dispersion.get("document_hit_count"),
+                        binding.get("source_id"), binding.get("source_revision"),
+                        binding.get("independence_key"), mode,
+                    )
+                else:
+                    try:
+                        validated_record = validate_alignment_edge_record(
+                            record,
+                            mode=str(mode),
+                            source_catalog=selected_catalog,
+                        )
+                    except (TypeError, ValueError) as exc:
+                        raise FullDataBackupError(
+                            "opportunity_index_record_invalid",
+                            "opportunity evidence index alignment record is invalid",
+                        ) from exc
+                    expected_columns = (
+                        record.get("alignment_id"), record.get("source_sense_id"),
+                        record.get("target_sense_id"), record.get("source_language"),
+                        record.get("target_language"), record.get("relationship"),
+                        record.get("scope_id"), record.get("support_kind"),
+                        binding.get("source_id"), binding.get("source_revision"),
+                        binding.get("independence_key"), mode,
+                    )
+                actual_columns = tuple(row[column] for column in columns)
+                record_sha256 = str(row["record_sha256"])
+                if (
+                    dict(validated_record) != dict(record)
+                    or actual_columns != expected_columns
+                    or str(row[identifier]) != str(record.get(identifier))
+                    or _record_domain_digest(domain, record) != record_sha256
+                ):
+                    raise FullDataBackupError(
+                        "opportunity_index_record_invalid",
+                        "opportunity evidence index record bindings do not verify",
+                    )
+                content_digest.update(
+                    (
+                        canonical_json(
+                            [table, str(row[identifier]), record_sha256]
+                        )
+                        + "\n"
+                    ).encode("utf-8")
+                )
+            counts[table] = table_count
+        content_sha256 = content_digest.hexdigest()
+        return {
+            "schema": "hapa.language.full-data-opportunity-index-audit.v1",
+            "status": "included",
+            "application_id": application_id,
+            "schema_version": schema_version,
+            "mode": mode,
+            "catalog_sha256": catalog_sha256,
+            "counts": counts,
+            "content_sha256": content_sha256,
+            "ok": True,
+        }
+    except sqlite3.Error as exc:
+        raise FullDataBackupError(
+            "opportunity_index_audit_failed",
+            "opportunity evidence index audit failed",
+        ) from exc
+    finally:
+        connection.close()
+
+
+def _data_foundation_job_audit(
+    member_root: Path, members: Sequence[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    job_members = [
+        item for item in members
+        if str(item.get("path", "")).startswith(_DATA_FOUNDATION_JOB_PREFIX)
+        or item.get("scope") == _DATA_FOUNDATION_JOB_SCOPE
+    ]
+    digests: List[str] = []
+    for member in job_members:
+        logical = str(member.get("path", ""))
+        parts = PurePosixPath(logical).parts
+        if (
+            member.get("scope") != _DATA_FOUNDATION_JOB_SCOPE
+            or len(parts) != 3
+            or parts[:2] != ("data-foundation", "jobs")
+            or not parts[-1].endswith(".json")
+        ):
+            raise FullDataBackupError(
+                "data_foundation_job_path_invalid",
+                "managed data-foundation jobs use one closed state-root path",
+            )
+        value = _read_json(member_root / PurePosixPath(logical))
+        _assert_no_secret_fields(value)
+        expected_fields = {
+            "schema_version", "job_id", "operation", "status", "created_at",
+            "command_sha256", "result_sha256", "result", "privacy_class",
+            "export_class", "job_sha256",
+        }
+        basis = dict(value)
+        supplied = basis.pop("job_sha256", None)
+        result = value.get("result")
+        custody = (value.get("privacy_class"), value.get("export_class"))
+        if (
+            set(value) != expected_fields
+            or value.get("schema_version") != _DATA_FOUNDATION_JOB_SCHEMA
+            or value.get("status") != "completed"
+            or not isinstance(value.get("job_id"), str)
+            or not str(value["job_id"]).startswith("data-foundation-job:sha256:")
+            or _DIGEST_RE.fullmatch(
+                str(value["job_id"])[len("data-foundation-job:sha256:"):]
+            ) is None
+            or _SAFE_ID_RE.fullmatch(str(value.get("operation", ""))) is None
+            or not isinstance(value.get("created_at"), str)
+            or not str(value["created_at"]).endswith("Z")
+            or not isinstance(result, Mapping)
+            or not isinstance(value.get("command_sha256"), str)
+            or _DIGEST_RE.fullmatch(str(value["command_sha256"])) is None
+            or value.get("result_sha256") != _sha256_json(result)
+            or supplied != _sha256_json(basis)
+            or custody not in {("local", "conditional"), ("local_private", "never")}
+        ):
+            raise FullDataBackupError(
+                "data_foundation_job_invalid",
+                "managed data-foundation job receipt does not verify",
+            )
+        digests.append(str(supplied))
+    summary = {
+        "schema": "hapa.language.full-data-job-recovery-audit.v1",
+        "status": "included" if job_members else "not_present",
+        "job_count": len(job_members),
+        "job_sha256s": sorted(digests),
+        "plaintext_owner_backup": bool(job_members),
+        "ok": True,
+    }
+    summary["audit_sha256"] = _sha256_json(summary)
+    return summary
+
+
 def _scope_summary(members: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, int]]:
     result: Dict[str, Dict[str, int]] = {}
     for member in members:
@@ -545,6 +1014,19 @@ class FullDataBackupManager:
             else self.state_root / "private-annotations"
         ).expanduser().absolute()
         self.legacy_manager = legacy_manager or BackupManager(self.state_root)
+        if (
+            Path(self.legacy_manager.state_root).resolve(strict=True)
+            != self.state_root.resolve(strict=True)
+        ):
+            raise FullDataBackupError(
+                "legacy_manager_root_mismatch",
+                "application database snapshots must come from the selected state root",
+            )
+        self.data_foundation_root = self.state_root / "data-foundation"
+        self.data_foundation_jobs_root = self.data_foundation_root / "jobs"
+        self.opportunity_index_path = (
+            self.data_foundation_root / "opportunity-evidence.sqlite"
+        )
 
     @staticmethod
     def _add_tree_specs(
@@ -629,6 +1111,25 @@ class FullDataBackupManager:
             self._add_tree_specs(
                 specs, root, "receipts/%s" % scope, "%s_receipt" % scope
             )
+        if self.data_foundation_root.exists() or self.data_foundation_root.is_symlink():
+            _real_directory(self.data_foundation_root)
+        if self.data_foundation_jobs_root.exists() or self.data_foundation_jobs_root.is_symlink():
+            files = _walk_regular(self.data_foundation_jobs_root)
+            if any(
+                path.parent != self.data_foundation_jobs_root
+                or path.suffix.lower() != ".json"
+                for path in files
+            ):
+                raise FullDataBackupError(
+                    "data_foundation_job_path_invalid",
+                    "managed data-foundation jobs must be direct canonical JSON receipts",
+                )
+            self._add_tree_specs(
+                specs,
+                self.data_foundation_jobs_root,
+                "data-foundation/jobs",
+                _DATA_FOUNDATION_JOB_SCOPE,
+            )
         # Select content only from closed acquisition/corpus/receipt references.
         # The ArtifactStore is shared with unrelated media and learner content;
         # recursively sweeping it would violate retention and secret boundaries.
@@ -710,6 +1211,49 @@ class FullDataBackupManager:
         return sorted(specs, key=lambda item: item["path"])
 
     @staticmethod
+    def _preflight_sqlite_source(path: Path) -> os.stat_result:
+        descriptor, details = _open_regular(path)
+        os.close(descriptor)
+        for suffix in ("-journal", "-shm", "-wal"):
+            sidecar = Path(str(path) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                sidecar_descriptor, _sidecar_details = _open_regular(sidecar)
+                os.close(sidecar_descriptor)
+        return details
+
+    def _opportunity_index_source(self) -> Optional[Path]:
+        path = self.opportunity_index_path
+        if not path.exists() and not path.is_symlink():
+            return None
+        _real_directory(self.data_foundation_root)
+        self._preflight_sqlite_source(path)
+        # Reject a live index with a wrong identity before capacity reservation.
+        _opportunity_index_audit(
+            path,
+            immutable=False,
+            catalog_candidates=[
+                _read_json(candidate) for candidate in self.catalog_paths.values()
+            ],
+        )
+        return path
+
+    @classmethod
+    def _sqlite_estimate(cls, path: Path, *, absent_floor: int = 0) -> Tuple[int, int]:
+        if not path.exists() and not path.is_symlink():
+            return absent_floor, 0
+        details = cls._preflight_sqlite_source(path)
+        logical = int(details.st_size)
+        allocated = _allocated_bytes(details)
+        for suffix in ("-journal", "-shm", "-wal"):
+            sidecar = Path(str(path) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                descriptor, sidecar_details = _open_regular(sidecar)
+                os.close(descriptor)
+                logical += int(sidecar_details.st_size)
+                allocated += _allocated_bytes(sidecar_details)
+        return max(logical, absent_floor), allocated
+
+    @staticmethod
     def _validate_artifact_pairing(specs: Sequence[Mapping[str, Any]]) -> None:
         paths = {str(spec["path"]): spec for spec in specs}
         for spec in specs:
@@ -730,6 +1274,52 @@ class FullDataBackupManager:
                 digest = name[:-5] if name.endswith(".json") else ""
                 if _DIGEST_RE.fullmatch(digest) is None or digest[:2] != parts[-2]:
                     raise FullDataBackupError("artifact_path_invalid", "artifact metadata path is invalid")
+
+    @staticmethod
+    def _validate_member_authorities(members: Sequence[Mapping[str, Any]]) -> None:
+        """Reject any member outside the closed v3 state-root projection."""
+
+        for member in members:
+            logical = str(member.get("path", ""))
+            scope = str(member.get("scope", ""))
+            parts = PurePosixPath(logical).parts
+            allowed = False
+            if logical == "corpus/%s" % CORPUS_DATABASE_NAME:
+                allowed = scope == "corpus_sqlite_backup_image"
+            elif logical in _APPLICATION_MEMBER_SCOPES:
+                allowed = scope == _APPLICATION_MEMBER_SCOPES[logical]
+            elif logical == _OPPORTUNITY_INDEX_PATH:
+                allowed = scope == _OPPORTUNITY_INDEX_SCOPE
+            elif logical.startswith(_DATA_FOUNDATION_JOB_PREFIX):
+                allowed = scope == _DATA_FOUNDATION_JOB_SCOPE
+            elif len(parts) >= 3 and parts[:2] == ("acquisition", "jobs"):
+                allowed = scope == "acquisition_job_receipt"
+            elif len(parts) >= 3 and parts[:2] == ("acquisition", "quarantine"):
+                allowed = scope == "acquisition_quarantine_receipt"
+            elif len(parts) == 3 and parts[:2] == ("resources", "catalogs"):
+                allowed = scope == "source_catalog" and parts[-1].endswith(".json")
+            elif len(parts) >= 3 and parts[0] == "receipts" and parts[1] in _RECEIPT_SCOPES:
+                allowed = scope == "%s_receipt" % parts[1]
+            elif len(parts) >= 2 and parts[0] == "private-annotations":
+                allowed = (
+                    scope == "encrypted_private_annotation"
+                    and PurePosixPath(logical).suffix.lower() in {".age", ".enc"}
+                )
+            elif len(parts) >= 5 and parts[0] == "artifacts":
+                artifact_class, area = parts[1], parts[2]
+                allowed = (
+                    artifact_class in {"raw", "derived"}
+                    and area in {"sha256", "metadata"}
+                    and scope == "%s_artifact_%s" % (
+                        artifact_class,
+                        "object" if area == "sha256" else "metadata",
+                    )
+                )
+            if not allowed:
+                raise FullDataBackupError(
+                    "member_authority_invalid",
+                    "backup member is outside the closed v3 source authority",
+                )
 
     @staticmethod
     def _copy_bytes(source: Path, destination: Path, expected_sha256: str, expected_bytes: int) -> Dict[str, Any]:
@@ -856,6 +1446,216 @@ class FullDataBackupManager:
             os.close(descriptor)
         return {"copy_method": "sqlite_online_backup", "allocated_bytes": _allocated_bytes(details)}
 
+    @classmethod
+    def _snapshot_sqlite_online(cls, source: Path, destination: Path) -> Dict[str, Any]:
+        """Create a consistent snapshot of the fixed local evidence-index path."""
+
+        destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, source_details = _open_regular(source)
+        incoming: Optional[sqlite3.Connection] = None
+        target: Optional[sqlite3.Connection] = None
+        try:
+            cls._preflight_sqlite_source(source)
+            incoming = sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
+            incoming.execute("PRAGMA query_only=ON")
+            current = source.lstat()
+            if (current.st_dev, current.st_ino) != (
+                source_details.st_dev,
+                source_details.st_ino,
+            ):
+                raise FullDataBackupError(
+                    "sqlite_source_replaced", "managed SQLite source identity changed"
+                )
+            target = sqlite3.connect(str(destination))
+            incoming.backup(target)
+            target.commit()
+            if str(target.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
+                raise FullDataBackupError(
+                    "sqlite_snapshot_integrity_failed",
+                    "managed SQLite online backup failed integrity",
+                )
+            target.execute("PRAGMA journal_mode=DELETE")
+            target.commit()
+        except sqlite3.Error as exc:
+            raise FullDataBackupError(
+                "sqlite_snapshot_failed", "managed SQLite online backup failed"
+            ) from exc
+        finally:
+            if target is not None:
+                target.close()
+            if incoming is not None:
+                incoming.close()
+            os.close(descriptor)
+        for suffix in ("-journal", "-wal", "-shm"):
+            try:
+                Path(str(destination) + suffix).unlink()
+            except FileNotFoundError:
+                pass
+        os.chmod(str(destination), 0o600)
+        target_descriptor, details = _open_regular(destination)
+        try:
+            os.fsync(target_descriptor)
+        finally:
+            os.close(target_descriptor)
+        return {
+            "copy_method": "sqlite_online_backup",
+            "allocated_bytes": _allocated_bytes(details),
+        }
+
+    def _snapshot_application_state(self, member_root: Path) -> List[Dict[str, Any]]:
+        """Snapshot the fixed Storage and Card-plane authorities via v2 hardening."""
+
+        created: List[Dict[str, Any]] = []
+        try:
+            for partition in sorted(PARTITIONS):
+                logical = "database/%s" % DATABASE_FILENAMES[partition]
+                destination = member_root / PurePosixPath(logical)
+                destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self.legacy_manager._snapshot(partition, destination)
+                digest, length, allocated = _hash_file(destination)
+                created.append(
+                    {
+                        "path": logical,
+                        "scope": _APPLICATION_MEMBER_SCOPES[logical],
+                        "byte_length": length,
+                        "sha256": digest,
+                        "allocated_bytes": allocated,
+                        "copy_method": "sqlite_online_backup",
+                    }
+                )
+            logical = "card-plane/outbox.sqlite3"
+            destination = member_root / PurePosixPath(logical)
+            destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.legacy_manager._snapshot_card_plane(destination)
+            digest, length, allocated = _hash_file(destination)
+            created.append(
+                {
+                    "path": logical,
+                    "scope": _APPLICATION_MEMBER_SCOPES[logical],
+                    "byte_length": length,
+                    "sha256": digest,
+                    "allocated_bytes": allocated,
+                    "copy_method": "sqlite_online_backup",
+                }
+            )
+        except (OSError, sqlite3.Error, BackupError) as exc:
+            raise FullDataBackupError(
+                "application_snapshot_failed",
+                "application event-ledger or Card-plane snapshot failed",
+            ) from exc
+        return created
+
+    def _application_state_audit(
+        self, member_root: Path, members: Sequence[Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        by_path = {str(item.get("path", "")): item for item in members}
+        expected_paths = set(_APPLICATION_MEMBER_SCOPES)
+        present_paths = expected_paths.intersection(by_path)
+        claimed_paths = {
+            str(item.get("path", ""))
+            for item in members
+            if item.get("scope") in set(_APPLICATION_MEMBER_SCOPES.values())
+        }
+        if not present_paths and not claimed_paths:
+            return {
+                "schema": "hapa.language.full-data-application-recovery-audit.v1",
+                "status": "legacy_v3_not_included",
+                "plaintext_owner_backup": False,
+                "ok": True,
+            }
+        if present_paths != expected_paths or claimed_paths != expected_paths:
+            raise FullDataBackupError(
+                "application_snapshot_incomplete",
+                "application recovery snapshots must be an exact three-member closure",
+            )
+        for logical, scope in _APPLICATION_MEMBER_SCOPES.items():
+            if by_path[logical].get("scope") != scope:
+                raise FullDataBackupError(
+                    "application_snapshot_scope_invalid",
+                    "application recovery snapshot scope is invalid",
+                )
+        audits: Dict[str, Dict[str, Any]] = {}
+        event_ids: Dict[str, set] = {}
+        selected_verifier = self.legacy_manager.verifier
+        for partition in sorted(PARTITIONS):
+            logical = "database/%s" % DATABASE_FILENAMES[partition]
+            audit = _database_audit(
+                member_root / PurePosixPath(logical),
+                partition,
+                verifier=selected_verifier,
+                require_public_signatures=selected_verifier is not None,
+            )
+            event_ids[partition] = set(audit.pop("event_ids", []))
+            audit.update(
+                _storage_schema_audit(
+                    member_root / PurePosixPath(logical), partition
+                )
+            )
+            audits[partition] = audit
+            if audit.get("ok") is not True:
+                raise FullDataBackupError(
+                    "application_event_ledger_invalid",
+                    "application event-ledger recovery audit failed",
+                )
+        overlap = event_ids.get("private", set()).intersection(
+            event_ids.get("public", set())
+        )
+        if overlap:
+            raise FullDataBackupError(
+                "application_privacy_partition_overlap",
+                "an event identity crosses private and public recovery partitions",
+            )
+        card = _card_plane_audit(member_root / "card-plane" / "outbox.sqlite3")
+        if card.get("ok") is not True:
+            raise FullDataBackupError(
+                "card_plane_snapshot_invalid", "Card-plane recovery audit failed"
+            )
+        audits["card_plane"] = card
+        result = {
+            "schema": "hapa.language.full-data-application-recovery-audit.v1",
+            "status": "included",
+            "plaintext_owner_backup": True,
+            "partitions": audits,
+            "cross_partition_event_overlap_count": 0,
+            "ok": True,
+        }
+        result["audit_sha256"] = _sha256_json(result)
+        return result
+
+    @staticmethod
+    def _opportunity_index_member_audit(
+        member_root: Path, members: Sequence[Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        matching = [
+            item for item in members
+            if item.get("path") == _OPPORTUNITY_INDEX_PATH
+            or item.get("scope") == _OPPORTUNITY_INDEX_SCOPE
+        ]
+        if not matching:
+            return {
+                "schema": "hapa.language.full-data-opportunity-index-audit.v1",
+                "status": "not_present",
+                "ok": True,
+            }
+        if (
+            len(matching) != 1
+            or matching[0].get("path") != _OPPORTUNITY_INDEX_PATH
+            or matching[0].get("scope") != _OPPORTUNITY_INDEX_SCOPE
+        ):
+            raise FullDataBackupError(
+                "opportunity_index_member_invalid",
+                "opportunity evidence index uses one closed state-root path",
+            )
+        catalogs = [
+            _read_json(member_root / PurePosixPath(str(item["path"])))
+            for item in members
+            if item.get("scope") == "source_catalog"
+        ]
+        return _opportunity_index_audit(
+            member_root / PurePosixPath(_OPPORTUNITY_INDEX_PATH),
+            catalog_candidates=catalogs,
+        )
+
     @staticmethod
     def _checkpoint_offline_corpus(source: CorpusStore) -> None:
         """Close the WAL cut before cloning an operator-declared offline DB.
@@ -900,15 +1700,24 @@ class FullDataBackupManager:
         corpus_estimate: int,
         *,
         clone_eligible: bool,
+        managed_sqlite_estimate: int = 0,
+        managed_sqlite_allocated: int = 0,
     ) -> Dict[str, Any]:
         source_logical = sum(int(spec["byte_length"]) for spec in source_specs)
-        source_allocated = sum(int(spec["source_allocated_bytes"]) for spec in source_specs)
-        logical = source_logical + corpus_estimate
+        source_allocated = (
+            sum(int(spec["source_allocated_bytes"]) for spec in source_specs)
+            + managed_sqlite_allocated
+        )
+        logical = source_logical + corpus_estimate + managed_sqlite_estimate
         if logical > self.max_logical_bytes:
             raise FullDataBackupError("backup_limit_exceeded", "full-data logical size exceeds its configured ceiling")
         usage = shutil.disk_usage(destination_parent)
         if clone_eligible:
-            working = CLONE_METADATA_HEADROOM_BYTES + max(4096, 4096 * (len(source_specs) + 1))
+            working = (
+                managed_sqlite_estimate
+                + CLONE_METADATA_HEADROOM_BYTES
+                + max(4096, 4096 * (len(source_specs) + 1))
+            )
             basis = "apfs_clone_metadata_headroom_then_recheck_before_fallback"
         else:
             working = logical
@@ -1078,6 +1887,8 @@ class FullDataBackupManager:
             if (
                 verification.get("ok") is True
                 and verification.get("manifest", {}).get("operation_id") == operation_id
+                and verification.get("application_recovery_audit", {}).get("status")
+                == "included"
             ):
                 return {
                     "ok": True,
@@ -1086,7 +1897,24 @@ class FullDataBackupManager:
                     "backup_id": verification["manifest"]["backup_id"],
                     "manifest_digest": verification["manifest_digest"],
                     "storage": verification["manifest"]["storage"],
+                    "application_recovery_audit": verification[
+                        "application_recovery_audit"
+                    ],
+                    "opportunity_index_audit": verification[
+                        "opportunity_index_audit"
+                    ],
+                    "data_foundation_job_audit": verification[
+                        "data_foundation_job_audit"
+                    ],
                 }
+            if (
+                verification.get("ok") is True
+                and verification.get("manifest", {}).get("operation_id") == operation_id
+            ):
+                raise FullDataBackupError(
+                    "legacy_v3_application_state_missing",
+                    "existing v3 predates application-state closure; use a new destination",
+                )
             raise FullDataBackupError("destination_exists", "backup destination already exists")
         parent = destination_path.parent
         _real_directory(parent, create=True)
@@ -1117,6 +1945,7 @@ class FullDataBackupManager:
         if integrity.get("ok") is not True:
             raise FullDataBackupError("live_corpus_invalid", "live corpus integrity audit failed")
         specs = self._source_specs(corpus)
+        opportunity_index_source = self._opportunity_index_source()
         corpus_details = corpus.path.lstat()
         corpus_estimate = int(corpus_details.st_size)
         corpus_clone_safe = False
@@ -1127,11 +1956,34 @@ class FullDataBackupManager:
             sidecar = Path(str(corpus.path) + suffix)
             if sidecar.exists():
                 corpus_estimate += sidecar.lstat().st_size
+        managed_sqlite_estimate = 0
+        managed_sqlite_allocated = 0
+        for partition in sorted(PARTITIONS):
+            estimate, allocated = self._sqlite_estimate(
+                self.legacy_manager.storage.path(partition), absent_floor=64 * 1024
+            )
+            managed_sqlite_estimate += estimate
+            managed_sqlite_allocated += allocated
+        card_estimate, card_allocated = self._sqlite_estimate(
+            self.state_root / "card-plane" / "outbox.sqlite3",
+            absent_floor=128 * 1024,
+        )
+        managed_sqlite_estimate += card_estimate
+        managed_sqlite_allocated += card_allocated
+        opportunity_index_estimate = 0
+        if opportunity_index_source is not None:
+            opportunity_index_estimate, index_allocated = self._sqlite_estimate(
+                opportunity_index_source
+            )
+            managed_sqlite_estimate += opportunity_index_estimate
+            managed_sqlite_allocated += index_allocated
         capacity = self._capacity_receipt(
             parent,
             specs,
             corpus_estimate,
             clone_eligible=clone_eligible and corpus_clone_safe,
+            managed_sqlite_estimate=managed_sqlite_estimate,
+            managed_sqlite_allocated=managed_sqlite_allocated,
         )
         prefix = ".full-data-stage-%s-" % hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:16]
         stale_cleaned = self._cleanup_stale_stages(parent, prefix)
@@ -1141,7 +1993,11 @@ class FullDataBackupManager:
             member_root = staging / MEMBERS_DIRECTORY
             member_root.mkdir(mode=0o700)
             members: List[Dict[str, Any]] = []
-            remaining = sum(int(spec["byte_length"]) for spec in specs) + corpus_estimate
+            remaining = (
+                sum(int(spec["byte_length"]) for spec in specs)
+                + corpus_estimate
+                + managed_sqlite_estimate
+            )
             for spec in specs:
                 target = member_root / PurePosixPath(spec["path"])
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1208,9 +2064,43 @@ class FullDataBackupManager:
                     "copy_method": corpus_copy["copy_method"],
                 }
             )
+            remaining = max(0, remaining - corpus_estimate)
+            self._require_byte_fallback_capacity(parent, remaining)
+            application_members = self._snapshot_application_state(member_root)
+            members.extend(application_members)
+            remaining = max(
+                0,
+                remaining - (managed_sqlite_estimate - opportunity_index_estimate),
+            )
+            if opportunity_index_source is not None:
+                self._require_byte_fallback_capacity(parent, remaining)
+                index_target = member_root / PurePosixPath(_OPPORTUNITY_INDEX_PATH)
+                copied_index = self._snapshot_sqlite_online(
+                    opportunity_index_source, index_target
+                )
+                index_digest, index_length, index_allocated = _hash_file(index_target)
+                members.append(
+                    {
+                        "path": _OPPORTUNITY_INDEX_PATH,
+                        "scope": _OPPORTUNITY_INDEX_SCOPE,
+                        "byte_length": index_length,
+                        "sha256": index_digest,
+                        "allocated_bytes": index_allocated,
+                        "copy_method": copied_index["copy_method"],
+                    }
+                )
+                remaining = max(0, remaining - opportunity_index_estimate)
             members.sort(key=lambda item: item["path"])
+            self._validate_member_authorities(members)
             artifact_audit = _artifact_audit(member_root)
             acquisition_audit = self._acquisition_audit(member_root)
+            application_audit = self._application_state_audit(member_root, members)
+            opportunity_index_audit = self._opportunity_index_member_audit(
+                member_root, members
+            )
+            data_foundation_job_audit = _data_foundation_job_audit(
+                member_root, members
+            )
             methods: Dict[str, int] = {}
             for member in members:
                 methods[member["copy_method"]] = methods.get(member["copy_method"], 0) + 1
@@ -1233,7 +2123,9 @@ class FullDataBackupManager:
                 },
                 "capacity": capacity,
                 "protection": {
-                    "bundle": "owner_selected_local_copy",
+                    "bundle": "plaintext-owner-selected-copy",
+                    "contains_private_data": True,
+                    "application_state": "plaintext_owner_selected_snapshots",
                     "private_annotations": (
                         "encrypted_members_only"
                         if any(member["scope"] == "encrypted_private_annotation" for member in members)
@@ -1298,6 +2190,9 @@ class FullDataBackupManager:
                 "storage": manifest["storage"],
                 "capacity": capacity,
                 "copy_summary": manifest["copy_summary"],
+                "application_recovery_audit": application_audit,
+                "opportunity_index_audit": opportunity_index_audit,
+                "data_foundation_job_audit": data_foundation_job_audit,
                 "stale_stages_cleaned": stale_cleaned,
             }
         finally:
@@ -1421,7 +2316,17 @@ class FullDataBackupManager:
                     _assert_no_secret_fields(_read_json(actual_paths[logical]))
                 if member["scope"] == "encrypted_private_annotation" and actual_paths[logical].suffix.lower() not in {".age", ".enc"}:
                     raise FullDataBackupError("private_annotation_unencrypted", "private annotation member is not encrypted custody")
+            self._validate_member_authorities(members)
             self._validate_artifact_pairing(members)
+            application_audit = self._application_state_audit(
+                bundle / MEMBERS_DIRECTORY, members
+            )
+            opportunity_index_audit = self._opportunity_index_member_audit(
+                bundle / MEMBERS_DIRECTORY, members
+            )
+            data_foundation_job_audit = _data_foundation_job_audit(
+                bundle / MEMBERS_DIRECTORY, members
+            )
             artifact = _artifact_audit(bundle / MEMBERS_DIRECTORY)
             if artifact != manifest.get("artifact_closure"):
                 raise FullDataBackupError("artifact_audit_mismatch", "artifact closure claim is stale")
@@ -1453,11 +2358,24 @@ class FullDataBackupManager:
                 if any(member["scope"] == "encrypted_private_annotation" for member in members)
                 else "not_present"
             )
-            if manifest.get("protection") != {
+            legacy_protection = {
                 "bundle": "owner_selected_local_copy",
                 "private_annotations": expected_private_protection,
                 "secrets": "excluded_fail_closed",
-            }:
+            }
+            application_protection = {
+                "bundle": "plaintext-owner-selected-copy",
+                "contains_private_data": True,
+                "application_state": "plaintext_owner_selected_snapshots",
+                "private_annotations": expected_private_protection,
+                "secrets": "excluded_fail_closed",
+            }
+            expected_protection = (
+                application_protection
+                if application_audit["status"] == "included"
+                else legacy_protection
+            )
+            if manifest.get("protection") != expected_protection:
                 raise FullDataBackupError("protection_claim_invalid", "bundle protection claim is invalid")
             capacity = manifest.get("capacity")
             capacity_fields = {
@@ -1564,6 +2482,9 @@ class FullDataBackupManager:
                 "manifest_digest": manifest_digest,
                 "manifest": manifest,
                 "corpus_recovery_claims": corpus_claims,
+                "application_recovery_audit": application_audit,
+                "opportunity_index_audit": opportunity_index_audit,
+                "data_foundation_job_audit": data_foundation_job_audit,
                 "errors": [],
             }
         except (OSError, UnicodeError, FullDataBackupError) as exc:
@@ -1641,6 +2562,28 @@ class FullDataBackupManager:
             staged_claims = _corpus_audit(staged_corpus)
             if staged_claims != manifest["corpus_recovery_claims"]:
                 raise FullDataBackupError("staged_restore_claims_mismatch", "staged corpus claims do not verify")
+            staged_application_audit = self._application_state_audit(
+                stage, manifest["members"]
+            )
+            if staged_application_audit != verification["application_recovery_audit"]:
+                raise FullDataBackupError(
+                    "staged_application_restore_mismatch",
+                    "staged application recovery snapshots do not verify",
+                )
+            staged_index_audit = self._opportunity_index_member_audit(
+                stage, manifest["members"]
+            )
+            if staged_index_audit != verification["opportunity_index_audit"]:
+                raise FullDataBackupError(
+                    "staged_opportunity_index_mismatch",
+                    "staged opportunity evidence index does not verify",
+                )
+            staged_job_audit = _data_foundation_job_audit(stage, manifest["members"])
+            if staged_job_audit != verification["data_foundation_job_audit"]:
+                raise FullDataBackupError(
+                    "staged_data_foundation_jobs_mismatch",
+                    "staged data-foundation job receipts do not verify",
+                )
             restored_paths = {
                 path.relative_to(stage).as_posix(): path for path in _walk_regular(stage)
             }
@@ -1666,6 +2609,22 @@ class FullDataBackupManager:
             final_claims = _corpus_audit(target / "corpus" / CORPUS_DATABASE_NAME)
             if final_claims != manifest["corpus_recovery_claims"]:
                 raise FullDataBackupError("installed_restore_claims_mismatch", "installed corpus claims do not verify")
+            final_application_audit = self._application_state_audit(
+                target, manifest["members"]
+            )
+            final_index_audit = self._opportunity_index_member_audit(
+                target, manifest["members"]
+            )
+            final_job_audit = _data_foundation_job_audit(target, manifest["members"])
+            if (
+                final_application_audit != verification["application_recovery_audit"]
+                or final_index_audit != verification["opportunity_index_audit"]
+                or final_job_audit != verification["data_foundation_job_audit"]
+            ):
+                raise FullDataBackupError(
+                    "installed_managed_state_mismatch",
+                    "installed managed application state does not verify",
+                )
             return {
                 "ok": True,
                 "path": str(target),
@@ -1675,6 +2634,9 @@ class FullDataBackupManager:
                 "replaced": replace,
                 "member_count": len(manifest["members"]),
                 "corpus_recovery_claims": final_claims,
+                "application_recovery_audit": final_application_audit,
+                "opportunity_index_audit": final_index_audit,
+                "data_foundation_job_audit": final_job_audit,
                 "empty_planes": [
                     name
                     for name, value in sorted(final_claims["planes"].items())

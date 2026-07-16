@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,19 @@ from hapa_language.full_data_backup import (
     FullDataBackupError,
     FullDataBackupManager,
 )
+from hapa_language.opportunity_evidence import (
+    OpportunityEvidenceIndex,
+    make_alignment_edge_record,
+    make_entity_profile,
+    make_fixture_source_binding,
+    make_lexical_sense_record,
+    make_usage_evidence_record,
+)
+from hapa_language.opportunity_registry import (
+    ACTION_SCHEMA,
+    OpportunityDecisionRegistry,
+    stable_action_id,
+)
 from hapa_language.storage import Storage
 
 
@@ -32,6 +46,61 @@ def sha_json(value):
 def write_canonical(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(canonical_json(value) + "\n", encoding="utf-8")
+
+
+def decision_opportunity():
+    return {
+        "schema_version": "hapa.language.expression-opportunity.v1",
+        "opportunity_id": "opportunity:en-it:full-data-restore",
+        "source_language": "en",
+        "target_language": "it",
+        "source_lexical_sense_id": "sense:en:full-data-restore:v1",
+        "target_realization": "free_paraphrase",
+        "snapshot_ids": ["snapshot:wikidict:fixture:v1"],
+        "signal_ids": ["signal:fixture:full-data-restore"],
+        "lexical_evidence_ids": ["evidence:lexical:full-data-restore"],
+        "usage_evidence_ids": ["evidence:usage:full-data-restore"],
+        "counterevidence_ids": [],
+        "evidence_obligations": [],
+        "method": "fixture_method",
+        "method_version": "fixture-method-v1",
+        "truth_status": "lexical_gap_hypothesis",
+        "review_status": "bilingual_review_required",
+        "evidence_sha256": sha(b"full-data-evidence"),
+        "lineage_sha256": sha(b"full-data-lineage"),
+        "candidate_only": True,
+        "accepted_for_teaching": False,
+        "publication_status": "not_published",
+        "extensions": {"x-fixture": True},
+    }
+
+
+def decision_action(sequence, action):
+    opportunity_id = decision_opportunity()["opportunity_id"]
+    key = "full-data-triage:%d" % sequence
+    evidence = (
+        ["evidence:lexical:full-data-restore", "evidence:usage:full-data-restore"]
+        if action == "mark_card_candidate"
+        else []
+    )
+    return {
+        "schema_version": ACTION_SCHEMA,
+        "action_id": stable_action_id(opportunity_id, key),
+        "opportunity_id": opportunity_id,
+        "sequence": sequence,
+        "expected_version": sequence - 1,
+        "idempotency_key": key,
+        "occurred_at": "2026-07-16T%02d:00:00.000Z" % sequence,
+        "actor_id": "curator:full-data-fixture",
+        "action": action,
+        "reason_code": "reason:full-data:%s" % action,
+        "evidence_ids": evidence,
+        "privacy_class": "local_private",
+        "export_class": "never",
+        "publication_side_effect": False,
+        "accepted_for_teaching": False,
+        "extensions": {"x-note": "private restore fixture"},
+    }
 
 
 class FullDataFixture:
@@ -219,6 +288,129 @@ class FullDataFixture:
             max_logical_bytes=32 * 1024 * 1024,
         )
 
+    def populate_data_foundation(self):
+        self.corpus.put_opportunity(decision_opportunity())
+        registry = OpportunityDecisionRegistry(
+            self.manager.legacy_manager.storage, self.corpus
+        )
+        registry.record(decision_action(1, "needs_evidence"))
+        registry.record(decision_action(2, "mark_card_candidate"))
+
+        foundation = self.state / "data-foundation"
+        jobs = foundation / "jobs"
+        jobs.mkdir(parents=True)
+        result = {
+            "opportunity_id": decision_opportunity()["opportunity_id"],
+            "decision_version": 2,
+            "candidate_only": True,
+            "accepted_for_teaching": False,
+        }
+        basis = {
+            "schema_version": "hapa.language.data-foundation-job.v1",
+            "job_id": "data-foundation-job:sha256:" + sha(b"full-data-job"),
+            "operation": "triage",
+            "status": "completed",
+            "created_at": "2026-07-16T03:00:00.000Z",
+            "command_sha256": sha(b"full-data-command"),
+            "result_sha256": sha_json(result),
+            "result": result,
+            "privacy_class": "local_private",
+            "export_class": "never",
+        }
+        job = {**basis, "job_sha256": sha_json(basis)}
+        job_path = jobs / ("triage-" + sha(b"full-data-job-key") + ".json")
+        write_canonical(job_path, job)
+        job_path.chmod(0o600)
+
+        index = OpportunityEvidenceIndex(
+            foundation / "opportunity-evidence.sqlite",
+            mode="synthetic_fixture",
+        )
+        binding = make_fixture_source_binding(
+            "fixture:full-data-index",
+            "lexical_sense",
+            "fixture:full-data-index-independent",
+        )
+        sense = make_lexical_sense_record(
+            mode="synthetic_fixture",
+            source_native_id="fixture:full-data-sense",
+            sense_version="fixture:v1",
+            language="en",
+            lemma_text="restore",
+            part_of_speech="verb",
+            definition_text="synthetic restore fixture only",
+            scope_id="scope:full-data-restore",
+            source_binding=binding,
+            entity_profile=make_entity_profile(
+                "fixture:full-data-entity", "lexical_entry"
+            ),
+        )
+        target_sense = make_lexical_sense_record(
+            mode="synthetic_fixture",
+            source_native_id="fixture:full-data-sense-it",
+            sense_version="fixture:v1",
+            language="it",
+            lemma_text="ripristinare",
+            part_of_speech="verb",
+            definition_text="synthetic Italian restore fixture only",
+            scope_id="scope:full-data-restore",
+            source_binding=make_fixture_source_binding(
+                "fixture:full-data-index-it",
+                "lexical_sense",
+                "fixture:full-data-index-it-independent",
+            ),
+            entity_profile=make_entity_profile(
+                "fixture:full-data-entity-it", "lexical_entry"
+            ),
+        )
+        usage = make_usage_evidence_record(
+            mode="synthetic_fixture",
+            source_native_id="fixture:full-data-usage",
+            language="en",
+            sense_id=sense["sense_id"],
+            expression_text="restore",
+            context_text="restore locally",
+            match_start=0,
+            match_end=7,
+            usage_branch="exact_lexeme",
+            source_binding=make_fixture_source_binding(
+                "fixture:full-data-usage-source",
+                "monolingual_usage",
+                "fixture:full-data-usage-independent",
+            ),
+            entity_profile=make_entity_profile(
+                "fixture:full-data-usage-entity", "usage_context"
+            ),
+        )
+        alignment = make_alignment_edge_record(
+            mode="synthetic_fixture",
+            source_sense_id=sense["sense_id"],
+            target_sense_id=target_sense["sense_id"],
+            source_language="en",
+            target_language="it",
+            relationship="exact",
+            scope_id="scope:full-data-restore",
+            support_kind="target_realization",
+            source_binding=make_fixture_source_binding(
+                "fixture:full-data-alignment-source",
+                "annotation",
+                "fixture:full-data-alignment-independent",
+            ),
+            entity_profile=make_entity_profile(
+                "fixture:full-data-alignment-entity", "lexical_mapping"
+            ),
+        )
+        index.ingest_lexical_senses([sense, target_sense])
+        index.ingest_usage_evidence([usage])
+        index.ingest_alignment_edges([alignment])
+        return {
+            "registry": registry,
+            "job": job,
+            "sense": sense,
+            "usage": usage,
+            "alignment": alignment,
+        }
+
     def create(self, name, operation=None, **kwargs):
         return self.manager.create(
             self.root / name,
@@ -264,8 +456,15 @@ class FullDataBackupTests(unittest.TestCase):
                 "current_receipt",
                 "diff_receipt",
                 "query_receipt",
+                "private_event_ledger_sqlite_backup_image",
+                "public_event_ledger_sqlite_backup_image",
+                "card_plane_sqlite_backup_image",
             }.issubset(scopes)
         )
+        self.assertEqual(
+            manifest["protection"]["bundle"], "plaintext-owner-selected-copy"
+        )
+        self.assertTrue(manifest["protection"]["contains_private_data"])
         manifest_text = canonical_json(manifest)
         self.assertNotIn("BOOTSTRAP_SECRET_MUST_NOT_LEAVE_STATE", manifest_text)
         self.assertNotIn(self.fixture.unrelated["digest"], manifest_text)
@@ -310,6 +509,170 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertTrue(
             (self.fixture.state / "resources" / "catalogs" / "wikidict.json").is_file()
         )
+
+    def test_populated_decision_jobs_and_index_survive_restore_and_rebuild(self):
+        populated = self.fixture.populate_data_foundation()
+        created = self.fixture.create("populated-data-foundation")
+        verified = self.fixture.manager.verify(created["path"])
+        self.assertTrue(verified["ok"], verified["errors"])
+        self.assertEqual(
+            verified["application_recovery_audit"]["partitions"]["private"][
+                "events_checked"
+            ],
+            2,
+        )
+        self.assertEqual(
+            verified["data_foundation_job_audit"]["job_count"], 1
+        )
+        self.assertEqual(
+            verified["opportunity_index_audit"]["counts"],
+            {"lexical_senses": 2, "usage_evidence": 1, "alignment_edges": 1},
+        )
+        scopes = {row["scope"] for row in verified["manifest"]["members"]}
+        self.assertIn("data_foundation_job_receipt", scopes)
+        self.assertIn("opportunity_evidence_sqlite_backup_image", scopes)
+
+        shutil.rmtree(self.fixture.state)
+        restored = self.fixture.manager.restore(
+            created["path"], self.fixture.state, offline=True
+        )
+        self.assertTrue(restored["ok"])
+        self.assertEqual(
+            restored["application_recovery_audit"],
+            verified["application_recovery_audit"],
+        )
+        self.assertTrue(
+            (self.fixture.state / "database" / "private.sqlite3").is_file()
+        )
+        self.assertTrue(
+            (self.fixture.state / "database" / "public.sqlite3").is_file()
+        )
+        self.assertTrue(
+            (self.fixture.state / "card-plane" / "outbox.sqlite3").is_file()
+        )
+
+        storage = Storage(self.fixture.state)
+        corpus = CorpusStore(self.fixture.state)
+        try:
+            registry = OpportunityDecisionRegistry(storage, corpus)
+            history = registry.history(decision_opportunity()["opportunity_id"])
+            self.assertEqual(
+                [row["action"]["sequence"] for row in history], [1, 2]
+            )
+            connection = corpus.connect()
+            try:
+                connection.execute(
+                    "DELETE FROM opportunity_triage_inputs WHERE opportunity_id=?",
+                    (decision_opportunity()["opportunity_id"],),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            rebuilt = registry.rebuild_projection(
+                decision_opportunity()["opportunity_id"]
+            )
+            self.assertEqual(rebuilt["decision_count"], 2)
+            self.assertEqual(rebuilt["applied_count"], 2)
+            self.assertTrue(
+                registry.audit(decision_opportunity()["opportunity_id"])["ok"]
+            )
+            self.assertEqual(
+                registry._corpus_current(decision_opportunity()["opportunity_id"])[
+                    "triage_status"
+                ],
+                "card_candidate_ready",
+            )
+        finally:
+            corpus.close()
+
+        index = OpportunityEvidenceIndex(
+            self.fixture.state / "data-foundation" / "opportunity-evidence.sqlite",
+            mode="synthetic_fixture",
+        )
+        self.assertEqual(
+            index.get_sense(populated["sense"]["sense_id"])["lemma_text"],
+            "restore",
+        )
+        self.assertEqual(
+            index.get_usage(populated["usage"]["usage_id"])["sense_id"],
+            populated["sense"]["sense_id"],
+        )
+        self.assertEqual(
+            index.get_alignment(populated["alignment"]["alignment_id"])[
+                "relationship"
+            ],
+            "exact",
+        )
+        restored_job = json.loads(
+            next((self.fixture.state / "data-foundation" / "jobs").glob("*.json"))
+            .read_text(encoding="utf-8")
+        )
+        self.assertEqual(restored_job, populated["job"])
+
+    def test_coherently_rehashed_job_and_index_tamper_fail_closed(self):
+        self.fixture.populate_data_foundation()
+        cases = {
+            "job": ("data_foundation_job_receipt", "data_foundation_job_invalid"),
+            "index": (
+                "opportunity_evidence_sqlite_backup_image",
+                "opportunity_index_schema_invalid",
+            ),
+        }
+        for kind, (scope_name, expected_error) in cases.items():
+            with self.subTest(kind=kind):
+                created = self.fixture.create("semantic-data-foundation-" + kind)
+                bundle = Path(created["path"])
+                verified = self.fixture.manager.verify(bundle)
+                manifest = verified["manifest"]
+                target_member = next(
+                    row
+                    for row in manifest["members"]
+                    if row["scope"] == scope_name
+                )
+                target = bundle / "members" / target_member["path"]
+                if kind == "job":
+                    value = json.loads(target.read_text(encoding="utf-8"))
+                    value["result"]["decision_version"] = 3
+                    target.write_bytes(
+                        (canonical_json(value) + "\n").encode("utf-8")
+                    )
+                else:
+                    connection = sqlite3.connect(str(target))
+                    try:
+                        connection.execute("PRAGMA journal_mode=DELETE")
+                        connection.execute("DROP TRIGGER lexical_senses_no_update")
+                        connection.commit()
+                    finally:
+                        connection.close()
+                encoded = target.read_bytes()
+                target_member["sha256"] = sha(encoded)
+                target_member["byte_length"] = len(encoded)
+                target_member["allocated_bytes"] = target.stat().st_blocks * 512
+                scope = target_member["scope"]
+                manifest["scope_summary"][scope]["logical_bytes"] = sum(
+                    row["byte_length"]
+                    for row in manifest["members"]
+                    if row["scope"] == scope
+                )
+                manifest["scope_summary"][scope]["allocated_bytes"] = sum(
+                    row["allocated_bytes"]
+                    for row in manifest["members"]
+                    if row["scope"] == scope
+                )
+                manifest["copy_summary"]["logical_bytes"] = sum(
+                    row["byte_length"] for row in manifest["members"]
+                )
+                manifest["copy_summary"]["allocated_bytes_reported"] = sum(
+                    row["allocated_bytes"] for row in manifest["members"]
+                )
+                manifest_encoded = (canonical_json(manifest) + "\n").encode("utf-8")
+                (bundle / "manifest.json").write_bytes(manifest_encoded)
+                (bundle / "manifest.sha256").write_text(
+                    sha(manifest_encoded) + "\n", encoding="ascii"
+                )
+                result = self.fixture.manager.verify(bundle)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["errors"][0]["error"], expected_error)
 
     def test_tamper_missing_extra_symlink_hardlink_fifo_and_path_escape_fail(self):
         cases = ("tamper", "missing", "extra", "symlink", "hardlink", "fifo", "escape")
@@ -556,6 +919,74 @@ class FullDataBackupTests(unittest.TestCase):
         result = dispatcher.verify(legacy_bundle["path"])
         self.assertTrue(result["ok"], result["errors"])
         self.assertEqual(result["compatibility_mode"], "legacy_v2")
+
+    def test_pre_application_snapshot_v3_remains_truthfully_verifiable(self):
+        created = self.fixture.create("legacy-v3-application-gap")
+        bundle = Path(created["path"])
+        manifest = self.fixture.manager.verify(bundle)["manifest"]
+        application_scopes = {
+            "private_event_ledger_sqlite_backup_image",
+            "public_event_ledger_sqlite_backup_image",
+            "card_plane_sqlite_backup_image",
+        }
+        removed = [
+            row for row in manifest["members"] if row["scope"] in application_scopes
+        ]
+        for row in removed:
+            (bundle / "members" / row["path"]).unlink()
+        for directory in (
+            bundle / "members" / "database",
+            bundle / "members" / "card-plane",
+        ):
+            directory.rmdir()
+        manifest["members"] = [
+            row for row in manifest["members"] if row["scope"] not in application_scopes
+        ]
+        scope_summary = {}
+        for row in manifest["members"]:
+            summary = scope_summary.setdefault(
+                row["scope"],
+                {"member_count": 0, "logical_bytes": 0, "allocated_bytes": 0},
+            )
+            summary["member_count"] += 1
+            summary["logical_bytes"] += row["byte_length"]
+            summary["allocated_bytes"] += row["allocated_bytes"]
+        manifest["scope_summary"] = {
+            key: scope_summary[key] for key in sorted(scope_summary)
+        }
+        methods = {}
+        for row in manifest["members"]:
+            methods[row["copy_method"]] = methods.get(row["copy_method"], 0) + 1
+        manifest["copy_summary"] = {
+            "methods": {key: methods[key] for key in sorted(methods)},
+            "logical_bytes": sum(row["byte_length"] for row in manifest["members"]),
+            "allocated_bytes_reported": sum(
+                row["allocated_bytes"] for row in manifest["members"]
+            ),
+            "allocated_bytes_are_file_blocks_not_unique_extent_ownership": True,
+        }
+        manifest["protection"] = {
+            "bundle": "owner_selected_local_copy",
+            "private_annotations": "not_present",
+            "secrets": "excluded_fail_closed",
+        }
+        encoded = (canonical_json(manifest) + "\n").encode("utf-8")
+        (bundle / "manifest.json").write_bytes(encoded)
+        (bundle / "manifest.sha256").write_text(
+            sha(encoded) + "\n", encoding="ascii"
+        )
+        verified = self.fixture.manager.verify(bundle)
+        self.assertTrue(verified["ok"], verified["errors"])
+        self.assertEqual(
+            verified["application_recovery_audit"]["status"],
+            "legacy_v3_not_included",
+        )
+        with self.assertRaisesRegex(FullDataBackupError, "predates"):
+            self.fixture.manager.create(
+                bundle,
+                operation_id="legacy-v3-application-gap-operation",
+                copy_strategy="byte_copy",
+            )
 
     def test_restore_install_failure_rolls_back_target_and_cleans_stage(self):
         created = self.fixture.create("restore-failpoint-source")

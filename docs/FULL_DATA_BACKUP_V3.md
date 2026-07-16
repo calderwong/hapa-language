@@ -3,10 +3,24 @@
 `hapa.language.full-data-backup.v3` is the recovery boundary for the local
 language foundation. It is separate from `hapa.language.backup.v2`: v2 remains
 the small plaintext owner-selected backup for the private/public event ledgers
-and Card-plane spool, while v3 captures the corpus and the immutable source
-custody needed to reconstruct the multilingual data plane. The v3 verifier and
-restore dispatcher continue to accept v2 bundles without changing their five
-member format or semantics. A v2 bundle must never be described as full data.
+and Card-plane spool, while an expanded v3 includes those same authoritative
+application snapshots alongside the corpus and immutable source custody needed
+to reconstruct the multilingual data plane. The duplication is deliberate:
+v2 is the light recovery primitive; v3 is the closed whole-state cut. The v3
+verifier and restore dispatcher continue to accept v2 bundles without changing
+their five-member format or semantics. A v2 bundle must never be described as
+full data.
+
+Expanded v3 bundles truth-label themselves as
+`plaintext-owner-selected-copy`, `contains_private_data=true`. They are not
+encrypted archives. The private event ledger, public event ledger, Card-plane
+spool, and local-private data-foundation jobs are owner-selected plaintext
+custody. Private annotations remain a separate encrypted-only scope. An older
+v3 bundle created before application-state closure remains verifiable and is
+reported as `legacy_v3_not_included`; verification never pretends that it
+contains missing event history. Such a bundle cannot satisfy a current create
+idempotency replay; the operator must choose a new destination for the expanded
+cut.
 
 ## Closed inventory
 
@@ -16,12 +30,16 @@ copying `STATE_ROOT`:
 | Scope | Included authority |
 | --- | --- |
 | Corpus | One SQLite online-backup image, or an explicitly offline and checkpointed APFS clone |
+| Private/public event ledgers | Online SQLite snapshots at `database/private.sqlite3` and `database/public.sqlite3` using the hardened Storage/v2 path and chain audit |
+| Card-plane spool | Online SQLite snapshot at `card-plane/outbox.sqlite3`, including an exact empty spool when no Card events exist |
 | Raw/derived artifacts | Only SHA-256 objects referenced by corpus dataset files, terminal acquisition snapshots, or registered slice/current/diff/query receipts |
 | Artifact metadata | The matching content-addressed metadata record for every selected object |
 | Acquisition | Job and quarantine receipts; verified jobs must close every referenced raw object and include README and LICENSE roles |
 | Catalogs | Closed WikiDict and evidence source catalogs supplied by the runtime |
 | Projection receipts | `receipts/{slice,current,diff,query}` when those closed directories are present |
 | Decision evidence | Corpus opportunity, score, triage, current-projection, and projection-metadata tables |
+| Data-foundation jobs | Direct canonical JSON receipts only from `data-foundation/jobs`; nested or caller-selected job roots are rejected |
+| Opportunity evidence index | One online SQLite snapshot at `data-foundation/opportunity-evidence.sqlite` when that fixed managed index exists |
 | Private annotation | `.age` or `.enc` custody only; plaintext is rights-blocked |
 
 The Git source cache and empty acquisition staging directories are rebuildable
@@ -38,6 +56,18 @@ block count, and copy method. The only other bundle entries are canonical
 tree to equal that manifest set. Symlinks, hard links, FIFOs/devices/sockets,
 foreign owners, mounted-path escapes, duplicate/traversal paths, missing bytes,
 unexpected bytes, and changed source identities fail closed.
+
+The application databases, jobs, and evidence index have no caller-supplied
+root override. Their only authority is the selected Hapa state root. Storage
+and Card-plane snapshots reuse the existing fail-closed online snapshot and
+semantic audit code. Job verification re-derives the job and result digests,
+checks its custody pair, rejects secret-bearing fields, and requires the closed
+managed schema. Evidence-index verification checks SQLite integrity, foreign
+keys, application/schema identity, the exact table/index/trigger fingerprint,
+metadata singleton and mode/catalog binding, canonical record JSON, denormalized
+column bindings, every record digest, the production catalog/rights validators,
+and the complete content digest. A
+coherently rewritten outer manifest cannot hide an invalid inner job or index.
 
 The artifact audit re-derives metadata record identities, policy, availability,
 object size, and digest. The acquisition audit re-derives receipt and snapshot
@@ -64,6 +94,16 @@ M7 dependency point, opportunity and decision planes may be legitimately empty;
 the exact empty digest and zero count preserve that truth. A later populated
 parity gate must not reuse this exception. Bundle verification and staged/final
 restore recompute the complete claim set from a read-only immutable SQLite view.
+
+The private/public Storage databases are audited independently from the corpus:
+event envelopes are re-derived against columns, per-feed chains and partition
+policy are checked, optional configured public signature verification is
+preserved, and event IDs may not cross the privacy partitions. The Card-plane
+audit checks its exact immutable schema and all event/receipt bindings. Restore
+repeats these audits against the staged tree and the installed tree. This is
+what preserves opportunity curator history as authority: the corpus decision
+tables are a rebuildable view, while the private event ledger is the durable
+append-only source.
 
 ## Capacity and storage truth
 
@@ -122,6 +162,14 @@ parent. Repeating the same operation and destination returns the already
 verified receipt. Exception cleanup removes the stage; a retry removes stale
 stages only for that exact operation identity.
 
+The multi-database cut is ordered around write causality. Canonical JSON job
+receipts are inventoried first; the corpus snapshot is taken before the
+authoritative event-ledger snapshots, so an in-flight curator write can leave
+the ledger equal to or newer than its disposable corpus projection, never the
+reverse. The opportunity index is then captured with SQLite's online backup
+API. SQLite snapshots remain transaction-consistent individually; v3 does not
+claim a cross-database transaction that SQLite cannot provide.
+
 Restore is deliberately unavailable without explicit offline custody:
 
 ```python
@@ -155,8 +203,13 @@ It proves an exact inventory, capacity and storage truth, idempotence/stale
 cleanup, online SQLite snapshot, APFS clone/fallback boundaries, v2 dispatch,
 semantic rehash resistance, secret/rights exclusion, symlink/hardlink/FIFO/
 traversal/missing/extra/tamper rejection, and destructive network-disabled
-restore. The restore reproduces snapshot/import/coverage/search digests while
-opportunity and decision planes remain explicitly empty.
+restore. The baseline restore reproduces snapshot/import/coverage/search
+digests while opportunity and decision planes remain explicitly empty. A
+second populated journey preserves two local-private opportunity decisions,
+deletes and rebuilds the disposable decision projection from the restored
+ledger, requeries restored sense/usage/alignment evidence, verifies the managed
+job receipt, and proves coherently rehashed job or index tamper still fails
+closed.
 
 The current-route diff/query providers and adapter parity remain separate
 dependency gates. Their persisted receipts can enter the already closed
