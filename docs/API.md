@@ -75,6 +75,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/cards` | bearer or session | no | available |
 | GET | `/v1/cards/{card}` | bearer or session | no | available |
 | GET | `/v1/card-plane/status` | bearer or session | no | available; outer local delivery truth |
+| GET | `/v1/card-plane/delivery-eligibility` | bearer or session | no | available; reviewer gate only, no token, network, or outbox access |
 | GET | `/v1/card-plane/export` | bearer or session | no | available; deterministic offline package, no delivery |
 | POST | `/v1/card-plane/stage` | bearer or session + CSRF | yes, except `dry_run` | available; dedicated local outbox, never sends |
 | POST | `/v1/card-plane/acknowledge` | bearer or session + CSRF | yes, except `dry_run` | available; exact operator-attested receipt import only |
@@ -224,7 +225,12 @@ loss protection.
 
 ## Universal Card-plane adapter
 
-The Card-plane routes have no live Anvil or Overwind client. `export` returns
+The Card-plane routes have no live Anvil or Overwind delivery action.
+`delivery-eligibility` reads the committed Card catalog only. For the current
+ten candidates it returns `status: blocked`, `reason_code: review_required`,
+`eligible_event_count: 0`, `network_attempted: false`, `token_loaded: false`,
+and `outbox_mutated: false`. It cannot promote staging or inference into review.
+`export` returns
 `{"ok":true,"truth_state":...,"export":<package>}`. `stage` accepts only an
 optional boolean `dry_run`; a real stage requires `Idempotency-Key`. The result
 embeds the same validated offline package and explicitly reports

@@ -1,7 +1,7 @@
 # Hybrid corpus, search, cache, and reviewed-Card storage
 
-Status: projection contracts implemented; live projection services and reviewed
-Card delivery are not wired
+Status: projection contracts and reviewed-Card eligibility are implemented;
+live projection serving and reviewed Card delivery are not wired
 Reviewed: 2026-07-16
 
 The approved storage shape preserves one authority for each kind of truth. Exact
@@ -104,10 +104,12 @@ HTTP 207 and malformed success responses fail closed. A validated response
 still requires the existing explicit local receipt-import step before local
 delivery truth changes.
 
-There is no reviewed-event selector, runtime configuration loader, service
-method, API route, CLI command, browser control, or scheduled delivery worker
-wired to this client yet. The existing Card Plane therefore remains an offline
-export/stage/receipt-import workflow as documented in
+The read-only service, API, CLI, and browser eligibility surface is wired. It
+examines current Card provenance before any credential or outbox access and
+reports all ten candidates blocked with zero eligible events. There is still no
+reviewed-event selector, runtime configuration loader, live delivery action, or
+scheduled delivery worker wired to the client. The existing Card Plane therefore
+remains an offline export/stage/receipt-import workflow as documented in
 [the Universal Hapa Card-plane boundary](CARD_PLANE.md).
 
 Most importantly, the ten currently shipped prototype Cards are
@@ -126,7 +128,7 @@ gate.
 | SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit | Activation of the proposed real-corpus compaction and a current-snapshot production cutover |
 | Elasticsearch | Deterministic snapshot-bound document and bulk-NDJSON builders with closed truth labels | Live client, index creation/aliasing, rebuild worker, read routing, monitoring, and real-corpus benchmark |
 | Redis | Digest-bound, expiring, bounded record builder and encoder | Live client, cache fill/read path, invalidation, monitoring, and real workload evidence |
-| Overwind | Explicit one-shot loopback client and exact receipt validation core | Reviewer-approved event source, configuration custody, service/API/CLI/UI integration, live delivery evidence, and authenticated receipt provenance |
+| Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |
 | Shadow benchmark | Deterministic receipt builder with exact ordered-result parity and p50/p95 metrics | A live runner, production-scale receipt, operator review, and any routing activation |
 
 “Implemented” in this table means local contract code and focused tests exist.

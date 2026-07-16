@@ -182,14 +182,15 @@ Same-device copies remain useful exact recovery bundles but are explicitly not
 device-loss protection. Destructive restore stays outside the live CLI/API
 adapter and requires the documented offline restore workflow.
 
-## Universal Card-plane offline handoff
+## Universal Card-plane review gate and offline handoff
 
-The four Card-plane commands call the same service methods as the API and
-browser. None contains a network, subprocess, Anvil-store, or Overwind-delivery
-path.
+The five Card-plane commands call the same service methods as the API and
+browser. None contains a subprocess, Anvil-store, or live Overwind-delivery
+action. The eligibility command also loads no token and opens no outbox.
 
 ```sh
 hapa-language card-plane status
+hapa-language card-plane delivery-eligibility
 hapa-language card-plane export
 hapa-language card-plane export --output ./hapa-language-card-plane.json
 hapa-language card-plane stage --dry-run
@@ -200,7 +201,9 @@ hapa-language card-plane acknowledge \
 hapa-language card-plane acknowledge --input ./receipt-wrapper.json --dry-run
 ```
 
-Status, export, and stage dry-run create no Card-plane directory or database.
+Status, delivery eligibility, export, and stage dry-run create no Card-plane
+directory or database. Current eligibility is deterministically blocked because
+all ten Cards remain candidate/inference content requiring explicit review.
 A real stage creates or reuses immutable events in the dedicated local spool
 and remains `local_unacknowledged`; it never sends or syncs. `--output` is
 create-only and atomically writes just the deterministic offline package.

@@ -177,11 +177,12 @@ The exact rejected object and a safe reason enter immutable quarantine.
 | Method | Path | Effect |
 | --- | --- | --- |
 | `GET` | `/v1/card-plane/status` | Read outer local delivery truth and counts. |
+| `GET` | `/v1/card-plane/delivery-eligibility` | Read the explicit reviewer gate; loads no token, makes no network call, and opens no outbox. |
 | `GET` | `/v1/card-plane/export` | Build and validate the deterministic offline package; no delivery. |
 | `POST` | `/v1/card-plane/stage` | Stage current immutable events locally; requires `Idempotency-Key`. Optional `{"dry_run":true}` validates without staging. |
 | `POST` | `/v1/card-plane/acknowledge` | Import `{"receipt": {...}}`; requires `Idempotency-Key`. Optional `"dry_run": true` validates against staged history without receipt/quarantine writes. |
 
-All four routes are protected. Browser unsafe methods also require same-origin
+All five routes are protected. Browser unsafe methods also require same-origin
 CSRF. Contract failures are minimized and expose no external path or receipt
 content.
 
@@ -189,6 +190,7 @@ content.
 
 ```sh
 hapa-language card-plane status
+hapa-language card-plane delivery-eligibility
 hapa-language card-plane export
 hapa-language card-plane export --output ./hapa-language-card-plane.json
 hapa-language card-plane stage --dry-run
@@ -208,7 +210,10 @@ offline package.
 ### Browser
 
 The Card Plane workspace reads the outer state, shows event/receipt/quarantine
-counts, stages locally, and downloads an offline package. Its controls say
+counts, and separately shows the read-only Overwind reviewer gate. The current
+gate is blocked with zero eligible events and explicitly reports that network,
+token, and outbox effects did not occur. The workspace stages locally and
+downloads an offline package. Its controls say
 “local” and “never send”; download copy says it is not delivery, sync, or
 acknowledgement. It labels imported acknowledgement as operator-attested, not
 cryptographically verified. Receipt import remains an API/CLI operator action so the learner
