@@ -1,8 +1,10 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import stat
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -15,11 +17,18 @@ from hapa_language.corpus import CorpusStore, title_identity
 from hapa_language.corpus_compaction import (
     CANDIDATE_NAME,
     RECEIPT_NAME,
+    RESTORED_CANDIDATE_NAME,
+    RESTORE_RECEIPT_NAME,
     ROLLBACK_NAME,
     CorpusCompactionError,
+    cleanup_compaction_restore_session,
     cleanup_compaction_session,
     stage_corpus_compaction,
     validate_compaction_receipt,
+    validate_compaction_restore_receipt,
+    validate_compaction_session_verification,
+    verify_compaction_clone_restore,
+    verify_compaction_session,
 )
 from hapa_language.events import canonical_json
 from hapa_language.wikidict_current_refresh import CAPACITY_SCHEMA
@@ -46,6 +55,8 @@ class CorpusCompactionTests(unittest.TestCase):
         self.staging_b = self.root / "staging-b"
         self.staging_a.mkdir(mode=0o700)
         self.staging_b.mkdir(mode=0o700)
+        self.restore_root = self.root / "restore-root"
+        self.restore_root.mkdir(mode=0o700)
         self.disk_usage = SimpleNamespace(
             total=10 * 1024**4,
             used=9 * 1024**4,
@@ -57,10 +68,17 @@ class CorpusCompactionTests(unittest.TestCase):
         self.disk_patch = mock.patch.object(
             compaction_module, "_disk_usage", return_value=self.disk_usage
         )
+        self.important_capacity_patch = mock.patch.object(
+            compaction_module,
+            "_important_usage_capacity",
+            return_value=(None, {"status": "measurement_unavailable"}),
+        )
         self.clock_patch.start()
         self.disk_patch.start()
+        self.important_capacity_patch.start()
         self.addCleanup(self.clock_patch.stop)
         self.addCleanup(self.disk_patch.stop)
+        self.addCleanup(self.important_capacity_patch.stop)
 
     def _make_v4_source(self):
         connection = sqlite3.connect(str(self.source))
@@ -229,11 +247,47 @@ class CorpusCompactionTests(unittest.TestCase):
             candidate_connection.close()
         self.assertLessEqual(candidate.stat().st_size, rollback.stat().st_size)
         for result in (first, second):
+            verification = verify_compaction_session(result["session_directory"])
+            self.assertEqual(
+                verification["compaction_receipt_sha256"],
+                result["receipt"]["receipt_sha256"],
+            )
+            self.assertTrue(verification["content_parity"])
+            self.assertTrue(verification["query_parity"])
+            self.assertFalse(verification["verifier_source_accessed"])
+            self.assertFalse(verification["verifier_production_write_attempted"])
+            self.assertFalse(verification["activation_state_checked"])
+            self.assertTrue(
+                verification[
+                    "cooperative_source_session_operation_lease_held"
+                ]
+            )
+            self.assertFalse(
+                verification["noncooperative_same_owner_mutation_excluded"]
+            )
+            self.assertEqual(
+                validate_compaction_session_verification(verification), verification
+            )
+            self.assertEqual(
+                verification["artifacts"]["candidate"]["user_version"], 5
+            )
+            self.assertEqual(
+                verification["artifacts"]["rollback"]["user_version"], 4
+            )
+            claimed = verification["verification_sha256"]
+            verification_without_digest = dict(verification)
+            verification_without_digest.pop("verification_sha256")
+            self.assertEqual(
+                claimed,
+                hashlib.sha256(
+                    canonical_json(verification_without_digest).encode("utf-8")
+                ).hexdigest(),
+            )
             cleaned = cleanup_compaction_session(
                 result["session_directory"], result["receipt"]
             )
             self.assertTrue(cleaned["ok"])
-            self.assertFalse(cleaned["source_path_touched"])
+            self.assertFalse(cleaned["verifier_source_accessed"])
 
     def test_immutable_copy_requires_quiesced_source_and_is_exact(self):
         result = stage_corpus_compaction(
@@ -253,6 +307,221 @@ class CorpusCompactionTests(unittest.TestCase):
             receipt["capacity"]["snapshot_upper_bound_bytes"] * 3,
         )
         cleanup_compaction_session(result["session_directory"], receipt)
+
+    def test_clonefile_restore_is_local_redacted_and_strictly_cleanable(self):
+        result = stage_corpus_compaction(
+            self.source,
+            self.staging_a,
+            self._capacity(),
+        )
+        source_session = Path(result["session_directory"])
+        candidate = source_session / CANDIDATE_NAME
+        candidate_identity = self._identity(candidate)
+
+        def fixture_clonefile(source, destination):
+            shutil.copyfile(source, destination)
+            return {
+                "method": "clonefile_syscall",
+                "succeeded": True,
+                "fallback_attempted": False,
+            }
+
+        with mock.patch.object(
+            compaction_module, "_run_apfs_clone", side_effect=fixture_clonefile
+        ):
+            restored = verify_compaction_clone_restore(
+                source_session,
+                self.restore_root,
+                operation_id="fixture-clonefile-success",
+            )
+        receipt = validate_compaction_restore_receipt(restored["receipt"])
+        above_total = json.loads(canonical_json(receipt))
+        above_observation = above_total["capacity_observations"][0]
+        above_observation["important_usage_available_bytes"] = (
+            above_observation["volume_total_bytes"] + 1
+        )
+        above_observation["estimated_reclaimable_bytes"] = (
+            above_observation["important_usage_available_bytes"]
+            - above_observation["immediately_free_bytes"]
+        )
+        above_total["capacity_observations"][0] = self._reseal(above_observation)
+        with self.assertRaises(CorpusCompactionError):
+            validate_compaction_restore_receipt(self._reseal(above_total))
+        empty_status = json.loads(canonical_json(receipt))
+        status_observation = empty_status["capacity_observations"][0]
+        status_observation["important_usage_measurement_status"] = ""
+        empty_status["capacity_observations"][0] = self._reseal(status_observation)
+        with self.assertRaises(CorpusCompactionError):
+            validate_compaction_restore_receipt(self._reseal(empty_status))
+        self.assertEqual(self._identity(candidate), candidate_identity)
+        self.assertEqual(receipt["restore"]["copy_method"], "clonefile_syscall")
+        self.assertTrue(receipt["truth_boundary"]["same_device_copy_on_write"])
+        self.assertFalse(
+            receipt["truth_boundary"][
+                "noncooperative_same_owner_mutation_excluded"
+            ]
+        )
+        serialized = canonical_json(receipt)
+        self.assertNotIn(str(source_session), serialized)
+        self.assertNotIn(str(self.restore_root), serialized)
+        self.assertEqual(
+            [item["phase"] for item in receipt["capacity_observations"]],
+            list(compaction_module.RESTORE_CAPACITY_PHASES),
+        )
+        for observation in receipt["capacity_observations"]:
+            for field in (
+                "volume_total_bytes",
+                "immediately_free_bytes",
+                "important_usage_available_bytes",
+                "estimated_reclaimable_bytes",
+                "build_peak_bytes",
+                "untouched_reserve_bytes",
+                "measured_at",
+                "expires_at",
+            ):
+                self.assertIn(field, observation)
+        restore_session = Path(restored["restore_session_directory"])
+        self.assertEqual(
+            {child.name for child in restore_session.iterdir()},
+            {RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME},
+        )
+        restored_file = restore_session / RESTORED_CANDIDATE_NAME
+        self.assertNotEqual(restored_file.stat().st_ino, candidate.stat().st_ino)
+        self.assertEqual(restored_file.stat().st_nlink, 1)
+        self.assertEqual(stat.S_IMODE(restored_file.stat().st_mode), 0o600)
+        cleaned = cleanup_compaction_restore_session(restore_session, receipt)
+        self.assertTrue(cleaned["ok"])
+        self.assertFalse(cleaned["verifier_production_write_attempted"])
+        cleanup_compaction_session(source_session, result["receipt"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "clonefile(2) is macOS-only")
+    def test_direct_clonefile_helper_has_no_copy_utility_fallback(self):
+        source = self.root / "tiny-clone-source.bin"
+        destination = self.root / "tiny-clone-destination.bin"
+        source.write_bytes(b"hapa clonefile fixture\n")
+        os.chmod(source, 0o600)
+        transport = compaction_module._run_apfs_clone(source, destination)
+        self.assertEqual(
+            transport,
+            {
+                "method": "clonefile_syscall",
+                "succeeded": True,
+                "fallback_attempted": False,
+            },
+        )
+        self.assertEqual(destination.read_bytes(), source.read_bytes())
+        self.assertNotEqual(destination.stat().st_ino, source.stat().st_ino)
+        self.assertEqual(destination.stat().st_nlink, 1)
+
+    def test_millisecond_duration_matches_rendered_timestamp_boundaries(self):
+        started = datetime(2026, 7, 16, 20, 1, 0, 900, tzinfo=timezone.utc)
+        completed = datetime(2026, 7, 16, 20, 1, 0, 1100, tzinfo=timezone.utc)
+        self.assertEqual(compaction_module._render_utc(started), FIXED_TIME)
+        self.assertEqual(
+            compaction_module._render_utc(completed),
+            "2026-07-16T20:01:00.001Z",
+        )
+        self.assertEqual(
+            compaction_module._duration_milliseconds(started, completed), 1
+        )
+
+    def test_copy_shaped_success_and_clonefile_error_fail_without_fallback(self):
+        for case in ("copy-shaped", "syscall-error"):
+            with self.subTest(case=case):
+                staging = self.staging_a if case == "copy-shaped" else self.staging_b
+                result = stage_corpus_compaction(
+                    self.source,
+                    staging,
+                    self._capacity(),
+                )
+                source_session = Path(result["session_directory"])
+                candidate_identity = self._identity(source_session / CANDIDATE_NAME)
+
+                def copy_shaped(source, destination):
+                    shutil.copyfile(source, destination)
+                    return SimpleNamespace(returncode=0)
+
+                effect = (
+                    copy_shaped
+                    if case == "copy-shaped"
+                    else CorpusCompactionError(
+                        "apfs_clone_unavailable", "fixture clonefile ENOTSUP"
+                    )
+                )
+                with mock.patch.object(
+                    compaction_module, "_run_apfs_clone", side_effect=effect
+                ):
+                    with self.assertRaises(CorpusCompactionError):
+                        verify_compaction_clone_restore(
+                            source_session,
+                            self.restore_root,
+                            operation_id="fixture-%s" % case,
+                        )
+                self.assertEqual(
+                    self._identity(source_session / CANDIDATE_NAME),
+                    candidate_identity,
+                )
+                self.assertEqual(list(self.restore_root.iterdir()), [])
+                self.assertEqual(
+                    list(staging.glob(".hapa-corpus-compaction-lease-*.json")), []
+                )
+                cleanup_compaction_session(source_session, result["receipt"])
+
+    def test_cooperative_lease_blocks_reentry_and_leaves_no_residue(self):
+        result = stage_corpus_compaction(
+            self.source,
+            self.staging_a,
+            self._capacity(),
+        )
+        session = Path(result["session_directory"])
+        with compaction_module._session_operation_lease(
+            session, "verify_compaction_session"
+        ):
+            with self.assertRaisesRegex(CorpusCompactionError, "exclusive lease"):
+                verify_compaction_session(session)
+        self.assertEqual(
+            list(self.staging_a.glob(".hapa-corpus-compaction-lease-*.json")), []
+        )
+        cleanup_compaction_session(session, result["receipt"])
+
+    def test_sequential_final_pass_does_not_overclaim_noncooperative_exclusion(self):
+        result = stage_corpus_compaction(
+            self.source,
+            self.staging_a,
+            self._capacity(),
+        )
+        session = Path(result["session_directory"])
+        rollback = session / ROLLBACK_NAME
+        original_hash = compaction_module._hash_regular
+        calls = 0
+
+        def mutate_after_rollback_final_boundary(path, **kwargs):
+            nonlocal calls
+            value = original_hash(path, **kwargs)
+            calls += 1
+            if calls == 4:
+                current = rollback.stat()
+                os.utime(
+                    rollback,
+                    ns=(current.st_atime_ns, current.st_mtime_ns + 1_000_000),
+                )
+            return value
+
+        with mock.patch.object(
+            compaction_module,
+            "_hash_regular",
+            side_effect=mutate_after_rollback_final_boundary,
+        ):
+            verification = verify_compaction_session(session)
+        self.assertTrue(
+            verification["artifacts"]["rollback"][
+                "boundary_identity_and_digest_match"
+            ]
+        )
+        self.assertFalse(
+            verification["noncooperative_same_owner_mutation_excluded"]
+        )
+        cleanup_compaction_session(session, result["receipt"])
         Path(str(self.source) + "-wal").write_bytes(b"active")
         with self.assertRaisesRegex(CorpusCompactionError, "no logical WAL"):
             stage_corpus_compaction(
@@ -466,6 +735,8 @@ class CorpusCompactionTests(unittest.TestCase):
                     validate_compaction_receipt(self._reseal(mutation))
         unknown = Path(result["session_directory"]) / "unknown.bin"
         unknown.write_bytes(b"do not delete")
+        with self.assertRaisesRegex(CorpusCompactionError, "exact retained"):
+            verify_compaction_session(result["session_directory"])
         with self.assertRaisesRegex(CorpusCompactionError, "unknown"):
             cleanup_compaction_session(result["session_directory"], result["receipt"])
         self.assertTrue(unknown.exists())

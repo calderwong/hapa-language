@@ -8,6 +8,7 @@ plus an explicit activation plan for a later, quiesced operator window.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ import sqlite3
 import stat
 import struct
 import tempfile
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
@@ -30,18 +32,32 @@ from .corpus import (
 from .events import canonical_json
 from .wikidict_current_refresh import (
     CAPACITY_RECEIPT_TTL_SECONDS,
+    _important_usage_capacity,
     capacity_receipt_is_live,
 )
 
 
 COMPACTION_RECEIPT_SCHEMA = "hapa.language.corpus-compaction-stage.v1"
+SESSION_VERIFICATION_SCHEMA = "hapa.language.corpus-compaction-session-verification.v1"
+ISOLATED_RESTORE_CAPACITY_SCHEMA = (
+    "hapa.language.corpus-compaction-isolated-restore-capacity.v1"
+)
+ISOLATED_RESTORE_RECEIPT_SCHEMA = (
+    "hapa.language.corpus-compaction-isolated-restore.v1"
+)
+OPERATION_LEASE_SCHEMA = "hapa.language.corpus-compaction-operation-lease.v1"
 ROLLBACK_NAME = "rollback-snapshot.sqlite3"
 CANDIDATE_NAME = "compacted-candidate.sqlite3"
 RECEIPT_NAME = "compaction-receipt.json"
+RESTORED_CANDIDATE_NAME = "restored-candidate.sqlite3"
+RESTORE_RECEIPT_NAME = "isolated-restore-receipt.json"
+MAX_LEASE_BYTES = 4096
 MAX_SOURCE_BYTES = 128 * 1024 * 1024 * 1024
 MAX_CONTENT_ROWS = 200_000_000
 COPY_CHUNK_BYTES = 4 * 1024 * 1024
 MAX_RECEIPT_BYTES = 1024 * 1024
+CLONE_METADATA_HEADROOM_BYTES = 64 * 1024 * 1024
+DEFAULT_UNTOUCHED_RESERVE_BYTES = 64 * 1024 * 1024 * 1024
 HEX64 = frozenset("0123456789abcdef")
 _SQLITE_HEADER = b"SQLite format 3\x00"
 FINAL_PROBE_NAME = ".source-final-probe.sqlite3"
@@ -50,6 +66,11 @@ PHASE_NAMES = (
     "staged_copy",
     "vacuum_candidate",
     "source_final_probe",
+)
+RESTORE_CAPACITY_PHASES = (
+    "before_clone",
+    "after_clone",
+    "after_verification",
 )
 ACTIVATION_PRECONDITIONS = (
     "quiesce every corpus reader and writer and keep them stopped",
@@ -199,6 +220,251 @@ def _identity(details: os.stat_result) -> Tuple[int, int, int, int, int]:
         int(details.st_mtime_ns),
         stat.S_IMODE(details.st_mode),
     )
+
+
+def _custody_identity(details: os.stat_result) -> Tuple[int, ...]:
+    """Bind path and open-descriptor identity strongly enough for receipt reads."""
+
+    return (
+        int(details.st_dev),
+        int(details.st_ino),
+        int(details.st_size),
+        int(details.st_mtime_ns),
+        int(details.st_ctime_ns),
+        int(details.st_nlink),
+        int(details.st_uid),
+        stat.S_IMODE(details.st_mode),
+    )
+
+
+def _reject_duplicate_json_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    value: Dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise CorpusCompactionError(
+                "receipt_invalid", "persisted receipt contains a duplicate key"
+            )
+        value[key] = item
+    return value
+
+
+def _reject_nonfinite_json_number(_value: str) -> None:
+    raise CorpusCompactionError(
+        "receipt_invalid", "persisted receipt contains a non-finite number"
+    )
+
+
+def _read_bounded_json_regular(
+    path: Path, *, maximum_bytes: int, field: str
+) -> Dict[str, Any]:
+    """Read one owned regular JSON file through a pinned no-follow descriptor."""
+
+    before = _safe_regular(path, field)
+    if before.st_size <= 0 or before.st_size > maximum_bytes:
+        raise CorpusCompactionError(
+            "receipt_invalid", "%s exceeds its byte bound" % field
+        )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = -1
+    payload = bytearray()
+    try:
+        descriptor = os.open(str(path), flags)
+        opened = os.fstat(descriptor)
+        if _custody_identity(opened) != _custody_identity(before):
+            raise CorpusCompactionError(
+                "identity_changed", "%s identity changed before read" % field
+            )
+        while len(payload) <= maximum_bytes:
+            block = os.read(descriptor, min(COPY_CHUNK_BYTES, maximum_bytes + 1 - len(payload)))
+            if not block:
+                break
+            payload.extend(block)
+        after_open = os.fstat(descriptor)
+    except OSError as exc:
+        raise CorpusCompactionError(
+            "receipt_invalid", "%s could not be read safely" % field
+        ) from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    after = _safe_regular(path, field)
+    if (
+        len(payload) != before.st_size
+        or len(payload) > maximum_bytes
+        or _custody_identity(after_open) != _custody_identity(before)
+        or _custody_identity(after) != _custody_identity(before)
+    ):
+        raise CorpusCompactionError(
+            "identity_changed", "%s changed while read" % field
+        )
+    try:
+        decoded = bytes(payload).decode("utf-8", errors="strict")
+        value = json.loads(
+            decoded,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_nonfinite_json_number,
+        )
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise CorpusCompactionError(
+            "receipt_invalid", "%s is not strict UTF-8 JSON" % field
+        ) from exc
+    if not isinstance(value, dict):
+        raise CorpusCompactionError(
+            "receipt_invalid", "%s must contain one JSON object" % field
+        )
+    return value
+
+
+def _directory_anchor(details: os.stat_result) -> Tuple[int, int, int, int]:
+    """Bind a directory itself while allowing expected child-link changes."""
+
+    return (
+        int(details.st_dev),
+        int(details.st_ino),
+        int(details.st_uid),
+        stat.S_IMODE(details.st_mode),
+    )
+
+
+def _duration_milliseconds(started: datetime, completed: datetime) -> int:
+    if completed < started:
+        raise CorpusCompactionError(
+            "clock_invalid", "operation completion precedes its start"
+        )
+    started_ms = started.astimezone(timezone.utc).replace(
+        microsecond=(started.microsecond // 1000) * 1000
+    )
+    completed_ms = completed.astimezone(timezone.utc).replace(
+        microsecond=(completed.microsecond // 1000) * 1000
+    )
+    return int((completed_ms - started_ms).total_seconds() * 1000)
+
+
+@contextmanager
+def _session_operation_lease(
+    session: Path, operation: str
+) -> Iterable[os.stat_result]:
+    """Serialize every public operation for one retained-custody directory.
+
+    The O_EXCL lease is a sibling of the session so the exact three-entry
+    retained layout remains closed.  The lease has no locator in its payload,
+    is pinned by descriptor/path identity, and is removed exactly on exit.
+    A pre-existing (including stale) lease fails closed.
+    """
+
+    if operation not in {
+        "verify_compaction_session",
+        "verify_compaction_clone_restore",
+        "cleanup_compaction_session",
+        "cleanup_compaction_restore_session",
+    }:
+        raise CorpusCompactionError("operation_invalid", "lease operation is invalid")
+    session_before = _safe_private_directory(session, "leased session")
+    parent = session.parent
+    parent_before = _safe_private_directory(parent, "leased session parent")
+    if int(parent_before.st_dev) != int(session_before.st_dev):
+        raise CorpusCompactionError(
+            "volume_mismatch", "session and lease parent must share one filesystem"
+        )
+    lease_name = ".hapa-corpus-compaction-lease-%x-%x.json" % (
+        int(session_before.st_dev),
+        int(session_before.st_ino),
+    )
+    lease_path = parent / lease_name
+    lease_value = {
+        "schema_version": OPERATION_LEASE_SCHEMA,
+        "operation": operation,
+        "path_disclosed": False,
+        "created_at": _render_utc(_wall_clock_utc()),
+    }
+    payload = (canonical_json(lease_value) + "\n").encode("utf-8")
+    if len(payload) > MAX_LEASE_BYTES:
+        raise CorpusCompactionError("lease_invalid", "operation lease is too large")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = -1
+    created_identity: Optional[Tuple[int, int, int]] = None
+    lease_identity: Optional[Tuple[int, ...]] = None
+    try:
+        try:
+            descriptor = os.open(str(lease_path), flags, 0o600)
+        except FileExistsError as exc:
+            raise CorpusCompactionError(
+                "operation_in_progress",
+                "another retained-session operation holds the exclusive lease",
+            ) from exc
+        opened = os.fstat(descriptor)
+        created_identity = (int(opened.st_dev), int(opened.st_ino), int(opened.st_uid))
+        os.fchmod(descriptor, 0o600)
+        offset = 0
+        while offset < len(payload):
+            written = os.write(descriptor, payload[offset:])
+            if written <= 0:
+                raise CorpusCompactionError("lease_invalid", "operation lease write stalled")
+            offset += written
+        os.fsync(descriptor)
+        lease_identity = _custody_identity(os.fstat(descriptor))
+        os.close(descriptor)
+        descriptor = -1
+        _fsync_directory(parent)
+        if (
+            _custody_identity(_safe_private_directory(session, "leased session"))
+            != _custody_identity(session_before)
+            or _directory_anchor(
+                _safe_private_directory(parent, "leased session parent")
+            )
+            != _directory_anchor(parent_before)
+        ):
+            raise CorpusCompactionError(
+                "identity_changed", "session custody changed while acquiring its lease"
+            )
+        yield session_before
+    except OSError as exc:
+        raise CorpusCompactionError(
+            "lease_invalid", "operation lease could not be maintained"
+        ) from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        if created_identity is not None:
+            current = _safe_regular(lease_path, "operation lease")
+            current_created_identity = (
+                int(current.st_dev),
+                int(current.st_ino),
+                int(current.st_uid),
+            )
+            if (
+                current_created_identity != created_identity
+                or int(current.st_nlink) != 1
+                or stat.S_IMODE(current.st_mode) != 0o600
+            ):
+                raise CorpusCompactionError(
+                    "lease_cleanup_refused", "operation lease identity changed"
+                )
+            if lease_identity is not None:
+                persisted = _read_bounded_json_regular(
+                    lease_path,
+                    maximum_bytes=MAX_LEASE_BYTES,
+                    field="operation lease",
+                )
+                current = _safe_regular(lease_path, "operation lease")
+                if (
+                    persisted != lease_value
+                    or _custody_identity(current) != lease_identity
+                ):
+                    raise CorpusCompactionError(
+                        "lease_cleanup_refused", "operation lease custody changed"
+                    )
+            if (
+                _directory_anchor(
+                    _safe_private_directory(parent, "leased session parent")
+                )
+                != _directory_anchor(parent_before)
+            ):
+                raise CorpusCompactionError(
+                    "lease_cleanup_refused", "operation lease parent identity changed"
+                )
+            lease_path.unlink()
+            _fsync_directory(parent)
 
 
 def _hash_regular(
@@ -1869,13 +2135,1211 @@ def stage_corpus_compaction(
             source_observer.close()
 
 
-def cleanup_compaction_session(
+def validate_compaction_session_verification(
+    value: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Strictly validate one locator-free retained-session verification."""
+
+    verification = _require_keys(
+        value,
+        {
+            "schema_version",
+            "started_at",
+            "completed_at",
+            "duration_milliseconds",
+            "compaction_receipt_sha256",
+            "session_path_disclosed",
+            "verifier_source_accessed",
+            "verifier_production_write_attempted",
+            "activation_state_checked",
+            "receipt_activation_status",
+            "cooperative_source_session_operation_lease_held",
+            "noncooperative_same_owner_mutation_excluded",
+            "exact_closed_session_layout",
+            "artifacts",
+            "content_parity",
+            "query_parity",
+            "verification_sha256",
+        },
+        "compaction session verification",
+    )
+    if verification["schema_version"] != SESSION_VERIFICATION_SCHEMA:
+        raise CorpusCompactionError(
+            "verification_invalid", "session verification schema is invalid"
+        )
+    started = _utc_datetime(verification["started_at"], "verification.started_at")
+    completed = _utc_datetime(
+        verification["completed_at"], "verification.completed_at"
+    )
+    _receipt_integer(
+        verification["duration_milliseconds"],
+        "verification.duration_milliseconds",
+    )
+    if verification["duration_milliseconds"] != _duration_milliseconds(
+        started, completed
+    ):
+        raise CorpusCompactionError(
+            "verification_invalid", "session verification duration is invalid"
+        )
+    if (
+        not _is_digest(verification["compaction_receipt_sha256"])
+        or verification["session_path_disclosed"] is not False
+        or verification["verifier_source_accessed"] is not False
+        or verification["verifier_production_write_attempted"] is not False
+        or verification["activation_state_checked"] is not False
+        or verification["receipt_activation_status"]
+        != "operator_required_not_executed"
+        or verification["cooperative_source_session_operation_lease_held"] is not True
+        or verification["noncooperative_same_owner_mutation_excluded"] is not False
+        or verification["exact_closed_session_layout"] is not True
+        or verification["content_parity"] is not True
+        or verification["query_parity"] is not True
+        or verification["verification_sha256"]
+        != _sha256_json(
+            {
+                key: item
+                for key, item in verification.items()
+                if key != "verification_sha256"
+            }
+        )
+    ):
+        raise CorpusCompactionError(
+            "verification_invalid", "session verification truth is invalid"
+        )
+    artifacts = _require_keys(
+        verification["artifacts"], {"rollback", "candidate"}, "verified artifacts"
+    )
+    artifact_keys = {
+        "logical_bytes",
+        "sha256",
+        "mode",
+        "single_link_regular_file",
+        "filesystem_device",
+        "boundary_identity_and_digest_match",
+        "integrity_check",
+        "foreign_key_violation_count",
+        "user_version",
+        "content_sha256",
+        "query_sha256",
+    }
+    for kind in ("rollback", "candidate"):
+        artifact = _require_keys(
+            artifacts[kind], artifact_keys, "verified %s artifact" % kind
+        )
+        _receipt_integer(
+            artifact["logical_bytes"], "%s.logical_bytes" % kind, positive=True
+        )
+        _receipt_integer(artifact["filesystem_device"], "%s.filesystem_device" % kind)
+        _receipt_integer(
+            artifact["foreign_key_violation_count"],
+            "%s.foreign_key_violation_count" % kind,
+        )
+        _receipt_integer(artifact["user_version"], "%s.user_version" % kind)
+        if (
+            not _is_digest(artifact["sha256"])
+            or not _is_digest(artifact["content_sha256"])
+            or not _is_digest(artifact["query_sha256"])
+            or artifact["mode"] != "0600"
+            or artifact["single_link_regular_file"] is not True
+            or artifact["boundary_identity_and_digest_match"] is not True
+            or artifact["integrity_check"] != "ok"
+            or artifact["foreign_key_violation_count"] != 0
+        ):
+            raise CorpusCompactionError(
+                "verification_invalid", "verified artifact truth is invalid"
+            )
+    if (
+        artifacts["rollback"]["content_sha256"]
+        != artifacts["candidate"]["content_sha256"]
+        or artifacts["rollback"]["query_sha256"]
+        != artifacts["candidate"]["query_sha256"]
+    ):
+        raise CorpusCompactionError(
+            "verification_invalid", "verified artifact parity is invalid"
+        )
+    return verification
+
+
+def _verify_compaction_session_under_lease(
+    session: Path,
+    session_initial: os.stat_result,
+    *,
+    started: datetime,
+) -> Dict[str, Any]:
+    allowed = {ROLLBACK_NAME, CANDIDATE_NAME, RECEIPT_NAME}
+    if {child.name for child in session.iterdir()} != allowed:
+        raise CorpusCompactionError(
+            "session_verification_failed",
+            "session must contain the exact retained custody entries",
+        )
+    initial: Dict[str, os.stat_result] = {
+        RECEIPT_NAME: _safe_regular(session / RECEIPT_NAME, RECEIPT_NAME),
+        ROLLBACK_NAME: _safe_regular(session / ROLLBACK_NAME, ROLLBACK_NAME),
+        CANDIDATE_NAME: _safe_regular(session / CANDIDATE_NAME, CANDIDATE_NAME),
+    }
+    for name, details in initial.items():
+        if (
+            stat.S_IMODE(details.st_mode) != 0o600
+            or int(details.st_dev) != int(session_initial.st_dev)
+            or (name == RECEIPT_NAME and details.st_size > MAX_RECEIPT_BYTES)
+        ):
+            raise CorpusCompactionError(
+                "session_verification_failed", "%s custody is invalid" % name
+            )
+    receipt_path = session / RECEIPT_NAME
+    persisted = _read_bounded_json_regular(
+        receipt_path,
+        maximum_bytes=MAX_RECEIPT_BYTES,
+        field="persisted compaction receipt",
+    )
+    if (
+        _custody_identity(_safe_regular(receipt_path, RECEIPT_NAME))
+        != _custody_identity(initial[RECEIPT_NAME])
+    ):
+        raise CorpusCompactionError(
+            "identity_changed", "compaction receipt changed after its initial pin"
+        )
+    sealed = validate_compaction_receipt(persisted)
+    reports: Dict[str, Dict[str, Any]] = {}
+    artifacts: Dict[str, Dict[str, Any]] = {}
+    maximum_rows = int(sealed["workflow"]["bounded_content_rows"])
+    maximum_bytes = int(sealed["workflow"]["bounded_source_bytes"])
+    for kind, allow_supported_prior in (("rollback", True), ("candidate", False)):
+        expected = sealed["artifacts"][kind]
+        name = str(expected["filename"])
+        path = session / name
+        before = initial[name]
+        if int(before.st_size) != int(expected["logical_bytes"]):
+            raise CorpusCompactionError(
+                "session_verification_failed", "%s artifact size is invalid" % kind
+            )
+        report = _database_report(
+            path,
+            allow_supported_prior=allow_supported_prior,
+            maximum_rows=maximum_rows,
+        )
+        digest, after = _hash_regular(
+            path,
+            expected=before,
+            maximum_bytes=maximum_bytes,
+        )
+        if (
+            digest != expected["sha256"]
+            or _custody_identity(after) != _custody_identity(before)
+            or report != sealed["verification"][kind]
+        ):
+            raise CorpusCompactionError(
+                "session_verification_failed", "%s artifact verification failed" % kind
+            )
+        reports[kind] = report
+        artifacts[kind] = {
+            "logical_bytes": int(after.st_size),
+            "sha256": digest,
+            "mode": "0600",
+            "single_link_regular_file": True,
+            "filesystem_device": int(after.st_dev),
+            "boundary_identity_and_digest_match": True,
+            "integrity_check": report["integrity_check"],
+            "foreign_key_violation_count": report["foreign_key_violation_count"],
+            "user_version": report["user_version"],
+            "content_sha256": report["content"]["content_sha256"],
+            "query_sha256": report["query_probe"]["result_sha256"],
+        }
+    final_persisted = _read_bounded_json_regular(
+        receipt_path,
+        maximum_bytes=MAX_RECEIPT_BYTES,
+        field="persisted compaction receipt final boundary",
+    )
+    if final_persisted != persisted or validate_compaction_receipt(final_persisted) != sealed:
+        raise CorpusCompactionError(
+            "session_verification_failed", "compaction receipt changed semantically"
+        )
+    if (
+        _custody_identity(_safe_regular(receipt_path, RECEIPT_NAME))
+        != _custody_identity(initial[RECEIPT_NAME])
+    ):
+        raise CorpusCompactionError(
+            "identity_changed", "compaction receipt identity changed"
+        )
+    for kind in ("rollback", "candidate"):
+        expected = sealed["artifacts"][kind]
+        name = str(expected["filename"])
+        digest, final = _hash_regular(
+            session / name,
+            expected=initial[name],
+            maximum_bytes=maximum_bytes,
+        )
+        if (
+            digest != expected["sha256"]
+            or _custody_identity(final) != _custody_identity(initial[name])
+        ):
+            raise CorpusCompactionError(
+                "session_verification_failed", "%s changed at final boundary" % kind
+            )
+    if (
+        {child.name for child in session.iterdir()} != allowed
+        or _custody_identity(_safe_private_directory(session, "compaction session"))
+        != _custody_identity(session_initial)
+    ):
+        raise CorpusCompactionError(
+            "session_verification_failed", "session custody changed during verification"
+        )
+    if (
+        reports["rollback"]["content"]["content_sha256"]
+        != reports["candidate"]["content"]["content_sha256"]
+        or reports["rollback"]["query_probe"]["result_sha256"]
+        != reports["candidate"]["query_probe"]["result_sha256"]
+    ):
+        raise CorpusCompactionError(
+            "session_verification_failed", "retained artifact parity failed"
+        )
+    completed = _wall_clock_utc()
+    verification: Dict[str, Any] = {
+        "schema_version": SESSION_VERIFICATION_SCHEMA,
+        "started_at": _render_utc(started),
+        "completed_at": _render_utc(completed),
+        "duration_milliseconds": _duration_milliseconds(started, completed),
+        "compaction_receipt_sha256": sealed["receipt_sha256"],
+        "session_path_disclosed": False,
+        "verifier_source_accessed": False,
+        "verifier_production_write_attempted": False,
+        "activation_state_checked": False,
+        "receipt_activation_status": sealed["activation"]["status"],
+        "cooperative_source_session_operation_lease_held": True,
+        "noncooperative_same_owner_mutation_excluded": False,
+        "exact_closed_session_layout": True,
+        "artifacts": artifacts,
+        "content_parity": True,
+        "query_parity": True,
+        "verification_sha256": "",
+    }
+    verification["verification_sha256"] = _sha256_json(
+        {key: item for key, item in verification.items() if key != "verification_sha256"}
+    )
+    return validate_compaction_session_verification(verification)
+
+
+def verify_compaction_session(session_directory: Union[str, Path]) -> Dict[str, Any]:
+    """Repeat the retained rollback/candidate reports under an exclusive lease.
+
+    The verifier accepts only a private retained session. It records directory
+    and file identities, re-reads the receipt semantically, and re-hashes both
+    artifacts at named observation boundaries under a cooperative lease. It
+    receives no production locator and performs no activation-state check.
+    """
+
+    session = _absolute_real(session_directory, "compaction session")
+    started = _wall_clock_utc()
+    with _session_operation_lease(
+        session, "verify_compaction_session"
+    ) as session_initial:
+        return _verify_compaction_session_under_lease(
+            session, session_initial, started=started
+        )
+
+
+def _restore_operation_id(value: Any) -> str:
+    if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 160:
+        raise CorpusCompactionError(
+            "operation_id_invalid", "restore operation_id is invalid"
+        )
+    if any(not (character.isalnum() or character in "._:-") for character in value):
+        raise CorpusCompactionError(
+            "operation_id_invalid", "restore operation_id uses unsafe characters"
+        )
+    return value
+
+
+def _restore_capacity_observation(
+    root: Path,
+    *,
+    operation_id: str,
+    phase: str,
+    expected_device: int,
+    untouched_reserve_bytes: int,
+) -> Dict[str, Any]:
+    if phase not in RESTORE_CAPACITY_PHASES:
+        raise CorpusCompactionError("capacity_phase_invalid", "restore capacity phase is invalid")
+    details = _safe_private_directory(root, "restore root")
+    if int(details.st_dev) != expected_device:
+        raise CorpusCompactionError(
+            "volume_mismatch", "restore root and candidate must use one filesystem"
+        )
+    usage = _disk_usage(root)
+    important, important_status = _important_usage_capacity(root)
+    if important is not None and important < int(usage.free):
+        important = None
+        important_status = {
+            **important_status,
+            "status": "measurement_inconsistent_below_immediate_free",
+        }
+    if important is not None and important > int(usage.total):
+        important = None
+        important_status = {
+            **important_status,
+            "status": "measurement_inconsistent_above_volume_total",
+        }
+    measured = _wall_clock_utc()
+    expires = measured + timedelta(seconds=CAPACITY_RECEIPT_TTL_SECONDS)
+    build_peak = CLONE_METADATA_HEADROOM_BYTES + 4096
+    required = untouched_reserve_bytes + build_peak
+    immediately_free = int(usage.free)
+    ok = immediately_free >= required
+    receipt: Dict[str, Any] = {
+        "schema_version": ISOLATED_RESTORE_CAPACITY_SCHEMA,
+        "operation_id": operation_id,
+        "phase": phase,
+        "filesystem_device": expected_device,
+        "volume_total_bytes": int(usage.total),
+        "immediately_free_bytes": immediately_free,
+        "important_usage_available_bytes": important,
+        "important_usage_measurement_status": str(important_status.get("status")),
+        "estimated_reclaimable_bytes": (
+            max(0, int(important) - immediately_free)
+            if important is not None
+            else None
+        ),
+        "build_peak_bytes": build_peak,
+        "untouched_reserve_bytes": untouched_reserve_bytes,
+        "required_free_bytes": required,
+        "capacity_basis": "immediately_free_clone_reserve_gate",
+        "measured_at": _render_utc(measured),
+        "expires_at": _render_utc(expires),
+        "receipt_ttl_seconds": CAPACITY_RECEIPT_TTL_SECONDS,
+        "ok": ok,
+        "result": "capacity_ready_for_attempt_only" if ok else "capacity_blocked",
+        "receipt_sha256": "",
+    }
+    receipt["receipt_sha256"] = _receipt_digest(receipt)
+    return _validate_restore_capacity_receipt(receipt)
+
+
+def _validate_restore_capacity_receipt(value: Mapping[str, Any]) -> Dict[str, Any]:
+    receipt = _require_keys(
+        value,
+        {
+            "schema_version",
+            "operation_id",
+            "phase",
+            "filesystem_device",
+            "volume_total_bytes",
+            "immediately_free_bytes",
+            "important_usage_available_bytes",
+            "important_usage_measurement_status",
+            "estimated_reclaimable_bytes",
+            "build_peak_bytes",
+            "untouched_reserve_bytes",
+            "required_free_bytes",
+            "capacity_basis",
+            "measured_at",
+            "expires_at",
+            "receipt_ttl_seconds",
+            "ok",
+            "result",
+            "receipt_sha256",
+        },
+        "restore capacity receipt",
+    )
+    if receipt["schema_version"] != ISOLATED_RESTORE_CAPACITY_SCHEMA:
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity schema is invalid")
+    _restore_operation_id(receipt["operation_id"])
+    if receipt["phase"] not in RESTORE_CAPACITY_PHASES:
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity phase is invalid")
+    if receipt["receipt_sha256"] != _receipt_digest(receipt):
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity digest is invalid")
+    measured = _utc_datetime(receipt["measured_at"], "capacity.measured_at")
+    expires = _utc_datetime(receipt["expires_at"], "capacity.expires_at")
+    if (
+        expires <= measured
+        or int((expires - measured).total_seconds()) != CAPACITY_RECEIPT_TTL_SECONDS
+        or receipt["receipt_ttl_seconds"] != CAPACITY_RECEIPT_TTL_SECONDS
+    ):
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity window is invalid")
+    for key in (
+        "filesystem_device",
+        "volume_total_bytes",
+        "immediately_free_bytes",
+        "build_peak_bytes",
+        "untouched_reserve_bytes",
+        "required_free_bytes",
+    ):
+        _receipt_integer(receipt[key], "capacity.%s" % key, positive=key == "volume_total_bytes")
+    if receipt["build_peak_bytes"] != CLONE_METADATA_HEADROOM_BYTES + 4096:
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore clone peak is invalid")
+    if receipt["untouched_reserve_bytes"] < DEFAULT_UNTOUCHED_RESERVE_BYTES:
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore reserve is below protocol")
+    required = receipt["build_peak_bytes"] + receipt["untouched_reserve_bytes"]
+    ok = receipt["immediately_free_bytes"] >= required
+    if (
+        receipt["volume_total_bytes"] < receipt["immediately_free_bytes"]
+        or receipt["required_free_bytes"] != required
+        or receipt["capacity_basis"] != "immediately_free_clone_reserve_gate"
+        or receipt["ok"] is not ok
+        or receipt["result"]
+        != ("capacity_ready_for_attempt_only" if ok else "capacity_blocked")
+    ):
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity arithmetic is invalid")
+    important = receipt["important_usage_available_bytes"]
+    reclaimable = receipt["estimated_reclaimable_bytes"]
+    if important is None:
+        if reclaimable is not None:
+            raise CorpusCompactionError("capacity_receipt_invalid", "restore reclaimable bytes are invented")
+    else:
+        _receipt_integer(important, "capacity.important_usage_available_bytes")
+        _receipt_integer(reclaimable, "capacity.estimated_reclaimable_bytes")
+        if (
+            important < receipt["immediately_free_bytes"]
+            or important > receipt["volume_total_bytes"]
+            or reclaimable != (important - receipt["immediately_free_bytes"])
+        ):
+            raise CorpusCompactionError("capacity_receipt_invalid", "restore important-use bytes are invalid")
+    status = receipt["important_usage_measurement_status"]
+    if (
+        not isinstance(status, str)
+        or not status
+        or len(status.encode("utf-8")) > 160
+    ):
+        raise CorpusCompactionError("capacity_receipt_invalid", "restore capacity status is invalid")
+    return receipt
+
+
+def _restore_capacity_is_live(
+    receipt: Mapping[str, Any], *, at: Optional[datetime] = None
+) -> bool:
+    try:
+        selected = _validate_restore_capacity_receipt(receipt)
+    except CorpusCompactionError:
+        return False
+    measured = _utc_datetime(selected["measured_at"], "capacity.measured_at")
+    expires = _utc_datetime(selected["expires_at"], "capacity.expires_at")
+    current = at or _wall_clock_utc()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return measured <= current.astimezone(timezone.utc) < expires
+
+
+def _run_apfs_clone(source: Path, destination: Path) -> Any:
+    """Invoke clonefile(2) directly; never enter a copy-capable utility path."""
+
+    try:
+        library = ctypes.CDLL(None, use_errno=True)
+        clonefile = library.clonefile
+    except (AttributeError, OSError) as exc:
+        raise CorpusCompactionError(
+            "apfs_clone_unavailable", "clonefile(2) is unavailable"
+        ) from exc
+    clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+    clonefile.restype = ctypes.c_int
+    ctypes.set_errno(0)
+    result = clonefile(os.fsencode(source), os.fsencode(destination), 0)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        raise CorpusCompactionError(
+            "apfs_clone_unavailable",
+            "clonefile(2) failed without byte-copy fallback (errno %d)"
+            % error_number,
+        )
+    return {
+        "method": "clonefile_syscall",
+        "succeeded": True,
+        "fallback_attempted": False,
+    }
+
+
+def _cleanup_failed_restore_session(
+    session: Path, *, expected_directory: Optional[os.stat_result] = None
+) -> None:
+    try:
+        details = session.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        raise CorpusCompactionError(
+            "restore_cleanup_refused", "failed restore session is unsafe"
+        )
+    if (
+        expected_directory is not None
+        and _directory_anchor(details) != _directory_anchor(expected_directory)
+    ):
+        raise CorpusCompactionError(
+            "restore_cleanup_refused", "failed restore session identity changed"
+        )
+    allowed = {RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME}
+    for child in session.iterdir():
+        if child.name not in allowed:
+            raise CorpusCompactionError(
+                "restore_cleanup_refused", "failed restore session contains an unknown entry"
+            )
+        current = child.lstat()
+        if not (stat.S_ISREG(current.st_mode) or stat.S_ISLNK(current.st_mode)):
+            raise CorpusCompactionError(
+                "restore_cleanup_refused", "failed restore artifact is unsafe"
+            )
+        child.unlink()
+    parent = session.parent
+    session.rmdir()
+    _fsync_directory(parent)
+
+
+def _persist_restore_receipt(path: Path, receipt: Mapping[str, Any]) -> None:
+    payload = (canonical_json(dict(receipt)) + "\n").encode("utf-8")
+    if len(payload) > MAX_RECEIPT_BYTES:
+        raise CorpusCompactionError("receipt_too_large", "restore receipt exceeded its bound")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = -1
+    try:
+        descriptor = os.open(str(path), flags, 0o600)
+        os.fchmod(descriptor, 0o600)
+        offset = 0
+        while offset < len(payload):
+            written = os.write(descriptor, payload[offset:])
+            if written <= 0:
+                raise CorpusCompactionError("receipt_write_failed", "restore receipt write stalled")
+            offset += written
+        os.fsync(descriptor)
+    except OSError as exc:
+        raise CorpusCompactionError("receipt_write_failed", "restore receipt could not be written") from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def validate_compaction_restore_receipt(value: Mapping[str, Any]) -> Dict[str, Any]:
+    """Strictly validate one path-redacted isolated clone-restore receipt."""
+
+    receipt = _require_keys(
+        value,
+        {
+            "schema_version",
+            "operation_id",
+            "started_at",
+            "completed_at",
+            "duration_milliseconds",
+            "compaction_receipt_sha256",
+            "session_verification_sha256",
+            "session_path_disclosed",
+            "retained_candidate",
+            "restore",
+            "capacity_observations",
+            "verification",
+            "truth_boundary",
+            "cleanup",
+            "receipt_sha256",
+        },
+        "isolated restore receipt",
+    )
+    if receipt["schema_version"] != ISOLATED_RESTORE_RECEIPT_SCHEMA:
+        raise CorpusCompactionError("receipt_invalid", "isolated restore schema is invalid")
+    operation_id = _restore_operation_id(receipt["operation_id"])
+    started = _utc_datetime(receipt["started_at"], "restore.started_at")
+    completed = _utc_datetime(receipt["completed_at"], "restore.completed_at")
+    _receipt_integer(
+        receipt["duration_milliseconds"], "restore.duration_milliseconds"
+    )
+    if (
+        receipt["duration_milliseconds"]
+        != _duration_milliseconds(started, completed)
+        or not _is_digest(receipt["compaction_receipt_sha256"])
+        or not _is_digest(receipt["session_verification_sha256"])
+        or receipt["session_path_disclosed"] is not False
+        or receipt["receipt_sha256"] != _receipt_digest(receipt)
+    ):
+        raise CorpusCompactionError("receipt_invalid", "isolated restore binding is invalid")
+    source = _require_keys(
+        receipt["retained_candidate"],
+        {
+            "path_disclosed",
+            "filesystem_device",
+            "logical_bytes",
+            "sha256",
+            "mode",
+            "single_link_regular_file",
+            "boundary_identity_and_digest_match",
+        },
+        "isolated restore retained candidate",
+    )
+    restored = _require_keys(
+        receipt["restore"],
+        {
+            "path_disclosed",
+            "filename",
+            "copy_method",
+            "fallback_attempted",
+            "filesystem_device",
+            "logical_bytes",
+            "sha256",
+            "mode",
+            "single_link_regular_file",
+            "inode_distinct_from_source",
+            "fsynced",
+        },
+        "isolated restore artifact",
+    )
+    for row, field in ((source, "source"), (restored, "restore")):
+        _receipt_integer(row["filesystem_device"], "%s.filesystem_device" % field)
+        _receipt_integer(row["logical_bytes"], "%s.logical_bytes" % field, positive=True)
+        if not _is_digest(row["sha256"]):
+            raise CorpusCompactionError("receipt_invalid", "%s digest is invalid" % field)
+    if (
+        source["path_disclosed"] is not False
+        or source["mode"] != "0600"
+        or source["single_link_regular_file"] is not True
+        or source["boundary_identity_and_digest_match"] is not True
+    ):
+        raise CorpusCompactionError("receipt_invalid", "isolated restore source truth is invalid")
+    if (
+        restored["path_disclosed"] is not False
+        or restored["filename"] != RESTORED_CANDIDATE_NAME
+        or restored["copy_method"] != "clonefile_syscall"
+        or restored["fallback_attempted"] is not False
+        or restored["mode"] != "0600"
+        or restored["single_link_regular_file"] is not True
+        or restored["inode_distinct_from_source"] is not True
+        or restored["fsynced"] is not True
+        or restored["filesystem_device"] != source["filesystem_device"]
+        or restored["logical_bytes"] != source["logical_bytes"]
+        or restored["sha256"] != source["sha256"]
+    ):
+        raise CorpusCompactionError("receipt_invalid", "isolated clone truth is invalid")
+    observations = receipt["capacity_observations"]
+    if not isinstance(observations, list) or len(observations) != len(RESTORE_CAPACITY_PHASES):
+        raise CorpusCompactionError("receipt_invalid", "isolated restore capacity is incomplete")
+    for expected_phase, observation in zip(RESTORE_CAPACITY_PHASES, observations):
+        capacity = _validate_restore_capacity_receipt(observation)
+        if (
+            capacity["phase"] != expected_phase
+            or capacity["operation_id"] != operation_id
+            or capacity["filesystem_device"] != source["filesystem_device"]
+            or capacity["ok"] is not True
+        ):
+            raise CorpusCompactionError("receipt_invalid", "isolated restore capacity binding is invalid")
+    measured_times = [
+        _utc_datetime(item["measured_at"], "capacity.measured_at")
+        for item in observations
+    ]
+    if (
+        measured_times != sorted(measured_times)
+        or measured_times[0] < started
+        or measured_times[-1] > completed
+        or len({item["untouched_reserve_bytes"] for item in observations}) != 1
+    ):
+        raise CorpusCompactionError(
+            "receipt_invalid", "isolated restore capacity chronology is invalid"
+        )
+    verification = _require_keys(
+        receipt["verification"],
+        {
+            "database_report_sha256",
+            "matched_sealed_candidate_report",
+            "integrity_check",
+            "foreign_key_violation_count",
+            "user_version",
+            "content_sha256",
+            "query_sha256",
+        },
+        "isolated restore verification",
+    )
+    if (
+        not _is_digest(verification["database_report_sha256"])
+        or verification["matched_sealed_candidate_report"] is not True
+        or verification["integrity_check"] != "ok"
+        or verification["foreign_key_violation_count"] != 0
+        or verification["user_version"] != CORPUS_SCHEMA_VERSION
+        or not _is_digest(verification["content_sha256"])
+        or not _is_digest(verification["query_sha256"])
+    ):
+        raise CorpusCompactionError("receipt_invalid", "isolated restore verification is invalid")
+    truth = _require_keys(
+        receipt["truth_boundary"],
+        {
+            "same_device_copy_on_write",
+            "clonefile_syscall_succeeded",
+            "independent_storage",
+            "device_loss_protection",
+            "verifier_source_accessed",
+            "verifier_production_write_attempted",
+            "activation_state_checked",
+            "receipt_activation_status",
+            "cooperative_source_session_operation_lease_held",
+            "noncooperative_same_owner_mutation_excluded",
+            "full_data_backup_proven",
+        },
+        "isolated restore truth boundary",
+    )
+    if truth != {
+        "same_device_copy_on_write": True,
+        "clonefile_syscall_succeeded": True,
+        "independent_storage": False,
+        "device_loss_protection": False,
+        "verifier_source_accessed": False,
+        "verifier_production_write_attempted": False,
+        "activation_state_checked": False,
+        "receipt_activation_status": "operator_required_not_executed",
+        "cooperative_source_session_operation_lease_held": True,
+        "noncooperative_same_owner_mutation_excluded": False,
+        "full_data_backup_proven": False,
+    }:
+        raise CorpusCompactionError("receipt_invalid", "isolated restore truth boundary is invalid")
+    cleanup = _require_keys(
+        receipt["cleanup"],
+        {
+            "api",
+            "success_retained_until_explicit_cleanup",
+            "automatic_on_failure",
+            "exact_names",
+        },
+        "isolated restore cleanup",
+    )
+    if (
+        cleanup["api"] != "cleanup_compaction_restore_session"
+        or cleanup["success_retained_until_explicit_cleanup"] is not True
+        or cleanup["automatic_on_failure"] is not True
+        or cleanup["exact_names"] != [RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME]
+    ):
+        raise CorpusCompactionError("receipt_invalid", "isolated restore cleanup truth is invalid")
+    return receipt
+
+
+def verify_compaction_clone_restore(
+    session_directory: Union[str, Path],
+    restore_root: Union[str, Path],
+    *,
+    operation_id: str,
+    untouched_reserve_bytes: int = DEFAULT_UNTOUCHED_RESERVE_BYTES,
+) -> Dict[str, Any]:
+    """Clone and fully verify one candidate in an isolated same-device session.
+
+    This API is deliberately APFS-clone-only.  It never falls back to a byte
+    copy, never accepts a production locator, and never replaces any path.
+    """
+
+    selected_operation = _restore_operation_id(operation_id)
+    if (
+        isinstance(untouched_reserve_bytes, bool)
+        or not isinstance(untouched_reserve_bytes, int)
+        or untouched_reserve_bytes < DEFAULT_UNTOUCHED_RESERVE_BYTES
+    ):
+        raise CorpusCompactionError(
+            "reserve_invalid", "restore reserve cannot be below 64 GiB"
+        )
+    source_session = _absolute_real(session_directory, "compaction session")
+    target_root = _absolute_real(restore_root, "restore root")
+    started = _wall_clock_utc()
+    restore_session: Optional[Path] = None
+    restore_session_initial: Optional[os.stat_result] = None
+    with _session_operation_lease(
+        source_session, "verify_compaction_clone_restore"
+    ) as source_session_initial:
+        target_root_initial = _safe_private_directory(target_root, "restore root")
+        if _inside(target_root, source_session) or _inside(source_session, target_root):
+            raise CorpusCompactionError(
+                "unsafe_path", "restore root cannot overlap compaction custody"
+            )
+        if int(source_session_initial.st_dev) != int(target_root_initial.st_dev):
+            raise CorpusCompactionError(
+                "volume_mismatch", "APFS clone restore must be same-device"
+            )
+        session_verification = _verify_compaction_session_under_lease(
+            source_session, source_session_initial, started=started
+        )
+        initial_files: Dict[str, os.stat_result] = {
+            RECEIPT_NAME: _safe_regular(source_session / RECEIPT_NAME, RECEIPT_NAME),
+            ROLLBACK_NAME: _safe_regular(source_session / ROLLBACK_NAME, ROLLBACK_NAME),
+            CANDIDATE_NAME: _safe_regular(source_session / CANDIDATE_NAME, CANDIDATE_NAME),
+        }
+        persisted_stage = _read_bounded_json_regular(
+            source_session / RECEIPT_NAME,
+            maximum_bytes=MAX_RECEIPT_BYTES,
+            field="persisted compaction receipt",
+        )
+        sealed_stage = validate_compaction_receipt(persisted_stage)
+        if (
+            session_verification["compaction_receipt_sha256"]
+            != sealed_stage["receipt_sha256"]
+            or _custody_identity(
+                _safe_regular(source_session / RECEIPT_NAME, RECEIPT_NAME)
+            )
+            != _custody_identity(initial_files[RECEIPT_NAME])
+        ):
+            raise CorpusCompactionError(
+                "session_verification_failed", "session verification binding failed"
+            )
+        candidate_expected = sealed_stage["artifacts"]["candidate"]
+        candidate = source_session / str(candidate_expected["filename"])
+        candidate_before = initial_files[CANDIDATE_NAME]
+        if (
+            stat.S_IMODE(candidate_before.st_mode) != 0o600
+            or int(candidate_before.st_dev) != int(target_root_initial.st_dev)
+            or int(candidate_before.st_size) != int(candidate_expected["logical_bytes"])
+        ):
+            raise CorpusCompactionError(
+                "restore_source_invalid", "candidate clone source is invalid"
+            )
+        before_clone = _restore_capacity_observation(
+            target_root,
+            operation_id=selected_operation,
+            phase="before_clone",
+            expected_device=int(candidate_before.st_dev),
+            untouched_reserve_bytes=untouched_reserve_bytes,
+        )
+        if before_clone["ok"] is not True or not _restore_capacity_is_live(
+            before_clone, at=_wall_clock_utc()
+        ):
+            raise CorpusCompactionError(
+                "capacity_blocked", "fresh restore capacity receipt did not pass"
+            )
+        prefix = ".hapa-corpus-restore-%s-" % hashlib.sha256(
+            selected_operation.encode("utf-8")
+        ).hexdigest()[:16]
+        try:
+            restore_session = Path(
+                tempfile.mkdtemp(prefix=prefix, dir=str(target_root))
+            )
+            os.chmod(str(restore_session), 0o700)
+            restore_session_initial = _safe_private_directory(
+                restore_session, "isolated restore session"
+            )
+            _fsync_directory(target_root)
+            restored = restore_session / RESTORED_CANDIDATE_NAME
+            transport = _run_apfs_clone(candidate, restored)
+            if transport != {
+                "method": "clonefile_syscall",
+                "succeeded": True,
+                "fallback_attempted": False,
+            }:
+                raise CorpusCompactionError(
+                    "apfs_clone_unavailable",
+                    "clone transport did not prove clonefile-only success",
+                )
+            raw = restored.lstat()
+            if (
+                stat.S_ISLNK(raw.st_mode)
+                or not stat.S_ISREG(raw.st_mode)
+                or int(raw.st_nlink) != 1
+                or int(raw.st_dev) != int(candidate_before.st_dev)
+                or int(raw.st_ino) == int(candidate_before.st_ino)
+                or int(raw.st_size) != int(candidate_expected["logical_bytes"])
+            ):
+                raise CorpusCompactionError(
+                    "apfs_clone_invalid",
+                    "clonefile did not create separate single-link custody",
+                )
+            descriptor = -1
+            try:
+                descriptor = os.open(
+                    str(restored), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                )
+                opened = os.fstat(descriptor)
+                if _custody_identity(opened) != _custody_identity(raw):
+                    raise CorpusCompactionError(
+                        "identity_changed", "restored clone identity changed"
+                    )
+                os.fchmod(descriptor, 0o600)
+                os.fsync(descriptor)
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
+            restored_initial = _safe_regular(restored, RESTORED_CANDIDATE_NAME)
+            if stat.S_IMODE(restored_initial.st_mode) != 0o600:
+                raise CorpusCompactionError(
+                    "apfs_clone_invalid", "restored clone mode is invalid"
+                )
+            restored_digest, restored_hash_boundary = _hash_regular(
+                restored,
+                expected=restored_initial,
+                maximum_bytes=int(candidate_expected["logical_bytes"]),
+            )
+            if restored_digest != candidate_expected["sha256"]:
+                raise CorpusCompactionError(
+                    "apfs_clone_invalid", "restored clone digest is invalid"
+                )
+            _fsync_directory(restore_session)
+            after_clone = _restore_capacity_observation(
+                target_root,
+                operation_id=selected_operation,
+                phase="after_clone",
+                expected_device=int(candidate_before.st_dev),
+                untouched_reserve_bytes=untouched_reserve_bytes,
+            )
+            if after_clone["ok"] is not True or not _restore_capacity_is_live(
+                after_clone, at=_wall_clock_utc()
+            ):
+                raise CorpusCompactionError(
+                    "capacity_drift_blocked", "clone breached the reserve"
+                )
+            report = _database_report(
+                restored,
+                allow_supported_prior=False,
+                maximum_rows=int(sealed_stage["workflow"]["bounded_content_rows"]),
+            )
+            if report != sealed_stage["verification"]["candidate"]:
+                raise CorpusCompactionError(
+                    "restore_parity_failed",
+                    "isolated clone report differs from the sealed candidate",
+                )
+
+            final_stage = _read_bounded_json_regular(
+                source_session / RECEIPT_NAME,
+                maximum_bytes=MAX_RECEIPT_BYTES,
+                field="persisted compaction receipt final restore boundary",
+            )
+            if (
+                final_stage != persisted_stage
+                or validate_compaction_receipt(final_stage) != sealed_stage
+                or _custody_identity(
+                    _safe_regular(source_session / RECEIPT_NAME, RECEIPT_NAME)
+                )
+                != _custody_identity(initial_files[RECEIPT_NAME])
+            ):
+                raise CorpusCompactionError(
+                    "identity_changed", "retained receipt changed during restore proof"
+                )
+            maximum_source_bytes = int(
+                sealed_stage["workflow"]["bounded_source_bytes"]
+            )
+            for kind in ("rollback", "candidate"):
+                expected = sealed_stage["artifacts"][kind]
+                name = str(expected["filename"])
+                digest, final = _hash_regular(
+                    source_session / name,
+                    expected=initial_files[name],
+                    maximum_bytes=maximum_source_bytes,
+                )
+                if (
+                    digest != expected["sha256"]
+                    or _custody_identity(final)
+                    != _custody_identity(initial_files[name])
+                ):
+                    raise CorpusCompactionError(
+                        "identity_changed", "%s changed at restore boundary" % kind
+                    )
+            restored_digest, restored_final = _hash_regular(
+                restored,
+                expected=restored_hash_boundary,
+                maximum_bytes=int(candidate_expected["logical_bytes"]),
+            )
+            if (
+                restored_digest != candidate_expected["sha256"]
+                or {child.name for child in source_session.iterdir()}
+                != {ROLLBACK_NAME, CANDIDATE_NAME, RECEIPT_NAME}
+                or _custody_identity(
+                    _safe_private_directory(source_session, "compaction session")
+                )
+                != _custody_identity(source_session_initial)
+            ):
+                raise CorpusCompactionError(
+                    "identity_changed", "restore boundary custody changed"
+                )
+            after_verification = _restore_capacity_observation(
+                target_root,
+                operation_id=selected_operation,
+                phase="after_verification",
+                expected_device=int(candidate_before.st_dev),
+                untouched_reserve_bytes=untouched_reserve_bytes,
+            )
+            if after_verification["ok"] is not True or not _restore_capacity_is_live(
+                after_verification, at=_wall_clock_utc()
+            ):
+                raise CorpusCompactionError(
+                    "capacity_drift_blocked",
+                    "verification no longer preserves the reserve",
+                )
+            completed = _wall_clock_utc()
+            receipt: Dict[str, Any] = {
+                "schema_version": ISOLATED_RESTORE_RECEIPT_SCHEMA,
+                "operation_id": selected_operation,
+                "started_at": _render_utc(started),
+                "completed_at": _render_utc(completed),
+                "duration_milliseconds": _duration_milliseconds(started, completed),
+                "compaction_receipt_sha256": sealed_stage["receipt_sha256"],
+                "session_verification_sha256": session_verification[
+                    "verification_sha256"
+                ],
+                "session_path_disclosed": False,
+                "retained_candidate": {
+                    "path_disclosed": False,
+                    "filesystem_device": int(initial_files[CANDIDATE_NAME].st_dev),
+                    "logical_bytes": int(initial_files[CANDIDATE_NAME].st_size),
+                    "sha256": str(candidate_expected["sha256"]),
+                    "mode": "0600",
+                    "single_link_regular_file": True,
+                    "boundary_identity_and_digest_match": True,
+                },
+                "restore": {
+                    "path_disclosed": False,
+                    "filename": RESTORED_CANDIDATE_NAME,
+                    "copy_method": "clonefile_syscall",
+                    "fallback_attempted": False,
+                    "filesystem_device": int(restored_final.st_dev),
+                    "logical_bytes": int(restored_final.st_size),
+                    "sha256": restored_digest,
+                    "mode": "0600",
+                    "single_link_regular_file": True,
+                    "inode_distinct_from_source": int(restored_final.st_ino)
+                    != int(initial_files[CANDIDATE_NAME].st_ino),
+                    "fsynced": True,
+                },
+                "capacity_observations": [
+                    before_clone,
+                    after_clone,
+                    after_verification,
+                ],
+                "verification": {
+                    "database_report_sha256": _sha256_json(report),
+                    "matched_sealed_candidate_report": True,
+                    "integrity_check": report["integrity_check"],
+                    "foreign_key_violation_count": report[
+                        "foreign_key_violation_count"
+                    ],
+                    "user_version": report["user_version"],
+                    "content_sha256": report["content"]["content_sha256"],
+                    "query_sha256": report["query_probe"]["result_sha256"],
+                },
+                "truth_boundary": {
+                    "same_device_copy_on_write": True,
+                    "clonefile_syscall_succeeded": True,
+                    "independent_storage": False,
+                    "device_loss_protection": False,
+                    "verifier_source_accessed": False,
+                    "verifier_production_write_attempted": False,
+                    "activation_state_checked": False,
+                    "receipt_activation_status": sealed_stage["activation"]["status"],
+                    "cooperative_source_session_operation_lease_held": True,
+                    "noncooperative_same_owner_mutation_excluded": False,
+                    "full_data_backup_proven": False,
+                },
+                "cleanup": {
+                    "api": "cleanup_compaction_restore_session",
+                    "success_retained_until_explicit_cleanup": True,
+                    "automatic_on_failure": True,
+                    "exact_names": [
+                        RESTORED_CANDIDATE_NAME,
+                        RESTORE_RECEIPT_NAME,
+                    ],
+                },
+                "receipt_sha256": "",
+            }
+            receipt["receipt_sha256"] = _receipt_digest(receipt)
+            sealed_restore = validate_compaction_restore_receipt(receipt)
+            restore_receipt_path = restore_session / RESTORE_RECEIPT_NAME
+            _persist_restore_receipt(restore_receipt_path, sealed_restore)
+            _fsync_directory(restore_session)
+            persisted_restore = _read_bounded_json_regular(
+                restore_receipt_path,
+                maximum_bytes=MAX_RECEIPT_BYTES,
+                field="persisted isolated restore receipt",
+            )
+            final_restored_digest, final_restored = _hash_regular(
+                restored,
+                expected=restored_final,
+                maximum_bytes=int(candidate_expected["logical_bytes"]),
+            )
+            if (
+                persisted_restore != sealed_restore
+                or validate_compaction_restore_receipt(persisted_restore)
+                != sealed_restore
+                or final_restored_digest != candidate_expected["sha256"]
+                or _custody_identity(final_restored)
+                != _custody_identity(restored_final)
+                or {child.name for child in restore_session.iterdir()}
+                != {RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME}
+                or _directory_anchor(
+                    _safe_private_directory(
+                        restore_session, "isolated restore session"
+                    )
+                )
+                != _directory_anchor(restore_session_initial)
+                or _directory_anchor(
+                    _safe_private_directory(target_root, "restore root")
+                )
+                != _directory_anchor(target_root_initial)
+            ):
+                raise CorpusCompactionError(
+                    "restore_layout_invalid", "sealed restore custody changed"
+                )
+            return {
+                "receipt": sealed_restore,
+                "restore_session_directory": str(restore_session),
+                "artifact_path": str(restored),
+            }
+        except Exception:
+            if restore_session is not None:
+                _cleanup_failed_restore_session(
+                    restore_session, expected_directory=restore_session_initial
+                )
+            raise
+
+
+def _cleanup_compaction_restore_session_under_lease(
+    session: Path, sealed: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Remove one validated isolated restore while its lease is held."""
+
+    _safe_private_directory(session, "isolated restore session")
+    allowed = {RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME}
+    if {child.name for child in session.iterdir()} != allowed:
+        raise CorpusCompactionError(
+            "restore_cleanup_refused", "isolated restore session entries are inexact"
+        )
+    persisted = _read_bounded_json_regular(
+        session / RESTORE_RECEIPT_NAME,
+        maximum_bytes=MAX_RECEIPT_BYTES,
+        field="persisted isolated restore receipt",
+    )
+    if persisted != sealed:
+        raise CorpusCompactionError(
+            "restore_cleanup_refused", "persisted isolated restore receipt differs"
+        )
+    expected = sealed["restore"]
+    restored = session / RESTORED_CANDIDATE_NAME
+    before = _safe_regular(restored, RESTORED_CANDIDATE_NAME)
+    digest, after = _hash_regular(
+        restored,
+        expected=before,
+        maximum_bytes=int(expected["logical_bytes"]),
+    )
+    if (
+        digest != expected["sha256"]
+        or int(after.st_size) != int(expected["logical_bytes"])
+        or int(after.st_dev) != int(expected["filesystem_device"])
+        or stat.S_IMODE(after.st_mode) != 0o600
+    ):
+        raise CorpusCompactionError(
+            "restore_cleanup_refused", "isolated restore artifact custody changed"
+        )
+    restored.unlink()
+    (session / RESTORE_RECEIPT_NAME).unlink()
+    parent = session.parent
+    session.rmdir()
+    _fsync_directory(parent)
+    return {
+        "ok": True,
+        "removed": [RESTORED_CANDIDATE_NAME, RESTORE_RECEIPT_NAME],
+        "verifier_source_accessed": False,
+        "verifier_production_write_attempted": False,
+        "activation_state_checked": False,
+        "cooperative_restore_session_operation_lease_held": True,
+    }
+
+
+def cleanup_compaction_restore_session(
     session_directory: Union[str, Path], receipt: Mapping[str, Any]
 ) -> Dict[str, Any]:
-    """Remove only verified retained artifacts; never touch a corpus path."""
+    """Remove only one exact verified isolated-restore session."""
 
-    sealed = validate_compaction_receipt(receipt)
-    session = _absolute_real(session_directory, "compaction session")
+    sealed = validate_compaction_restore_receipt(receipt)
+    session = _absolute_real(session_directory, "isolated restore session")
+    with _session_operation_lease(
+        session, "cleanup_compaction_restore_session"
+    ):
+        return _cleanup_compaction_restore_session_under_lease(session, sealed)
+
+
+def _cleanup_compaction_session_under_lease(
+    session: Path, sealed: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Remove verified retained artifacts while their lease is held."""
+
     _safe_private_directory(session, "compaction session")
     allowed = {ROLLBACK_NAME, CANDIDATE_NAME, RECEIPT_NAME}
     actual = {child.name for child in session.iterdir()}
@@ -1887,10 +3351,11 @@ def cleanup_compaction_session(
     details = _safe_regular(receipt_path, RECEIPT_NAME)
     if details.st_size > MAX_RECEIPT_BYTES:
         raise CorpusCompactionError("cleanup_refused", "persisted receipt exceeds its bound")
-    try:
-        persisted = json.loads(receipt_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise CorpusCompactionError("cleanup_refused", "persisted receipt is unreadable") from exc
+    persisted = _read_bounded_json_regular(
+        receipt_path,
+        maximum_bytes=MAX_RECEIPT_BYTES,
+        field="persisted compaction receipt",
+    )
     if persisted != sealed:
         raise CorpusCompactionError("cleanup_refused", "persisted receipt does not match")
     for kind in ("candidate", "rollback"):
@@ -1920,5 +3385,19 @@ def cleanup_compaction_session(
     return {
         "ok": True,
         "removed": removed,
-        "source_path_touched": False,
+        "verifier_source_accessed": False,
+        "verifier_production_write_attempted": False,
+        "activation_state_checked": False,
+        "cooperative_source_session_operation_lease_held": True,
     }
+
+
+def cleanup_compaction_session(
+    session_directory: Union[str, Path], receipt: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Remove only verified retained artifacts; never accept a corpus path."""
+
+    sealed = validate_compaction_receipt(receipt)
+    session = _absolute_real(session_directory, "compaction session")
+    with _session_operation_lease(session, "cleanup_compaction_session"):
+        return _cleanup_compaction_session_under_lease(session, sealed)

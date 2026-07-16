@@ -127,6 +127,58 @@ creates a separate candidate with `VACUUM INTO`. Candidate and rollback files
 are mode `0600`, single-link, SHA-256-bound, fsynced, and retained with a sealed
 receipt. The staging-root directory link is also fsynced.
 
+`verify_compaction_session(session_directory)` is the repeatable read-only
+custody check for a retained success. It accepts only the exact private session
+layout, validates the persisted sealed receipt, recomputes both full-file
+SHA-256 values, repeats integrity and foreign-key checks, and independently
+rebuilds the bounded content and query reports for the rollback and candidate.
+It repeats only the retained rollback/candidate reports; it does not repeat the
+original live-source probe. It returns a strictly validated, locator-free
+verification receipt bound to the compaction receipt. The API receives no
+production locator, attempts no production write, and does not inspect current
+activation state; `receipt_activation_status` is only the sealed stage
+receipt's historical statement.
+
+Verification, clone restore, and cleanup cooperate through one sibling
+`O_EXCL` operation lease. The directory and all retained files are recorded at
+the opening boundary; the receipt is read through a bounded no-follow file
+descriptor; and the receipt, rollback, and candidate are semantically reread
+or rehashed at the final boundary. The lease serializes these public APIs, but
+it cannot exclude a separate same-owner process that ignores the lease and
+mutates then restores bytes between observations. Receipts therefore say
+`cooperative_source_session_operation_lease_held=true` and
+`noncooperative_same_owner_mutation_excluded=false`. A real proof window must
+manually quiesce access to the retained session.
+
+A process crash can leave the sibling lease behind. That stale lease continues
+to block every public verify/restore/cleanup API by design; none guesses that a
+lease is stale or auto-clears it. Recovery is an explicit operator procedure:
+quiesce all session users, establish that no operation still owns the lease,
+verify the lease is the expected owned single-link mode-`0600` regular file and
+that the retained session still has its exact custody layout, then remove only
+that lease and fsync its parent directory. If any fact is uncertain, preserve
+the lease and session for review.
+
+`verify_compaction_clone_restore(session_directory, restore_root,
+operation_id=...)` creates a private same-device isolated restore and calls
+macOS `clonefile(2)` directly. A missing or failed syscall, cross-device
+target, hardlink, symlink, copy-shaped transport result, shared inode, link
+count other than one, mode other than `0600`, digest mismatch, or full
+`_database_report` mismatch fails closed. There is no command-line copy and no
+byte-copy fallback. Fresh operation-specific capacity receipts are required
+before clone, after clone, and after verification. Each records total volume,
+immediately free, important-usage available, estimated reclaimable, build
+peak, untouched reserve, measurement time, and expiry; the immediate-free
+reserve gate must pass while live at every phase.
+
+The sealed restore receipt is path-redacted, includes start/completion/duration
+and named observation-boundary evidence, and is reread after persistence.
+Successful clone custody remains until
+`cleanup_compaction_restore_session(...)` verifies the exact receipt and bytes;
+failure cleanup is limited to the newly created restore directory. An APFS
+clone is same-device copy-on-write recovery evidence only: it is not
+independent storage, device-loss protection, or a full-data backup.
+
 The receipt always says activation was not executed. It provides explicit
 operator and rollback steps but exposes no automatic swap. Failed staging
 removes only the new session directory; successful staging remains retained
@@ -157,6 +209,14 @@ untouched reserve. Receipt
 retains a mode-0600 rollback and candidate but reports
 `operator_required_not_executed`. Therefore the measured file-length delta is
 not production space reclaimed, and no APFS unique-extent claim is made.
+
+The later [independent retained-session verification](audits/2026-07-16-corpus-v5-independent-session-verification.md)
+recomputed both full-file hashes and both complete SQLite reports in a separate
+read-only process. Over 23,769,868 rows, its integrity, foreign-key, content,
+query, schema, index, mode, link, and closed-layout observations exactly
+matched the stage receipt. That 26-minute pass is temporal in-place custody
+evidence only; it made no copy and therefore does not replace the isolated
+restore, rebuild, activation, or independent-device gates below.
 
 A real compaction activation must still:
 
