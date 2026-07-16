@@ -39,6 +39,9 @@ OPERATION_SCHEMA = "hapa.language.redis-hot-cache-operation.v1"
 TRANSPORT_RESPONSE_SCHEMA = "hapa.language.redis-hot-cache-transport-response.v1"
 RESULT_SCHEMA = "hapa.language.redis-hot-cache-result.v1"
 RESOLUTION_SCHEMA = "hapa.language.redis-hot-cache-resolution.v1"
+AUTHORITATIVE_RESULT_SCHEMA = (
+    "hapa.language.redis-hot-cache-authoritative-result.v1"
+)
 
 DEFAULT_MAX_MEMORY_BYTES = 512 * 1024 * 1024
 DEFAULT_MAX_KEY_COUNT = 4096
@@ -85,7 +88,10 @@ class RedisHotCacheError(RuntimeError):
 
 
 RedisHotCacheTransport = Callable[[str, bytes, float, Optional[str]], bytes]
-AuthoritativeLoader = Callable[[Tuple[str, ...]], Mapping[str, Any]]
+# The loader deliberately accepts no cache hints.  Its query is independently
+# evaluated against SQLite before the returned ordered identities are compared
+# with Redis.  This keeps an untrusted cache value out of the truth path.
+AuthoritativeLoader = Callable[[], Mapping[str, Any]]
 
 
 def _digest_json(value: Any) -> str:
@@ -848,7 +854,7 @@ class RedisHotCacheAdapter:
                     key_count=response["key_count"], entry=None,
                 )
         return self._lookup_result(
-            "hit", "validated_identity_hint", request,
+            "hit", "structurally_valid_untrusted_identity_hint", request,
             key_count=response["key_count"], entry=entry,
         )
 
@@ -865,6 +871,7 @@ class RedisHotCacheAdapter:
             "lookup", state, reason, request, key_count=key_count
         )
         result["authoritative_hydration_required"] = True
+        result["identity_hints_authoritatively_validated"] = False
         result["identity_hints"] = (
             [] if entry is None else list(entry["identity_ids"])
         )
@@ -901,39 +908,55 @@ class RedisHotCacheAdapter:
             measured_at=measured_at,
         )
         hints = tuple(lookup["identity_hints"]) if lookup["state"] == "hit" else ()
-        hints_supplied = bool(hints)
         try:
-            authoritative = authoritative_loader(hints)
+            # Never let Redis select or constrain the authoritative rows.  The
+            # loader has no hint parameter and must return an independently
+            # evaluated, closed SQLite surface.
+            authoritative = authoritative_loader()
         except Exception:
             raise RedisHotCacheError(
                 "authoritative_loader_failed", "authoritative SQLite hydration failed"
             ) from None
-        result, authoritative_query_sha256 = _validate_authoritative_result(authoritative)
+        surface = validate_authoritative_result_surface(authoritative)
+        result = surface["query_result"]
+        authoritative_query_sha256 = surface["query_sha256"]
+        authoritative_identities = tuple(surface["ordered_identity_ids"])
         if authoritative_query_sha256 != query_sha256:
             raise RedisHotCacheError(
                 "authoritative_identity_mismatch", "SQLite result changed query identity"
             )
         cache_state = lookup["state"]
         cache_reason = lookup["reason"]
-        if (
-            cache_state == "hit"
-            and lookup["source_result_sha256"] != result["result_sha256"]
-        ):
-            cache_state = "stale"
-            cache_reason = "authoritative_result_changed"
+        identity_hints_validated = False
+        if cache_state == "hit":
+            if hints != authoritative_identities:
+                cache_state = "stale"
+                cache_reason = "authoritative_identity_order_mismatch"
+            elif lookup["source_result_sha256"] != result["result_sha256"]:
+                cache_state = "stale"
+                cache_reason = "authoritative_result_changed"
+            else:
+                identity_hints_validated = True
         basis: Dict[str, Any] = {
             "schema_version": RESOLUTION_SCHEMA,
             "cache_state": cache_state,
             "cache_reason": cache_reason,
             "cache_request_sha256": lookup["request_sha256"],
-            "identity_hints_used": hints_supplied,
-            "identity_hints_validated": cache_state == "hit",
+            "identity_hints_used": False,
+            "identity_hints_supplied_to_authoritative_loader": False,
+            "identity_hints_validated": identity_hints_validated,
             "identity_hint_count": len(hints),
+            "authoritative_identity_count": len(authoritative_identities),
+            "authoritative_identity_ids_sha256": surface[
+                "ordered_identity_ids_sha256"
+            ],
             "result": result,
             "result_sha256": result["result_sha256"],
             "source": "hapa_language_sqlite",
             "authoritative": True,
             "cache_authoritative": False,
+            "cache_truth_used": False,
+            "authoritative_fallback_performed": cache_state != "hit",
             "network_required_for_truth": False,
         }
         return {**basis, "resolution_sha256": _digest_json(basis)}
@@ -1074,16 +1097,34 @@ def _require_digest_safe(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and _DIGEST.fullmatch(value) else None
 
 
-def _validate_authoritative_result(value: Any) -> Tuple[Dict[str, Any], str]:
+def _validate_authoritative_result(
+    value: Any,
+) -> Tuple[Dict[str, Any], str, Tuple[str, ...]]:
     if not isinstance(value, Mapping):
         raise RedisHotCacheError(
             "authoritative_result_invalid", "SQLite result must be an object"
         )
     result = _canonical_copy(value, code="authoritative_result_invalid")
+    required = {
+        "schema",
+        "snapshot_id",
+        "snapshot_kind",
+        "query",
+        "items",
+        "next_cursor",
+        "count",
+        "bounded",
+        "network_required",
+        "truth_boundary",
+        "lexical_equivalence_claimed",
+        "accepted_for_teaching",
+        "result_sha256",
+    }
     items = result.get("items")
     query = result.get("query")
     if (
-        result.get("schema") != "hapa.language.wikidict-query-result.v1"
+        set(result) != required
+        or result.get("schema") != "hapa.language.wikidict-query-result.v1"
         or not isinstance(items, list)
         or len(items) > MAX_HOT_ITEMS
         or result.get("count") != len(items)
@@ -1095,6 +1136,10 @@ def _validate_authoritative_result(value: Any) -> Tuple[Dict[str, Any], str]:
     ):
         raise RedisHotCacheError(
             "authoritative_result_invalid", "SQLite result failed the bounded query contract"
+        )
+    if len(canonical_json(result).encode("utf-8")) > MAX_HOT_BYTES:
+        raise RedisHotCacheError(
+            "authoritative_result_invalid", "SQLite result exceeds its byte ceiling"
         )
     basis = {key: item for key, item in result.items() if key != "result_sha256"}
     if result.get("result_sha256") != _digest_json(basis):
@@ -1115,10 +1160,89 @@ def _validate_authoritative_result(value: Any) -> Tuple[Dict[str, Any], str]:
     query_sha256 = _digest_json(
         {"snapshot_id": snapshot_id, "snapshot_kind": snapshot_kind, "query": query}
     )
-    return result, query_sha256
+    ordered_identities = []
+    seen = set()
+    for item in items:
+        identity = item.get("identity") if isinstance(item, Mapping) else None
+        if not isinstance(identity, str) or _OPAQUE_HAPA_ID.fullmatch(identity) is None:
+            raise RedisHotCacheError(
+                "authoritative_result_invalid",
+                "SQLite result identities must be opaque digest-bound Hapa identifiers",
+            )
+        if identity in seen:
+            raise RedisHotCacheError(
+                "authoritative_result_invalid", "SQLite result identities repeat"
+            )
+        seen.add(identity)
+        ordered_identities.append(identity)
+    return result, query_sha256, tuple(ordered_identities)
+
+
+def build_authoritative_result_surface(
+    query_result: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Close an independently evaluated SQLite query result for resolution.
+
+    This function does not accept cache identities.  Callers must execute the
+    canonical SQLite query first and pass its complete result here.
+    """
+
+    result, query_sha256, ordered_identities = _validate_authoritative_result(
+        query_result
+    )
+    basis: Dict[str, Any] = {
+        "schema_version": AUTHORITATIVE_RESULT_SCHEMA,
+        "query_result": result,
+        "query_sha256": query_sha256,
+        "ordered_identity_ids": list(ordered_identities),
+        "ordered_identity_ids_sha256": _digest_json(list(ordered_identities)),
+        "validation": {
+            "authority": "hapa_language_sqlite",
+            "query_evaluated_without_cache_identity_hints": True,
+            "ordered_identities_derived_from_authoritative_rows": True,
+            "cache_can_select_returned_rows": False,
+        },
+    }
+    return {**basis, "surface_sha256": _digest_json(basis)}
+
+
+def validate_authoritative_result_surface(value: Any) -> Dict[str, Any]:
+    """Validate the closed SQLite result and its independent identity order."""
+
+    if not isinstance(value, Mapping):
+        raise RedisHotCacheError(
+            "authoritative_surface_invalid", "SQLite result surface must be an object"
+        )
+    surface = _canonical_copy(value, code="authoritative_surface_invalid")
+    required = {
+        "schema_version",
+        "query_result",
+        "query_sha256",
+        "ordered_identity_ids",
+        "ordered_identity_ids_sha256",
+        "validation",
+        "surface_sha256",
+    }
+    if set(surface) != required or surface.get("schema_version") != AUTHORITATIVE_RESULT_SCHEMA:
+        raise RedisHotCacheError(
+            "authoritative_surface_invalid", "SQLite result surface is not closed"
+        )
+    try:
+        expected = build_authoritative_result_surface(surface.get("query_result"))
+    except RedisHotCacheError:
+        raise RedisHotCacheError(
+            "authoritative_surface_invalid", "SQLite result surface does not validate"
+        ) from None
+    if canonical_json(surface) != canonical_json(expected):
+        raise RedisHotCacheError(
+            "authoritative_surface_invalid",
+            "SQLite result surface identity order or digest does not validate",
+        )
+    return surface
 
 
 __all__ = [
+    "AUTHORITATIVE_RESULT_SCHEMA",
     "DEFAULT_LOCK_TTL_SECONDS",
     "DEFAULT_MAX_KEY_COUNT",
     "DEFAULT_MAX_MEMORY_BYTES",
@@ -1135,8 +1259,10 @@ __all__ = [
     "TRANSPORT_RESPONSE_SCHEMA",
     "RedisHotCacheAdapter",
     "RedisHotCacheError",
+    "build_authoritative_result_surface",
     "build_dedicated_redis_policy",
     "build_redis_hot_cache_entry",
     "validate_dedicated_redis_policy",
+    "validate_authoritative_result_surface",
     "validate_redis_hot_cache_entry",
 ]

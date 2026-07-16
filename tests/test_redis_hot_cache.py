@@ -12,8 +12,10 @@ from hapa_language.redis_hot_cache import (
     TRANSPORT_RESPONSE_SCHEMA,
     RedisHotCacheAdapter,
     RedisHotCacheError,
+    build_authoritative_result_surface,
     build_dedicated_redis_policy,
     build_redis_hot_cache_entry,
+    validate_authoritative_result_surface,
     validate_dedicated_redis_policy,
 )
 
@@ -76,6 +78,10 @@ def hot_record(label="water", *, ttl=300, identity=None):
         ttl_seconds=ttl,
         measured_at="2026-07-16T20:00:00.000Z",
     )
+
+
+def authoritative_surface(result):
+    return build_authoritative_result_surface(copy.deepcopy(result))
 
 
 def bindings():
@@ -343,6 +349,10 @@ class RedisHotCacheTests(unittest.TestCase):
         )
         self.assertEqual(before["state"], "hit")
         self.assertTrue(before["authoritative_hydration_required"])
+        self.assertFalse(before["identity_hints_authoritatively_validated"])
+        self.assertEqual(
+            before["reason"], "structurally_valid_untrusted_identity_hint"
+        )
         at_expiry = client.lookup(
             entry["cache_key"], measured_at="2026-07-16T20:05:00.000Z", **bindings()
         )
@@ -411,11 +421,11 @@ class RedisHotCacheTests(unittest.TestCase):
     def test_resolution_always_uses_sqlite_and_fallback_identity_is_exact(self):
         entry = self.make_entry()
         canonical_result = query_result("water")
-        observed_hints = []
+        loader_calls = []
 
-        def loader(hints):
-            observed_hints.append(hints)
-            return copy.deepcopy(canonical_result)
+        def loader():
+            loader_calls.append("unfiltered_sqlite_query")
+            return authoritative_surface(canonical_result)
 
         unavailable = adapter(
             lambda endpoint, raw, timeout, credential: (_ for _ in ()).throw(
@@ -432,7 +442,9 @@ class RedisHotCacheTests(unittest.TestCase):
         self.assertEqual(unavailable["source"], "hapa_language_sqlite")
         self.assertTrue(unavailable["authoritative"])
         self.assertFalse(unavailable["cache_authoritative"])
-        self.assertEqual(observed_hints, [()])
+        self.assertEqual(loader_calls, ["unfiltered_sqlite_query"])
+        self.assertFalse(unavailable["identity_hints_used"])
+        self.assertFalse(unavailable["identity_hints_supplied_to_authoritative_loader"])
 
         transport = MemoryTransport()
         client = adapter(transport)
@@ -444,8 +456,10 @@ class RedisHotCacheTests(unittest.TestCase):
             **bindings(),
         )
         self.assertEqual(hit["cache_state"], "hit")
-        self.assertTrue(hit["identity_hints_used"])
-        self.assertEqual(observed_hints[-1], (opaque_id("water"),))
+        self.assertFalse(hit["identity_hints_used"])
+        self.assertFalse(hit["identity_hints_supplied_to_authoritative_loader"])
+        self.assertTrue(hit["identity_hints_validated"])
+        self.assertEqual(loader_calls[-1], "unfiltered_sqlite_query")
         self.assertEqual(hit["result"], canonical_result)
 
     def test_authoritative_change_marks_hint_stale_without_serving_cache(self):
@@ -461,14 +475,177 @@ class RedisHotCacheTests(unittest.TestCase):
         ).hexdigest()
         resolution = client.resolve(
             entry["cache_key"],
-            authoritative_loader=lambda hints: changed,
+            authoritative_loader=lambda: authoritative_surface(changed),
             measured_at="2026-07-16T20:00:01.000Z",
             **bindings(),
         )
         self.assertEqual(resolution["cache_state"], "stale")
         self.assertEqual(resolution["cache_reason"], "authoritative_result_changed")
         self.assertEqual(resolution["result"], changed)
-        self.assertTrue(resolution["identity_hints_used"])
+        self.assertFalse(resolution["identity_hints_used"])
+        self.assertFalse(resolution["identity_hints_validated"])
+        self.assertFalse(resolution["cache_truth_used"])
+        self.assertTrue(resolution["authoritative_fallback_performed"])
+
+    def test_forged_cache_identity_cannot_select_or_replace_sqlite_rows(self):
+        transport = MemoryTransport()
+        client = adapter(transport)
+        canonical_result = query_result("water")
+        entry = self.make_entry("water")
+        forged = copy.deepcopy(entry)
+        forged["identity_ids"] = [opaque_id("unrelated-forged-row")]
+        forged["identity_count"] = 1
+        forged_basis = {
+            key: value for key, value in forged.items() if key != "entry_sha256"
+        }
+        forged["entry_sha256"] = hashlib.sha256(
+            canonical_json(forged_basis).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(client.store_entry(forged)["state"], "stored")
+        loader_calls = []
+
+        def loader():
+            loader_calls.append("independent_full_query")
+            return authoritative_surface(canonical_result)
+
+        resolution = client.resolve(
+            entry["cache_key"],
+            authoritative_loader=loader,
+            measured_at="2026-07-16T20:00:01.000Z",
+            **bindings(),
+        )
+        self.assertEqual(loader_calls, ["independent_full_query"])
+        self.assertEqual(resolution["cache_state"], "stale")
+        self.assertEqual(
+            resolution["cache_reason"], "authoritative_identity_order_mismatch"
+        )
+        self.assertEqual(resolution["result"], canonical_result)
+        self.assertEqual(
+            resolution["result"]["items"][0]["identity"], opaque_id("water")
+        )
+        self.assertFalse(resolution["identity_hints_used"])
+        self.assertFalse(resolution["identity_hints_validated"])
+        self.assertFalse(resolution["cache_truth_used"])
+        self.assertTrue(resolution["authoritative_fallback_performed"])
+
+    def test_different_authoritative_order_is_never_reported_as_cache_hit(self):
+        transport = MemoryTransport()
+        client = adapter(transport)
+        cached_result = query_result("water")
+        cached_result["items"].append(
+            {
+                "identity": opaque_id("second-row"),
+                "original_string": "second",
+                "learner_private_note": "learner-secret-second",
+            }
+        )
+        cached_result["count"] = 2
+        cached_basis = {
+            key: value for key, value in cached_result.items() if key != "result_sha256"
+        }
+        cached_result["result_sha256"] = hashlib.sha256(
+            canonical_json(cached_basis).encode("utf-8")
+        ).hexdigest()
+        cached_record = build_hot_query_record(
+            cached_result,
+            ttl_seconds=300,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+        entry = build_redis_hot_cache_entry(
+            cached_record,
+            policy=small_policy(),
+            instance_epoch_sha256=EPOCH,
+            **bindings(),
+        )
+        authoritative = copy.deepcopy(cached_result)
+        authoritative["items"].reverse()
+        authoritative_basis = {
+            key: value for key, value in authoritative.items() if key != "result_sha256"
+        }
+        authoritative["result_sha256"] = hashlib.sha256(
+            canonical_json(authoritative_basis).encode("utf-8")
+        ).hexdigest()
+        forged = copy.deepcopy(entry)
+        # Reproduce the audit case: make the cache's result digest agree with
+        # SQLite while leaving the cached identity order unchanged.  Digest
+        # equality and set equality alone must not be sufficient for a hit.
+        forged["source_result_sha256"] = authoritative["result_sha256"]
+        forged_basis = {
+            key: value for key, value in forged.items() if key != "entry_sha256"
+        }
+        forged["entry_sha256"] = hashlib.sha256(
+            canonical_json(forged_basis).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(client.store_entry(forged)["state"], "stored")
+        resolution = client.resolve(
+            entry["cache_key"],
+            authoritative_loader=lambda: authoritative_surface(authoritative),
+            measured_at="2026-07-16T20:00:01.000Z",
+            **bindings(),
+        )
+        self.assertEqual(resolution["cache_state"], "stale")
+        self.assertEqual(
+            resolution["cache_reason"], "authoritative_identity_order_mismatch"
+        )
+        self.assertFalse(resolution["identity_hints_validated"])
+        self.assertEqual(resolution["result"], authoritative)
+
+    def test_authoritative_surface_is_closed_and_identity_order_digest_bound(self):
+        result = query_result("water")
+        surface = authoritative_surface(result)
+        self.assertEqual(validate_authoritative_result_surface(surface), surface)
+
+        extra = copy.deepcopy(surface)
+        extra["cache_selected_rows"] = True
+        with self.assertRaises(RedisHotCacheError) as caught:
+            validate_authoritative_result_surface(extra)
+        self.assertEqual(caught.exception.code, "authoritative_surface_invalid")
+
+        reordered = copy.deepcopy(surface)
+        reordered["ordered_identity_ids"] = [opaque_id("forged")]
+        reordered["ordered_identity_ids_sha256"] = hashlib.sha256(
+            canonical_json(reordered["ordered_identity_ids"]).encode("utf-8")
+        ).hexdigest()
+        reordered_basis = {
+            key: value for key, value in reordered.items() if key != "surface_sha256"
+        }
+        reordered["surface_sha256"] = hashlib.sha256(
+            canonical_json(reordered_basis).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaises(RedisHotCacheError) as caught:
+            validate_authoritative_result_surface(reordered)
+        self.assertEqual(caught.exception.code, "authoritative_surface_invalid")
+
+        raw_result_loader = adapter(MemoryTransport())
+        entry = self.make_entry()
+        with self.assertRaises(RedisHotCacheError) as caught:
+            raw_result_loader.resolve(
+                entry["cache_key"],
+                authoritative_loader=lambda: result,
+                measured_at="2026-07-16T20:00:01.000Z",
+                **bindings(),
+            )
+        self.assertEqual(caught.exception.code, "authoritative_surface_invalid")
+
+    def test_corrupt_entry_falls_back_without_exposing_cache_identity(self):
+        transport = MemoryTransport()
+        client = adapter(transport)
+        entry = self.make_entry("water")
+        corrupt = copy.deepcopy(entry)
+        corrupt["identity_ids"] = [opaque_id("poison")]
+        # Deliberately retain the old entry digest so lookup detects tampering.
+        transport.entries[entry["cache_key"]] = corrupt
+        canonical_result = query_result("water")
+        resolution = client.resolve(
+            entry["cache_key"],
+            authoritative_loader=lambda: authoritative_surface(canonical_result),
+            measured_at="2026-07-16T20:00:01.000Z",
+            **bindings(),
+        )
+        self.assertEqual(resolution["cache_state"], "stale")
+        self.assertEqual(resolution["cache_reason"], "entry_invalid")
+        self.assertEqual(resolution["identity_hint_count"], 0)
+        self.assertEqual(resolution["result"], canonical_result)
         self.assertFalse(resolution["identity_hints_validated"])
 
     def test_stampede_locks_are_hashed_bounded_one_shot_and_non_spinning(self):
