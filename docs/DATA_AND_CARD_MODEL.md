@@ -24,7 +24,8 @@ Every mutation returns a typed result or receipt and uses deterministic validati
 
 Large dictionary/corpus sources are not packaged Card content and do not become
 one event per row. Immutable raw snapshots and a dedicated corpus SQLite store
-live below `HAPA_LANGUAGE_STATE_ROOT`; small source catalogs and schemas may
+live in separate artifact and `corpus/` custody below
+`HAPA_LANGUAGE_STATE_ROOT`; small source catalogs and schemas may
 ship in the package. The private append-only ledger records only curator triage
 and Card-candidate marking decisions. See
 [ADR 0008](adr/0008-local-corpus-and-opportunity-boundary.md).
@@ -41,3 +42,10 @@ An expression opportunity is directed and sense-anchored. A strict
 with independent lexical and usage evidence and no unresolved obligation. It
 still cannot self-publish or become accepted for teaching. A generated Card
 brief is proposal-only and enters the existing scoped governance path.
+
+The [local corpus store](CORPUS_STORE.md) preserves each source display form and
+its exact UTF-8 bytes as evidence. NFC and case-folded search aliases are
+derived fields, never identity replacements. Dataset, file, import, title,
+edge, reject, coverage, opportunity, score, minimized triage-input, and current
+projection tables have deterministic IDs and rebuild digests independent of
+insertion order.

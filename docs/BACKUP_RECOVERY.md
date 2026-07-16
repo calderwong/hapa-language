@@ -22,10 +22,18 @@ encrypted volume or archive if protection at rest is required.
 
 Only the three databases are copied. Bearer tokens, session cookies and signing
 keys, CSRF values, identity private keys, and artifact bytes are excluded by
-default. The artifact store therefore needs its own retention and recovery
-plan; a restored Card can
+default. The dedicated `STATE_ROOT/corpus/corpus.sqlite3` database is also
+excluded. Backup v2 is therefore not a full language-foundation backup. The
+corpus database and artifact store need their own consistent retention and
+recovery plan; a restored Card can
 truthfully report linked media as missing until those content-addressed bytes
 are recovered separately.
+
+Do not copy a live corpus SQLite file as a workaround because committed WAL
+content may not be present in that file. Full backup v3 must use SQLite's
+snapshot operation, include all required artifact/catalog/license/manifest
+bytes and private decision scope, verify every digest, and restore/rebuild to
+the same corpus projection digest. See [Local corpus store](CORPUS_STORE.md).
 
 ## Creating and checking a bundle
 

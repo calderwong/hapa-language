@@ -1,0 +1,107 @@
+# Local corpus store
+
+Status: implemented foundation schema v1  
+Reviewed: 2026-07-15  
+Board Card: `hlang-corpus-store`
+
+Hapa Language keeps bulk dictionary and opportunity data in
+`STATE_ROOT/corpus/corpus.sqlite3`. It is a dedicated SQLite database with its
+own application identity and migration history. It is not the private learner
+ledger, public event ledger, Card-plane spool, artifact vault, packaged Card
+catalog, or a publication feed. One imported row never becomes one signed Hapa
+event.
+
+## Custody and identity
+
+The database records dataset/snapshot manifests, source-file artifact digests,
+final import receipts, titles, title observations, directed evidence edges,
+rejects, coverage, expression opportunities, score vectors, minimized triage
+inputs, and disposable projections. Raw source files stay in the separate
+content-addressed artifact vault at `STATE_ROOT/artifacts`; corpus rows refer to
+their SHA-256 identities rather than duplicating those bytes.
+
+A title identity binds its normalized language tag and exact original UTF-8
+bytes with a length-delimited, domain-separated SHA-256 identifier. The store
+retains the original display string, its exact UTF-8 bytes and SHA-256, its
+derived NFC text, and derived NFC/search aliases independently. NFC, case
+folding, transliteration, segmentation, and future language-aware adapters are
+search aids. They never replace source identity. Composed and decomposed
+Unicode spellings may therefore share a search alias while remaining two
+inspectable source forms.
+
+## Schema and deterministic projections
+
+Schema v1 contains immutable evidence tables for datasets, files, import
+receipts, titles, observations, directed edges, rejects, and canonical
+expression opportunities. Opportunity rows preserve the complete closed v1
+contract: directed pair, exact source-sense version, target realization,
+snapshot and signal lineage, separate lexical/usage/counterevidence channels,
+open evidence obligations, review/publication boundaries, and extensions.
+Forbidden truth states and unknown authority fields fail before persistence.
+Score evidence is immutable per policy version; selecting a different current
+policy is an explicit compare-and-set. Private triage inputs likewise require
+contiguous compare-and-set versions. Coverage and the `opportunity_current`
+queue are rebuildable projections. The corpus stores no raw learner attempt,
+profile, recording, private note, or public outbox event.
+
+Migrations are ordered in code. `schema_migrations` records the SHA-256 of the
+exact migration script, and startup rejects a foreign application ID, a future
+version, an incomplete history, or a changed migration digest before adopting
+the database. First-open migration is serialized across processes. Rebuild
+digests stream canonical primary-key-ordered rows inside one SQLite snapshot;
+they do not depend on SQLite row IDs, insertion order, concurrent commits,
+wall-clock time, floating point arithmetic, or filesystem bytes.
+
+Required indexes cover language/title and alias lookup, directed pair/source
+lookup, source and target neighborhoods, pair/method opportunities, and current
+pair/method/triage score queues. Internal query helpers enforce a maximum page
+size of 500. Later UI/API/CLI Cards add cursors and managed jobs over these same
+bounded primitives.
+
+## Safety and failure behavior
+
+The state, corpus directory, database, and WAL/SHM/journal entries are checked
+without following their final path component. The live store pins the state,
+corpus-directory, and database inodes; database replacement is an offline-only
+operation. Database and sidecar files must be owner-held regular single-link
+files. Owner modes are repaired through verified entries to directory `0700`
+and file `0600`; a rejected foreign database has its original main/sidecar
+modes restored. SQLite foreign keys are enabled, journal mode is WAL,
+`synchronous` is FULL, and writes use an immediate transaction. Symlink,
+hardlink, FIFO, replaced-root/database, foreign/future database,
+migration-digest, and integrity failures stop without adopting the selected
+database.
+
+An integrity audit reads one consistent snapshot and checks SQLite and foreign
+keys, migration identity, exact title byte/hash/NFC and alias identities,
+canonical opportunity proof, immutable score digests, coverage identity, and
+projection content, source freshness, algorithm, and row count. It counts all
+errors but retains at most 100 labeled samples, so systemic corruption cannot
+create an unbounded in-memory report. The query-plan audit proves each bounded
+critical query is anchored to its declared index. Tests build thousands of
+synthetic titles and prove the private/public ledger files remain byte-for-byte
+unchanged.
+
+## Backup boundary
+
+Backup v2 deliberately excludes `STATE_ROOT/corpus` and all artifact bytes. A
+v2 database bundle is therefore not a full language-foundation backup. Do not
+copy the live SQLite file as a substitute: committed WAL content may be
+omitted. The later full-data backup-v3 Card must take a consistent SQLite
+snapshot and include every required artifact, catalog, license/README,
+manifest, import/QA/diff record, and applicable private decision before any
+surface may say the six-language foundation is fully backed up.
+
+## Verification
+
+```sh
+python3 -W error::ResourceWarning -m unittest tests.test_corpus_store
+```
+
+The suite covers concurrent fresh/reopen migration, migration hashes and
+rollback, foreign/future/tampered refusal without mode drift, path and inode
+containment, descriptor cleanup, exact Unicode byte identity, canonical truth
+guardrails, immutable evidence, score/triage compare-and-set behavior,
+snapshot-consistent deterministic rebuilds/digests, bounded integrity reports,
+index plans, bounded queries, clean-wheel cross-process reopen, and ledger
+isolation.

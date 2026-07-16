@@ -12,6 +12,7 @@ Hapa Language is one local-first application with three equal surfaces:
 Neoblade web UI ─┐
 JSON CLI ────────┼─> application core ─> event ledger ─> SQLite projections
 loopback API ────┘          │                    │
+                            ├─> corpus store ────────> bulk evidence/projections
                             ├─> artifact store    └─> signed public outbox
                             └─> Node sidecar ───────> Hypercore feeds
 ```
@@ -56,6 +57,14 @@ SQLite runs with foreign keys, WAL journaling, a busy timeout, and explicit migr
 Every event has a stable identifier, aggregate identity/version, feed sequence, previous digest, canonical payload digest, actor and pseudonym boundary, correlation/causation, privacy/export class, timestamp, schema version, signing key identifier, and signature status. Replaying a valid ordered set is idempotent. A duplicate event identifier with a different digest is quarantined.
 
 Private learner events use a separate non-exportable feed. Raw attempts, transcripts, recordings, hesitations, mastery evidence, and private notes cannot enter a public outbox. A consented contribution is a new minimized public object, not a flag that exposes its private source.
+
+Bulk lexical data occupies a fourth storage boundary at
+`STATE_ROOT/corpus/corpus.sqlite3`. Its independent application ID, hashed
+migration history, exact-text identities, and rebuildable opportunity
+projections keep millions of evidence rows out of signed learner/public
+ledgers. Raw snapshot bytes remain in `STATE_ROOT/artifacts`; corpus file rows
+bind those artifact digests without duplicating content. See
+[Local corpus store](CORPUS_STORE.md).
 
 Retained peer snapshots occupy a third, isolated boundary below
 `STATE_ROOT/peer-snapshots`. `PeerSnapshotStore` owns their immutable canonical

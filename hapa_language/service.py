@@ -32,6 +32,7 @@ from .card_plane import (
     build_export_package,
     validate_export_package,
 )
+from .corpus import CorpusStore
 from .card_plane_outbox import CardPlaneOutbox, CardPlaneOutboxError
 from .constants import CONTRACT_VERSION, NODE_ID, ORIGIN_NAMESPACE, asset_root
 from .contracts import ContractError
@@ -407,6 +408,7 @@ class HapaLanguageService:
             self.storage = storage
         self.state_root = self.storage.state_root
         self.artifact_store = ArtifactStore(self.state_root)
+        self.corpus_store = CorpusStore(self.state_root)
         self._identity_signer = identity_signer or IdentitySidecar(self.state_root)
         self.backup_manager = BackupManager(self.storage)
         self.peer_snapshot_store = PeerSnapshotStore(self.state_root)

@@ -250,11 +250,24 @@ never written as artifact v1 metadata. Restart removes incomplete staging
 files, while a same-byte, same-policy retry can finish an interrupted
 publication without changing an already complete record.
 
-Backup v2 still deliberately excludes the entire artifact vault. The vault's
+Backup v2 still deliberately excludes the entire artifact vault and dedicated
+`STATE_ROOT/corpus/corpus.sqlite3` database. The vault's
 source, license, consent, retention, derivation, and optional
 `extensions.dataset_snapshot` relationships describe local custody, but do not
 claim that database-only backup v2 protects those bytes. Full artifact backup
 and restore remains a separately versioned backup-v3 release gate.
+
+The corpus database has a distinct application ID and hashes the exact ordered
+migration script. Startup refuses foreign, future, partial, or digest-drifting
+databases before adoption. Its directory, database, and SQLite sidecars must be
+owner-held, single-link, non-symlink regular objects; state, corpus-root, and
+database inode identities are pinned across operations. Foreign keys, WAL,
+FULL synchronous writes, immediate write
+transactions, exact source-byte title identities, deterministic projection
+digests, bounded query limits, and required-index plan audits are enforced.
+Corpus rows contain bulk source/projection facts and only minimized private
+decision references; raw learner history and publication events remain in their
+existing ledgers.
 
 Card-plane receipt import has no trusted live Overwind channel, Postgres
 connection, signature, or MAC. It validates an operator-supplied object's exact

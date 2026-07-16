@@ -42,6 +42,7 @@ CATEGORY_FILES = {
         "test_auth.py",
         "test_privacy.py",
         "test_artifacts.py",
+        "test_corpus_store.py",
         "test_storage.py",
         "test_backup.py",
         "test_golden_fixtures.py",
@@ -144,6 +145,7 @@ def inventory():
         ).get("version", "unknown")
     tracked_evidence = [
         ROOT / "hapa_language" / "storage.py",
+        ROOT / "hapa_language" / "corpus.py",
         ROOT / "hapa_language" / "smoke.py",
         ROOT / "tests" / "test_smoke.py",
         *(ROOT / "tests" / name for name in CATEGORY_FILES["verification_gates"]),
