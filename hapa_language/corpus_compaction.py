@@ -1516,8 +1516,9 @@ def stage_corpus_compaction(
 ) -> Dict[str, Any]:
     """Build and verify a compact candidate without activating it.
 
-    ``backup_method`` is either ``online_backup`` (safe with a live WAL corpus)
-    or ``immutable_copy`` (allowed only when all SQLite sidecars are absent).
+    ``backup_method`` is either ``online_backup`` (with explicit WAL-growth
+    headroom) or ``immutable_copy`` (only with zero logical WAL/journal bytes;
+    a stable transient SHM is permitted and bound before/after).
     The returned locator fields are deliberately outside the sealed receipt.
     """
 

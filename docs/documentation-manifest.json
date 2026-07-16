@@ -176,10 +176,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "404eafcb1d9fd7c0ba5750dd303cd1880bf4aa4bd2d061cc67c9697a9cc2b1a6",
+      "sha256": "16768a8597276a76fd4bcc3f7d3717477a7c6cad0ef2cad8c53c1937feb705ba",
       "source_path": "docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "status": "current",
-      "summary": "SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind serve different bounded workloads; none is a replacement for exact local source custody. Storage optimization therefore starts with measured SQLite pages and removes only rebuildable duplication whose q",
+      "summary": "Status: the real baseline and deferred-open proof are recorded, and an offline fail-closed compaction staging workflow is implemented. No candidate has been built from or activated over the real historical corpus.",
       "title": "Canonical corpus storage optimization"
     },
     {
@@ -414,10 +414,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HYBRID_STORAGE.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "120bc03e9bc000bdd2230859fd73d10bc13650b03c2ffa8bc34a3c8905242c24",
+      "sha256": "833ffc7e80c712b5161f37312e32aba4951bf58d71f246f6b288b69361aac215",
       "source_path": "docs/HYBRID_STORAGE.md",
       "status": "current",
-      "summary": "Status: projection contracts and reviewed-Card eligibility are implemented; live projection serving and reviewed Card delivery are not wired Reviewed: 2026-07-16",
+      "summary": "Status: projection contracts, bounded injected Elasticsearch and Redis adapters, safe corpus-compaction staging, and reviewed-Card eligibility are implemented; live projection serving and reviewed Card delivery are not wired Reviewed: 2026-07-16",
       "title": "Hybrid corpus, search, cache, and reviewed-Card storage"
     },
     {

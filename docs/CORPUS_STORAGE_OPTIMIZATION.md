@@ -1,5 +1,9 @@
 # Canonical corpus storage optimization
 
+Status: the real baseline and deferred-open proof are recorded, and an offline
+fail-closed compaction staging workflow is implemented. No candidate has been
+built from or activated over the real historical corpus.
+
 SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind
 serve different bounded workloads; none is a replacement for exact local
 source custody. Storage optimization therefore starts with measured SQLite
@@ -82,7 +86,60 @@ normal open retained schema v4 and the duplicate index while preserving the
 main database device, inode, length, mtime, ctime, and schema metadata. It did
 not run a content scan, apply v5, compact, or activate a replacement.
 
-A real compaction activation must:
+`stage_corpus_compaction` now implements the pre-activation portion of this
+procedure without mutating the canonical path. It requires a live,
+content-addressed capacity receipt on the same filesystem and consumes the
+approved accounting fields:
+
+```text
+volume_total_bytes
+immediately_free_bytes
+important_usage_available_bytes
+estimated_reclaimable_bytes
+build_peak_bytes
+untouched_reserve_bytes
+measured_at
+expires_at
+```
+
+The stage independently requires immediately free space to preserve the
+untouched reserve. A zero-WAL immutable snapshot budgets three logical snapshot
+upper bounds plus that reserve. An online backup additionally reserves one
+full logical database of WAL-growth headroom. The gate rechecks immediately
+free space and the reserve before rollback creation, staged copy, `VACUUM
+INTO`, and the final source probe; concurrent capacity loss fails closed and
+removes only the new session.
+
+Caller timestamps cannot authorize or backdate the work: receipt liveness and
+operation times use the process wall clock. One persistent read-only observer
+binds the source application/schema version, data version, page and freelist
+state, journal mode, main-file identity/SHA-256, and hashed WAL state before and
+after staging. A second complete source report must match the retained rollback
+report. WAL-only commits therefore invalidate the attempt even when the main
+file SHA-256 is unchanged. A stable transient SHM is tolerated for the
+immutable path only while WAL and rollback-journal logical bytes remain zero.
+
+The workflow obtains either an online SQLite backup or the guarded immutable
+copy, normalizes only the staged snapshot out of WAL mode, applies v5 only to
+another staged copy, checks integrity, foreign keys, migration custody, full
+table-content fingerprints, and the bounded namespace query probe, then
+creates a separate candidate with `VACUUM INTO`. Candidate and rollback files
+are mode `0600`, single-link, SHA-256-bound, fsynced, and retained with a sealed
+receipt. The staging-root directory link is also fsynced.
+
+The receipt always says activation was not executed. It provides explicit
+operator and rollback steps but exposes no automatic swap. Failed staging
+removes only the new session directory; successful staging remains retained
+until an operator decision. Logical file bytes are measured, while APFS unique
+extent bytes remain unknown and unclaimed.
+
+Activation additionally requires quiescing every reader and writer, a non-busy
+TRUNCATE checkpoint, closing the checkpoint connection, absence of WAL, SHM,
+and rollback-journal sidecars, a fresh logical snapshot that matches the sealed
+rollback report, and a fresh capacity observation. Those gates are an operator
+plan; the staging API cannot perform the swap.
+
+A real compaction activation must still:
 
 1. quiesce writers and verify WAL checkpoint plus database identity;
 2. retain an exact pre-migration database or verified full-data backup;

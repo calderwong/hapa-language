@@ -1,7 +1,8 @@
 # Hybrid corpus, search, cache, and reviewed-Card storage
 
-Status: projection contracts and reviewed-Card eligibility are implemented;
-live projection serving and reviewed Card delivery are not wired
+Status: projection contracts, bounded injected Elasticsearch and Redis
+adapters, safe corpus-compaction staging, and reviewed-Card eligibility are
+implemented; live projection serving and reviewed Card delivery are not wired
 Reviewed: 2026-07-16
 
 The approved storage shape preserves one authority for each kind of truth. Exact
@@ -69,8 +70,32 @@ implemented projection core:
 
 An indexed hit is discovery assistance, not a lexical sense match, expression
 gap, reviewed claim, or accepted Card. Elasticsearch never writes back into the
-canonical corpus. A live cluster client, index lifecycle, background builder,
-read router, health surface, and operational cutover are not currently wired.
+canonical corpus. The implemented Elasticsearch 8 contract uses only built-in
+analysis components for English, Italian, Japanese, Chinese, Vietnamese, and
+Korean. It preserves raw UTF-8 and caller-verified NFC forms as separate
+keywords, retains diacritics, confines CJK width normalization to a search
+derivative, and accepts only explicit direct no-pivot transliterations under
+closed rights and namespace eligibility.
+
+Deterministic rebuild plans bind the physical index, exact content manifest,
+bulk receipts, source snapshot, and a reviewed-but-unexecuted atomic alias
+plan. Typed observations distinguish unavailable, incompatible, stale,
+partial, and ready-but-unactivated projections. An injected, credential-free,
+literal-loopback one-shot client can create one shadow index or submit one
+bounded bulk request. It deliberately exposes no alias activation or retry
+method. A production background builder, observation collector, read router,
+health surface, real-corpus receipt, and operational cutover are not currently
+wired.
+
+Every bulk capability is reparsed as canonical UTF-8 NDJSON immediately before
+transport. Only exact `create` pairs targeting the bound physical shadow index
+are accepted; delete, update, generic index, serving-alias, routing, reordered,
+duplicate, noncanonical, or document-drift payloads fail before the injected
+transport runs. A bounded batch alone remains partial. `ready_unactivated`
+requires a terminal SQLite inventory, positive inventory counts for all six
+languages, every validated batch, and exact global document/source/rights and
+plan bindings; the 500-document request ceiling is separate from total corpus
+completeness.
 
 ### Redis
 
@@ -81,11 +106,30 @@ bound, and explicitly not lexical equivalence or teaching acceptance. Each
 record is keyed by a digest of snapshot identity plus query, is limited to 100
 items and one MiB, and expires in at most one hour.
 
+The injected adapter adds a closed policy for a dedicated loopback instance:
+512 MiB maximum memory, 4,096 application-managed keys, 64 KiB values,
+one-hour maximum TTL, bounded invalidation and eviction streams, and bounded
+single-attempt stampede locks. Values contain opaque Hapa identities, digests,
+timestamps, and policy metadata only. Every apparent hit is hydrated and
+verified through an injected authoritative SQLite loader before it may be
+returned. Snapshot, ranking, eligibility, and Card-retraction generation
+changes invalidate affected records.
+
+Redis identities never select or constrain the authoritative rows. The safe
+adapter invokes a zero-argument SQLite loader, independently derives its
+ordered identities, and accepts cache parity only when both identity order and
+result digest match. Forged, corrupt, or reordered hints become stale fallback
+metadata. Consequently this adapter proves a safe boundary, not yet an end-to-
+end speedup; a performance-ready router needs a separately trusted lookup
+strategy that preserves the same independence.
+
 A cache miss, expiry, eviction, restart, or complete Redis loss is normal. The
 caller must return to the canonical query path and may repopulate the cache from
 the resulting validated value. Redis is never restored as authority and never
-acknowledges a Card. A live Redis client, population worker, invalidation
-coordinator, read router, and health surface are not currently wired.
+acknowledges a Card. The adapter intentionally has no socket implementation; a
+deployment must inject one bounded atomic transport. A production cache-fill
+path, read router, health surface, and real workload receipt are not currently
+wired.
 
 ### Overwind Postgres
 
@@ -125,9 +169,9 @@ gate.
 | Layer | Implemented now | Not yet wired or evidenced |
 | --- | --- | --- |
 | Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
-| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit | Activation of the proposed real-corpus compaction and a current-snapshot production cutover |
-| Elasticsearch | Deterministic snapshot-bound document and bulk-NDJSON builders with closed truth labels | Live client, index creation/aliasing, rebuild worker, read routing, monitoring, and real-corpus benchmark |
-| Redis | Digest-bound, expiring, bounded record builder and encoder | Live client, cache fill/read path, invalidation, monitoring, and real workload evidence |
+| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit, and fail-closed offline compaction staging | Execution and operator activation of a verified real-corpus compaction candidate, plus a current-snapshot production cutover |
+| Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, typed state assessment, and one-shot injected shadow create/bulk client | Background builder, observation/monitoring path, reviewed alias execution, read routing, and real-corpus benchmark |
+| Redis | Digest-bound records plus a bounded injected adapter for atomic store/get, eviction, invalidation, locks, SQLite hydration, and fallback | Socket transport, production cache fill/read routing, monitoring, restart evidence, and real workload evidence |
 | Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |
 | Shadow benchmark | Deterministic receipt builder with exact ordered-result parity and p50/p95 metrics | A live runner, production-scale receipt, operator review, and any routing activation |
 
