@@ -45,6 +45,7 @@ CORPUS_SCHEMA_VERSION = 5
 CORPUS_DATABASE_NAME = "corpus.sqlite3"
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 MAX_BUSY_TIMEOUT_MS = 2_147_483_647
+OPERATOR_GATED_MIGRATIONS = frozenset({5})
 DEFAULT_QUERY_LIMIT = 50
 MAX_QUERY_LIMIT = 500
 MAX_AUDIT_ERROR_SAMPLES = 100
@@ -1392,7 +1393,11 @@ class CorpusStore:
     """Own one dedicated corpus database without touching Hapa event ledgers."""
 
     def __init__(
-        self, state_root: Union[str, Path], *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS
+        self,
+        state_root: Union[str, Path],
+        *,
+        busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
+        activate_storage_optimization: bool = False,
     ) -> None:
         self.state_root = _absolute_without_final_resolution(state_root)
         if (
@@ -1404,6 +1409,10 @@ class CorpusStore:
                 "busy_timeout_ms must be a positive signed 32-bit integer"
             )
         self.busy_timeout_ms = busy_timeout_ms
+        if not isinstance(activate_storage_optimization, bool):
+            raise CorpusError("activate_storage_optimization must be a boolean")
+        self.activate_storage_optimization = activate_storage_optimization
+        self._deferred_operator_migration = False
         state_descriptor = -1
         corpus_descriptor = -1
         try:
@@ -1802,13 +1811,23 @@ class CorpusStore:
             if metadata[0] == 0:
                 connection.execute("PRAGMA application_id = %d" % CORPUS_APPLICATION_ID)
                 current_version = 0
+                existing_owned_database = False
             else:
                 current_version = metadata[1]
+                existing_owned_database = True
+            deferred_operator_migration = False
             for version, script in MIGRATIONS:
                 if version <= current_version:
                     continue
                 if version != current_version + 1:
                     raise CorpusError("corpus migration sequence is incomplete")
+                if (
+                    existing_owned_database
+                    and version in OPERATOR_GATED_MIGRATIONS
+                    and not self.activate_storage_optimization
+                ):
+                    deferred_operator_migration = True
+                    break
                 self._execute_schema(connection, script)
                 connection.execute(
                     "INSERT INTO schema_migrations(version,migration_sha256,schema_sha256) VALUES (?,?,?)",
@@ -1817,9 +1836,12 @@ class CorpusStore:
                 connection.execute("PRAGMA user_version = %d" % version)
                 current_version = version
             migrated = self._metadata(connection)
-            self._validate_metadata(migrated)
+            self._validate_metadata(
+                migrated, allow_supported_prior=deferred_operator_migration
+            )
             self._validate_schema_digest(connection, migrated)
             connection.commit()
+            self._deferred_operator_migration = deferred_operator_migration
             self._enable_wal(connection)
             current = self._entry(required=True)
             assert current is not None
@@ -1882,7 +1904,10 @@ class CorpusStore:
             self._chmod_sidecars()
             self._chmod_file(details)
             metadata = self._metadata(connection)
-            self._validate_metadata(metadata)
+            self._validate_metadata(
+                metadata,
+                allow_supported_prior=self._deferred_operator_migration,
+            )
             self._validate_schema_digest(connection, metadata)
             return connection
         except sqlite3.Error as exc:
@@ -2954,6 +2979,7 @@ class CorpusStore:
 
         try:
             connection.execute("BEGIN")
+            audited_schema_version: Optional[int] = None
             integrity = str(connection.execute("PRAGMA integrity_check").fetchone()[0])
             if integrity != "ok":
                 add_error("sqlite_integrity:" + integrity)
@@ -2961,7 +2987,11 @@ class CorpusStore:
                 add_error("foreign_key_violation")
             try:
                 metadata = self._metadata(connection)
-                self._validate_metadata(metadata)
+                audited_schema_version = metadata[1]
+                self._validate_metadata(
+                    metadata,
+                    allow_supported_prior=self._deferred_operator_migration,
+                )
                 self._validate_schema_digest(connection, metadata)
             except CorpusError as exc:
                 add_error("migration:" + str(exc))
@@ -3768,7 +3798,13 @@ class CorpusStore:
                 "counts": counts,
                 "title_count_checked": title_count,
                 "application_id": CORPUS_APPLICATION_ID,
-                "schema_version_number": CORPUS_SCHEMA_VERSION,
+                "schema_version_number": audited_schema_version,
+                "latest_schema_version_number": CORPUS_SCHEMA_VERSION,
+                "operator_migration_pending": (
+                    None
+                    if audited_schema_version is None
+                    else audited_schema_version < CORPUS_SCHEMA_VERSION
+                ),
             }
         finally:
             connection.rollback()

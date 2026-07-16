@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -81,6 +82,46 @@ class CorpusStorageAuditTests(unittest.TestCase):
         with self.assertRaises(CorpusStorageAuditError):
             validate_corpus_storage_audit(tampered)
 
+    def test_rehashed_malformed_receipts_still_fail_closed(self):
+        receipt = audit_corpus_storage(
+            self.store.path,
+            artifact_root=self.artifacts,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+
+        def reseal(value):
+            basis = {key: item for key, item in value.items() if key != "receipt_sha256"}
+            value["receipt_sha256"] = hashlib.sha256(
+                canonical_json(basis).encode("utf-8")
+            ).hexdigest()
+            return value
+
+        mutations = []
+        negative = json.loads(canonical_json(receipt))
+        negative["database"]["logical_bytes"] = -1
+        mutations.append(negative)
+        not_query_only = json.loads(canonical_json(receipt))
+        not_query_only["database"]["query_only_verified"] = False
+        mutations.append(not_query_only)
+        invalid_objects = json.loads(canonical_json(receipt))
+        invalid_objects["sqlite_objects"] = "not-accounting"
+        mutations.append(invalid_objects)
+        invalid_artifacts = json.loads(canonical_json(receipt))
+        invalid_artifacts["immutable_artifacts"] = "not-accounting"
+        mutations.append(invalid_artifacts)
+        false_truth = json.loads(canonical_json(receipt))
+        false_truth["measurement_truth"]["logical_bytes_are_file_lengths"] = False
+        mutations.append(false_truth)
+        negative_amplification = json.loads(canonical_json(receipt))
+        negative_amplification[
+            "database_to_artifact_logical_amplification_basis_points"
+        ] = -1
+        mutations.append(negative_amplification)
+        for mutation in mutations:
+            with self.subTest(field=canonical_json(mutation)[:120]):
+                with self.assertRaises(CorpusStorageAuditError):
+                    validate_corpus_storage_audit(reseal(mutation))
+
     def test_v5_duplicate_index_drop_becomes_reusable_pages_without_row_change(self):
         sentinel = self.store.put_title("en", "storage migration sentinel")
         self.store.close()
@@ -112,7 +153,21 @@ class CorpusStorageAuditTests(unittest.TestCase):
             for item in before["sqlite_objects"]["objects"]
             if item["name"] == "wikidict_namespace_quarantines_run_row_idx"
         )
-        migrated = CorpusStore(self.root / "state")
+        deferred = CorpusStore(self.root / "state")
+        deferred.close()
+        deferred_receipt = audit_corpus_storage(
+            self.store.path,
+            measured_at="2026-07-16T20:00:30.000Z",
+        )
+        self.assertTrue(
+            any(
+                item["name"] == "wikidict_namespace_quarantines_run_row_idx"
+                for item in deferred_receipt["sqlite_objects"]["objects"]
+            )
+        )
+        migrated = CorpusStore(
+            self.root / "state", activate_storage_optimization=True
+        )
         migrated.close()
         after = audit_corpus_storage(
             self.store.path,

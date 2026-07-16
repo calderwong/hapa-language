@@ -10,8 +10,10 @@ can be proved.
 
 The read-only receipt
 [2026-07-16-corpus-storage-baseline.json](audits/2026-07-16-corpus-storage-baseline.json)
-was measured against the 18,882,228-row historical corpus on the same APFS
-volume used for current-refresh staging.
+was measured against the historical corpus database on the same APFS volume
+used for current-refresh staging. The receipt binds the exact file/page and
+artifact accounting shown below, but does not itself assert a corpus row count
+or full-database content digest.
 
 | Account | Bytes | Meaning |
 | --- | ---: | --- |
@@ -52,10 +54,12 @@ Corpus schema v5 drops
 1,365,716,992 bytes in the real v4 database.
 
 All bounded namespace/gate lookups now explicitly use the surviving unique
-index. The migration changes no table row, constraint, stable ID, digest,
-receipt, source byte, or query order. Focused migration, 100,000-row query-plan,
-namespace QA, foreign-key, integrity, and result tests must pass before a real
-activation claim.
+index. The migration changes no source row, constraint, stable content ID,
+source byte, lexical evidence, or query order. It does change the schema
+version and digest, migration history, physical page accounting, and all later
+storage receipts. Focused migration, 100,000-row query-plan, namespace QA,
+foreign-key, integrity, and result tests must pass before a real activation
+claim.
 
 Dropping the duplicate makes 333,427 pages reusable inside the database. It
 does not shrink the file by itself. A later `VACUUM INTO`/atomic replacement
@@ -66,7 +70,11 @@ post-migration receipt.
 
 ## Activation and rollback gate
 
-The 46 GB measured corpus has not been rewritten by the baseline audit. A real
+The 46 GB measured corpus has not been rewritten by the baseline audit. Schema
+v5 is operator-gated for an existing corpus: an ordinary `CorpusStore` open
+continues to serve the compatible v4 schema and leaves the duplicate index in
+place. Only an explicit `activate_storage_optimization=True` maintenance open
+may apply v5, and it must be used only inside the gated procedure below. A real
 compaction activation must:
 
 1. quiesce writers and verify WAL checkpoint plus database identity;

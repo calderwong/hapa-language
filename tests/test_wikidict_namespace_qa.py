@@ -1142,7 +1142,7 @@ class WikidictNamespaceQATests(unittest.TestCase):
     def test_populated_v2_migrates_to_current_and_composite_foreign_keys_insert(self):
         with tempfile.TemporaryDirectory() as root:
             path = create_v2_database(root)
-            store = CorpusStore(root)
+            store = CorpusStore(root, activate_storage_optimization=True)
             try:
                 connection = store.connect()
                 try:

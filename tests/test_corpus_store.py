@@ -218,7 +218,7 @@ class CorpusStoreTests(unittest.TestCase):
         self.store.close()
         with tempfile.TemporaryDirectory() as root:
             path = create_v1_database(root)
-            upgraded = CorpusStore(root)
+            upgraded = CorpusStore(root, activate_storage_optimization=True)
             connection = upgraded.connect()
             try:
                 self.assertEqual(
@@ -285,7 +285,29 @@ class CorpusStoreTests(unittest.TestCase):
             )
         finally:
             connection.close()
-        migrated = CorpusStore(self.temporary.name)
+        deferred = CorpusStore(self.temporary.name)
+        connection = deferred.connect()
+        try:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertIsNotNone(
+                connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE name='wikidict_namespace_quarantines_run_row_idx'"
+                ).fetchone()
+            )
+        finally:
+            connection.close()
+        deferred_audit = deferred.integrity_audit()
+        self.assertTrue(deferred_audit["ok"], deferred_audit)
+        self.assertEqual(deferred_audit["schema_version_number"], 4)
+        self.assertEqual(
+            deferred_audit["latest_schema_version_number"], CORPUS_SCHEMA_VERSION
+        )
+        self.assertTrue(deferred_audit["operator_migration_pending"])
+        deferred.close()
+        migrated = CorpusStore(
+            self.temporary.name, activate_storage_optimization=True
+        )
         connection = migrated.connect()
         try:
             indexes = {
@@ -356,7 +378,11 @@ class CorpusStoreTests(unittest.TestCase):
                 connection.close()
 
             def open_version(_index):
-                store = CorpusStore(root, busy_timeout_ms=10000)
+                store = CorpusStore(
+                    root,
+                    busy_timeout_ms=10000,
+                    activate_storage_optimization=True,
+                )
                 connection = store.connect()
                 try:
                     return connection.execute("PRAGMA user_version").fetchone()[0]

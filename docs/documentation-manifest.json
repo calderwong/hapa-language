@@ -176,7 +176,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "8550c4033f6476793845cecde949dccccad98c44fca9990c8d496563b39b639d",
+      "sha256": "d2b22037e85602281fe758ef49b59ee45907981772bfa5b1f1a8b6c5542ae25c",
       "source_path": "docs/CORPUS_STORAGE_OPTIMIZATION.md",
       "status": "current",
       "summary": "SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind serve different bounded workloads; none is a replacement for exact local source custody. Storage optimization therefore starts with measured SQLite pages and removes only rebuildable duplication whose q",

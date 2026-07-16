@@ -11,6 +11,7 @@ import datetime as _datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from .corpus import CORPUS_APPLICATION_ID, CORPUS_SCHEMA_VERSION
 from .events import canonical_json, utc_now
 
 
@@ -281,6 +282,175 @@ def audit_corpus_storage(
     return {**basis, "receipt_sha256": _digest_json(basis)}
 
 
+def _nonnegative_integer(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "%s must be a non-negative integer" % field
+        )
+    return value
+
+
+def _optional_nonnegative_integer(value: Any, field: str) -> Optional[int]:
+    if value is None:
+        return None
+    return _nonnegative_integer(value, field)
+
+
+def _validate_sidecar_receipt(value: Any, field: str) -> Dict[str, Any]:
+    if not isinstance(value, Mapping) or set(value) != {
+        "present",
+        "logical_bytes",
+        "allocated_bytes",
+    }:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "%s accounting is not closed" % field
+        )
+    present = value.get("present")
+    if not isinstance(present, bool):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "%s presence must be boolean" % field
+        )
+    logical = _nonnegative_integer(value.get("logical_bytes"), field + ".logical_bytes")
+    allocated = _optional_nonnegative_integer(
+        value.get("allocated_bytes"), field + ".allocated_bytes"
+    )
+    if not present and (logical != 0 or allocated not in {0, None}):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "%s absent accounting must be zero" % field
+        )
+    return dict(value)
+
+
+def _validate_sqlite_objects(value: Any) -> None:
+    if not isinstance(value, Mapping) or set(value) != {
+        "status",
+        "totals_by_type",
+        "objects",
+        "object_breakdown_included",
+    }:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "sqlite object accounting is not closed"
+        )
+    status = value.get("status")
+    totals = value.get("totals_by_type")
+    objects = value.get("objects")
+    breakdown = value.get("object_breakdown_included")
+    if (
+        status not in {"measured", "sqlite_dbstat_unavailable"}
+        or not isinstance(totals, Mapping)
+        or not isinstance(objects, list)
+        or not isinstance(breakdown, bool)
+        or (not breakdown and objects)
+        or (status == "sqlite_dbstat_unavailable" and (totals or objects))
+    ):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "sqlite object accounting is inconsistent"
+        )
+    metric_fields = {
+        "object_count",
+        "page_count",
+        "page_bytes",
+        "payload_bytes",
+        "unused_bytes",
+    }
+    for kind, bucket in totals.items():
+        if (
+            not isinstance(kind, str)
+            or not kind
+            or not isinstance(bucket, Mapping)
+            or set(bucket) != metric_fields
+        ):
+            raise CorpusStorageAuditError(
+                "receipt_invalid", "sqlite object totals are invalid"
+            )
+        for metric in metric_fields:
+            _nonnegative_integer(bucket.get(metric), "sqlite_objects.%s.%s" % (kind, metric))
+        if (
+            bucket["page_bytes"] < bucket["payload_bytes"] + bucket["unused_bytes"]
+            or bucket["object_count"] == 0
+        ):
+            raise CorpusStorageAuditError(
+                "receipt_invalid", "sqlite object totals are inconsistent"
+            )
+    seen = set()
+    recomputed: Dict[str, Dict[str, int]] = {}
+    object_fields = {
+        "name",
+        "object_type",
+        "page_count",
+        "page_bytes",
+        "payload_bytes",
+        "unused_bytes",
+    }
+    for item in objects:
+        if not isinstance(item, Mapping) or set(item) != object_fields:
+            raise CorpusStorageAuditError(
+                "receipt_invalid", "sqlite object entry is invalid"
+            )
+        name = item.get("name")
+        kind = item.get("object_type")
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in seen
+            or not isinstance(kind, str)
+            or not kind
+        ):
+            raise CorpusStorageAuditError(
+                "receipt_invalid", "sqlite object identity is invalid"
+            )
+        seen.add(name)
+        bucket = recomputed.setdefault(kind, {field: 0 for field in metric_fields})
+        bucket["object_count"] += 1
+        for metric in metric_fields - {"object_count"}:
+            bucket[metric] += _nonnegative_integer(
+                item.get(metric), "sqlite_objects.%s.%s" % (name, metric)
+            )
+        if item["page_bytes"] < item["payload_bytes"] + item["unused_bytes"]:
+            raise CorpusStorageAuditError(
+                "receipt_invalid", "sqlite object page accounting is inconsistent"
+            )
+    if breakdown and recomputed != dict(totals):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "sqlite object totals do not match their entries"
+        )
+
+
+def _validate_artifact_receipt(value: Any) -> Dict[str, Any]:
+    fields = {
+        "status",
+        "file_count",
+        "logical_bytes",
+        "allocated_bytes",
+        "unique_extent_bytes",
+        "unique_extent_status",
+    }
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "immutable artifact accounting is not closed"
+        )
+    status = value.get("status")
+    file_count = _nonnegative_integer(value.get("file_count"), "artifacts.file_count")
+    logical = _nonnegative_integer(value.get("logical_bytes"), "artifacts.logical_bytes")
+    allocated = _optional_nonnegative_integer(
+        value.get("allocated_bytes"), "artifacts.allocated_bytes"
+    )
+    if (
+        status not in {"measured", "not_supplied", "root_missing"}
+        or value.get("unique_extent_bytes") is not None
+        or value.get("unique_extent_status")
+        not in {
+            "not_measured",
+            "portable_file_stats_cannot_prove_apfs_unique_extents",
+        }
+        or (status != "measured" and (file_count != 0 or logical != 0 or allocated not in {0, None}))
+    ):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "immutable artifact accounting is inconsistent"
+        )
+    return dict(value)
+
+
 def validate_corpus_storage_audit(value: Any) -> Dict[str, Any]:
     if not isinstance(value, Mapping):
         raise CorpusStorageAuditError("receipt_invalid", "storage receipt must be an object")
@@ -300,19 +470,142 @@ def validate_corpus_storage_audit(value: Any) -> Dict[str, Any]:
     }
     truth = receipt.get("measurement_truth")
     database = receipt.get("database")
+    sqlite_objects = receipt.get("sqlite_objects")
+    artifacts = receipt.get("immutable_artifacts")
     if (
         set(receipt) != required
         or receipt.get("schema_version") != STORAGE_AUDIT_SCHEMA
         or receipt.get("receipt_sha256")
         != _digest_json({key: item for key, item in receipt.items() if key != "receipt_sha256"})
         or not isinstance(database, Mapping)
+        or set(database)
+        != {
+            "path_disclosed",
+            "filesystem_device",
+            "logical_bytes",
+            "allocated_bytes",
+            "unique_extent_bytes",
+            "unique_extent_status",
+            "page_size_bytes",
+            "page_count",
+            "freelist_page_count",
+            "live_page_count",
+            "page_accounted_bytes",
+            "journal_mode",
+            "query_only_verified",
+            "application_id",
+            "user_version",
+            "wal",
+            "shm",
+            "family_logical_bytes",
+            "family_allocated_bytes",
+        }
         or database.get("path_disclosed") is not False
         or database.get("unique_extent_bytes") is not None
+        or database.get("unique_extent_status")
+        != "portable_file_stats_cannot_prove_apfs_unique_extents"
+        or database.get("query_only_verified") is not True
         or not isinstance(truth, Mapping)
+        or set(truth)
+        != {
+            "logical_bytes_are_file_lengths",
+            "allocated_bytes_are_file_blocks_not_unique_extent_ownership",
+            "apfs_clone_or_snapshot_unique_bytes_claimed",
+            "database_was_opened_read_only",
+            "receipt_is_measurement_not_optimization_or_recovery_proof",
+        }
+        or truth.get("logical_bytes_are_file_lengths") is not True
         or truth.get("allocated_bytes_are_file_blocks_not_unique_extent_ownership") is not True
         or truth.get("apfs_clone_or_snapshot_unique_bytes_claimed") is not False
         or truth.get("database_was_opened_read_only") is not True
         or truth.get("receipt_is_measurement_not_optimization_or_recovery_proof") is not True
     ):
         raise CorpusStorageAuditError("receipt_invalid", "storage receipt truth or digest is invalid")
+    measured_at = receipt.get("measured_at")
+    if not isinstance(measured_at, str) or not measured_at.endswith("Z"):
+        raise CorpusStorageAuditError("receipt_invalid", "storage receipt timestamp is invalid")
+    try:
+        measured = _datetime.datetime.fromisoformat(measured_at[:-1] + "+00:00")
+    except ValueError as exc:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "storage receipt timestamp is invalid"
+        ) from exc
+    if measured.tzinfo != _datetime.timezone.utc:
+        raise CorpusStorageAuditError("receipt_invalid", "storage receipt timestamp is invalid")
+    filesystem_device = _nonnegative_integer(
+        database.get("filesystem_device"), "database.filesystem_device"
+    )
+    logical = _nonnegative_integer(database.get("logical_bytes"), "database.logical_bytes")
+    allocated = _optional_nonnegative_integer(
+        database.get("allocated_bytes"), "database.allocated_bytes"
+    )
+    page_size = _nonnegative_integer(
+        database.get("page_size_bytes"), "database.page_size_bytes"
+    )
+    page_count = _nonnegative_integer(database.get("page_count"), "database.page_count")
+    freelist = _nonnegative_integer(
+        database.get("freelist_page_count"), "database.freelist_page_count"
+    )
+    live_pages = _nonnegative_integer(
+        database.get("live_page_count"), "database.live_page_count"
+    )
+    page_accounted = _nonnegative_integer(
+        database.get("page_accounted_bytes"), "database.page_accounted_bytes"
+    )
+    application_id = _nonnegative_integer(
+        database.get("application_id"), "database.application_id"
+    )
+    user_version = _nonnegative_integer(
+        database.get("user_version"), "database.user_version"
+    )
+    family_logical = _nonnegative_integer(
+        database.get("family_logical_bytes"), "database.family_logical_bytes"
+    )
+    family_allocated = _optional_nonnegative_integer(
+        database.get("family_allocated_bytes"), "database.family_allocated_bytes"
+    )
+    wal = _validate_sidecar_receipt(database.get("wal"), "database.wal")
+    shm = _validate_sidecar_receipt(database.get("shm"), "database.shm")
+    if (
+        page_size < 512
+        or page_size > 65536
+        or page_size & (page_size - 1)
+        or freelist > page_count
+        or live_pages != page_count - freelist
+        or page_accounted != page_size * page_count
+        or logical != page_accounted
+        or family_logical != logical + wal["logical_bytes"] + shm["logical_bytes"]
+        or application_id != CORPUS_APPLICATION_ID
+        or not 1 <= user_version <= CORPUS_SCHEMA_VERSION
+        or database.get("journal_mode")
+        not in {"delete", "truncate", "persist", "memory", "wal", "off"}
+    ):
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "database storage accounting is inconsistent"
+        )
+    allocated_components = (allocated, wal["allocated_bytes"], shm["allocated_bytes"])
+    expected_family_allocated = (
+        None
+        if any(item is None for item in allocated_components)
+        else sum(allocated_components)
+    )
+    if family_allocated != expected_family_allocated:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "database allocated accounting is inconsistent"
+        )
+    _validate_sqlite_objects(sqlite_objects)
+    validated_artifacts = _validate_artifact_receipt(artifacts)
+    amplification = receipt.get("database_to_artifact_logical_amplification_basis_points")
+    if amplification is not None:
+        amplification = _nonnegative_integer(amplification, "amplification")
+    artifact_logical = validated_artifacts["logical_bytes"]
+    expected_amplification = (
+        None
+        if artifact_logical == 0
+        else (family_logical * 10000 + artifact_logical - 1) // artifact_logical
+    )
+    if amplification != expected_amplification:
+        raise CorpusStorageAuditError(
+            "receipt_invalid", "database amplification accounting is inconsistent"
+        )
     return receipt
