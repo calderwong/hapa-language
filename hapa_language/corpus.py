@@ -41,7 +41,7 @@ from .storage import (
 
 
 CORPUS_APPLICATION_ID = 0x484C4352  # "HLCR"
-CORPUS_SCHEMA_VERSION = 4
+CORPUS_SCHEMA_VERSION = 5
 CORPUS_DATABASE_NAME = "corpus.sqlite3"
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 MAX_BUSY_TIMEOUT_MS = 2_147_483_647
@@ -1334,11 +1334,20 @@ BEGIN
 END;
 """
 
+# The v3 explicit lookup index exactly duplicates the unique autoindex created
+# by UNIQUE (qa_run_id, source_row_id, field_role).  Real page accounting found
+# both copies at 1,365,716,992 bytes.  Drop only the rebuildable duplicate; the
+# unique constraint, source facts, stable IDs, and query key order are unchanged.
+CORPUS_SCHEMA_V5 = r"""
+DROP INDEX wikidict_namespace_quarantines_run_row_idx;
+"""
+
 MIGRATIONS: Tuple[Tuple[int, str], ...] = (
     (1, CORPUS_SCHEMA_V1 + "\n" + CORPUS_TRIGGER_V1 + "\n"),
     (2, CORPUS_SCHEMA_V2 + "\n"),
     (3, CORPUS_SCHEMA_V3 + "\n"),
     (4, CORPUS_SCHEMA_V4 + "\n"),
+    (5, CORPUS_SCHEMA_V5 + "\n"),
 )
 MIGRATION_DIGESTS = {
     version: _sha256(script.encode("utf-8")) for version, script in MIGRATIONS

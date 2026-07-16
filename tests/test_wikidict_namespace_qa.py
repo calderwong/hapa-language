@@ -1166,12 +1166,7 @@ class WikidictNamespaceQATests(unittest.TestCase):
                                 """
                             )
                         ],
-                        [
-                            (1, MIGRATION_DIGESTS[1]),
-                            (2, MIGRATION_DIGESTS[2]),
-                            (3, MIGRATION_DIGESTS[3]),
-                            (4, MIGRATION_DIGESTS[4]),
-                        ],
+                        sorted(MIGRATION_DIGESTS.items()),
                     )
                     self.assertEqual(
                         connection.execute("PRAGMA foreign_key_check").fetchall(), []

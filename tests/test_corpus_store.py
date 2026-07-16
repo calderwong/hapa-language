@@ -261,6 +261,61 @@ class CorpusStoreTests(unittest.TestCase):
             upgraded.close()
             self.assertTrue(path.exists())
 
+    def test_v4_duplicate_namespace_lookup_index_migrates_without_data_loss(self):
+        sentinel = self.store.put_title("en", "v5 migration sentinel")
+        self.store.close()
+        connection = sqlite3.connect(str(self.store.path))
+        try:
+            # Reconstruct the exact v4 terminal schema from the recorded
+            # migration chain, including the redundant v3 index.
+            connection.execute(
+                """CREATE INDEX wikidict_namespace_quarantines_run_row_idx
+    ON wikidict_namespace_quarantines (
+        qa_run_id, source_row_id, field_role
+    )"""
+            )
+            connection.execute("DELETE FROM schema_migrations WHERE version=5")
+            connection.execute("PRAGMA user_version=4")
+            connection.commit()
+            self.assertEqual(
+                CorpusStore._schema_digest(connection),
+                connection.execute(
+                    "SELECT schema_sha256 FROM schema_migrations WHERE version=4"
+                ).fetchone()[0],
+            )
+        finally:
+            connection.close()
+        migrated = CorpusStore(self.temporary.name)
+        connection = migrated.connect()
+        try:
+            indexes = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            self.assertNotIn("wikidict_namespace_quarantines_run_row_idx", indexes)
+            self.assertIn(
+                "sqlite_autoindex_wikidict_namespace_quarantines_3", indexes
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA user_version").fetchone()[0],
+                CORPUS_SCHEMA_VERSION,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT display_text FROM titles WHERE title_id=?",
+                    (sentinel["title_id"],),
+                ).fetchone()[0],
+                "v5 migration sentinel",
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA integrity_check").fetchone()[0], "ok"
+            )
+        finally:
+            connection.close()
+            migrated.close()
+
     def test_v1_upgrade_failure_rolls_back_and_concurrent_upgrade_serializes(self):
         self.store.close()
         with tempfile.TemporaryDirectory() as root:

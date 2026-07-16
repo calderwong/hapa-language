@@ -1,0 +1,78 @@
+{
+  "schema_version": "hapa.language.corpus-storage-audit.v1",
+  "measured_at": "2026-07-16T20:46:50.801Z",
+  "database": {
+    "path_disclosed": false,
+    "filesystem_device": 16777234,
+    "logical_bytes": 49051172864,
+    "allocated_bytes": 49051172864,
+    "unique_extent_bytes": null,
+    "unique_extent_status": "portable_file_stats_cannot_prove_apfs_unique_extents",
+    "page_size_bytes": 4096,
+    "page_count": 11975384,
+    "freelist_page_count": 0,
+    "live_page_count": 11975384,
+    "page_accounted_bytes": 49051172864,
+    "journal_mode": "wal",
+    "query_only_verified": true,
+    "application_id": 1212957522,
+    "user_version": 4,
+    "wal": {
+      "present": true,
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    "shm": {
+      "present": true,
+      "logical_bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    "family_logical_bytes": 49051205632,
+    "family_allocated_bytes": 49051205632
+  },
+  "sqlite_objects": {
+    "status": "measured",
+    "totals_by_type": {
+      "index": {
+        "object_count": 78,
+        "page_count": 7075981,
+        "page_bytes": 28983218176,
+        "payload_bytes": 24451949517,
+        "unused_bytes": 3896425217
+      },
+      "internal": {
+        "object_count": 1,
+        "page_count": 16,
+        "page_bytes": 65536,
+        "payload_bytes": 52874,
+        "unused_bytes": 11602
+      },
+      "table": {
+        "object_count": 23,
+        "page_count": 4899386,
+        "page_bytes": 20067885056,
+        "payload_bytes": 17704657036,
+        "unused_bytes": 2090019474
+      }
+    },
+    "objects": [],
+    "object_breakdown_included": false
+  },
+  "immutable_artifacts": {
+    "status": "measured",
+    "file_count": 67,
+    "logical_bytes": 579257189,
+    "allocated_bytes": 579411968,
+    "unique_extent_bytes": null,
+    "unique_extent_status": "portable_file_stats_cannot_prove_apfs_unique_extents"
+  },
+  "database_to_artifact_logical_amplification_basis_points": 846795,
+  "measurement_truth": {
+    "logical_bytes_are_file_lengths": true,
+    "allocated_bytes_are_file_blocks_not_unique_extent_ownership": true,
+    "apfs_clone_or_snapshot_unique_bytes_claimed": false,
+    "database_was_opened_read_only": true,
+    "receipt_is_measurement_not_optimization_or_recovery_proof": true
+  },
+  "receipt_sha256": "e97a040c6ca277a99970fb041402c9314acf94566a36c988c12405078b689ff9"
+}

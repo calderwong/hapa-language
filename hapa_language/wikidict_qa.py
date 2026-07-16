@@ -447,7 +447,7 @@ SELECT (SELECT qa_run_id FROM selected_qa) AS qa_run_id,
            WHEN EXISTS (
                SELECT 1
                FROM wikidict_namespace_quarantines AS known
-                    INDEXED BY wikidict_namespace_quarantines_run_row_idx
+                    INDEXED BY sqlite_autoindex_wikidict_namespace_quarantines_3
                WHERE known.qa_run_id=(SELECT qa_run_id FROM selected_qa)
                  AND known.source_row_id=source_row.source_row_id
                  AND known.reason_code='known_non_main_namespace_prefix'
@@ -455,7 +455,7 @@ SELECT (SELECT qa_run_id FROM selected_qa) AS qa_run_id,
            WHEN EXISTS (
                SELECT 1
                FROM wikidict_namespace_quarantines AS unknown
-                    INDEXED BY wikidict_namespace_quarantines_run_row_idx
+                    INDEXED BY sqlite_autoindex_wikidict_namespace_quarantines_3
                WHERE unknown.qa_run_id=(SELECT qa_run_id FROM selected_qa)
                  AND unknown.source_row_id=source_row.source_row_id
                  AND unknown.reason_code='unknown_colon_prefix'
@@ -467,7 +467,7 @@ SELECT (SELECT qa_run_id FROM selected_qa) AS qa_run_id,
              OR EXISTS (
                  SELECT 1
                  FROM wikidict_namespace_quarantines AS namespace_fact
-                      INDEXED BY wikidict_namespace_quarantines_run_row_idx
+                      INDEXED BY sqlite_autoindex_wikidict_namespace_quarantines_3
                  WHERE namespace_fact.qa_run_id=(SELECT qa_run_id FROM selected_qa)
                    AND namespace_fact.source_row_id=source_row.source_row_id
              )
@@ -518,7 +518,7 @@ WHERE source_row.file_import_id IN (
   AND NOT EXISTS (
       SELECT 1
       FROM wikidict_namespace_quarantines AS namespace_fact
-           INDEXED BY wikidict_namespace_quarantines_run_row_idx
+           INDEXED BY sqlite_autoindex_wikidict_namespace_quarantines_3
       WHERE namespace_fact.qa_run_id=(SELECT qa_run_id FROM selected_qa)
         AND namespace_fact.source_row_id=source_row.source_row_id
   )
@@ -2200,7 +2200,7 @@ class WikidictNamespaceQA:
                 ("fixture", "", 0, 10),
                 (
                     "file_imports_run_file_idx",
-                    "wikidict_namespace_quarantines_run_row_idx",
+                    "sqlite_autoindex_wikidict_namespace_quarantines_3",
                 ),
                 True,
             ),

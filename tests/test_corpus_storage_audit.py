@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,70 @@ class CorpusStorageAuditTests(unittest.TestCase):
         tampered["database"]["unique_extent_bytes"] = 1
         with self.assertRaises(CorpusStorageAuditError):
             validate_corpus_storage_audit(tampered)
+
+    def test_v5_duplicate_index_drop_becomes_reusable_pages_without_row_change(self):
+        sentinel = self.store.put_title("en", "storage migration sentinel")
+        self.store.close()
+        connection = sqlite3.connect(str(self.store.path))
+        try:
+            connection.execute(
+                """CREATE INDEX wikidict_namespace_quarantines_run_row_idx
+    ON wikidict_namespace_quarantines (
+        qa_run_id, source_row_id, field_role
+    )"""
+            )
+            connection.execute("DELETE FROM schema_migrations WHERE version=5")
+            connection.execute("PRAGMA user_version=4")
+            connection.commit()
+            self.assertEqual(
+                CorpusStore._schema_digest(connection),
+                connection.execute(
+                    "SELECT schema_sha256 FROM schema_migrations WHERE version=4"
+                ).fetchone()[0],
+            )
+        finally:
+            connection.close()
+        before = audit_corpus_storage(
+            self.store.path,
+            measured_at="2026-07-16T20:00:00.000Z",
+        )
+        duplicate = next(
+            item
+            for item in before["sqlite_objects"]["objects"]
+            if item["name"] == "wikidict_namespace_quarantines_run_row_idx"
+        )
+        migrated = CorpusStore(self.root / "state")
+        migrated.close()
+        after = audit_corpus_storage(
+            self.store.path,
+            measured_at="2026-07-16T20:01:00.000Z",
+        )
+        self.assertFalse(
+            any(
+                item["name"] == "wikidict_namespace_quarantines_run_row_idx"
+                for item in after["sqlite_objects"]["objects"]
+            )
+        )
+        self.assertGreaterEqual(
+            after["database"]["freelist_page_count"],
+            before["database"]["freelist_page_count"] + duplicate["page_count"],
+        )
+        self.assertEqual(
+            after["database"]["logical_bytes"], before["database"]["logical_bytes"]
+        )
+        reopened = CorpusStore(self.root / "state")
+        connection = reopened.connect()
+        try:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT display_text FROM titles WHERE title_id=?",
+                    (sentinel["title_id"],),
+                ).fetchone()[0],
+                "storage migration sentinel",
+            )
+        finally:
+            connection.close()
+            reopened.close()
 
     def test_symlink_database_and_artifact_are_rejected(self):
         database_link = self.root / "corpus-link.sqlite3"

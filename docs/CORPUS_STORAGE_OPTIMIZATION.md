@@ -1,0 +1,94 @@
+# Canonical corpus storage optimization
+
+SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind
+serve different bounded workloads; none is a replacement for exact local
+source custody. Storage optimization therefore starts with measured SQLite
+pages and removes only rebuildable duplication whose query and recovery parity
+can be proved.
+
+## Real baseline
+
+The read-only receipt
+[2026-07-16-corpus-storage-baseline.json](audits/2026-07-16-corpus-storage-baseline.json)
+was measured against the 18,882,228-row historical corpus on the same APFS
+volume used for current-refresh staging.
+
+| Account | Bytes | Meaning |
+| --- | ---: | --- |
+| SQLite database | 49,051,172,864 | file length and allocated file blocks |
+| SQLite indexes | 28,983,218,176 | 7,075,981 live pages |
+| SQLite tables | 20,067,885,056 | 4,899,386 live pages |
+| SQLite freelist | 0 | no currently reusable database pages |
+| WAL | 0 | measured checkpointed |
+| SHM | 32,768 | live WAL coordination sidecar |
+| Immutable artifact vault | 579,257,189 | 67 exact source/metadata files |
+
+The database-to-artifact logical ratio was 84.6795×. This is a schema/index
+amplification finding, not an APFS unique-space claim. POSIX allocated blocks
+cannot prove clone- or snapshot-exclusive extents, so both the receipt and UI
+must keep `unique_extent_bytes` unknown unless a future owned macOS helper can
+prove it.
+
+The largest measured objects were:
+
+| Object | Kind | Bytes |
+| --- | --- | ---: |
+| `source_rows` | table | 16,722,059,264 |
+| `source_rows_pair_source_idx` | index | 4,664,717,312 |
+| `source_rows_file_raw_idx` | index | 4,018,475,008 |
+| `wikidict_namespace_quarantines` | table | 3,344,736,256 |
+| `source_rows_import_class_idx` | index | 2,977,320,960 |
+| `sqlite_autoindex_source_rows_2` | unique index | 2,619,400,192 |
+| `sqlite_autoindex_source_rows_1` | primary-key index | 2,572,337,152 |
+| `source_rows_file_line_idx` | index | 2,497,327,104 |
+| `source_rows_file_source_target_idx` | index | 2,025,549,824 |
+
+## Safe first migration
+
+Corpus schema v5 drops
+`wikidict_namespace_quarantines_run_row_idx`. Its exact key order,
+`(qa_run_id, source_row_id, field_role)`, duplicates the unique constraint's
+`sqlite_autoindex_wikidict_namespace_quarantines_3`. Each occupied exactly
+1,365,716,992 bytes in the real v4 database.
+
+All bounded namespace/gate lookups now explicitly use the surviving unique
+index. The migration changes no table row, constraint, stable ID, digest,
+receipt, source byte, or query order. Focused migration, 100,000-row query-plan,
+namespace QA, foreign-key, integrity, and result tests must pass before a real
+activation claim.
+
+Dropping the duplicate makes 333,427 pages reusable inside the database. It
+does not shrink the file by itself. A later `VACUUM INTO`/atomic replacement
+may reclaim those file blocks only after capacity, full backup, isolated
+restore, query parity, crash interruption, and rollback gates pass. The
+estimated pre-vacuum page reduction is 1,365,716,992 bytes; it is not a measured
+post-migration receipt.
+
+## Activation and rollback gate
+
+The 46 GB measured corpus has not been rewritten by the baseline audit. A real
+compaction activation must:
+
+1. quiesce writers and verify WAL checkpoint plus database identity;
+2. retain an exact pre-migration database or verified full-data backup;
+3. apply the migration to a staged copy or managed open;
+4. run foreign-key, integrity, schema-digest, corpus-digest, namespace-QA, and
+   exact/prefix/pair/neighborhood/reciprocal/cycle parity checks;
+5. measure logical, allocated, freelist, table, index, WAL, peak-build, backup,
+   restore, and rebuild bytes/times again;
+6. activate atomically only if every gate passes, retaining rollback custody
+   until an isolated restore verifies.
+
+Failure leaves the previous corpus authoritative. A successful index drop is
+still only a storage optimization; it does not establish current WikiDict
+freshness, lexical equivalence, a language gap, or teaching acceptance.
+
+## Next compaction candidates
+
+The remaining amplification is dominated by exact row custody and repeated
+wide keys. Future migrations may reference immutable artifact ID plus byte
+offset/length instead of duplicating raw row bytes, encode SHA-256 values as
+32-byte blobs, dictionary-code repeated language/status values, and separate
+cold QA evidence from active query structures. Each change must reconstruct
+the exact prior row and preserve stable identities and canonical digests before
+the original representation can be retired.
