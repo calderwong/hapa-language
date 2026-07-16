@@ -323,6 +323,20 @@
       "title": "Hypercore adapter integration contract"
     },
     {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.language.text.adapters.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/LANGUAGE_TEXT_ADAPTERS.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "171fe04563cac6c81c14d708130428404f81113fc9dd4526a3a1e77960b08c47",
+      "source_path": "docs/LANGUAGE_TEXT_ADAPTERS.md",
+      "status": "current",
+      "summary": "Status: M7 implementation contract Board card: `hlang-language-text-adapters` Implementation: `hapa_language/language_adapters.py` Tests: `tests/test_language_adapters.py`",
+      "title": "WikiDict language text adapters"
+    },
+    {
       "category": "learning",
       "evidence_class": "normative_contract",
       "id": "docs.learning.intelligence.md",
@@ -363,6 +377,20 @@
       "status": "current",
       "summary": "Status: implemented browser client for the private lesson-engine contract; candidate pedagogy, not evidence of learning effectiveness",
       "title": "Hapa Language lesson player UI"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.lexical.evidence.source.catalog.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/LEXICAL_EVIDENCE_SOURCE_CATALOG.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "106dc2f519132aaa56aeb1c9f472700b52fe365dd7eacfc6da80719085f39009",
+      "source_path": "docs/LEXICAL_EVIDENCE_SOURCE_CATALOG.md",
+      "status": "current",
+      "summary": "Status: implemented source-and-rights contract for `hlang-lexical-evidence-source-catalog`",
+      "title": "Lexical and corpus evidence source catalog"
     },
     {
       "category": "user",
@@ -554,7 +582,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "5a57a809ee64821f8a068d0509b1eb4a7d30463fe5ec85487f3ac0a02fbd6f6f",
+      "sha256": "c1f5135a39409cb925bed02586a20c2822850b7ff95daa9705b9497ae5709a0c",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -727,6 +755,20 @@
       "status": "current",
       "summary": "Status: implemented bounded acquisition foundation Reviewed: 2026-07-15 Board Card: `hlang-wikidict-fetch-verify`",
       "title": "WikiDict acquisition and offline custody"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.wikidict.language.slices.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/WIKIDICT_LANGUAGE_SLICES.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "57649038e2b2500654aeb7acaa2c92a44b2864dbd522651e47e98162942c1702",
+      "source_path": "docs/WIKIDICT_LANGUAGE_SLICES.md",
+      "status": "current",
+      "summary": "Status: implemented M7 projection contract Implementation: `hapa_language/wikidict_slices.py` Tests: `tests/test_wikidict_slices.py`",
+      "title": "WikiDict six-language slice seal"
     },
     {
       "category": "product",
@@ -1203,6 +1245,34 @@
       "status": "historical_evidence",
       "summary": "Date: 2026-07-16 Board Card: `hlang-wikidict-parser` Status: verified local engineering evidence",
       "title": "WikiDict legacy real-import audit"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.namespace.qa.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-namespace-qa.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "3f5fa5910984834ec254149d07027c715e56819c8176ebd627f6f12b148f03a9",
+      "source_path": "docs/audits/2026-07-16-wikidict-namespace-qa.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Wikidict Namespace Qa"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.wikidict.namespace.qa.md",
+      "kind": "evidence",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-wikidict-namespace-qa.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "7b3fb19cffbf30ca5a9fca93768e0e8c1feb603b0b8da9fc8b40c1d8b73c9762",
+      "source_path": "docs/audits/2026-07-16-wikidict-namespace-qa.md",
+      "status": "historical_evidence",
+      "summary": "Date: 2026-07-16",
+      "title": "WikiDict legacy namespace-QA audit"
     },
     {
       "category": "audit",
@@ -1707,6 +1777,20 @@
       "status": "reference",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "Dataset Snapshot.Schema"
+    },
+    {
+      "category": "developer",
+      "evidence_class": "machine_contract",
+      "id": "schemas.evidence.source.catalog.schema.json",
+      "kind": "schema",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/schemas/evidence-source-catalog.schema.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "5babe457c8a8d80975ac4437f04833acf624d5b1b4eb043c9a48c2083cf0442f",
+      "source_path": "schemas/evidence-source-catalog.schema.json",
+      "status": "reference",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "Evidence Source Catalog.Schema"
     },
     {
       "category": "developer",

@@ -1,0 +1,756 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/evidence-source-catalog.schema.json",
+  "title": "Hapa Language lexical and corpus evidence source catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "catalog_id",
+    "reviewed_on",
+    "truth_status",
+    "languages",
+    "roles",
+    "sources",
+    "coverage",
+    "selection_policy",
+    "license_boundaries"
+  ],
+  "properties": {
+    "schema_version": {"const": "hapa.language.evidence-source-catalog.v1"},
+    "catalog_id": {"$ref": "#/$defs/id"},
+    "reviewed_on": {"type": "string", "format": "date"},
+    "truth_status": {"const": "source_plan_with_explicit_non_promoting_evidence_debt"},
+    "languages": {"$ref": "#/$defs/languageClosure"},
+    "roles": {"$ref": "#/$defs/roleClosure"},
+    "sources": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "uniqueItems": true,
+      "prefixItems": [
+        {"$ref": "#/$defs/wikidictSourceFamily"},
+        {"$ref": "#/$defs/wiktionarySourceFamily"},
+        {"$ref": "#/$defs/kaikkiSourceFamily"},
+        {"$ref": "#/$defs/wikipediaSourceFamily"},
+        {"$ref": "#/$defs/tatoebaSourceFamily"},
+        {"$ref": "#/$defs/opusSourceFamily"},
+        {"$ref": "#/$defs/unimorphSourceFamily"},
+        {"$ref": "#/$defs/commonsSourceFamily"},
+        {"$ref": "#/$defs/privateAnnotationSourceFamily"}
+      ],
+      "items": false
+    },
+    "coverage": {"$ref": "#/$defs/coverage"},
+    "selection_policy": {"$ref": "#/$defs/selectionPolicy"},
+    "license_boundaries": {"$ref": "#/$defs/licenseBoundaries"}
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{0,159}$"
+    },
+    "language": {"enum": ["en", "it", "ja", "zh", "vi", "ko"]},
+    "role": {
+      "enum": [
+        "alignment_seed",
+        "lexical_sense",
+        "monolingual_usage",
+        "parallel_context",
+        "morphology",
+        "pronunciation",
+        "annotation"
+      ]
+    },
+    "languageClosure": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "uniqueItems": true,
+      "prefixItems": [
+        {"const": "en"},
+        {"const": "it"},
+        {"const": "ja"},
+        {"const": "zh"},
+        {"const": "vi"},
+        {"const": "ko"}
+      ],
+      "items": false
+    },
+    "roleClosure": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "uniqueItems": true,
+      "prefixItems": [
+        {"const": "alignment_seed"},
+        {"const": "lexical_sense"},
+        {"const": "monolingual_usage"},
+        {"const": "parallel_context"},
+        {"const": "morphology"},
+        {"const": "pronunciation"},
+        {"const": "annotation"}
+      ],
+      "items": false
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "value", "pin_strategy"],
+      "properties": {
+        "status": {"enum": ["pinned", "unselected", "fixture"]},
+        "value": {"type": ["string", "null"]},
+        "pin_strategy": {"type": "string", "minLength": 1}
+      }
+    },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "algorithm", "value", "strategy"],
+      "properties": {
+        "status": {"enum": ["verified", "required_before_use", "fixture"]},
+        "algorithm": {"const": "sha256"},
+        "value": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            {"type": "null"}
+          ]
+        },
+        "strategy": {"type": "string", "minLength": 1}
+      }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "expression",
+        "authority_url",
+        "attribution_required",
+        "share_alike",
+        "export_policy",
+        "local_backup_policy",
+        "obligations"
+      ],
+      "properties": {
+        "status": {
+          "enum": ["verified_single", "mixed_per_record", "mixed_per_member", "unverified"]
+        },
+        "expression": {"type": "string", "minLength": 1},
+        "authority_url": {"type": "string", "minLength": 1},
+        "attribution_required": {"type": "boolean"},
+        "share_alike": {"type": "boolean"},
+        "export_policy": {
+          "enum": [
+            "permitted_with_obligations",
+            "conditional_per_record",
+            "conditional_per_member",
+            "local_private_export_never",
+            "not_authorized"
+          ]
+        },
+        "local_backup_policy": {
+          "enum": [
+            "eligible_with_obligations",
+            "conditional_per_record",
+            "conditional_per_member",
+            "local_private_encrypted_only",
+            "not_eligible_until_rights_verified"
+          ]
+        },
+        "obligations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "mixed_per_record"}}},
+          "then": {
+            "properties": {
+              "export_policy": {"const": "conditional_per_record"},
+              "local_backup_policy": {"const": "conditional_per_record"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"status": {"const": "mixed_per_member"}}},
+          "then": {
+            "properties": {
+              "export_policy": {"const": "conditional_per_member"},
+              "local_backup_policy": {"const": "conditional_per_member"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"status": {"const": "unverified"}}},
+          "then": {
+            "properties": {
+              "export_policy": {"const": "not_authorized"},
+              "local_backup_policy": {"const": "not_eligible_until_rights_verified"}
+            }
+          }
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "name",
+        "authority_url",
+        "roles",
+        "languages",
+        "acquisition_status",
+        "version",
+        "digest",
+        "license",
+        "license_plane",
+        "domain_scope",
+        "time_scope",
+        "retention_scope",
+        "selected_for_promotion",
+        "non_promoting_fallback",
+        "limitations"
+      ],
+      "properties": {
+        "source_id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1},
+        "authority_url": {"type": "string", "minLength": 1},
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/role"}
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/language"}
+        },
+        "acquisition_status": {
+          "enum": ["acquired_verified", "not_acquired", "fixture_only", "rights_blocked"]
+        },
+        "version": {"$ref": "#/$defs/version"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "license": {"$ref": "#/$defs/license"},
+        "license_plane": {"type": "string", "minLength": 1},
+        "domain_scope": {"type": "string", "minLength": 1},
+        "time_scope": {"type": "string", "minLength": 1},
+        "retention_scope": {"type": "string", "minLength": 1},
+        "selected_for_promotion": {"type": "boolean"},
+        "non_promoting_fallback": {
+          "enum": ["resource_gap", "evidence_debt", "reviewer_unavailable"]
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"acquisition_status": {"const": "acquired_verified"}}},
+          "then": {
+            "properties": {
+              "version": {
+                "properties": {"status": {"const": "pinned"}, "value": {"type": "string"}}
+              },
+              "digest": {
+                "properties": {"status": {"const": "verified"}, "value": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"acquisition_status": {"enum": ["not_acquired", "rights_blocked"]}}},
+          "then": {
+            "properties": {
+              "version": {
+                "properties": {"status": {"const": "unselected"}, "value": {"type": "null"}}
+              },
+              "digest": {
+                "properties": {"status": {"const": "required_before_use"}, "value": {"type": "null"}}
+              },
+              "selected_for_promotion": {"const": false}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"acquisition_status": {"const": "fixture_only"}}},
+          "then": {
+            "properties": {
+              "version": {"properties": {"status": {"const": "fixture"}}},
+              "digest": {"properties": {"status": {"const": "fixture"}}}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"selected_for_promotion": {"const": true}}},
+          "then": {
+            "properties": {
+              "acquisition_status": {"const": "acquired_verified"},
+              "license": {
+                "properties": {
+                  "status": {"const": "verified_single"},
+                  "export_policy": {"const": "permitted_with_obligations"},
+                  "local_backup_policy": {"const": "eligible_with_obligations"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"roles": {"contains": {"const": "alignment_seed"}}}},
+          "then": {"properties": {"selected_for_promotion": {"const": false}}}
+        },
+        {
+          "if": {"properties": {"license_plane": {"const": "cc0_wikidict_alignment_seed"}}},
+          "then": {"properties": {"source_id": {"const": "wikidict-legacy-core-six"}}}
+        },
+        {
+          "if": {"properties": {"source_id": {"const": "wikidict-legacy-core-six"}}},
+          "then": {
+            "properties": {
+              "acquisition_status": {"const": "acquired_verified"},
+              "roles": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "prefixItems": [{"const": "alignment_seed"}],
+                "items": false
+              },
+              "license_plane": {"const": "cc0_wikidict_alignment_seed"},
+              "selected_for_promotion": {"const": false},
+              "license": {
+                "properties": {
+                  "status": {"const": "verified_single"},
+                  "expression": {"const": "CC0-1.0"},
+                  "attribution_required": {"const": false},
+                  "share_alike": {"const": false},
+                  "export_policy": {"const": "permitted_with_obligations"},
+                  "local_backup_policy": {"const": "eligible_with_obligations"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"license": {"properties": {"status": {"const": "unverified"}}}}},
+          "then": {
+            "properties": {
+              "acquisition_status": {"const": "rights_blocked"},
+              "selected_for_promotion": {"const": false}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"source_id": {"const": "hapa-private-bilingual-annotation"}}},
+          "then": {
+            "properties": {
+              "roles": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "prefixItems": [{"const": "annotation"}],
+                "items": false
+              },
+              "license_plane": {"const": "local_private_human_annotation"},
+              "selected_for_promotion": {"const": false},
+              "non_promoting_fallback": {"const": "reviewer_unavailable"},
+              "license": {
+                "properties": {
+                  "export_policy": {"const": "local_private_export_never"},
+                  "local_backup_policy": {"const": "local_private_encrypted_only"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"roles": {"contains": {"const": "annotation"}}}},
+          "then": {
+            "properties": {
+              "source_id": {"const": "hapa-private-bilingual-annotation"},
+              "roles": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "prefixItems": [{"const": "annotation"}],
+                "items": false
+              },
+              "license_plane": {"const": "local_private_human_annotation"},
+              "selected_for_promotion": {"const": false},
+              "non_promoting_fallback": {"const": "reviewer_unavailable"},
+              "license": {
+                "properties": {
+                  "export_policy": {"const": "local_private_export_never"},
+                  "local_backup_policy": {"const": "local_private_encrypted_only"}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "wikidictSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "wikidict-legacy-core-six"},
+            "name": {"const": "Pinned legacy WikiDict core-six closure"},
+            "authority_url": {"const": "https://github.com/calderwong/wikidict-it"},
+            "roles": {"const": ["alignment_seed"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "acquired_verified"},
+            "license_plane": {"const": "cc0_wikidict_alignment_seed"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "resource_gap"},
+            "license": {
+              "properties": {
+                "status": {"const": "verified_single"},
+                "expression": {"const": "CC0-1.0"},
+                "authority_url": {"const": "https://creativecommons.org/publicdomain/zero/1.0/"},
+                "attribution_required": {"const": false},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "permitted_with_obligations"},
+                "local_backup_policy": {"const": "eligible_with_obligations"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "wiktionarySourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "wiktionary-dumps-core-six"},
+            "name": {"const": "Dated Wikimedia Wiktionary XML dumps"},
+            "authority_url": {"const": "https://dumps.wikimedia.org/"},
+            "roles": {"const": ["lexical_sense", "morphology", "pronunciation"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "not_acquired"},
+            "license_plane": {"const": "wikimedia_wiktionary_text_sharealike"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "evidence_debt"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_record"},
+                "expression": {"const": "CC-BY-SA-4.0-or-GFDL with imported-text and per-record exceptions"},
+                "authority_url": {"const": "https://dumps.wikimedia.org/legal.html"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": true},
+                "export_policy": {"const": "conditional_per_record"},
+                "local_backup_policy": {"const": "conditional_per_record"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "kaikkiSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "kaikki-wiktextract-core-six"},
+            "name": {"const": "Kaikki Wiktextract derivatives"},
+            "authority_url": {"const": "https://kaikki.org/dictionary/rawdata.html"},
+            "roles": {"const": ["lexical_sense", "morphology", "pronunciation"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "not_acquired"},
+            "license_plane": {"const": "wikimedia_wiktionary_derived_sharealike"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "evidence_debt"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_record"},
+                "expression": {"const": "upstream Wiktionary CC-BY-SA/GFDL boundaries plus extractor attribution"},
+                "authority_url": {"const": "https://dumps.wikimedia.org/legal.html"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": true},
+                "export_policy": {"const": "conditional_per_record"},
+                "local_backup_policy": {"const": "conditional_per_record"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "wikipediaSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "wikipedia-usage-core-six"},
+            "name": {"const": "Dated Wikimedia Wikipedia text dumps"},
+            "authority_url": {"const": "https://dumps.wikimedia.org/"},
+            "roles": {"const": ["monolingual_usage"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "not_acquired"},
+            "license_plane": {"const": "wikimedia_wikipedia_usage_sharealike"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "evidence_debt"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_record"},
+                "expression": {"const": "CC-BY-SA-4.0-or-GFDL with imported-text and media exceptions"},
+                "authority_url": {"const": "https://dumps.wikimedia.org/legal.html"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": true},
+                "export_policy": {"const": "conditional_per_record"},
+                "local_backup_policy": {"const": "conditional_per_record"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tatoebaSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "tatoeba-sentences-core-six"},
+            "name": {"const": "Tatoeba sentence and translation-link exports"},
+            "authority_url": {"const": "https://downloads.tatoeba.org/exports/"},
+            "roles": {"const": ["monolingual_usage", "parallel_context"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "not_acquired"},
+            "license_plane": {"const": "tatoeba_sentence_per_record_attribution"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "evidence_debt"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_record"},
+                "expression": {"const": "default CC-BY-2.0-FR with per-sentence CC0/license and attribution state"},
+                "authority_url": {"const": "https://tatoeba.org/en/terms_of_use"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "conditional_per_record"},
+                "local_backup_policy": {"const": "conditional_per_record"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "opusSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "opus-per-corpus-core-six"},
+            "name": {"const": "OPUS per-corpus parallel resources"},
+            "authority_url": {"const": "https://opus.nlpl.eu/corpora"},
+            "roles": {"const": ["parallel_context"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "rights_blocked"},
+            "license_plane": {"const": "opus_per_corpus_rights"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "resource_gap"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_member"},
+                "expression": {"const": "per-corpus and upstream-source license; no collection-wide reuse grant"},
+                "authority_url": {"const": "https://opus.nlpl.eu/"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "conditional_per_member"},
+                "local_backup_policy": {"const": "conditional_per_member"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "unimorphSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "unimorph-per-language-core-six"},
+            "name": {"const": "UniMorph language datasets"},
+            "authority_url": {"const": "https://unimorph.github.io/"},
+            "roles": {"const": ["morphology"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "rights_blocked"},
+            "license_plane": {"const": "unimorph_per_language_rights"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "resource_gap"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_member"},
+                "expression": {"const": "per-language dataset/source license; blank or unavailable license is unverified"},
+                "authority_url": {"const": "https://unimorph.github.io/"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "conditional_per_member"},
+                "local_backup_policy": {"const": "conditional_per_member"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "commonsSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "commons-pronunciation-core-six"},
+            "name": {"const": "Wikimedia Commons pronunciation media"},
+            "authority_url": {"const": "https://commons.wikimedia.org/"},
+            "roles": {"const": ["pronunciation"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "rights_blocked"},
+            "license_plane": {"const": "commons_audio_per_file_rights"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "resource_gap"},
+            "license": {
+              "properties": {
+                "status": {"const": "mixed_per_record"},
+                "expression": {"const": "per-file Wikimedia Commons license and attribution"},
+                "authority_url": {"const": "https://dumps.wikimedia.org/legal.html"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "conditional_per_record"},
+                "local_backup_policy": {"const": "conditional_per_record"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "privateAnnotationSourceFamily": {
+      "allOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "properties": {
+            "source_id": {"const": "hapa-private-bilingual-annotation"},
+            "name": {"const": "Hapa local-private bilingual annotation plane"},
+            "authority_url": {"const": "hapa://local-private/bilingual-annotation"},
+            "roles": {"const": ["annotation"]},
+            "languages": {"$ref": "#/$defs/languageClosure"},
+            "acquisition_status": {"const": "not_acquired"},
+            "license_plane": {"const": "local_private_human_annotation"},
+            "selected_for_promotion": {"const": false},
+            "non_promoting_fallback": {"const": "reviewer_unavailable"},
+            "license": {
+              "properties": {
+                "status": {"const": "verified_single"},
+                "expression": {"const": "consent-scoped local-private annotation"},
+                "authority_url": {"const": "hapa://protocol/local-private-review-authority"},
+                "attribution_required": {"const": true},
+                "share_alike": {"const": false},
+                "export_policy": {"const": "local_private_export_never"},
+                "local_backup_policy": {"const": "local_private_encrypted_only"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "coverageState": {
+      "enum": [
+        "acquired_seed_only",
+        "planned_non_promoting",
+        "coverage_unknown",
+        "rights_blocked",
+        "reviewer_unavailable"
+      ]
+    },
+    "coverageRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alignment_seed",
+        "lexical_sense",
+        "monolingual_usage",
+        "parallel_context",
+        "morphology",
+        "pronunciation",
+        "annotation"
+      ],
+      "properties": {
+        "alignment_seed": {"$ref": "#/$defs/coverageState"},
+        "lexical_sense": {"$ref": "#/$defs/coverageState"},
+        "monolingual_usage": {"$ref": "#/$defs/coverageState"},
+        "parallel_context": {"$ref": "#/$defs/coverageState"},
+        "morphology": {"$ref": "#/$defs/coverageState"},
+        "pronunciation": {"$ref": "#/$defs/coverageState"},
+        "annotation": {"$ref": "#/$defs/coverageState"}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en", "it", "ja", "zh", "vi", "ko"],
+      "properties": {
+        "en": {"$ref": "#/$defs/coverageRow"},
+        "it": {"$ref": "#/$defs/coverageRow"},
+        "ja": {"$ref": "#/$defs/coverageRow"},
+        "zh": {"$ref": "#/$defs/coverageRow"},
+        "vi": {"$ref": "#/$defs/coverageRow"},
+        "ko": {"$ref": "#/$defs/coverageRow"}
+      }
+    },
+    "selectionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "network_during_query",
+        "pin_before_import",
+        "digest_before_import",
+        "rights_before_export",
+        "missing_evidence_behavior",
+        "wikidict_promotion_allowed",
+        "promotion_requires_independent_channels"
+      ],
+      "properties": {
+        "network_during_query": {"const": false},
+        "pin_before_import": {"const": true},
+        "digest_before_import": {"const": true},
+        "rights_before_export": {"const": true},
+        "missing_evidence_behavior": {"const": "typed_evidence_debt_no_promotion"},
+        "wikidict_promotion_allowed": {"const": false},
+        "promotion_requires_independent_channels": {"const": true}
+      }
+    },
+    "licenseBoundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wikidict_cc0_isolated",
+        "wiktionary_share_alike_separate",
+        "per_record_attribution_preserved",
+        "opus_per_member_gate",
+        "private_annotations_export_never"
+      ],
+      "properties": {
+        "wikidict_cc0_isolated": {"const": true},
+        "wiktionary_share_alike_separate": {"const": true},
+        "per_record_attribution_preserved": {"const": true},
+        "opus_per_member_gate": {"const": true},
+        "private_annotations_export_never": {"const": true}
+      }
+    }
+  }
+}

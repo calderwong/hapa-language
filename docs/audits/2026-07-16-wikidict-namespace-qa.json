@@ -1,0 +1,114 @@
+{
+  "board_card": "hlang-wikidict-namespace-quarantine",
+  "claim_boundary": {
+    "accepted_for_teaching": false,
+    "classified_namespace_zero_rows": 0,
+    "lexical_equivalence": false,
+    "statement": "This audit proves exact legacy namespace/anomaly/reciprocal classification and non-promotion gates. Legacy title rows do not contain numeric namespace authority and remain ineligible for discovery, gap, and Card jobs."
+  },
+  "full_source_rederivation": {
+    "counts": {
+      "anomaly_facts": 850,
+      "current_qa_receipts": 1,
+      "missing_current_qa": 0,
+      "namespace_facts": 4886413,
+      "reciprocal_disagreements": 309,
+      "stale_qa_receipts": 0,
+      "verified_imports": 1
+    },
+    "error_count": 0,
+    "integrity_tier": "full_source_rederivation",
+    "ok": true,
+    "seconds": 618.194,
+    "status": "complete"
+  },
+  "implementation_commit": "baf00b6",
+  "independent_sql_cross_check": {
+    "anomaly": {
+      "field_facts": 850,
+      "occurrences": 1135,
+      "rows": 740,
+      "source_field_facts": 330,
+      "source_occurrences": 492,
+      "target_field_facts": 520,
+      "target_occurrences": 643
+    },
+    "method": "A separate read-only SQL process counted exact marker bytes in each source and target field and independently joined raw forward/reverse pair rows by exact UTF-8 target/source identity before testing disagreement.",
+    "result_sha256": "38f7013b5603084b269b67d9659a515be383c3e0d55a9ef6df8712a4bb871697",
+    "reciprocal": [
+      {
+        "groups": 212,
+        "language_a": "en",
+        "language_b": "it"
+      },
+      {
+        "groups": 74,
+        "language_a": "it",
+        "language_b": "ja"
+      },
+      {
+        "groups": 23,
+        "language_a": "it",
+        "language_b": "zh"
+      }
+    ]
+  },
+  "qa_receipt": {
+    "counts": {
+      "anomaly_fact_count": 850,
+      "anomaly_occurrences": 1135,
+      "anomaly_rows": 740,
+      "card_job_eligible_rows": 0,
+      "classified_namespace_zero_rows": 0,
+      "discovery_eligible_rows": 0,
+      "gap_job_eligible_rows": 0,
+      "known_non_main_namespace_rows": 3042554,
+      "namespace_fact_count": 4886413,
+      "namespace_quarantined_rows": 3527405,
+      "physical_rows": 18882228,
+      "quarantined_rows": 3528418,
+      "reciprocal_disagreement_count": 309,
+      "reciprocal_member_rows": 618,
+      "unknown_colon_prefix_rows": 1188362,
+      "unknown_namespace_rows": 15354823
+    },
+    "facts_sha256": "ff774504fa0a08d8542b3e62bb785f0c112125e2770871f16333d69184916a8d",
+    "output_deltas": {
+      "coverage_pairs": 0,
+      "coverage_projections": 0,
+      "dataset_files": 0,
+      "datasets": 0,
+      "directed_edges": 0,
+      "file_imports": 0,
+      "import_authorities": 0,
+      "import_runs": 0,
+      "opportunities": 0,
+      "opportunity_current": 0,
+      "opportunity_scores": 0,
+      "opportunity_triage_inputs": 0,
+      "projection_metadata": 0,
+      "rejects": 0,
+      "schema_migrations": 0,
+      "source_rows": 0,
+      "title_aliases": 0,
+      "title_observations": 0,
+      "titles": 0
+    },
+    "policy_version": "hapa.language.wikidict-namespace-qa.v1",
+    "prefix_registry_sha256": "7e036194ad5ab21928fd08dccc7651664c9c6c06861a6ca28aa181931c4f5e38",
+    "qa_run_id": "urn:hapa:language:corpus:wikidict-qa-run:sha256:b4c0386c8df0b8174ddd03db1d51b14f323b6ccb47dcf9b313df43189c860ef5",
+    "receipt_bytes": 2466,
+    "receipt_sha256": "f190ca81900e63a705aed3502bb0470aed56ad072116b251381b75c1547dcb94",
+    "seconds": 1193.268,
+    "status": "verified_with_quarantine"
+  },
+  "reviewed_on": "2026-07-16",
+  "schema_version": "hapa.language.wikidict-namespace-real-qa-audit.v1",
+  "source": {
+    "dataset_id": "urn:hapa:language:corpus:dataset:sha256:56df7f2aa18d25a61aeeb834c5f1ea738e53856be41b10acb47c90f9391a56b5",
+    "import_digest": "0b44cdcd241e16bc049787fe23de58a431b74e41726903d53b8d2251867b2930",
+    "import_run_id": "urn:hapa:language:corpus:wikidict-legacy-import-run:sha256:3c160ba29c68b77c941f4ed218d726448bd6efb1ac46d477a551625f735e19ac",
+    "physical_rows": 18882228,
+    "truth_boundary": "interwiki_title_alignment_not_lexical_equivalence"
+  }
+}

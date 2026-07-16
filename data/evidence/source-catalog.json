@@ -1,0 +1,578 @@
+{
+  "catalog_id": "evidence-core-six-planning-20260716-v1",
+  "coverage": {
+    "en": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    },
+    "it": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    },
+    "ja": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    },
+    "ko": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    },
+    "vi": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    },
+    "zh": {
+      "alignment_seed": "acquired_seed_only",
+      "annotation": "reviewer_unavailable",
+      "lexical_sense": "planned_non_promoting",
+      "monolingual_usage": "planned_non_promoting",
+      "morphology": "coverage_unknown",
+      "parallel_context": "coverage_unknown",
+      "pronunciation": "coverage_unknown"
+    }
+  },
+  "languages": [
+    "en",
+    "it",
+    "ja",
+    "zh",
+    "vi",
+    "ko"
+  ],
+  "license_boundaries": {
+    "opus_per_member_gate": true,
+    "per_record_attribution_preserved": true,
+    "private_annotations_export_never": true,
+    "wikidict_cc0_isolated": true,
+    "wiktionary_share_alike_separate": true
+  },
+  "reviewed_on": "2026-07-16",
+  "roles": [
+    "alignment_seed",
+    "lexical_sense",
+    "monolingual_usage",
+    "parallel_context",
+    "morphology",
+    "pronunciation",
+    "annotation"
+  ],
+  "schema_version": "hapa.language.evidence-source-catalog.v1",
+  "selection_policy": {
+    "digest_before_import": true,
+    "missing_evidence_behavior": "typed_evidence_debt_no_promotion",
+    "network_during_query": false,
+    "pin_before_import": true,
+    "promotion_requires_independent_channels": true,
+    "rights_before_export": true,
+    "wikidict_promotion_allowed": false
+  },
+  "sources": [
+    {
+      "acquisition_status": "acquired_verified",
+      "authority_url": "https://github.com/calderwong/wikidict-it",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "verified",
+        "strategy": "closed 37-file snapshot manifest digest",
+        "value": "2ebf02322763e0d28729bdbc8e8ca54a4595ba1fdb427512caaf67eba0d624ff"
+      },
+      "domain_scope": "frozen Wikipedia interwiki title alignments and monolingual title membership",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": false,
+        "authority_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "export_policy": "permitted_with_obligations",
+        "expression": "CC0-1.0",
+        "local_backup_policy": "eligible_with_obligations",
+        "obligations": [
+          "retain source and snapshot lineage",
+          "do not relabel title alignment as lexical equivalence"
+        ],
+        "share_alike": false,
+        "status": "verified_single"
+      },
+      "license_plane": "cc0_wikidict_alignment_seed",
+      "limitations": [
+        "legacy numeric namespace is unavailable",
+        "2016-era title alignment is stale",
+        "no sense, usage, or lexical-absence authority"
+      ],
+      "name": "Pinned legacy WikiDict core-six closure",
+      "non_promoting_fallback": "resource_gap",
+      "retention_scope": "raw bytes, README/LICENSE evidence, import and QA receipts retained locally",
+      "roles": [
+        "alignment_seed"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "wikidict-legacy-core-six",
+      "time_scope": "unknown extraction date; pinned repositories last updated in 2016",
+      "version": {
+        "pin_strategy": "exact repository commits, Git blobs, and snapshot manifest",
+        "status": "pinned",
+        "value": "wikidict-snapshot-2ebf02322763e0d28729bdbc8e8ca54a4595ba1fdb427512caaf67eba0d624ff"
+      }
+    },
+    {
+      "acquisition_status": "not_acquired",
+      "authority_url": "https://dumps.wikimedia.org/",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "pin dated dump, verify publisher checksum, then record local SHA-256 over exact bytes",
+        "value": null
+      },
+      "domain_scope": "six Wiktionary editions; lexical entries, senses, forms, labels, translations, text pronunciation evidence",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://dumps.wikimedia.org/legal.html",
+        "export_policy": "conditional_per_record",
+        "expression": "CC-BY-SA-4.0-or-GFDL with imported-text and per-record exceptions",
+        "local_backup_policy": "conditional_per_record",
+        "obligations": [
+          "retain edition, page, revision, contributor-history locator, and license notice",
+          "preserve additional attribution markers for imported text",
+          "keep non-text media outside this text license plane"
+        ],
+        "share_alike": true,
+        "status": "mixed_per_record"
+      },
+      "license_plane": "wikimedia_wiktionary_text_sharealike",
+      "limitations": [
+        "no dated dumps or checksums selected yet",
+        "edition coverage and extraction quality differ by language",
+        "Wiktionary claims require source-linked review"
+      ],
+      "name": "Dated Wikimedia Wiktionary XML dumps",
+      "non_promoting_fallback": "evidence_debt",
+      "retention_scope": "eligible only after dated dump, history, attribution, and per-record rights closure",
+      "roles": [
+        "lexical_sense",
+        "morphology",
+        "pronunciation"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "wiktionary-dumps-core-six",
+      "time_scope": "unselected dated snapshots",
+      "version": {
+        "pin_strategy": "one explicit dump date and checksum per edition; never an unpinned latest URL",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "not_acquired",
+      "authority_url": "https://kaikki.org/dictionary/rawdata.html",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "record upstream dump date, Wiktextract commits, download SHA-256, and extractor configuration",
+        "value": null
+      },
+      "domain_scope": "machine-extracted Wiktionary entries and senses; English-gloss and edition-specific views",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://dumps.wikimedia.org/legal.html",
+        "export_policy": "conditional_per_record",
+        "expression": "upstream Wiktionary CC-BY-SA/GFDL boundaries plus extractor attribution",
+        "local_backup_policy": "conditional_per_record",
+        "obligations": [
+          "retain upstream dump identity and page/revision provenance",
+          "retain Wiktextract version and extraction citations",
+          "do not treat weekly derivative URL as an immutable version"
+        ],
+        "share_alike": true,
+        "status": "mixed_per_record"
+      },
+      "license_plane": "wikimedia_wiktionary_derived_sharealike",
+      "limitations": [
+        "weekly artifacts are moving until explicitly pinned",
+        "raw all-language extract is multi-gigabyte",
+        "extraction errors and edition asymmetry require QA"
+      ],
+      "name": "Kaikki Wiktextract derivatives",
+      "non_promoting_fallback": "evidence_debt",
+      "retention_scope": "conditional on complete upstream and extractor lineage",
+      "roles": [
+        "lexical_sense",
+        "morphology",
+        "pronunciation"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "kaikki-wiktextract-core-six",
+      "time_scope": "moving weekly derivative; no release version selected",
+      "version": {
+        "pin_strategy": "dated upstream dump plus exact Wiktextract revisions and derived file digest",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "not_acquired",
+      "authority_url": "https://dumps.wikimedia.org/",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "pin dated pages/meta-history or pages dump checksums and exact local SHA-256",
+        "value": null
+      },
+      "domain_scope": "encyclopedic monolingual text for bounded usage attestations; not conversational frequency",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://dumps.wikimedia.org/legal.html",
+        "export_policy": "conditional_per_record",
+        "expression": "CC-BY-SA-4.0-or-GFDL with imported-text and media exceptions",
+        "local_backup_policy": "conditional_per_record",
+        "obligations": [
+          "retain article, revision, contributor-history locator, and license notice",
+          "exclude or separately close non-text media rights",
+          "record encyclopedic-domain and snapshot-time bias"
+        ],
+        "share_alike": true,
+        "status": "mixed_per_record"
+      },
+      "license_plane": "wikimedia_wikipedia_usage_sharealike",
+      "limitations": [
+        "encyclopedic frequency is domain-specific",
+        "sentence extraction and language identification need reproducible tooling",
+        "no current dumps selected"
+      ],
+      "name": "Dated Wikimedia Wikipedia text dumps",
+      "non_promoting_fallback": "evidence_debt",
+      "retention_scope": "conditional on dated dump and attribution/history custody",
+      "roles": [
+        "monolingual_usage"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "wikipedia-usage-core-six",
+      "time_scope": "unselected dated snapshots",
+      "version": {
+        "pin_strategy": "one explicit dump date and publisher checksum per edition",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "not_acquired",
+      "authority_url": "https://downloads.tatoeba.org/exports/",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "pin dated export set and SHA-256 each sentence, link, tag, user, and license member",
+        "value": null
+      },
+      "domain_scope": "contributed sentences, tags, and translation links for usage and parallel-context evidence",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://tatoeba.org/en/terms_of_use",
+        "export_policy": "conditional_per_record",
+        "expression": "default CC-BY-2.0-FR with per-sentence CC0/license and attribution state",
+        "local_backup_policy": "conditional_per_record",
+        "obligations": [
+          "retain sentence author and exact per-sentence license",
+          "retain translation-link direction and revision snapshot",
+          "keep audio in a separately verified rights plane"
+        ],
+        "share_alike": false,
+        "status": "mixed_per_record"
+      },
+      "license_plane": "tatoeba_sentence_per_record_attribution",
+      "limitations": [
+        "pair coverage and sentence quality are unknown until measured",
+        "translation links are contributor assertions with variable confidence",
+        "raw counts are not cross-language frequency"
+      ],
+      "name": "Tatoeba sentence and translation-link exports",
+      "non_promoting_fallback": "evidence_debt",
+      "retention_scope": "conditional per sentence, author, license, and export snapshot",
+      "roles": [
+        "monolingual_usage",
+        "parallel_context"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "tatoeba-sentences-core-six",
+      "time_scope": "unselected dated export",
+      "version": {
+        "pin_strategy": "dated complete export members with individual digests",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "rights_blocked",
+      "authority_url": "https://opus.nlpl.eu/corpora",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "select explicit corpus releases, preserve member licenses, and hash exact downloads",
+        "value": null
+      },
+      "domain_scope": "heterogeneous parallel corpora spanning subtitles, software, government, web, religious, and research domains",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://opus.nlpl.eu/",
+        "export_policy": "conditional_per_member",
+        "expression": "per-corpus and upstream-source license; no collection-wide reuse grant",
+        "local_backup_policy": "conditional_per_member",
+        "obligations": [
+          "close license and attribution for every selected corpus member",
+          "retain upstream source, release, alignment method, and takedown status",
+          "do not merge incompatible members into one rights claim"
+        ],
+        "share_alike": false,
+        "status": "mixed_per_member"
+      },
+      "license_plane": "opus_per_corpus_rights",
+      "limitations": [
+        "OPUS disclaims ownership of source text",
+        "corpus licenses and domains vary",
+        "no corpus member is selected or authorized yet"
+      ],
+      "name": "OPUS per-corpus parallel resources",
+      "non_promoting_fallback": "resource_gap",
+      "retention_scope": "blocked until each chosen member has independent rights and retention closure",
+      "roles": [
+        "parallel_context"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "opus-per-corpus-core-six",
+      "time_scope": "unselected releases with corpus-specific dates",
+      "version": {
+        "pin_strategy": "explicit corpus name, release, member URL, upstream license, and digest",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "rights_blocked",
+      "authority_url": "https://unimorph.github.io/",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "pin schema revision and each language repository commit; hash exact retained files",
+        "value": null
+      },
+      "domain_scope": "language-specific lemma, inflected-form, and morphological-feature paradigms",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://unimorph.github.io/",
+        "export_policy": "conditional_per_member",
+        "expression": "per-language dataset/source license; blank or unavailable license is unverified",
+        "local_backup_policy": "conditional_per_member",
+        "obligations": [
+          "verify source and license separately for every language dataset",
+          "retain schema version, repository commit, and upstream provenance",
+          "do not infer coverage from the project language list"
+        ],
+        "share_alike": false,
+        "status": "mixed_per_member"
+      },
+      "license_plane": "unimorph_per_language_rights",
+      "limitations": [
+        "coverage and license differ by language",
+        "paradigms do not establish contextual sense",
+        "no core-six members are selected or verified"
+      ],
+      "name": "UniMorph language datasets",
+      "non_promoting_fallback": "resource_gap",
+      "retention_scope": "blocked until per-language rights, coverage, and commit closure",
+      "roles": [
+        "morphology"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "unimorph-per-language-core-six",
+      "time_scope": "unselected repository revisions",
+      "version": {
+        "pin_strategy": "schema revision plus one exact language-repository commit per selected dataset",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "rights_blocked",
+      "authority_url": "https://commons.wikimedia.org/",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "hash each audio byte stream and retain its file-page revision and license template",
+        "value": null
+      },
+      "domain_scope": "pronunciation audio referenced by lexical sources",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "https://dumps.wikimedia.org/legal.html",
+        "export_policy": "conditional_per_record",
+        "expression": "per-file Wikimedia Commons license and attribution",
+        "local_backup_policy": "conditional_per_record",
+        "obligations": [
+          "retain file page, revision, creator, license, and source attribution",
+          "verify redirects and actual media digest",
+          "keep audio separate from Wiktionary text rights"
+        ],
+        "share_alike": false,
+        "status": "mixed_per_record"
+      },
+      "license_plane": "commons_audio_per_file_rights",
+      "limitations": [
+        "media licenses vary by file",
+        "speaker variety and recording quality require review",
+        "no audio selected"
+      ],
+      "name": "Wikimedia Commons pronunciation media",
+      "non_promoting_fallback": "resource_gap",
+      "retention_scope": "blocked until per-file rights and attribution closure",
+      "roles": [
+        "pronunciation"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "commons-pronunciation-core-six",
+      "time_scope": "unselected file revisions",
+      "version": {
+        "pin_strategy": "one exact Commons file-page revision and media digest per recording",
+        "status": "unselected",
+        "value": null
+      }
+    },
+    {
+      "acquisition_status": "not_acquired",
+      "authority_url": "hapa://local-private/bilingual-annotation",
+      "digest": {
+        "algorithm": "sha256",
+        "status": "required_before_use",
+        "strategy": "hash append-only attributed review events and sealed annotation packet",
+        "value": null
+      },
+      "domain_scope": "sense-wise bilingual judgments, counterevidence, adjudication, and community scope review",
+      "languages": [
+        "en",
+        "it",
+        "ja",
+        "zh",
+        "vi",
+        "ko"
+      ],
+      "license": {
+        "attribution_required": true,
+        "authority_url": "hapa://protocol/local-private-review-authority",
+        "export_policy": "local_private_export_never",
+        "expression": "consent-scoped local-private annotation",
+        "local_backup_policy": "local_private_encrypted_only",
+        "obligations": [
+          "retain reviewer attribution and consent scope locally",
+          "never export identity-bearing review events",
+          "require independent bilingual judgments plus adjudication for confirmed labels"
+        ],
+        "share_alike": false,
+        "status": "verified_single"
+      },
+      "license_plane": "local_private_human_annotation",
+      "limitations": [
+        "no bilingual reviewers have been recruited",
+        "synthetic fixtures cannot become gold labels",
+        "missing review disables calibration but permits candidate-only operation"
+      ],
+      "name": "Hapa local-private bilingual annotation plane",
+      "non_promoting_fallback": "reviewer_unavailable",
+      "retention_scope": "owner-controlled encrypted local backup; export never",
+      "roles": [
+        "annotation"
+      ],
+      "selected_for_promotion": false,
+      "source_id": "hapa-private-bilingual-annotation",
+      "time_scope": "future append-only review events",
+      "version": {
+        "pin_strategy": "annotation packet schema plus event-head digest",
+        "status": "unselected",
+        "value": null
+      }
+    }
+  ],
+  "truth_status": "source_plan_with_explicit_non_promoting_evidence_debt"
+}

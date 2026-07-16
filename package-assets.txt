@@ -29,6 +29,7 @@ data/graph/c08.json
 data/graph/c09.json
 data/graph/c10.json
 data/index.json
+data/evidence/source-catalog.json
 data/multimodal/c08.json
 data/recommendations/c01.json
 data/recommendations/c02.json
@@ -78,6 +79,7 @@ schemas/context.jsonld
 schemas/curated-view.schema.json
 schemas/dataset-import-receipt.schema.json
 schemas/dataset-snapshot.schema.json
+schemas/evidence-source-catalog.schema.json
 schemas/export-bundle.schema.json
 schemas/expression-opportunity.schema.json
 schemas/hapa-card-envelope.schema.json
@@ -125,6 +127,8 @@ docs/GOVERNANCE.md
 docs/HAPA_CONNECTIVITY.md
 docs/HYPERCORE_ADAPTER.md
 docs/LEARNING_INTELLIGENCE.md
+docs/LANGUAGE_TEXT_ADAPTERS.md
+docs/LEXICAL_EVIDENCE_SOURCE_CATALOG.md
 docs/LESSON_ENGINE.md
 docs/LESSON_PLAYER_UI.md
 docs/LIMITATIONS.md
@@ -154,6 +158,7 @@ docs/USER_GUIDE.md
 docs/VOICE_PRONUNCIATION.md
 docs/WIKIDICT_ACQUISITION.md
 docs/WIKIDICT_LEGACY_IMPORT.md
+docs/WIKIDICT_LANGUAGE_SLICES.md
 docs/WIKIDICT_NAMESPACE_QA.md
 docs/adr/0001-runtime-storage-feature-spine.md
 docs/adr/0002-identity-signing-origin-custody.md
@@ -187,6 +192,8 @@ docs/audits/2026-07-15-security-privacy-release.md
 docs/audits/2026-07-15-test-suite-verification.md
 docs/audits/2026-07-16-wikidict-legacy-import.json
 docs/audits/2026-07-16-wikidict-legacy-import.md
+docs/audits/2026-07-16-wikidict-namespace-qa.json
+docs/audits/2026-07-16-wikidict-namespace-qa.md
 docs/audits/screenshots/2026-07-15-documentation-reader-desktop.png
 docs/audits/screenshots/2026-07-15-documentation-reader-forced-colors-phone.png
 docs/audits/screenshots/2026-07-15-neoblade-atlas-desktop.png

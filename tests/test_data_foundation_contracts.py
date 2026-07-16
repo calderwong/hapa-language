@@ -64,7 +64,12 @@ def _type_matches(value, expected):
 
 
 def _validate_fixture_schema(value, schema, document, path="$"):
-    """Exercise the exact schema subset used by the eight contract documents."""
+    """Exercise the exact schema subset used by the packaged contract documents."""
+
+    if schema is True:
+        return
+    if schema is False:
+        raise FixtureSchemaError("%s is prohibited by a false schema" % path)
 
     if "$ref" in schema:
         return _validate_fixture_schema(value, _resolve_pointer(document, schema["$ref"]), document, path)
@@ -112,9 +117,21 @@ def _validate_fixture_schema(value, schema, document, path="$"):
             encoded = [json.dumps(item, sort_keys=True, separators=(",", ":")) for item in value]
             if len(encoded) != len(set(encoded)):
                 raise FixtureSchemaError("%s violates uniqueItems" % path)
-        if "items" in schema:
-            for index, child in enumerate(value):
-                _validate_fixture_schema(child, schema["items"], document, "%s[%d]" % (path, index))
+        prefix_items = schema.get("prefixItems", [])
+        for index, child_schema in enumerate(prefix_items):
+            if index < len(value):
+                _validate_fixture_schema(
+                    value[index], child_schema, document, "%s[%d]" % (path, index)
+                )
+        if len(value) > len(prefix_items):
+            item_schema = schema.get("items")
+            if item_schema is False:
+                raise FixtureSchemaError("%s has items beyond prefixItems" % path)
+            if item_schema is not None:
+                for index, child in enumerate(value[len(prefix_items):], len(prefix_items)):
+                    _validate_fixture_schema(
+                        child, item_schema, document, "%s[%d]" % (path, index)
+                    )
         if "contains" in schema:
             if not any(_fixture_matches(child, schema["contains"], document) for child in value):
                 raise FixtureSchemaError("%s violates contains" % path)

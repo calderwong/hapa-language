@@ -33,6 +33,7 @@ EXPECTED_SCHEMAS = frozenset(
         "curated-view.schema.json",
         "dataset-import-receipt.schema.json",
         "dataset-snapshot.schema.json",
+        "evidence-source-catalog.schema.json",
         "expression-opportunity.schema.json",
         "export-bundle.schema.json",
         "identity.schema.json",
