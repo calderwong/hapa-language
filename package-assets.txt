@@ -151,6 +151,7 @@ docs/TRANSFER_TRAJECTORIES.md
 docs/TESTING.md
 docs/USER_GUIDE.md
 docs/VOICE_PRONUNCIATION.md
+docs/WIKIDICT_ACQUISITION.md
 docs/adr/0001-runtime-storage-feature-spine.md
 docs/adr/0002-identity-signing-origin-custody.md
 docs/adr/0003-hypercore-selective-replication.md
@@ -159,6 +160,9 @@ docs/adr/0005-claims-review-governance.md
 docs/adr/0006-packaging-port-recovery.md
 docs/adr/0007-hypercore-runtime-coordinator.md
 docs/adr/0008-local-corpus-and-opportunity-boundary.md
+docs/adr/0009-current-wikidict-refresh-route.md
+docs/adr/fixtures/wikidict-refresh-parity.v1.json
+docs/adr/wikidict-refresh-decision.v1.json
 docs/audits/2026-07-15-automatic-local-ui-session.md
 docs/audits/2026-07-15-c08-multimodal-baseline.md
 docs/audits/2026-07-15-c08-multimodal-release.md

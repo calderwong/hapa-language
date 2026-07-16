@@ -1,0 +1,107 @@
+{
+  "schema": "hapa.wikidict-refresh-parity-fixture.v1",
+  "fixture_id": "synthetic-six-language-qid-redirect-parity-v1",
+  "truth_status": "synthetic_parser_fixture_not_source_or_lexical_evidence",
+  "languages": [
+    "en",
+    "it",
+    "ja",
+    "zh",
+    "vi",
+    "ko"
+  ],
+  "pages": [
+    {"language": "en", "wiki": "enwiki", "page_id": 100, "namespace": 0, "title": "Water", "is_redirect": false},
+    {"language": "en", "wiki": "enwiki", "page_id": 101, "namespace": 0, "title": "Aqua", "is_redirect": true},
+    {"language": "en", "wiki": "enwiki", "page_id": 102, "namespace": 1, "title": "Water", "is_redirect": false},
+    {"language": "it", "wiki": "itwiki", "page_id": 200, "namespace": 0, "title": "Acqua", "is_redirect": false},
+    {"language": "it", "wiki": "itwiki", "page_id": 201, "namespace": 0, "title": "Acqua_(sostanza)", "is_redirect": true},
+    {"language": "ja", "wiki": "jawiki", "page_id": 300, "namespace": 0, "title": "水", "is_redirect": false},
+    {"language": "ja", "wiki": "jawiki", "page_id": 301, "namespace": 0, "title": "水_(物質)", "is_redirect": true},
+    {"language": "zh", "wiki": "zhwiki", "page_id": 400, "namespace": 0, "title": "水", "is_redirect": false},
+    {"language": "zh", "wiki": "zhwiki", "page_id": 401, "namespace": 0, "title": "水_(化合物)", "is_redirect": true},
+    {"language": "vi", "wiki": "viwiki", "page_id": 500, "namespace": 0, "title": "Nước", "is_redirect": false},
+    {"language": "vi", "wiki": "viwiki", "page_id": 501, "namespace": 0, "title": "Nước_(hợp_chất)", "is_redirect": true},
+    {"language": "ko", "wiki": "kowiki", "page_id": 600, "namespace": 0, "title": "물", "is_redirect": false},
+    {"language": "ko", "wiki": "kowiki", "page_id": 601, "namespace": 0, "title": "물_(화합물)", "is_redirect": true}
+  ],
+  "page_props": [
+    {"language": "en", "page_id": 100, "property": "wikibase_item", "value": "Q100"},
+    {"language": "en", "page_id": 102, "property": "wikibase_item", "value": "Q999"},
+    {"language": "it", "page_id": 200, "property": "wikibase_item", "value": "Q100"},
+    {"language": "ja", "page_id": 300, "property": "wikibase_item", "value": "Q100"},
+    {"language": "zh", "page_id": 400, "property": "wikibase_item", "value": "Q100"},
+    {"language": "vi", "page_id": 500, "property": "wikibase_item", "value": "Q100"},
+    {"language": "ko", "page_id": 600, "property": "wikibase_item", "value": "Q100"}
+  ],
+  "redirects": [
+    {"language": "en", "source_page_id": 101, "target_namespace": 0, "target_title": "Water"},
+    {"language": "it", "source_page_id": 201, "target_namespace": 0, "target_title": "Acqua"},
+    {"language": "ja", "source_page_id": 301, "target_namespace": 0, "target_title": "水"},
+    {"language": "zh", "source_page_id": 401, "target_namespace": 0, "target_title": "水"},
+    {"language": "vi", "source_page_id": 501, "target_namespace": 0, "target_title": "Nước"},
+    {"language": "ko", "source_page_id": 601, "target_namespace": 0, "target_title": "물"}
+  ],
+  "langlinks": [
+    {"source_language": "en", "source_page_id": 100, "target_language": "it", "target_title": "Acqua"},
+    {"source_language": "en", "source_page_id": 100, "target_language": "ja", "target_title": "水"},
+    {"source_language": "en", "source_page_id": 100, "target_language": "zh", "target_title": "水"},
+    {"source_language": "en", "source_page_id": 100, "target_language": "vi", "target_title": "Nước"},
+    {"source_language": "en", "source_page_id": 100, "target_language": "ko", "target_title": "물"},
+    {"source_language": "it", "source_page_id": 200, "target_language": "en", "target_title": "Water"},
+    {"source_language": "it", "source_page_id": 200, "target_language": "ja", "target_title": "水"},
+    {"source_language": "it", "source_page_id": 200, "target_language": "zh", "target_title": "水"},
+    {"source_language": "it", "source_page_id": 200, "target_language": "vi", "target_title": "Nước"},
+    {"source_language": "it", "source_page_id": 200, "target_language": "ko", "target_title": "물"},
+    {"source_language": "ja", "source_page_id": 300, "target_language": "en", "target_title": "Water"},
+    {"source_language": "ja", "source_page_id": 300, "target_language": "it", "target_title": "Acqua"},
+    {"source_language": "ja", "source_page_id": 300, "target_language": "zh", "target_title": "水"},
+    {"source_language": "ja", "source_page_id": 300, "target_language": "vi", "target_title": "Nước"},
+    {"source_language": "ja", "source_page_id": 300, "target_language": "ko", "target_title": "물"},
+    {"source_language": "zh", "source_page_id": 400, "target_language": "en", "target_title": "Water"},
+    {"source_language": "zh", "source_page_id": 400, "target_language": "it", "target_title": "Acqua"},
+    {"source_language": "zh", "source_page_id": 400, "target_language": "ja", "target_title": "水"},
+    {"source_language": "zh", "source_page_id": 400, "target_language": "vi", "target_title": "Nước"},
+    {"source_language": "zh", "source_page_id": 400, "target_language": "ko", "target_title": "물"},
+    {"source_language": "vi", "source_page_id": 500, "target_language": "en", "target_title": "Water"},
+    {"source_language": "vi", "source_page_id": 500, "target_language": "it", "target_title": "Acqua"},
+    {"source_language": "vi", "source_page_id": 500, "target_language": "ja", "target_title": "水"},
+    {"source_language": "vi", "source_page_id": 500, "target_language": "zh", "target_title": "水"},
+    {"source_language": "vi", "source_page_id": 500, "target_language": "ko", "target_title": "물"},
+    {"source_language": "ko", "source_page_id": 600, "target_language": "en", "target_title": "Water"},
+    {"source_language": "ko", "source_page_id": 600, "target_language": "it", "target_title": "Acqua"},
+    {"source_language": "ko", "source_page_id": 600, "target_language": "ja", "target_title": "水"},
+    {"source_language": "ko", "source_page_id": 600, "target_language": "zh", "target_title": "水"},
+    {"source_language": "ko", "source_page_id": 600, "target_language": "vi", "target_title": "Nước"}
+  ],
+  "wikidata_entities": [
+    {
+      "id": "Q100",
+      "sitelinks": {
+        "enwiki": {"site": "enwiki", "title": "Water", "badges": []},
+        "itwiki": {"site": "itwiki", "title": "Acqua", "badges": []},
+        "jawiki": {"site": "jawiki", "title": "水", "badges": []},
+        "zhwiki": {"site": "zhwiki", "title": "水", "badges": []},
+        "viwiki": {"site": "viwiki", "title": "Nước", "badges": []},
+        "kowiki": {"site": "kowiki", "title": "물", "badges": []}
+      },
+      "aliases": {
+        "en": [{"language": "en", "value": "H2O"}],
+        "it": [{"language": "it", "value": "H2O"}],
+        "ja": [{"language": "ja", "value": "H2O"}],
+        "zh": [{"language": "zh", "value": "H2O"}],
+        "vi": [{"language": "vi", "value": "H2O"}],
+        "ko": [{"language": "ko", "value": "H2O"}]
+      }
+    }
+  ],
+  "expected": {
+    "qid": "Q100",
+    "canonical_titles": 6,
+    "directed_edges": 30,
+    "wikipedia_redirect_aliases": 6,
+    "wikidata_entity_aliases": 6,
+    "excluded_non_main_pages": 1,
+    "required_directions": ["vi>ko", "ko>vi"]
+  }
+}

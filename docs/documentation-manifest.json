@@ -540,7 +540,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "72482716915f3c70658d6e5aeb045589f78fea2530a576b511eb87ae0405a8fe",
+      "sha256": "90e4c35fb2b550aa972d608e5d195c3b19b5b165ddb1d5205810754e152b37c6",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -701,6 +701,20 @@
       "title": "Voice Pronunciation Lab"
     },
     {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.wikidict.acquisition.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/WIKIDICT_ACQUISITION.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "407a52a24814baea35b921f0f3aeb7b9e3962b771a3aa568b6618ee4fd4543df",
+      "source_path": "docs/WIKIDICT_ACQUISITION.md",
+      "status": "current",
+      "summary": "Status: implemented bounded acquisition foundation Reviewed: 2026-07-15 Board Card: `hlang-wikidict-fetch-verify`",
+      "title": "WikiDict acquisition and offline custody"
+    },
+    {
       "category": "developer",
       "evidence_class": "normative_contract",
       "id": "docs.adr.0001.runtime.storage.feature.spine.md",
@@ -811,6 +825,48 @@
       "status": "current",
       "summary": "Status: accepted",
       "title": "ADR 0008 — Local corpus and expression-opportunity boundary"
+    },
+    {
+      "category": "developer",
+      "evidence_class": "normative_contract",
+      "id": "docs.adr.0009.current.wikidict.refresh.route.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/adr/0009-current-wikidict-refresh-route.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "973addd4590acb41242edead0605e87bef1f8dcef977b2655b996d88fe13843b",
+      "source_path": "docs/adr/0009-current-wikidict-refresh-route.md",
+      "status": "current",
+      "summary": "Status: accepted",
+      "title": "ADR 0009 — Current six-language WikiDict refresh route"
+    },
+    {
+      "category": "developer",
+      "evidence_class": "normative_contract",
+      "id": "docs.adr.fixtures.wikidict.refresh.parity.v1.json",
+      "kind": "document",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/adr/fixtures/wikidict-refresh-parity.v1.json",
+      "reviewed_on": "2026-07-15",
+      "sha256": "632a735c598c785367388cb0f4cb7d3709e276a6cccb27e731a2001f9710665f",
+      "source_path": "docs/adr/fixtures/wikidict-refresh-parity.v1.json",
+      "status": "current",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "Wikidict Refresh Parity.V1"
+    },
+    {
+      "category": "developer",
+      "evidence_class": "normative_contract",
+      "id": "docs.adr.wikidict.refresh.decision.v1.json",
+      "kind": "document",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/adr/wikidict-refresh-decision.v1.json",
+      "reviewed_on": "2026-07-15",
+      "sha256": "20e36315e7247fd0e689e3fa63744388ec2424742de7211649630b59464a41d2",
+      "source_path": "docs/adr/wikidict-refresh-decision.v1.json",
+      "status": "current",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "Wikidict Refresh Decision.V1"
     },
     {
       "category": "audit",

@@ -29,6 +29,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [Architecture](ARCHITECTURE.md)
 - [Data and Hapa Card model](DATA_AND_CARD_MODEL.md)
 - [Local corpus store](CORPUS_STORE.md)
+- [WikiDict acquisition and offline custody](WIKIDICT_ACQUISITION.md)
 - [Feature parity](FEATURE_PARITY.md)
 - [Hapa connectivity](HAPA_CONNECTIVITY.md)
 - [Publication boundary](PUBLICATION_BOUNDARY.md)
@@ -38,7 +39,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [Golden fixtures](GOLDEN_FIXTURES.md)
 - [Threat and assumption register](THREAT_AND_ASSUMPTION_REGISTER.md)
 - [Open decisions](OPEN_DECISIONS.md)
-- ADRs: [0001](adr/0001-runtime-storage-feature-spine.md), [0002](adr/0002-identity-signing-origin-custody.md), [0003](adr/0003-hypercore-selective-replication.md), [0004](adr/0004-media-voice-multimodal-privacy.md), [0005](adr/0005-claims-review-governance.md), [0006](adr/0006-packaging-port-recovery.md), [0007](adr/0007-hypercore-runtime-coordinator.md)
+- ADRs: [0001](adr/0001-runtime-storage-feature-spine.md), [0002](adr/0002-identity-signing-origin-custody.md), [0003](adr/0003-hypercore-selective-replication.md), [0004](adr/0004-media-voice-multimodal-privacy.md), [0005](adr/0005-claims-review-governance.md), [0006](adr/0006-packaging-port-recovery.md), [0007](adr/0007-hypercore-runtime-coordinator.md), [0008](adr/0008-local-corpus-and-opportunity-boundary.md), [0009](adr/0009-current-wikidict-refresh-route.md)
 
 ## Learning system
 

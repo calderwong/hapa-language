@@ -62,6 +62,19 @@ class ArtifactUnavailableError(ArtifactError):
     """Raised when requested bytes are truthfully unavailable."""
 
 
+class _PreadStream:
+    """Descriptor reader with an independent logical offset."""
+
+    def __init__(self, descriptor: int) -> None:
+        self.descriptor = descriptor
+        self.offset = 0
+
+    def read(self, size: int) -> bytes:
+        value = os.pread(self.descriptor, size, self.offset)
+        self.offset += len(value)
+        return value
+
+
 def _digest_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
@@ -909,6 +922,134 @@ class ArtifactStore:
                 return self.put_stream(stream, **metadata)
         finally:
             os.close(descriptor)
+
+    def put_verified_descriptor(
+        self,
+        descriptor: int,
+        expected_sha256: str,
+        expected_bytes: int,
+        metadata: Optional[Mapping[str, Any]] = None,
+        **fields: Any
+    ) -> Dict[str, Any]:
+        """Publish one already-pinned regular file with exact expected custody.
+
+        The caller descriptor is neither moved nor closed. ``pread`` gives the
+        duplicated descriptor an independent logical read position, so the
+        caller's current offset is preserved. Expected digest and length are
+        enforced against the bytes in the vault's own staging file before any
+        content or metadata publication.
+        """
+
+        expected_sha256 = _validate_digest(expected_sha256)
+        if (
+            isinstance(expected_bytes, bool)
+            or not isinstance(expected_bytes, int)
+            or expected_bytes < 0
+            or expected_bytes > self.max_artifact_bytes
+        ):
+            raise ArtifactError("expected artifact byte length is invalid or exceeds its limit")
+        if isinstance(descriptor, bool) or not isinstance(descriptor, int) or descriptor < 0:
+            raise ArtifactError("artifact descriptor must be an open integer descriptor")
+        try:
+            duplicate = os.dup(descriptor)
+        except OSError as exc:
+            raise ArtifactError("artifact descriptor is unavailable") from exc
+        incoming = -1
+        temporary = ""
+        try:
+            before = os.fstat(duplicate)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise ArtifactError(
+                    "artifact descriptor must be a single-link regular file"
+                )
+            if before.st_size != expected_bytes:
+                raise ArtifactError("artifact descriptor length differs from expected bytes")
+            try:
+                os.lseek(duplicate, 0, os.SEEK_CUR)
+            except OSError as exc:
+                raise ArtifactError("artifact descriptor must be seekable") from exc
+            values = dict(metadata or {})
+            values.update(fields)
+            artifact_class = _validate_class(
+                str(values.pop("artifact_class", values.pop("kind", "raw")))
+            )
+            media_type = str(values.pop("media_type", "application/octet-stream"))
+            privacy_class = str(values.pop("privacy_class", "private_media"))
+            export_class = str(values.pop("export_class", "never"))
+            source = values.pop("source", None)
+            license_info = values.pop("license", None)
+            consent = values.pop("consent", None)
+            retention = values.pop("retention", None)
+            derivation = values.pop("derivation", None)
+            extensions = values.pop("extensions", None)
+            if values:
+                raise ArtifactError("unknown verified descriptor metadata fields")
+            with self._exclusive_lock():
+                incoming, temporary, observed_digest, observed_length = self._stage_stream(
+                    _PreadStream(duplicate), artifact_class
+                )
+                after = os.fstat(duplicate)
+                before_identity = (
+                    before.st_dev,
+                    before.st_ino,
+                    before.st_size,
+                    getattr(before, "st_mtime_ns", int(before.st_mtime * 1_000_000_000)),
+                    getattr(before, "st_ctime_ns", int(before.st_ctime * 1_000_000_000)),
+                    before.st_nlink,
+                )
+                after_identity = (
+                    after.st_dev,
+                    after.st_ino,
+                    after.st_size,
+                    getattr(after, "st_mtime_ns", int(after.st_mtime * 1_000_000_000)),
+                    getattr(after, "st_ctime_ns", int(after.st_ctime * 1_000_000_000)),
+                    after.st_nlink,
+                )
+                if before_identity != after_identity:
+                    raise ArtifactError("artifact descriptor changed during verified staging")
+                if observed_digest != expected_sha256 or observed_length != expected_bytes:
+                    raise ArtifactError("artifact descriptor digest or length differs from expected custody")
+                record = self._build_record(
+                    observed_digest,
+                    observed_length,
+                    artifact_class=artifact_class,
+                    media_type=media_type,
+                    privacy_class=privacy_class,
+                    export_class=export_class,
+                    source=source,
+                    license_info=license_info,
+                    consent=consent,
+                    retention=retention,
+                    derivation=derivation,
+                    availability_state="available",
+                    availability_reason=None,
+                    extensions=extensions,
+                )
+                if len((canonical_json(record) + "\n").encode("utf-8")) > self.max_metadata_bytes:
+                    raise ArtifactError("artifact metadata exceeds configured byte limit")
+                existing = self.metadata(observed_digest, artifact_class)
+                if existing is not None:
+                    self._preflight_existing_record(existing, record)
+                if existing is None and self._artifact_count() >= self.max_artifact_files:
+                    raise ArtifactError("artifact vault exceeds configured file limit")
+                self._publish_staged(
+                    incoming,
+                    temporary,
+                    observed_digest,
+                    observed_length,
+                    artifact_class,
+                )
+                temporary = ""
+                return self._write_record(record)
+        finally:
+            if incoming >= 0:
+                if temporary:
+                    try:
+                        os.unlink(temporary, dir_fd=incoming)
+                    except FileNotFoundError:
+                        pass
+                os.close(incoming)
+            os.close(duplicate)
 
     def put(self, content: Any, **metadata: Any) -> Dict[str, Any]:
         if isinstance(content, (str, Path)):

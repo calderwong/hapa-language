@@ -1,0 +1,407 @@
+{
+  "schema": "hapa.wikidict-refresh-decision.v1",
+  "decision_id": "wikidict-refresh-20260701-page-pageprops-redirect-v1",
+  "status": "accepted",
+  "decision_date": "2026-07-15",
+  "board_card": "hlang-wikidict-refresh-adr",
+  "languages": [
+    "en",
+    "it",
+    "ja",
+    "zh",
+    "vi",
+    "ko"
+  ],
+  "snapshot_date": "20260701",
+  "selected_route": "six_wikipedia_page_page_props_redirect",
+  "truth_boundary": {
+    "relation": "interwiki_title_alignment",
+    "qid_role": "external_topic_identity_not_lexical_sense",
+    "missing_relation": "coverage_unknown",
+    "forbidden_inferences": [
+      "translation_equivalent",
+      "lexical_gap",
+      "untranslatable",
+      "inexpressible",
+      "accepted_for_teaching"
+    ]
+  },
+  "options": [
+    {
+      "id": "frozen_legacy_wikidict",
+      "selected": false,
+      "qid": false,
+      "numeric_namespace": false,
+      "wikipedia_redirect_aliases": false,
+      "vi_ko": false,
+      "license_class": "CC0_exact_pinned_repository_artifacts",
+      "disposition": "immutable_fallback_and_regression_baseline"
+    },
+    {
+      "id": "six_wikipedia_page_page_props_redirect",
+      "selected": true,
+      "qid": true,
+      "numeric_namespace": true,
+      "wikipedia_redirect_aliases": true,
+      "vi_ko": true,
+      "license_class": "applicable_wikimedia_project_terms_not_relabelled_CC0",
+      "disposition": "selected"
+    },
+    {
+      "id": "six_wikipedia_page_langlinks_redirect",
+      "selected": false,
+      "qid": false,
+      "numeric_namespace": true,
+      "wikipedia_redirect_aliases": true,
+      "vi_ko": true,
+      "compressed_bytes": 5435259546,
+      "license_class": "applicable_wikimedia_project_terms_not_relabelled_CC0",
+      "disposition": "optional_future_topology_audit"
+    },
+    {
+      "id": "full_wikidata_json",
+      "selected": false,
+      "qid": true,
+      "numeric_namespace": false,
+      "wikipedia_redirect_aliases": false,
+      "vi_ko": true,
+      "license_class": "CC0_for_Wikidata_structured_main_property_lexeme_entityschema_data",
+      "disposition": "unsafe_on_measured_host_and_semantically_incomplete_without_page_redirect_join"
+    }
+  ],
+  "official_sources": {
+    "page_table": "https://www.mediawiki.org/wiki/Manual:Page_table",
+    "page_props_table": "https://www.mediawiki.org/wiki/Manual:Page_props_table",
+    "redirect_table": "https://www.mediawiki.org/wiki/Manual:Redirect_table",
+    "langlinks_table": "https://www.mediawiki.org/wiki/Manual:Langlinks_table",
+    "wikibase_json": "https://doc.wikimedia.org/Wikibase/master/php/docs_topics_json.html",
+    "wikidata_database_download": "https://www.wikidata.org/wiki/Wikidata:Database_download",
+    "wikidata_data_access": "https://www.wikidata.org/wiki/Wikidata:Data_access",
+    "wikimedia_data_dumps": "https://meta.wikimedia.org/wiki/Data_dumps",
+    "wikimedia_terms": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+  },
+  "dumpstatus_observation": {
+    "observed_at_utc": "2026-07-16T05:35:34Z",
+    "observed_at_local": "2026-07-15T22:35:34-07:00",
+    "dumpstatus_format_version": "0.8",
+    "selected_jobs": [
+      "pagetable",
+      "pagepropstable",
+      "redirecttable"
+    ],
+    "required_status": "done",
+    "provenance_rule": "exact_dated_dumpstatus_bytes_plus_relevant_file_records"
+  },
+  "dumpstatus_manifests": [
+    {
+      "language": "en",
+      "wiki": "enwiki",
+      "url": "https://dumps.wikimedia.org/enwiki/20260701/dumpstatus.json",
+      "observed_bytes": 103401,
+      "observed_sha256": "2c1a288f31f9a79e4e0af79c41b28a335ad5ffce4bc432c6a968cdcec5b1de84"
+    },
+    {
+      "language": "it",
+      "wiki": "itwiki",
+      "url": "https://dumps.wikimedia.org/itwiki/20260701/dumpstatus.json",
+      "observed_bytes": 81970,
+      "observed_sha256": "a2da3509c1babbab7350a012b60cc8029d988d36e6131cceee1964412623207d"
+    },
+    {
+      "language": "ja",
+      "wiki": "jawiki",
+      "url": "https://dumps.wikimedia.org/jawiki/20260701/dumpstatus.json",
+      "observed_bytes": 68796,
+      "observed_sha256": "edde032e4b4cf12c41a114e8e593aa22f8d72b8dc3d57209f640317f5b28ebee"
+    },
+    {
+      "language": "zh",
+      "wiki": "zhwiki",
+      "url": "https://dumps.wikimedia.org/zhwiki/20260701/dumpstatus.json",
+      "observed_bytes": 63287,
+      "observed_sha256": "277fb6dad787eaed37ccca8ff0f47bf35793652ec69d47671849a731d580cc57"
+    },
+    {
+      "language": "vi",
+      "wiki": "viwiki",
+      "url": "https://dumps.wikimedia.org/viwiki/20260701/dumpstatus.json",
+      "observed_bytes": 51893,
+      "observed_sha256": "0b4fe2d17558b0247b6b0ed61c5fd9ac82c65636677b8d8c0c1149ed00d68c35"
+    },
+    {
+      "language": "ko",
+      "wiki": "kowiki",
+      "url": "https://dumps.wikimedia.org/kowiki/20260701/dumpstatus.json",
+      "observed_bytes": 39594,
+      "observed_sha256": "227220811c7cd19b30dcb7a5be3fdea0ef6c00bc6951126735bbefd0f8b21eb1"
+    }
+  ],
+  "selected_artifacts": [
+    {
+      "language": "en",
+      "wiki": "enwiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "enwiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/enwiki/20260701/enwiki-20260701-page.sql.gz",
+      "bytes": 2414265846,
+      "official_sha1": "cb3b497c25f0a65ab005f286d280fef0dad8a910",
+      "local_sha256": null
+    },
+    {
+      "language": "en",
+      "wiki": "enwiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "enwiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/enwiki/20260701/enwiki-20260701-page_props.sql.gz",
+      "bytes": 456601516,
+      "official_sha1": "0d12cd9cf517ce29fd16d85beb5a454be116cd9b",
+      "local_sha256": null
+    },
+    {
+      "language": "en",
+      "wiki": "enwiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "enwiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/enwiki/20260701/enwiki-20260701-redirect.sql.gz",
+      "bytes": 184334197,
+      "official_sha1": "79b4557b26580acfcd73334b4e0f1f3aef6029d4",
+      "local_sha256": null
+    },
+    {
+      "language": "it",
+      "wiki": "itwiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "itwiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/itwiki/20260701/itwiki-20260701-page.sql.gz",
+      "bytes": 291147435,
+      "official_sha1": "bdbe5c728fe1fc9da0c741ebb81b7c8b33d88917",
+      "local_sha256": null
+    },
+    {
+      "language": "it",
+      "wiki": "itwiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "itwiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/itwiki/20260701/itwiki-20260701-page_props.sql.gz",
+      "bytes": 61771564,
+      "official_sha1": "fc18de30102ecd18ec395a69e11ebdc7567200ee",
+      "local_sha256": null
+    },
+    {
+      "language": "it",
+      "wiki": "itwiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "itwiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/itwiki/20260701/itwiki-20260701-redirect.sql.gz",
+      "bytes": 14582183,
+      "official_sha1": "10b2cec15716a7ff1ac4ddf2b711d1fcc503c2ad",
+      "local_sha256": null
+    },
+    {
+      "language": "ja",
+      "wiki": "jawiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "jawiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/jawiki/20260701/jawiki-20260701-page.sql.gz",
+      "bytes": 169171139,
+      "official_sha1": "0733a3d9f1b29c48f9d99cd7d712b6fe6930a20f",
+      "local_sha256": null
+    },
+    {
+      "language": "ja",
+      "wiki": "jawiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "jawiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/jawiki/20260701/jawiki-20260701-page_props.sql.gz",
+      "bytes": 59385886,
+      "official_sha1": "a541ae8ea328dc59e6cfed84b42b447af7a5bccf",
+      "local_sha256": null
+    },
+    {
+      "language": "ja",
+      "wiki": "jawiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "jawiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/jawiki/20260701/jawiki-20260701-redirect.sql.gz",
+      "bytes": 13947316,
+      "official_sha1": "788e2c037cfd6028a208edd03285b584f29c862a",
+      "local_sha256": null
+    },
+    {
+      "language": "zh",
+      "wiki": "zhwiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "zhwiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/zhwiki/20260701/zhwiki-20260701-page.sql.gz",
+      "bytes": 281976273,
+      "official_sha1": "c5ce529023ca8fe375075ac394eba8cd1db49806",
+      "local_sha256": null
+    },
+    {
+      "language": "zh",
+      "wiki": "zhwiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "zhwiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/zhwiki/20260701/zhwiki-20260701-page_props.sql.gz",
+      "bytes": 52910328,
+      "official_sha1": "a02b6244486c57278cf45e9c93253c6ae4534a49",
+      "local_sha256": null
+    },
+    {
+      "language": "zh",
+      "wiki": "zhwiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "zhwiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/zhwiki/20260701/zhwiki-20260701-redirect.sql.gz",
+      "bytes": 18634632,
+      "official_sha1": "1bafe36c692738845600deb5c713b0418c868b70",
+      "local_sha256": null
+    },
+    {
+      "language": "vi",
+      "wiki": "viwiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "viwiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/viwiki/20260701/viwiki-20260701-page.sql.gz",
+      "bytes": 130068563,
+      "official_sha1": "c2c693df664a00afff6e573ffbf6a6c5efc27922",
+      "local_sha256": null
+    },
+    {
+      "language": "vi",
+      "wiki": "viwiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "viwiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/viwiki/20260701/viwiki-20260701-page_props.sql.gz",
+      "bytes": 33783204,
+      "official_sha1": "87f3deae4527c56315da679db563dfe061051e45",
+      "local_sha256": null
+    },
+    {
+      "language": "vi",
+      "wiki": "viwiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "viwiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/viwiki/20260701/viwiki-20260701-redirect.sql.gz",
+      "bytes": 4373498,
+      "official_sha1": "fbba46f3eb54782423bfcaf5c0bcf496ce303762",
+      "local_sha256": null
+    },
+    {
+      "language": "ko",
+      "wiki": "kowiki",
+      "table": "page",
+      "job": "pagetable",
+      "filename": "kowiki-20260701-page.sql.gz",
+      "url": "https://dumps.wikimedia.org/kowiki/20260701/kowiki-20260701-page.sql.gz",
+      "bytes": 114943860,
+      "official_sha1": "5cacf7b27e5320c4ade60c66f2a6a18d55fafe7c",
+      "local_sha256": null
+    },
+    {
+      "language": "ko",
+      "wiki": "kowiki",
+      "table": "page_props",
+      "job": "pagepropstable",
+      "filename": "kowiki-20260701-page_props.sql.gz",
+      "url": "https://dumps.wikimedia.org/kowiki/20260701/kowiki-20260701-page_props.sql.gz",
+      "bytes": 21524565,
+      "official_sha1": "5eb506f3c9c9d91dc9dddff6b86ccc02df394e54",
+      "local_sha256": null
+    },
+    {
+      "language": "ko",
+      "wiki": "kowiki",
+      "table": "redirect",
+      "job": "redirecttable",
+      "filename": "kowiki-20260701-redirect.sql.gz",
+      "url": "https://dumps.wikimedia.org/kowiki/20260701/kowiki-20260701-redirect.sql.gz",
+      "bytes": 9850393,
+      "official_sha1": "977bf1069fbbc213dcaf8148fac4fb85389670a5",
+      "local_sha256": null
+    }
+  ],
+  "selected_manifest": {
+    "record_count": 18,
+    "compressed_bytes": 4333272398,
+    "records_sha256_algorithm": "sha256(canonical-json(sorted(selected_artifacts by language,table)))",
+    "records_sha256": "3594511d6571d268732d5ed69234d8ea83fbb4d5c132927c287d323081af1620"
+  },
+  "capacity_preflight": {
+    "measured_at": "2026-07-16T05:35:34Z",
+    "measured_path": "/Users/calderwong/Desktop/hapa-language",
+    "free_bytes": 221661609984,
+    "physical_memory_bytes": 549755813888,
+    "logical_cpu_count": 32,
+    "budgets": {
+      "selected_compressed_artifacts_max_bytes": 8589934592,
+      "staging_temp_max_bytes": 25769803776,
+      "final_index_max_bytes": 34359738368,
+      "backup_bundle_and_working_headroom_max_bytes": 51539607552,
+      "operating_reserve_bytes": 68719476736,
+      "minimum_free_before_start_bytes": 188978561024,
+      "process_rss_max_bytes": 8589934592,
+      "io_chunk_max_bytes": 8388608,
+      "fetch_max_seconds": 21600,
+      "transform_max_seconds": 43200,
+      "backup_max_seconds": 21600,
+      "end_to_end_max_seconds": 86400
+    },
+    "preflight_result": "pass_for_selected_route_only"
+  },
+  "full_wikidata_diagnostic_only": {
+    "observed_at": "2026-07-16T05:34:34Z",
+    "unpinned_latest_bzip2_url": "https://dumps.wikimedia.org/wikidatawiki/entities/latest-all.json.bz2",
+    "unpinned_latest_bzip2_bytes": 102222056434,
+    "unpinned_latest_gzip_url": "https://dumps.wikimedia.org/wikidatawiki/entities/latest-all.json.gz",
+    "unpinned_latest_gzip_bytes": 154805551356,
+    "policy": "diagnostic_only_never_acquire_latest",
+    "capacity_result": "fail"
+  },
+  "acquisition_policy": {
+    "require_common_dated_snapshot": true,
+    "require_dump_job_done": true,
+    "require_exact_url": true,
+    "require_exact_bytes": true,
+    "require_official_sha1": true,
+    "compute_and_pin_local_sha256_before_publish": true,
+    "allow_latest_url": false,
+    "allow_in_place_activation": false,
+    "partial_objects_queryable": false
+  },
+  "activation_policy": {
+    "legacy_snapshot_preserved": true,
+    "current_built_under_new_snapshot_id": true,
+    "activation": "compare_and_swap_after_fetch_import_qa_rebuild_backup_restore_gates",
+    "rollback": "append_pointer_decision_to_verified_legacy_snapshot",
+    "failure": "quarantine_staged_current_and_leave_prior_active_untouched"
+  },
+  "fixture_proof": {
+    "path": "docs/adr/fixtures/wikidict-refresh-parity.v1.json",
+    "synthetic": true,
+    "expected_canonical_titles": 6,
+    "expected_directed_edges": 30,
+    "expected_wikipedia_redirect_aliases": 6,
+    "expected_excluded_non_main_pages": 1,
+    "required_directions": [
+      "vi>ko",
+      "ko>vi"
+    ],
+    "claim_limit": "parser_and_custody_parity_only_not_live_coverage_lexical_truth_or_pedagogy"
+  }
+}

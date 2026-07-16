@@ -8,6 +8,7 @@ import tempfile
 import tracemalloc
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hapa_language.artifacts import (
     STREAM_CHUNK_BYTES,
@@ -43,6 +44,118 @@ class ArtifactStoreTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.store = ArtifactStore(self.temporary.name)
+
+    def test_verified_descriptor_preserves_caller_and_candidate_truth(self):
+        source = Path(self.temporary.name) / "verified-source"
+        content = b"pinned descriptor bytes\n"
+        source.write_bytes(content)
+        descriptor = os.open(source, os.O_RDONLY)
+        os.lseek(descriptor, 3, os.SEEK_SET)
+        try:
+            record = self.store.put_verified_descriptor(
+                descriptor,
+                hashlib.sha256(content).hexdigest(),
+                len(content),
+                media_type="text/plain",
+                privacy_class="local_private",
+                export_class="private_backup",
+                **policy(),
+                extensions={
+                    "dataset_snapshot": {
+                        "closure_status": "candidate_closure",
+                        "snapshot_id": "fixture-snapshot",
+                    }
+                },
+            )
+            self.assertEqual(os.lseek(descriptor, 0, os.SEEK_CUR), 3)
+            self.assertEqual(os.pread(descriptor, len(content), 0), content)
+        finally:
+            os.close(descriptor)
+        self.assertEqual(record["digest"], hashlib.sha256(content).hexdigest())
+        self.assertEqual(
+            record["extensions"]["dataset_snapshot"]["closure_status"],
+            "candidate_closure",
+        )
+        self.assertNotEqual(
+            record["extensions"]["dataset_snapshot"]["closure_status"],
+            "complete",
+        )
+
+    def test_verified_descriptor_rejects_wrong_custody_without_publication(self):
+        source = Path(self.temporary.name) / "wrong-custody"
+        content = b"exact bytes"
+        source.write_bytes(content)
+        descriptor = os.open(source, os.O_RDONLY)
+        try:
+            with self.assertRaises(ArtifactError):
+                self.store.put_verified_descriptor(
+                    descriptor, "f" * 64, len(content), **policy()
+                )
+            with self.assertRaises(ArtifactError):
+                self.store.put_verified_descriptor(
+                    descriptor,
+                    hashlib.sha256(content).hexdigest(),
+                    len(content) + 1,
+                    **policy(),
+                )
+        finally:
+            os.close(descriptor)
+        self.assertEqual(self.store.list_metadata(), [])
+        self.assertFalse(
+            self.store.content_path(hashlib.sha256(content).hexdigest()).exists()
+        )
+
+    def test_verified_descriptor_rejects_hardlink_fifo_and_mutation_race(self):
+        source = Path(self.temporary.name) / "descriptor-source"
+        content = b"mutation-race-original"
+        source.write_bytes(content)
+        hardlink = Path(self.temporary.name) / "descriptor-hardlink"
+        os.link(source, hardlink)
+        descriptor = os.open(source, os.O_RDONLY)
+        try:
+            with self.assertRaises(ArtifactError):
+                self.store.put_verified_descriptor(
+                    descriptor,
+                    hashlib.sha256(content).hexdigest(),
+                    len(content),
+                    **policy(),
+                )
+        finally:
+            os.close(descriptor)
+        hardlink.unlink()
+
+        fifo = Path(self.temporary.name) / "descriptor-fifo"
+        os.mkfifo(fifo)
+        fifo_descriptor = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            with self.assertRaises(ArtifactError):
+                self.store.put_verified_descriptor(
+                    fifo_descriptor, hashlib.sha256(b"").hexdigest(), 0, **policy()
+                )
+        finally:
+            os.close(fifo_descriptor)
+
+        original_stage = self.store._stage_stream
+
+        def stage_then_mutate(stream, artifact_class):
+            result = original_stage(stream, artifact_class)
+            source.write_bytes(b"mutation-race-changed!")
+            return result
+
+        descriptor = os.open(source, os.O_RDONLY)
+        try:
+            with mock.patch.object(
+                self.store, "_stage_stream", side_effect=stage_then_mutate
+            ), self.assertRaises(ArtifactError):
+                self.store.put_verified_descriptor(
+                    descriptor,
+                    hashlib.sha256(content).hexdigest(),
+                    len(content),
+                    **policy(),
+                )
+        finally:
+            os.close(descriptor)
+        self.assertEqual(self.store.list_metadata(), [])
 
     def tearDown(self):
         self.store.close()
