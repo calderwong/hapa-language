@@ -149,10 +149,10 @@ Hyperbee and Autobase are intentionally deferred. SQLite is the local materializ
 
 - `/health` is the only public capability endpoint.
 - `/capabilities` and `/v1/*` require a local bearer token or an authenticated same-origin browser session.
-- The browser exchanges a one-time bootstrap secret for an HttpOnly, SameSite=Strict session cookie, then uses a per-session CSRF token on mutations.
+- The first-party loopback page automatically creates or resumes a short-lived HttpOnly, SameSite=Strict session through an empty-body same-origin bootstrap request, then uses a page-memory CSRF token on mutations; no pasteable browser secret exists.
 - Mutations reject untrusted `Origin`/`Host`, oversized bodies, unsupported content types, stale versions, and missing idempotency keys where replay matters.
 - Responses use a restrictive CSP, `nosniff`, no-store for private data, explicit frame denial, and structured errors without secrets.
-- The bearer token, bootstrap secret, identity key, database, recordings, and backups never enter URLs, public status, logs, Git, or static assets.
+- The bearer token, session cookie/signing key, CSRF value, identity key, database, recordings, and backups never enter URLs, public status, logs, Git, or static assets.
 
 ## Media and voice
 

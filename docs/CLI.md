@@ -639,14 +639,14 @@ temporary state root. If the pinned peer runtime is available, that same
 temporary root also exercises feed init, signed append, idempotent receipt
 replay, inspect, and verify without ambient state or network.
 
-`serve` and `bootstrap` both launch the loopback UI/API and emit their single
-startup JSON object before blocking. That object contains short-lived,
-one-time, in-memory browser bootstrap authority. The token is valid only in
-that live process; paste it into the UI's explicit session-claim form, never a
-URL. Do not log, commit, or send it to another host.
+`serve` and its compatibility alias `bootstrap` both launch the loopback UI/API
+and emit one startup JSON object before blocking. The object contains a clean
+URL and non-secret connection metadata. The first-party page automatically
+creates or resumes its short-lived same-origin session; there is no browser
+code to copy, paste, log, commit, or send to another host.
 
 ```json
-{"bootstrap":"…","bootstrap_scope":"one_time_in_memory_browser_exchange","host":"127.0.0.1","ok":true,"port":8893,"status":"serving","url":"http://127.0.0.1:8893/"}
+{"browser_session_bootstrap":"automatic_same_origin","host":"127.0.0.1","manual_bootstrap_required":false,"ok":true,"port":8893,"status":"serving","url":"http://127.0.0.1:8893/"}
 ```
 
 Stop the foreground server with Ctrl-C. It binds only to a literal loopback
@@ -662,11 +662,13 @@ hapa-language server stop
 hapa-language server repair
 ```
 
-`launch` starts only after readiness passes, or reuses the exact managed loopback process. It prints a
-one-time browser bootstrap but stores only an authority-free owner-readable
-runtime receipt. `server status`, bootstrap renewal, and stop prove the opaque
-instance before sending bearer authority, then compare protected status instead
-of trusting a PID file alone. `server repair` removes only a locked,
-still-matching dead receipt.
+`launch` starts only after readiness passes, or reuses the exact managed
+loopback process. It prints the clean URL and reports
+`browser_session_bootstrap: automatic_same_origin`; it stores only an
+authority-free owner-readable runtime receipt. `server status`, `server
+bootstrap` readiness inspection, and stop prove the opaque instance before
+sending bearer authority, then compare protected status instead of trusting a
+PID file alone. `server bootstrap` returns no browser secret. `server repair`
+removes only a locked, still-matching dead receipt.
 See [PACKAGING_AND_LIFECYCLE.md](PACKAGING_AND_LIFECYCLE.md) for clean-wheel,
 code-slot rollback, and macOS launcher evidence.

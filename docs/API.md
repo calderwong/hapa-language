@@ -15,14 +15,20 @@ Default origin: `http://127.0.0.1:8893`
 The API is an adapter over `HapaLanguageService`; it does not implement a second
 set of domain transitions. It binds only to a literal loopback address. `/health`
 is the sole unauthenticated capability response and is deliberately constant.
-`/session/exchange` is an authentication bootstrap, not a capability endpoint.
+`/session/bootstrap` is the automatic first-party browser-session bootstrap,
+not a capability endpoint.
 
 ## Authority and request contract
 
 - API clients send `Authorization: Bearer <local authority>`.
-- The same-origin browser exchanges a one-time bootstrap value at
-  `POST /session/exchange`, receives an HttpOnly, SameSite=Strict cookie, and
-  sends `X-Hapa-CSRF` plus the exact `Origin` on every unsafe method.
+- The first-party loopback page sends an empty-body `POST /session/bootstrap`
+  with the exact `Origin`, `Sec-Fetch-Site: same-origin`, and
+  `X-Hapa-Bootstrap: first-party-ui-v1`. The service creates or resumes a
+  short-lived HttpOnly, SameSite=Strict session and returns only its CSRF value
+  and expiry. No bearer or pasteable bootstrap secret crosses this route.
+- The browser keeps `X-Hapa-CSRF` in page memory and sends it plus the exact
+  `Origin` on every unsafe method. Reloading automatically resumes a valid
+  cookie or creates a new session; it does not require operator input.
 - Every stored mutation requires `Idempotency-Key` (1–128 letters, numbers,
   `.`, `_`, `:`, or `-`). Replaying the same operation/key returns the same event
   receipt with `idempotent: true`; reusing it for a different command is `409`.
@@ -47,6 +53,12 @@ Success results contain `ok: true`. Denials use:
 }
 ```
 
+An authorization failure detected before protected adapter/domain dispatch has
+HTTP status `401` and the additional top-level field `"stage": "auth"`. That
+typed marker is the only signal the browser accepts for its single automatic
+startup/load reconnect and retry. Request, conflict, and domain failures do not
+carry the marker, and unsafe mutations are not automatically replayed.
+
 ## Route inventory
 
 The machine-readable equivalent is `GET /v1/routes` and is also embedded in
@@ -55,7 +67,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | Method | Path | Authority | Stored mutation | Runtime status |
 |---|---|---|---:|---|
 | GET | `/health` | public | no | available |
-| POST | `/session/exchange` | one-time bootstrap + exact Origin | session creation | available |
+| POST | `/session/bootstrap` | exact first-party loopback metadata; no request body | session create or resume | available |
 | GET | `/capabilities` | bearer or session | no | available |
 | GET | `/v1/routes` | bearer or session | no | available |
 | GET | `/v1/status` | bearer or session | no | available |
@@ -130,7 +142,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
 | GET | `/v1/server/status` | bearer or session | no | exact live process instance |
-| POST | `/v1/server/bootstrap` | bearer or session + CSRF | no | fresh one-time browser bootstrap |
+| POST | `/v1/server/bootstrap` | bearer or session + CSRF | no | automatic same-origin session readiness; no secret returned |
 | POST | `/v1/server/stop` | bearer or session + CSRF | no (runtime lifecycle effect) | graceful stop for exact instance ID |
 
 `{card}` accepts a candidate code (`C01`), native UUID, or encoded global Card

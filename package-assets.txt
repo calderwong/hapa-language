@@ -147,6 +147,7 @@ docs/adr/0004-media-voice-multimodal-privacy.md
 docs/adr/0005-claims-review-governance.md
 docs/adr/0006-packaging-port-recovery.md
 docs/adr/0007-hypercore-runtime-coordinator.md
+docs/audits/2026-07-15-automatic-local-ui-session.md
 docs/audits/2026-07-15-c08-multimodal-baseline.md
 docs/audits/2026-07-15-c08-multimodal-release.md
 docs/audits/2026-07-15-card-plane-release.md

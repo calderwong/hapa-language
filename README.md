@@ -40,8 +40,9 @@ python3 -m hapa_language launch --open
 ```
 
 On macOS, `bin/Hapa Language.command` provides the same managed launch by
-double-click. It opens a clean loopback URL and prints one-time browser
-authority for the UI claim form; it never puts authority in that URL. Inspect
+double-click. It opens a clean loopback URL; the first-party page creates or
+resumes its short-lived same-origin session automatically, so there is no code
+to copy or paste and no authority in the URL or launcher output. Inspect
 or stop the exact authenticated process with `python3 -m hapa_language server status` and
 `python3 -m hapa_language server stop`. An installed wheel exposes the equivalent
 `hapa-language` command. See
@@ -56,8 +57,10 @@ python3 -m unittest discover -s tests
 
 Runtime state defaults to `~/.hapa-language` and can be isolated with `HAPA_LANGUAGE_STATE_ROOT`. It never belongs in this repository.
 
-The launcher prints a one-time bootstrap value for manual paste into the claim
-form. It never places that authority in a URL or exchanges it automatically.
+The browser establishes its session automatically on the same machine. The
+launcher emits only the clean loopback URL and non-secret connection metadata;
+the browser keeps its CSRF value in page memory and the session cookie is
+HttpOnly and SameSite=Strict.
 
 ## Capability boundary
 

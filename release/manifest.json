@@ -4,21 +4,21 @@
       "evidence_class": "release_evidence",
       "path": "docs/RELEASE_EVIDENCE.md",
       "repository": "application",
-      "sha256": "0a0930b9f5836321a9529f51b44fb64e26816c30863914dac989a408fd7b8c84",
+      "sha256": "b545faf18800957e5fb79237957e650a0afed0d023770b1526018863fe53d98b",
       "truth_status": "verified_local"
     },
     {
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "a1d937def05ca1960f39505dd77ed8c39ec06ce9a077f6ef2a92542fa191a437",
+      "sha256": "7f26f3d20834e4eb6f3406ac3de2de478e607680f23469634fb64dedee7fc236",
       "truth_status": "verified_local"
     },
     {
       "evidence_class": "node_contract",
       "path": "hapa-node.json",
       "repository": "application",
-      "sha256": "2ea3f7df4942d54e59988b8af28929240e5f676eab89b762664b6e37b791faca",
+      "sha256": "f9b372080154b40efe84777067ac07c917476a7f4ede599ebde6346b8c830038",
       "truth_status": "verified_local"
     },
     {
@@ -34,6 +34,55 @@
       "repository": "application",
       "sha256": "8af13326dcc154b8244075cfa876573880ce378837eb5d2e2cdec8d0cf82a3d6",
       "truth_status": "verified_local_cross_repository_contract"
+    },
+    {
+      "evidence_class": "dated_security_protocol_supersession",
+      "path": "docs/audits/2026-07-15-automatic-local-ui-session.md",
+      "repository": "application",
+      "sha256": "1148eab0eb8b73e46d42f93086a127efa6caf8306abe8a7bc7e0854643257872",
+      "truth_status": "verified_local_bounded_same_os_account"
+    },
+    {
+      "evidence_class": "canonical_local_ui_session_protocol",
+      "path": "docs/HAPA_PROTOCOL_STANDARDS.md",
+      "repository": "front_door",
+      "sha256": "8db26c47ce81dd37c94092b91c5ccfb8f91d4de4b45172e24d8b610956f5a8a9",
+      "truth_status": "verified_local_protocol_contract"
+    },
+    {
+      "evidence_class": "node_lifecycle_protocol",
+      "path": "docs/NODE_DEVELOPMENT_LIFECYCLE.md",
+      "repository": "front_door",
+      "sha256": "cbc8a5458756f6e595261664abd973d7b2354974bf946d51ed11f0588eb7d4f4",
+      "truth_status": "verified_local_protocol_contract"
+    },
+    {
+      "evidence_class": "overwatch_app_standard",
+      "path": "ecosystem/HAPA_NODE_APP_STANDARDS.md",
+      "repository": "overwatch_standard",
+      "sha256": "8d826d1ca6a3c32200aded428166d60c297a9c1dd1c7d5f4126f011c60084950",
+      "truth_status": "verified_local_protocol_contract"
+    },
+    {
+      "evidence_class": "wiki_protocol_projection",
+      "path": "Operations/Hapa Protocol Standards.md",
+      "repository": "wiki",
+      "sha256": "9df48aed1103f5ee7e3d30cff3b3ba11d1d185f21250aae56b244fe9ae37eaa3",
+      "truth_status": "verified_live_vault_projection"
+    },
+    {
+      "evidence_class": "wiki_app_standard_projection",
+      "path": "Operations/Hapa Node App Standards.md",
+      "repository": "wiki",
+      "sha256": "018586f20b9b028fd255aec9403cc166291f73d5f053feb27c18e9fc40a67f36",
+      "truth_status": "verified_live_vault_projection"
+    },
+    {
+      "evidence_class": "installed_hapa_protocol_skill",
+      "path": "/Users/calderwong/.agents/skills/hapa-protocol/SKILL.md",
+      "repository": "agent_skill",
+      "sha256": "f80f061363f5b80648c8c596b150959cbb7cca0effe93cc4648aab3716871af0",
+      "truth_status": "verified_local_installed_skill"
     },
     {
       "evidence_class": "static_registry",
@@ -53,7 +102,7 @@
       "evidence_class": "wiki_node_page",
       "path": "Nodes/Existing/hapa-language-node.md",
       "repository": "wiki",
-      "sha256": "98ec63a055419780de36ffad13579256701e3731c8aa487a4bfbba92ce3b0ced",
+      "sha256": "194a1f718f6762d18f6b5502eadb74be9880eb653e2de35cbbaea86933da9c5f",
       "truth_status": "derived_navigation"
     },
     {
@@ -66,10 +115,10 @@
   ],
   "board": {
     "final_closure_snapshot": {
-      "as_of_sequence": 334,
+      "as_of_sequence": 339,
       "backlog": 0,
       "blocked": 0,
-      "closed_at": "2026-07-15T22:29:00.995Z",
+      "closed_at": "2026-07-16T00:26:20.228Z",
       "dependency_issues": {
         "critical_path_inversions": 0,
         "cycles": 0,
@@ -79,35 +128,38 @@
         "unknown": 0,
         "unrooted_gates": 0
       },
-      "done": 64,
-      "event_count": 334,
+      "done": 65,
+      "event_count": 339,
       "in_progress": 0,
       "progress_percent": 100,
       "ready": 0,
       "review": 0,
       "smoke_passed": 7,
       "smoke_total": 7,
-      "total": 64,
+      "total": 65,
       "violations": 0
     },
     "id": "hapa-app-hapa-language",
     "pre_closure_snapshot": {
-      "as_of_sequence": 329,
-      "backlog": 1,
-      "done": 62,
-      "event_count": 329,
+      "as_of_sequence": 336,
+      "backlog": 0,
+      "done": 64,
+      "event_count": 336,
       "graph_edges": 126,
       "in_progress": 1,
-      "progress_percent": 97,
+      "progress_percent": 98,
       "smoke_passed": 7,
       "smoke_total": 7,
-      "total": 64,
+      "total": 65,
       "violations": 0
     },
     "repository_commit": "a5117b4eb045c150673bac5827345b9f3cd0ae74",
+    "closure_event": "evt_1784161580228_a49e1ada",
+    "final_verification_event": "evt_1784162011249_cb93bf59",
     "tracked_config_sha256": "5316bbfe77bd23e0d1dcb06cde43b18b7c8672f8cc48b3df69c6ac6209d1e28b",
     "tracked_seed_sha256": "28f6a619a916d0196d894195bd47fa1345a39466231cd1d4a9d1bdaf3c08cff6",
-    "truth": "overwatch_event_log_is_coordination_source_of_record"
+    "truth": "overwatch_event_log_is_coordination_source_of_record",
+    "verification_event": "evt_1784161568004_3d7a8112"
   },
   "card_catalog": {
     "accepted_for_teaching": 0,
@@ -122,9 +174,14 @@
       "truth": "offline_validation_only_no_forge_no_apply"
     },
     "front_door": {
-      "commit": "116586ec85b98240a1993d96784928e0442c2199",
-      "evidence": "static_inventory_and_flow_registered",
+      "commit": "cac0550677dafdc8b47718539c39a5865e5678e4",
+      "evidence": "static_inventory_flow_and_automatic_local_ui_session_protocol_registered",
       "truth": "registered_static_inventory_no_live_health_claim"
+    },
+    "overwatch_standard": {
+      "commit": "2d1ef53b1581a7722df449f0a0ab6186d6851825",
+      "evidence": "automatic_same_machine_session_contract",
+      "truth": "tracked_protocol_standard_not_runtime_health"
     },
     "overwind": {
       "commit": "bb757bbd50bf67203bc6916483e5473bba55612e",
@@ -132,27 +189,27 @@
       "truth": "no_live_delivery_or_postgres_proof"
     },
     "second_brain": {
-      "app_event": "node_space_event:1794a4a6c6dd5d82",
+      "app_event": "node_space_event:32765b06b0bcf312",
       "board_event": "node_space_event:c1894c90a1f010a0",
-      "commit": "1da750102f8e26a066cd559c791b3987d754df92",
-      "evidence": "owner_cli_refresh_registration_telemetry_and_exact_node_space_retrieval",
+      "commit": "fffc2d28b004dda7dbb2ca9baff28cca723ef5a8",
+      "evidence": "owner_cli_article_refresh_semantic_reindex_registration_telemetry_and_exact_retrieval",
       "preserved_pre_existing_worktree_change": "hapa_avatar_agents/avatar-agent-contract.json",
       "truth": "sanitized_retrieval_memory_not_runtime_or_learner_source_truth"
     },
     "wiki": {
-      "commit": "8a30d1cd6db3cd5eabed56662128c05000c9f611",
-      "evidence": "node_five_capability_routes_indexes_and_flow",
+      "commit": "7798081c1fd7f121640a5b5dea9f302243344310",
+      "evidence": "node_five_capability_routes_indexes_flow_and_automatic_session_contract",
       "truth": "derived_canon_navigation_not_runtime_health"
     }
   },
-  "generated_at": "2026-07-15T22:23:32Z",
+  "generated_at": "2026-07-16T00:34:05Z",
   "implementation": {
     "branch": "main",
-    "commit": "602d2ac0f6a860c59cd53b57a20dcbf256703cee",
+    "commit": "a92bf90546fc25ec6bac49cd8140dca7d0be1e21",
     "git_repository": true,
     "remote_configured": false,
     "repository": "/Users/calderwong/Desktop/hapa-language",
-    "release_evidence_head_before_board_closure": "1e8675613fc108afc3f9592bbc12d8beba4be5c4",
+    "release_evidence_head_before_board_closure": "a92bf90546fc25ec6bac49cd8140dca7d0be1e21",
     "worktree_clean_at_implementation_baseline": true
   },
   "integrity": {
@@ -166,6 +223,7 @@
     "community_educator_native_speaker_and_rights_review_are_deferred",
     "card_plane_has_no_live_transport_or_external_durability_proof",
     "anvil_is_validation_only",
+    "hostile_same_user_process_isolation_is_not_claimed",
     "no_production_deployment_network_scale_slo_or_blanket_accessibility_claim"
   ],
   "product": {
@@ -177,7 +235,7 @@
   "repositories": {
     "application": {
       "branch": "main",
-      "head_before_release_packet": "602d2ac0f6a860c59cd53b57a20dcbf256703cee",
+      "head_before_release_packet": "a92bf90546fc25ec6bac49cd8140dca7d0be1e21",
       "owner": "hapa-language-node",
       "path": "/Users/calderwong/Desktop/hapa-language",
       "publication_status": "local_git_repository_no_remote_selected"
@@ -192,27 +250,38 @@
       "upstream": "gitlab/main"
     },
     "front_door": {
-      "ahead_of_upstream": 3,
+      "ahead_of_upstream": 4,
       "branch": "gitlab-main",
       "clean": true,
-      "head": "116586ec85b98240a1993d96784928e0442c2199",
+      "head": "cac0550677dafdc8b47718539c39a5865e5678e4",
       "owner": "hapa-front-door",
       "path": "/Users/calderwong/Desktop/hapa",
       "upstream": "gitlab/main"
     },
+    "overwatch_standard": {
+      "ahead_of_upstream": 2,
+      "branch": "gitlab-main",
+      "clean": true,
+      "head": "2d1ef53b1581a7722df449f0a0ab6186d6851825",
+      "owner": "overwatch",
+      "path": "/Users/calderwong/Desktop/.Overwatch",
+      "upstream": "gitlab/main"
+    },
     "second_brain": {
+      "ahead_of_upstream": 1,
       "branch": "main",
-      "head": "1da750102f8e26a066cd559c791b3987d754df92",
+      "clean_except_preserved_change": true,
+      "head": "fffc2d28b004dda7dbb2ca9baff28cca723ef5a8",
       "owner": "hapa-second-brain",
       "path": "/Users/calderwong/Documents/Codex/2026-05-25/can-you-grab-my-1-amazon/hapa_second_brain",
       "preserved_pre_existing_unstaged_change": "hapa_avatar_agents/avatar-agent-contract.json",
       "upstream": "gitlab/main"
     },
     "wiki": {
-      "ahead_of_upstream": 2,
+      "ahead_of_upstream": 3,
       "branch": "gitlab-main",
       "clean": true,
-      "head": "8a30d1cd6db3cd5eabed56662128c05000c9f611",
+      "head": "7798081c1fd7f121640a5b5dea9f302243344310",
       "owner": "hapa-worldbuilding-wiki",
       "path": "/Users/calderwong/Desktop/Hapa_Worldbuilding_Wiki",
       "upstream": "gitlab/main"
@@ -221,6 +290,7 @@
   "schema_version": "hapa.language.release-manifest.v1",
   "surfaces": {
     "api": "verified_loopback_v1",
+    "browser_session": "verified_automatic_same_origin_no_manual_code",
     "cli": "verified_deterministic_json",
     "docs": "verified_digest_allowlisted_in_app_reader_and_packaged_sources",
     "launch": "python3 -m hapa_language launch --open",
@@ -228,13 +298,39 @@
     "stop": "python3 -m hapa_language server stop",
     "ui": "verified_neoblade_responsive_local"
   },
+  "supersessions": {
+    "automatic_local_ui_session": {
+      "audit": "docs/audits/2026-07-15-automatic-local-ui-session.md",
+      "manual_bootstrap_required": false,
+      "protocol": "automatic_same_origin",
+      "status": "verified_local_complete"
+    }
+  },
   "verification": {
+    "automatic_local_ui_session": {
+      "command": "python3 -W error::ResourceWarning -m unittest tests.test_auth tests.test_web_security tests.test_verification_security tests.test_lifecycle tests.test_security_release -q",
+      "duration_seconds": 8.088,
+      "passed": 45,
+      "status": "passed",
+      "total": 45
+    },
     "browser": {
+      "automatic_initial_auth": true,
+      "card_count": 10,
+      "clean_url": true,
+      "connection_panel_hidden": true,
       "console_errors": 0,
-      "desktop_viewport": "1280x720",
-      "phone_viewport": "390x844",
-      "staged_events": 10,
-      "truth": "local_unacknowledged"
+      "manual_secret_fields": 0,
+      "obsolete_root_query_redirected_clean": true,
+      "reload_authenticated": true,
+      "responsive_card_plane_baseline": {
+        "desktop_viewport": "1280x720",
+        "phone_viewport": "390x844",
+        "staged_events": 10,
+        "truth": "local_unacknowledged"
+      },
+      "truth": "verified_live_managed_loopback",
+      "url": "http://127.0.0.1:8893/"
     },
     "card_plane_focused_tests": {
       "passed": 94,
@@ -247,7 +343,7 @@
     },
     "documentation_node_and_package_gate": {
       "command": "python3 -m unittest tests.test_documentation_suite tests.test_documentation_ui tests.test_hapa_manifest tests.test_packaging",
-      "duration_seconds": 8.878,
+      "duration_seconds": 9.216,
       "passed": 13,
       "status": "passed",
       "total": 13
@@ -259,24 +355,40 @@
       "python_executable": "/Library/Developer/CommandLineTools/usr/bin/python3"
     },
     "final_full_suite": {
-      "command": "python3 -W error::ResourceWarning -m unittest discover -s tests",
-      "duration_seconds": 152.994,
+      "command": "python3 -W error::ResourceWarning -m unittest discover -s tests -t . -q",
+      "duration_seconds": 154.891,
       "errors": 0,
       "failures": 0,
-      "passed": 565,
+      "passed": 568,
       "resource_warnings_as_errors": true,
       "status": "passed",
-      "total": 565
+      "total": 568
     },
     "final_smoke": {
       "check_count": 79,
-      "command": "python3 -m hapa_language --state-root /Users/calderwong/Documents/Codex/2026-07-14/re/work/hapa-language-release-smoke-v2 smoke",
-      "duration_seconds": 2.952743,
+      "command": "python3 -m hapa_language --state-root /tmp/hapa-language-auto-bootstrap.GFZstN smoke",
+      "duration_seconds": 3.166186458,
       "failed_checks": 0,
       "isolated_state": true,
       "ok": true,
       "run_id": "sha256:23b920a78f9c2f8fc405489c2885fdc84f466cb5f2b141bf9914235b3c7d4307",
       "status": "passed"
+    },
+    "overwatch_board": {
+      "done": 65,
+      "event_count": 339,
+      "smoke_passed": 7,
+      "smoke_total": 7,
+      "status": "drained",
+      "total": 65,
+      "violations": 0
+    },
+    "protocol_writeback": {
+      "front_door": "cac0550677dafdc8b47718539c39a5865e5678e4",
+      "overwatch_standard": "2d1ef53b1581a7722df449f0a0ab6186d6851825",
+      "second_brain": "fffc2d28b004dda7dbb2ca9baff28cca723ef5a8",
+      "status": "verified_consistent",
+      "wiki": "7798081c1fd7f121640a5b5dea9f302243344310"
     },
     "privacy_redaction": {
       "direct_second_brain_database_write": false,

@@ -58,17 +58,18 @@ hapa-language launch --open
 ```
 
 The launcher starts a managed background process, opens only the clean local
-URL, and prints a short-lived bootstrap value in its JSON result. Paste that
-value into the UI's session claim form. The value is never placed in a URL,
-runtime receipt, log, static asset, or launcher source.
+URL, and reports only non-secret connection metadata. The first-party page
+automatically creates or resumes its short-lived same-origin session. There is
+no browser code to look up or paste, and no bearer, cookie, CSRF value, or
+bootstrap secret appears in the URL, launcher JSON, runtime receipt, log,
+static asset, or launcher source.
 
-This manual handoff is an explicit Hapa protocol exception. The general
-app-facing protocol summary recommends automatic same-origin bootstrap, while
-the accepted application threat register T-01 requires one-time
-operator-pasted authority. Live app threat/source truth wins: automatic
-first-navigation injection was not adopted because an unrelated local process
-could race the browser, read the injected value, and claim a session. The
-manual claim form remains the visible recovery path.
+This is the standard Hapa same-machine path. `POST /session/bootstrap` accepts
+no body and requires the exact loopback Host and Origin,
+`Sec-Fetch-Site: same-origin`, and the first-party intent header. The browser
+holds only CSRF authority in page memory; the session cookie is HttpOnly and
+SameSite=Strict. Automatic bootstrap is bounded to the trusted local OS-account
+model and does not claim isolation from a hostile process running as that user.
 
 The launcher refuses non-literal-loopback hosts and a selected state root that
 is a symlink or non-directory. The managed worker holds an exclusive runtime
@@ -86,29 +87,33 @@ hapa-language server stop
 hapa-language server repair
 ```
 
-`status`, bootstrap renewal, and stop do not trust a PID alone. They first send
+`status`, automatic-session readiness inspection, and stop do not trust a PID
+alone. They first send
 an authority-free opaque instance probe to the receipt's loopback address. The
 owner bearer is sent only after the exact live instance answers that challenge,
 and it stays on that already-established TCP connection so a later port rebind
 cannot receive authority. Protected status is then compared again. Stop is graceful;
 the worker closes the HTTP server and removes only its own matching receipt.
 Repeated launch reuses the authenticated live instance and issues new
-one-time browser authority. `repair` acquires the runtime lock and removes only
-a receipt that is still byte-for-byte the proven dead receipt; a racing new
-worker survives and repair fails visibly.
+non-secret readiness metadata; each browser independently creates or resumes
+its session through the same-origin endpoint. `repair` acquires the runtime lock
+and removes only a receipt that is still byte-for-byte the proven dead receipt;
+a racing new worker survives and repair fails visibly.
 
 Equivalent protected routes are:
 
 | Method | Route | Result |
 | --- | --- | --- |
 | `GET` | `/v1/server/status` | exact live instance and bind status |
-| `POST` | `/v1/server/bootstrap` | a fresh one-time, in-memory browser bootstrap |
+| `POST` | `/v1/server/bootstrap` | automatic same-origin browser-session readiness and clean URL; no secret |
 | `POST` | `/v1/server/stop` | graceful stop for the exact supplied instance ID |
 
 All three require bearer authority or a valid same-origin session; browser
-POSTs also require CSRF. The bootstrap and stop commands accept closed JSON
+POSTs also require CSRF. The readiness and stop commands accept closed JSON
 objects. Foreground `serve` remains available for operators who want Ctrl-C
-ownership; managed CLI status applies only to `launch` workers.
+ownership; managed CLI status applies only to `launch` workers. The command
+name `server bootstrap` is retained for compatibility, but it returns readiness
+metadata and never generates browser authority.
 
 ## Upgrade, migration, and rollback custody
 
@@ -144,7 +149,7 @@ databases.
 ## Verified and bounded claims
 
 - Verified: macOS, Python 3.9.6, clean wheel, console entry point, managed
-  launch/status/bootstrap/stop/repair, packaged executable `.command`, installed UI/API/docs,
+  launch/status/automatic-session-readiness/stop/repair, packaged executable `.command`, installed UI/API/docs,
   identity mutation, canonical smoke, and same-state code-slot rollback.
 - Verified: mutable state and secrets remain outside Git and packaged assets.
 - Bounded: Linux is supported by design but has not passed this launcher gate;

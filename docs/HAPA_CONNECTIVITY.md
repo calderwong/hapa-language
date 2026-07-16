@@ -12,7 +12,7 @@ signature, or a replica transfer into cultural or pedagogical truth.
 
 | From → to | Transport and authority | Record owner | Consumer | Current status | Failure truth |
 | --- | --- | --- | --- | --- | --- |
-| Browser UI → application core | same-origin HTTP; one-time manual session claim; HTTP-only cookie and CSRF | Hapa Language core | local learner or curator | `verified` | unauthorized, offline, loading, stale, partial, conflicted, and retry states are visible |
+| Browser UI → application core | same-origin HTTP; automatic empty-body session create/resume; HTTP-only cookie and page-memory CSRF | Hapa Language core | local learner or curator | `verified` | invalid first-party metadata, unauthorized, offline, loading, stale, partial, conflicted, and retry states are visible |
 | JSON CLI → application core | in-process Python adapter; deterministic JSON | Hapa Language core | operator or agent | `verified` | non-zero exit with machine-readable error |
 | Loopback API → application core | literal-loopback HTTP; public health; bearer or same-origin session for protected routes | Hapa Language core | browser, operator, or local agent | `verified` | non-loopback bind and invalid authority fail closed |
 | Documentation reader → packaged docs/schemas | allowlisted same-origin reads plus SHA-256 manifest verification | installed Hapa Language package | human or agent | `verified` | missing, changed, traversal, and unlisted assets fail closed |

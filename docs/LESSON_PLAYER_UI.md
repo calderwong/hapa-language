@@ -90,13 +90,14 @@ The start controls remain disabled and explain the degraded state when any
 part is absent. This preflight prevents a learner from entering a nine-stage
 route that the current service cannot finish.
 
-`GET /v1/lessons/{lesson}` may remain readable through the local session cookie
-after a page reload, while the memory-only CSRF token is intentionally gone.
-That is a read-only recovery: the checkpoint and coded dimension summaries are
-shown, Continue is disabled, and the UI asks the person to relaunch or reconnect
-with a fresh one-time local session. It never presents read access as authority
-to mutate. A stale version or out-of-order checkpoint offers protected recovery
-without overwriting entries still visible in the current page.
+After a page reload, the first-party UI automatically resumes a valid local
+session cookie and recovers its CSRF value into page memory, or creates a new
+short-lived session if the old one expired. Once that connection succeeds,
+`GET /v1/lessons/{lesson}` restores the checkpoint and coded dimension
+summaries and Continue uses the new page-memory authority. Connection failure
+stays visible and offers Retry; it is never presented as permission to mutate.
+A stale version or out-of-order checkpoint offers protected recovery without
+overwriting entries still visible in the current page.
 
 Practice and completion idempotency keys are deterministic hashes of their
 operation and saved `lesson_id`. Their command bodies are derived from the same

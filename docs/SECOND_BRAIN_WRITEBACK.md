@@ -34,7 +34,7 @@ The packet contains:
 
 It contains no learner profile, onboarding choice, attempt, mastery score,
 recommendation, voice sample, transcript, contribution draft, review identity,
-session credential, bootstrap secret, bearer token, CSRF value, private event,
+session cookie or signing material, bearer token, CSRF value, private event,
 or Card-plane receipt. The ten bundled Cards are identified only as candidate
 fixtures; the packet does not promote them into teaching canon.
 

@@ -17,6 +17,19 @@ pedagogical-effect claim.
 The machine-readable packet is `release/manifest.json`. It ships in the wheel
 but is not a live health response or a source of learner state.
 
+## Automatic same-machine browser session
+
+The current launcher opens a clean loopback URL and the first-party page
+automatically creates or resumes a short-lived same-origin session. No browser
+bootstrap code is generated, printed, copied, pasted, placed in the URL, or
+stored in the runtime receipt. The HttpOnly, SameSite=Strict cookie remains
+unreadable to JavaScript and the CSRF value stays in page memory. Invalid,
+revoked, expired, and near-expiry sessions rotate automatically. An obsolete
+credential-shaped root query is discarded by a clean-path redirect. This
+current contract supersedes the manual-claim behavior recorded in the earlier
+dated security audit; that audit remains historical evidence. See the
+[2026-07-15 automatic local-session supersession audit](audits/2026-07-15-automatic-local-ui-session.md).
+
 ## Evidence classes
 
 | Class | Verified release evidence | Boundary |
@@ -33,39 +46,49 @@ but is not a live health response or a source of learner state.
 Run from the repository root with Python 3.9 or newer:
 
 ```sh
-python3 -W error::ResourceWarning -m unittest discover -s tests
+python3 -W error::ResourceWarning -m unittest discover -s tests -t . -q
 python3 -m hapa_language --state-root /tmp/hapa-language-release-smoke smoke
-python3 -m unittest tests.test_packaging tests.test_documentation_suite tests.test_documentation_ui
+python3 -m unittest tests.test_documentation_suite tests.test_documentation_ui tests.test_hapa_manifest tests.test_packaging
 ```
 
-The canonical release run passed 565 of 565 tests in 152.994 seconds with
+The canonical release run passed 568 of 568 tests in 154.891 seconds with
 resource warnings treated as errors. The isolated smoke passed all 79 checks in
-2.953 seconds, and the release documentation/node/clean-wheel gate passed 13 of
-13 tests in 8.878 seconds. The focused Card-plane quality gate separately
+3.166 seconds, and the release documentation/node/clean-wheel gate passed 13 of
+13 tests in 9.216 seconds. The post-correction security/lifecycle gate passed
+45 of 45 tests in 8.088 seconds. The focused Card-plane quality gate separately
 passed 94 of 94 tests. The independent audit also verified exact package
 assets, the documentation manifest, coherent C01–C10 tamper rejection, and a
 complete offline export → stage → receipt → backup → restore cycle.
 
-Live browser proof used the canonical managed server at
-`http://127.0.0.1:8893`: desktop 1280×720 and phone 390×844 both rendered ten
-immutable Card events without horizontal overflow or console errors. The phone
-flow staged all ten locally and downloaded the offline bundle while preserving
-the visible truth that staging/download is neither delivery nor
-acknowledgement.
+Live automatic-session proof used the relaunched canonical managed server at
+`http://127.0.0.1:8893/`. The browser stayed on the clean URL, authenticated
+without a code or password field, loaded all ten Cards behind the first-run
+screen, kept the connection panel hidden, resumed successfully after reload,
+and recovered an obsolete credential-shaped root bookmark onto `/`. There were
+zero console errors. The earlier responsive Card-plane proof remains valid:
+desktop 1280×720 and phone 390×844 rendered ten immutable Card events without
+horizontal overflow; the phone flow staged all ten locally and downloaded the
+offline bundle while preserving the visible truth that staging/download is
+neither delivery nor acknowledgement.
 
 ## Ecosystem custody
 
 - Application implementation: this standalone Git repository; implementation
-  baseline `602d2ac0f6a860c59cd53b57a20dcbf256703cee`.
-- Coordination: Overwatch project `hapa-app-hapa-language` with 64 dependency-
-  ordered Hapa work Cards.
+  baseline `a92bf90546fc25ec6bac49cd8140dca7d0be1e21`.
+- Coordination: Overwatch project `hapa-app-hapa-language` with 65 of 65
+  dependency-ordered Hapa work Cards Done, with final verification recorded at
+  event sequence 339.
 - Front door: static node inventory and Hapa Language flow at commit
-  `116586ec85b98240a1993d96784928e0442c2199`.
+  `cac0550677dafdc8b47718539c39a5865e5678e4`, including the automatic local UI
+  session protocol.
+- Overwatch standard: automatic same-machine app sessions at commit
+  `2d1ef53b1581a7722df449f0a0ab6186d6851825`.
 - Wiki: node, five capability routes, indexes, and Meaning Card learning flow at
-  commit `8a30d1cd6db3cd5eabed56662128c05000c9f611`.
+  commit `7798081c1fd7f121640a5b5dea9f302243344310`.
 - Second Brain: sanitized owner-mediated CLI writeback; exact node-space handles
   `hapa-language-node` and `hapa-app-hapa-language` are retrievable. No direct
-  database write was used.
+  database write was used. Curated article refresh support is committed at
+  `fffc2d28b004dda7dbb2ca9baff28cca723ef5a8`.
 - Card plane: pinned local contract checks used Overwind
   `bb757bbd50bf67203bc6916483e5473bba55612e` and Anvil
   `8b4478754c65f6807cfe304fc8632bf9ce8343be`.

@@ -1,7 +1,7 @@
 # Threat and assumption register
 
 Status: active release gate  
-Reviewed: 2026-07-14
+Reviewed: 2026-07-15
 
 This register separates verified controls from assumptions. A passing fixture proves the stated implementation boundary, not safety in an untested public deployment.
 
@@ -9,7 +9,7 @@ This register separates verified controls from assumptions. A passing fixture pr
 
 | ID | Threat | Required control | Release evidence | Residual boundary |
 | --- | --- | --- | --- | --- |
-| T-01 | A browser or local process steals authority | Loopback binding, exact Host/Origin, one-time operator-pasted bootstrap, HttpOnly session, CSRF pair, scoped bearer token, no credentials in URLs/logs | Web security tests and runtime probe | A compromised user account can act as that user |
+| T-01 | A browser or local process steals authority | Literal-loopback binding, exact Host/Origin, constrained empty-body first-party session bootstrap, HttpOnly SameSite=Strict session, page-memory CSRF pair, scoped bearer token, and no credentials in URLs/logs/launcher output | Auth, web-security, lifecycle, and runtime probes; 2026-07-15 automatic-session supersession audit | First-party request metadata does not distinguish a hostile process under the same OS account; a compromised user account can act as that user |
 | T-02 | Event history is edited, reordered, or forged | Append-only triggers, digest chain, Ed25519 signature, feed sequence, verify/quarantine | Mutation rejection, tamper fixtures, reopen/replay | Signatures prove custody, not truth |
 | T-03 | Private learner struggle leaks into public feeds | Separate private feed/tables, deny-by-default export policy, minimized consented derivative, prohibited-key/canary scanner, opaque identity grammar, explicit scope-label publication review | Canaries plus prose-ID and Unicode-boundary tests across export/API/static/log/backup/feed paths | No syntactic scanner can infer semantic privacy in an allowed public label or opaque token; registry authority and human publication review remain required |
 | T-04 | Consent is mistaken for reversible peer deletion | Pre-publish irreversibility warning, explicit audience/license/identity, tombstone/retraction, media pointer withdrawal | Consent and withdrawal lifecycle test | Previously replicated bytes may remain |

@@ -149,15 +149,15 @@
       },
       {
         "id": "managed_lifecycle_controls",
-        "feature": "Managed server status, bootstrap renewal, stop, and repair",
+        "feature": "Managed server status, automatic-session readiness, stop, and repair",
         "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified"},
-        "reason": "A live protected instance exposes status, bootstrap, and stop; dead-receipt repair is necessarily CLI-only."
+        "reason": "A live protected instance exposes status, automatic same-origin session readiness, and stop; dead-receipt repair is necessarily CLI-only."
       },
       {
         "id": "session_exchange_adapter",
-        "feature": "Browser session exchange",
+        "feature": "Automatic same-machine browser session bootstrap",
         "surfaces": {"ui": "verified", "api": "verified", "cli": "adapter_specific"},
-        "reason": "The browser exchanges one-time authority for an HTTP-only cookie and CSRF token; CLI clients use out-of-band bootstrap or bearer authority."
+        "reason": "The first-party loopback page automatically creates or resumes an HttpOnly session and keeps CSRF authority in page memory; CLI clients use bearer authority and never need a browser bootstrap code."
       },
       {
         "id": "cli_orchestration_wrappers",

@@ -20,9 +20,10 @@ must be stored with the same care as the live private database. This prototype
 does not claim that the bundle is encrypted. Use an independently verified
 encrypted volume or archive if protection at rest is required.
 
-Only the three databases are copied. Bearer tokens, bootstrap secrets, sessions,
-identity private keys, and artifact bytes are excluded by default. The artifact
-store therefore needs its own retention and recovery plan; a restored Card can
+Only the three databases are copied. Bearer tokens, session cookies and signing
+keys, CSRF values, identity private keys, and artifact bytes are excluded by
+default. The artifact store therefore needs its own retention and recovery
+plan; a restored Card can
 truthfully report linked media as missing until those content-addressed bytes
 are recovered separately.
 

@@ -52,6 +52,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 ## Operators and release reviewers
 
 - [Release evidence and limitations](RELEASE_EVIDENCE.md)
+- [Automatic same-machine browser-session supersession audit](audits/2026-07-15-automatic-local-ui-session.md)
 - [Operations guide](OPERATIONS.md)
 - [Packaging and lifecycle](PACKAGING_AND_LIFECYCLE.md)
 - [Backup and recovery](BACKUP_RECOVERY.md)

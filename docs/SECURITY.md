@@ -37,8 +37,8 @@ The release follows four security rules:
 | Asset | Location/custody | Runtime owner | Retention and deletion boundary |
 | --- | --- | --- | --- |
 | API bearer authority | `STATE_ROOT/secrets/api-token`, mode `0600` below owner-only directories | Local operator and Python authority manager | Persistent until the operator performs an offline state/secret rotation; never returned by HTTP |
-| Browser bootstrap | One-time plaintext emitted to the foreground operator; digest only in server memory, at most 90 seconds | Operator until paste, then authority manager | Consumed on the first exchange attempt and never persisted by the page or service |
-| Browser session | Signed HttpOnly, SameSite=Strict cookie; CSRF value only in page memory | Authority manager and one same-origin page | Session expires in at most one hour; page reload requires a fresh bootstrap because CSRF authority is not persisted |
+| Browser session bootstrap | Empty-body, same-origin request carrying only exact first-party request metadata; no bearer or pasteable bootstrap secret | Authority manager and first-party loopback page | Creates a new session or resumes a valid cookie; no bootstrap value is generated, printed, stored, copied, or pasted |
+| Browser session | Signed HttpOnly, SameSite=Strict cookie; CSRF value only in page memory | Authority manager and one same-origin page | Default session lifetime is 15 minutes; a reload automatically resumes a valid cookie and recovers its CSRF value, or creates a new session after expiry |
 | Session signing key | `STATE_ROOT/secrets/session-key`, mode `0600` | Python authority manager | Persistent local secret; replacing it invalidates existing session cookies |
 | Private learner history | `STATE_ROOT/database/private.sqlite3` | Shared application core | Local retention policy may append privacy/legal custody facts; protected payload is never moved to public custody by changing a flag |
 | Local public history/outbox | `STATE_ROOT/database/public.sqlite3` | Shared core until a matching origin-feed receipt exists | Retractions/tombstones are appended; an intent alone remains `local_unacknowledged` |
@@ -59,6 +59,7 @@ peers.
 
 ```text
 operator/CLI bearer -----> exact loopback Host -----> shared application core
+first-party page --------> automatic session bootstrap
 same-origin page --------> session + Origin + CSRF -> shared application core
                                                     |-> private SQLite ledger
                                                     |-> public SQLite outbox
@@ -73,9 +74,9 @@ verified peer bytes -> isolated peer snapshot/recovery projection
 The UI, API, and CLI are adapters. None owns a second domain transition. Static
 shell files can be fetched without learner authority, but they contain no
 private state. `/health` is the sole unauthenticated capability response;
-`/session/exchange` is only the one-time authentication exchange. Protected
-capabilities and all `/v1/*` data require a bearer token or valid browser
-session.
+`/session/bootstrap` is only the constrained automatic local-session bootstrap.
+Protected capabilities and all `/v1/*` data require a bearer token or valid
+browser session.
 
 ## Loopback authority and browser session
 
@@ -85,25 +86,35 @@ session.
   exact HTTP origin. Browser unsafe requests require that exact `Origin`.
 - API clients use `Authorization: Bearer`. Browser clients use an HttpOnly,
   SameSite=Strict session cookie and `X-Hapa-CSRF` on every unsafe method.
-- A fresh bootstrap value is displayed only by the foreground
-  `hapa-language serve` or `hapa-language bootstrap` operator command. The
-  operator pastes it into the explicit password-style claim form. The page does
-  not read a bootstrap from a query string or fragment.
-- If a query or fragment contains a case-insensitive `bootstrap` key, the page
-  removes that location from history, never exchanges its value, and requires a
-  new operator-pasted value. The server independently rejects all registered
-  credential query names before routing.
-- The page clears its input and transient reference after success or failure.
-  It does not use Local Storage, Session Storage, IndexedDB, cookies readable by
-  JavaScript, or the clipboard for authority. CSRF authority remains in memory.
-- Bootstrap replay and expiry fail with the same minimized denial. Stored server
-  state contains only the bootstrap digest until consumption.
+- The first-party page automatically sends an empty-body
+  `POST /session/bootstrap` with exact Host and Origin,
+  `Sec-Fetch-Site: same-origin`, and
+  `X-Hapa-Bootstrap: first-party-ui-v1`. A valid cookie is resumed; otherwise a
+  new 15-minute signed session is created. The response contains only session
+  state, expiry, and the CSRF value needed in that page's memory.
+- The launcher and lifecycle commands emit only the clean local URL and
+  non-secret `automatic_same_origin` readiness metadata. They do not create or
+  print a browser bearer, bootstrap code, cookie, CSRF value, or signing key.
+- If the root request query contains a registered credential name, the server
+  discards the entire query and redirects to `/` without consuming or reflecting
+  its value. Other credential-shaped request queries are rejected before
+  routing. If a fragment contains a case-insensitive `bootstrap` key, the page
+  removes it from history and then uses the normal automatic session path.
+- The page does not use Local Storage, Session Storage, IndexedDB,
+  JavaScript-readable cookies, or the clipboard for authority. CSRF authority
+  remains only in page memory. Only a pre-dispatch response with HTTP `401` and
+  top-level `stage: auth` triggers one automatic startup/load reconnect and
+  retry; a visible retry remains available for unavailable or repeated failure.
+  Request/domain failures lack that marker, and unsafe domain mutations are not
+  silently replayed.
+- Automatic bootstrap does not authenticate one local process against another.
+  Its first-party metadata is a browser request boundary, while the release
+  continues to trust the local operating-system account. A hostile process with
+  the same account remains outside the security claim.
 
-The foreground startup JSON contains a live one-time authority and is therefore
-an operator secret channel. Do not redirect it to a shared log, paste it into a
-URL, commit it, or send it to another host. Prototype 0.1 has no online token or
-identity-key rotation workflow; stop the service and preserve custody evidence
-before performing any manual secret recovery.
+Prototype 0.1 has no online bearer, session-signing-key, or identity-key
+rotation workflow; stop the service and preserve custody evidence before
+performing any manual secret recovery.
 
 ## HTTP request and response controls
 
@@ -118,6 +129,7 @@ before performing any manual secret recovery.
 | Mutation replay | Every advertised stored `/v1` mutation requires a 1–128 character safe `Idempotency-Key`; command/key reuse is deterministic and different-command reuse conflicts |
 | Concurrency | Aggregate versions and projection digests are compare-and-set boundaries; stale state conflicts instead of silently overwriting |
 | Browser forgery | Exact Host/Origin plus session and CSRF are required before body/domain mutation |
+| Automatic auth recovery | Only a typed pre-dispatch `401` with top-level `stage: auth` permits one startup/load reconnect; domain failures and unsafe mutations are not replayed |
 | Cross-origin reads | No CORS allowance is emitted |
 | Responses | JSON errors contain a stable code, safe description, and status; they do not echo bodies, targets, tokens, CSRF values, filesystem paths, or rejected private content |
 | Browser policy | Responses use no-store, `nosniff`, frame denial, same-origin opener/resource policies, no-referrer, permissions policy, and restrictive static/API CSPs |
@@ -207,7 +219,7 @@ facts rather than retained unsafe bodies.
 A backup is an explicitly acknowledged plaintext private-data operation. The
 backup v2 bundle has exactly `private.sqlite3`, `public.sqlite3`,
 `card-plane.sqlite3`, `manifest.json`, and `manifest.sha256`.
-API/session/bootstrap secrets, identity
+API/session signing secrets, identity
 private keys, Hypercore signing material, peer caches, and artifact/media bytes
 are excluded. Creation uses SQLite online backup, private staging, fsync, and
 rename publication; retries use the deterministic operation identity.
@@ -311,6 +323,8 @@ Before release or after a suspected incident:
    does not automate trustworthy online rotation; preserve custody and follow a
    reviewed recovery procedure before issuing new authority.
 
-Exact commands, results, residual P1 items, and evidence hashes for this review
-are recorded in
-[the 2026-07-15 security/privacy release audit](audits/2026-07-15-security-privacy-release.md).
+The current browser-session control and its bounded residual risks are recorded
+in [the 2026-07-15 automatic local-session supersession audit](audits/2026-07-15-automatic-local-ui-session.md).
+The earlier
+[2026-07-15 security/privacy release audit](audits/2026-07-15-security-privacy-release.md)
+is preserved as dated historical evidence of the former manual-claim repair.

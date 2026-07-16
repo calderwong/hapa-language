@@ -193,7 +193,7 @@ The first screen makes the next meaningful action obvious. Selection reveals its
 
 ## API and CLI
 
-The service binds to loopback by default. `/health` is public. `/capabilities` and `/v1/*` are authenticated. The browser uses a same-origin HttpOnly session and CSRF protection; API clients use a local bearer token. Credentials never appear in URLs or public status.
+The service binds to loopback by default. `/health` is public. `/capabilities` and `/v1/*` are authenticated. The first-party loopback UI automatically creates or resumes a same-origin HttpOnly session with no code lookup or paste, and browser mutations require CSRF protection; API clients use a local bearer token. Credentials never appear in URLs or public status.
 
 The JSON CLI and API expose the same IDs, transitions, receipts, errors, and dry-run behavior for health, capabilities, status, Cards, graph, learner profile, lessons, practice, progress, reviews, contributions, events, import/export, sync, backup/restore, audit, and server lifecycle.
 
