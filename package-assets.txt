@@ -120,6 +120,7 @@ docs/CONTRIBUTING.md
 docs/CONTENT_AUDIT.md
 docs/CONTRIBUTION_STUDIO_UI.md
 docs/CURATOR_GUIDE.md
+docs/CORPUS_STORAGE_OPTIMIZATION.md
 docs/DATA_FOUNDATION.md
 docs/DATA_FOUNDATION_RELEASE.md
 docs/DATA_FOUNDATION_UI.md
@@ -134,6 +135,7 @@ docs/GESTURE_TIMELINE.md
 docs/GOLDEN_FIXTURES.md
 docs/GOVERNANCE.md
 docs/HAPA_CONNECTIVITY.md
+docs/HYBRID_STORAGE.md
 docs/HYPERCORE_ADAPTER.md
 docs/LEARNING_INTELLIGENCE.md
 docs/LANGUAGE_TEXT_ADAPTERS.md
@@ -211,6 +213,7 @@ docs/audits/2026-07-16-data-foundation-scale-security.json
 docs/audits/2026-07-16-data-foundation-scale-security.md
 docs/audits/2026-07-16-data-foundation-scale-security-post-restore.json
 docs/audits/2026-07-16-data-foundation-scale-security-post-restore.md
+docs/audits/2026-07-16-corpus-storage-baseline.json
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.json
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.md
 docs/audits/2026-07-16-wikidict-legacy-import.json

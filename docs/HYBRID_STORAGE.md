@@ -1,0 +1,211 @@
+# Hybrid corpus, search, cache, and reviewed-Card storage
+
+Status: projection contracts implemented; live projection services and reviewed
+Card delivery are not wired
+Reviewed: 2026-07-16
+
+The approved storage shape preserves one authority for each kind of truth. Exact
+source artifacts and Hapa Language SQLite hold the local corpus. Elasticsearch
+and Redis are disposable serving projections. Overwind Postgres is the intended
+durable subscriber for explicitly reviewed Card actions and their lineage; it
+is not a corpus store and it does not turn a candidate into accepted teaching
+content.
+
+```text
+immutable source artifacts
+          |
+          v
+Hapa Language SQLite (canonical local corpus)
+          |
+          +-- eligible, snapshot-bound search documents --> Elasticsearch
+          |                                                 (rebuildable)
+          |
+          +-- bounded, expiring query results -------------> Redis
+          |                                                 (rebuildable)
+          |
+          +-- explicitly reviewed Card events ------------> Overwind Postgres
+                                                            (durable receipts,
+                                                             actions, lineage)
+```
+
+No arrow changes the truth class of its input. Projection, caching, delivery,
+and receipt storage are distinct operations.
+
+## Authority and custody
+
+### Immutable source artifacts
+
+The artifact vault retains exact acquired bytes and acquisition metadata. A
+verified artifact can be imported again and compared by digest; it is not
+silently replaced by an Elasticsearch document, Redis value, or Overwind Card.
+Artifact custody, backup, and current-snapshot activation remain governed by
+[WikiDict acquisition and offline custody](WIKIDICT_ACQUISITION.md),
+[full-data backup v3](FULL_DATA_BACKUP_V3.md), and the exact import receipts.
+
+### Hapa Language SQLite
+
+SQLite is the canonical local corpus and recovery basis for normalized titles,
+aliases, source rows, snapshot identity, import state, namespace evidence, and
+quality gates. A query result from another tier is valid only while it remains
+bound to the same canonical snapshot and returns the same ordered identities.
+If stores disagree, SQLite wins and the projection is taken out of service.
+
+SQLite size is not a reason to transfer authority to a serving tier. Measured
+page accounting and safe compaction are specified in
+[canonical corpus storage optimization](CORPUS_STORAGE_OPTIMIZATION.md).
+
+### Elasticsearch
+
+Elasticsearch is eligible only for multilingual search, autocomplete, fuzzy
+retrieval, and facets that can be reconstructed from canonical local data. The
+implemented projection core:
+
+- pages namespace-zero titles in stable ID order;
+- binds every document and batch to the source snapshot ID and SHA-256;
+- carries normalized aliases with closed kinds and deterministic ordering;
+- labels every document `rebuildable_search_only`;
+- explicitly sets lexical-equivalence and teaching-acceptance claims to false;
+- emits deterministic, bounded Elasticsearch bulk NDJSON.
+
+An indexed hit is discovery assistance, not a lexical sense match, expression
+gap, reviewed claim, or accepted Card. Elasticsearch never writes back into the
+canonical corpus. A live cluster client, index lifecycle, background builder,
+read router, health surface, and operational cutover are not currently wired.
+
+### Redis
+
+Redis may hold popular prefixes, bounded neighborhoods, and top opportunity
+queues only as expiring acceleration records. The implemented hot-result core
+accepts only a validated bounded local query result that is offline, digest
+bound, and explicitly not lexical equivalence or teaching acceptance. Each
+record is keyed by a digest of snapshot identity plus query, is limited to 100
+items and one MiB, and expires in at most one hour.
+
+A cache miss, expiry, eviction, restart, or complete Redis loss is normal. The
+caller must return to the canonical query path and may repopulate the cache from
+the resulting validated value. Redis is never restored as authority and never
+acknowledges a Card. A live Redis client, population worker, invalidation
+coordinator, read router, and health surface are not currently wired.
+
+### Overwind Postgres
+
+Overwind is the reviewed-event boundary. Only an explicit reviewer-approved
+Card proposal, supersession, retraction, relationship, or governance action is
+eligible to cross it. The source review decision and event identity must be
+preserved; delivery cannot manufacture review, cultural authority, lexical
+truth, or pedagogical acceptance.
+
+The one-shot client core is implemented separately from the existing offline
+Card Plane. It restricts delivery to an explicit loopback Overwind origin,
+keeps the bearer token in the authorization header, validates the immutable
+events and strict Postgres-bound receipts, never automatically retries an
+ambiguous outcome, and does not mutate the local outbox or import receipts.
+HTTP 207 and malformed success responses fail closed. A validated response
+still requires the existing explicit local receipt-import step before local
+delivery truth changes.
+
+There is no reviewed-event selector, runtime configuration loader, service
+method, API route, CLI command, browser control, or scheduled delivery worker
+wired to this client yet. The existing Card Plane therefore remains an offline
+export/stage/receipt-import workflow as documented in
+[the Universal Hapa Card-plane boundary](CARD_PLANE.md).
+
+Most importantly, the ten currently shipped prototype Cards are
+`candidate_not_accepted_for_teaching`. Their availability records all say
+`review_required: true`, and the validation facets and missing native/community
+review are evidence gaps, not approvals. They are **not reviewer-approved
+events and are not eligible for live Overwind delivery**. No automatic ranking,
+Anvil validation, local staging, or successful network call may override that
+gate.
+
+## Implemented state versus operating state
+
+| Layer | Implemented now | Not yet wired or evidenced |
+| --- | --- | --- |
+| Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
+| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit | Activation of the proposed real-corpus compaction and a current-snapshot production cutover |
+| Elasticsearch | Deterministic snapshot-bound document and bulk-NDJSON builders with closed truth labels | Live client, index creation/aliasing, rebuild worker, read routing, monitoring, and real-corpus benchmark |
+| Redis | Digest-bound, expiring, bounded record builder and encoder | Live client, cache fill/read path, invalidation, monitoring, and real workload evidence |
+| Overwind | Explicit one-shot loopback client and exact receipt validation core | Reviewer-approved event source, configuration custody, service/API/CLI/UI integration, live delivery evidence, and authenticated receipt provenance |
+| Shadow benchmark | Deterministic receipt builder with exact ordered-result parity and p50/p95 metrics | A live runner, production-scale receipt, operator review, and any routing activation |
+
+“Implemented” in this table means local contract code and focused tests exist.
+It does not mean an Elasticsearch or Redis service is installed, that a live
+Overwind request has occurred, or that hybrid serving is enabled.
+
+## Failure and rebuild rules
+
+1. **Keep authority resident.** Immutable artifacts and the canonical SQLite
+   corpus remain available throughout projection work. Elasticsearch and Redis
+   are never the only copy of any source or normalized corpus fact.
+2. **Build from one sealed identity.** A projection build names one snapshot ID
+   and SHA-256. Mixed-snapshot batches, mismatched documents, duplicate IDs, or
+   weakened truth labels fail before emission.
+3. **Shadow before routing.** Populate a new projection without changing the
+   serving path, compare exact ordered result identities, record performance,
+   and require an explicit operational review. A benchmark recommendation does
+   not activate routing.
+4. **Discard on disagreement.** Any parity, digest, snapshot, normalization, or
+   bound failure removes the affected projection from eligibility. Reads fall
+   back to SQLite; operators rebuild from canonical truth rather than patching
+   projected records into authority.
+5. **Treat cache loss as a cold start.** Redis loss requires no authority
+   recovery. Expired or absent records are recomputed from the active canonical
+   snapshot under the same bounds.
+6. **Rebuild search, do not restore authority from it.** Elasticsearch loss or
+   corruption triggers a full or checkpointed rebuild from SQLite. Search hits
+   are never imported back as corpus rows.
+7. **Stop on canonical damage.** If artifact or SQLite integrity fails,
+   projection serving stops. Recovery uses verified artifacts and full-data
+   backup/restore; Elasticsearch and Redis cannot repair canonical custody.
+8. **Fail closed at Overwind.** A definitive rejection leaves the local event
+   unacknowledged. A transport failure, partial response, or malformed success
+   may be ambiguous and is never retried automatically. Reconciliation uses
+   immutable event IDs and exact receipts before an operator chooses another
+   action.
+9. **Never infer review from durability.** Even an exact durable Postgres
+   receipt proves a declared storage outcome for one event. It does not prove
+   that its content was linguistically, culturally, or pedagogically accepted.
+
+## Shadow benchmark receipt
+
+`build_shadow_benchmark_receipt` creates
+`hapa.language.hybrid-shadow-benchmark.v1`. A receipt covers between 1 and
+10,000 uniquely identified samples. For each query it accepts:
+
+- a bounded query-kind label;
+- positive SQLite and Elasticsearch elapsed nanoseconds;
+- optional positive Redis elapsed nanoseconds;
+- the exact ordered identity lists returned by SQLite, Elasticsearch, and,
+  when exercised, Redis.
+
+The emitted receipt stores digests of those identity lists, per-sample parity,
+aggregate parity failures, and p50/p95 latency metrics. Ordering is part of
+parity: an identical set in a different order fails. It recommends
+`hybrid_projection_eligible_after_operational_review` only when every sampled
+search/cache result has exact parity and Elasticsearch p95 is lower than SQLite
+p95. Otherwise it recommends `retain_sqlite_serving_path`.
+
+Every receipt states that SQLite remains canonical, search and cache are
+rebuildable, and the benchmark does not activate routing. The receipt builder
+and focused fixture tests exist; no production-scale hybrid benchmark receipt
+or live routing decision has yet been recorded.
+
+## Activation gate
+
+Hybrid serving is eligible for a later release only after all of the following
+are true:
+
+1. the exact active SQLite snapshot and artifact backup verify;
+2. live Elasticsearch and Redis adapters enforce the implemented closed
+   contracts and expose safe health/fallback behavior;
+3. a representative, production-scale shadow receipt has zero parity failures
+   and passes a documented latency/resource budget;
+4. restart, eviction, corruption, rebuild, rollback, and mixed-snapshot tests
+   pass without losing canonical availability;
+5. an operator explicitly approves the routing change;
+6. Overwind delivery remains separately gated by an explicit reviewer decision
+   for each eligible Card event and by strict receipt handling.
+
+Until then, SQLite remains both canonical and the active serving fallback, and
+the current Cards remain local candidates requiring review.

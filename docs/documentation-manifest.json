@@ -171,6 +171,20 @@
     {
       "category": "product",
       "evidence_class": "normative_contract",
+      "id": "docs.corpus.storage.optimization.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/CORPUS_STORAGE_OPTIMIZATION.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "8550c4033f6476793845cecde949dccccad98c44fca9990c8d496563b39b639d",
+      "source_path": "docs/CORPUS_STORAGE_OPTIMIZATION.md",
+      "status": "current",
+      "summary": "SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind serve different bounded workloads; none is a replacement for exact local source custody. Storage optimization therefore starts with measured SQLite pages and removes only rebuildable duplication whose q",
+      "title": "Canonical corpus storage optimization"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
       "id": "docs.corpus.store.md",
       "kind": "document",
       "media_type": "text/markdown; charset=utf-8",
@@ -391,6 +405,20 @@
       "status": "current",
       "summary": "Status: verified local core with optional integrations Reviewed: 2026-07-15 Runtime owner: `hapa-language-node`",
       "title": "Hapa connectivity"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.hybrid.storage.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/HYBRID_STORAGE.md",
+      "reviewed_on": "2026-07-16",
+      "sha256": "ed73eab938cbece698b85b07ef446709cf9a2a596abb186214baff82095b5a01",
+      "source_path": "docs/HYBRID_STORAGE.md",
+      "status": "current",
+      "summary": "Status: projection contracts implemented; live projection services and reviewed Card delivery are not wired Reviewed: 2026-07-16",
+      "title": "Hybrid corpus, search, cache, and reviewed-Card storage"
     },
     {
       "category": "sync",
@@ -694,7 +722,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "4be23ab5b37d6b5d6543ede65c115f1ac2fb888a7cd007b0d91bea9a8e214045",
+      "sha256": "3908bff0007ca97d1a3b1af0acb60161791009c39f7d1a39869bc19ea55f50af",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1371,6 +1399,20 @@
       "status": "historical_evidence",
       "summary": "Date: 2026-07-15 Board card: `hlang-test-suite` Repository: `/Users/calderwong/Desktop/hapa-language` Baseline commit: `6ab36edbb5f3148044805e2c21e5a87c5b4d3699` Status: verification gates green; remaining release-hardening items are listed below",
       "title": "Hapa Language test-suite verification"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.07.16.corpus.storage.baseline.json",
+      "kind": "evidence",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/audits/2026-07-16-corpus-storage-baseline.json",
+      "reviewed_on": "2026-07-16",
+      "sha256": "28482335d43b50608803a3d5db1bf0f6a6ffa157d729b214f27b6418dd4b61a8",
+      "source_path": "docs/audits/2026-07-16-corpus-storage-baseline.json",
+      "status": "historical_evidence",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "2026 07 16 Corpus Storage Baseline"
     },
     {
       "category": "audit",
