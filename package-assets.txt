@@ -194,6 +194,8 @@ docs/audits/2026-07-16-wikidict-legacy-import.json
 docs/audits/2026-07-16-wikidict-legacy-import.md
 docs/audits/2026-07-16-wikidict-namespace-qa.json
 docs/audits/2026-07-16-wikidict-namespace-qa.md
+docs/audits/2026-07-16-wikidict-six-language-seal.json
+docs/audits/2026-07-16-wikidict-six-language-seal.md
 docs/audits/screenshots/2026-07-15-documentation-reader-desktop.png
 docs/audits/screenshots/2026-07-15-documentation-reader-forced-colors-phone.png
 docs/audits/screenshots/2026-07-15-neoblade-atlas-desktop.png
