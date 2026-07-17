@@ -217,6 +217,8 @@ docs/audits/2026-07-16-corpus-storage-baseline.json
 docs/audits/2026-07-16-corpus-v4-deferred-open.json
 docs/audits/2026-07-16-corpus-v5-compaction-stage.json
 docs/audits/2026-07-16-corpus-v5-compaction-stage.md
+docs/audits/2026-07-16-corpus-v5-candidate-storage.json
+docs/audits/2026-07-16-corpus-v5-candidate-storage.md
 docs/audits/2026-07-16-corpus-v5-independent-session-verification.json
 docs/audits/2026-07-16-corpus-v5-independent-session-verification.md
 docs/audits/2026-07-16-corpus-v5-isolated-clone-restore.json

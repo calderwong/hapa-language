@@ -1,0 +1,124 @@
+{
+  "schema_version": "hapa.language.corpus-v5-candidate-storage-audit.v1",
+  "recorded_at": "2026-07-17T00:58:52.669Z",
+  "board_card": "hlang-corpus-storage-optimization",
+  "implementation_commit": "ff8107ac0bb5049a4be90d85ea1919057cc3b534",
+  "private_locator_disclosed": false,
+  "candidate_storage_receipt": {
+    "schema_version": "hapa.language.corpus-storage-audit.v1",
+    "measured_at": "2026-07-17T00:57:03.655Z",
+    "database": {
+      "path_disclosed": false,
+      "filesystem_device": 16777234,
+      "logical_bytes": 44611334144,
+      "allocated_bytes": 44611334144,
+      "unique_extent_bytes": null,
+      "unique_extent_status": "portable_file_stats_cannot_prove_apfs_unique_extents",
+      "page_size_bytes": 4096,
+      "page_count": 10891439,
+      "freelist_page_count": 0,
+      "live_page_count": 10891439,
+      "page_accounted_bytes": 44611334144,
+      "journal_mode": "delete",
+      "query_only_verified": true,
+      "application_id": 1212957522,
+      "user_version": 5,
+      "wal": {
+        "present": false,
+        "logical_bytes": 0,
+        "allocated_bytes": 0
+      },
+      "shm": {
+        "present": false,
+        "logical_bytes": 0,
+        "allocated_bytes": 0
+      },
+      "family_logical_bytes": 44611334144,
+      "family_allocated_bytes": 44611334144
+    },
+    "sqlite_objects": {
+      "status": "measured",
+      "totals_by_type": {
+        "index": {
+          "object_count": 77,
+          "page_count": 5992035,
+          "page_bytes": 24543375360,
+          "payload_bytes": 23303675426,
+          "unused_bytes": 637409489
+        },
+        "internal": {
+          "object_count": 1,
+          "page_count": 17,
+          "page_bytes": 69632,
+          "payload_bytes": 52559,
+          "unused_bytes": 16005
+        },
+        "table": {
+          "object_count": 23,
+          "page_count": 4899386,
+          "page_bytes": 20067885056,
+          "payload_bytes": 17704657170,
+          "unused_bytes": 2090019335
+        }
+      },
+      "objects": [],
+      "object_breakdown_included": false
+    },
+    "immutable_artifacts": {
+      "status": "not_supplied",
+      "file_count": 0,
+      "logical_bytes": 0,
+      "allocated_bytes": 0,
+      "unique_extent_bytes": null,
+      "unique_extent_status": "not_measured"
+    },
+    "database_to_artifact_logical_amplification_basis_points": null,
+    "measurement_truth": {
+      "logical_bytes_are_file_lengths": true,
+      "allocated_bytes_are_file_blocks_not_unique_extent_ownership": true,
+      "apfs_clone_or_snapshot_unique_bytes_claimed": false,
+      "database_was_opened_read_only": true,
+      "receipt_is_measurement_not_optimization_or_recovery_proof": true
+    },
+    "receipt_sha256": "48d291aa35985e8d367422904ee72224ae7db9913fe378d22f5f5e6a7c6fe55d"
+  },
+  "measurement_boundary": {
+    "started_at": "2026-07-17T00:57:03.655Z",
+    "completed_at": "2026-07-17T00:58:52.669Z",
+    "monotonic_duration_seconds": 109.013321,
+    "identity_size_allocation_mode_link_and_times_unchanged": true,
+    "mode": "0600",
+    "single_link_regular_file": true,
+    "wal_shm_and_rollback_journal_absent_before_and_after": true
+  },
+  "baseline_comparison": {
+    "baseline_audit_file_sha256": "28482335d43b50608803a3d5db1bf0f6a6ffa157d729b214f27b6418dd4b61a8",
+    "baseline_receipt_sha256": "e97a040c6ca277a99970fb041402c9314acf94566a36c988c12405078b689ff9",
+    "baseline_schema_version": 4,
+    "candidate_schema_version": 5,
+    "baseline_logical_bytes": 49051172864,
+    "candidate_logical_bytes": 44611334144,
+    "logical_reduction_bytes": 4439838720,
+    "logical_reduction_basis_points": 905,
+    "baseline_index_object_count": 78,
+    "candidate_index_object_count": 77,
+    "index_page_reduction": 1083946,
+    "index_page_byte_reduction": 4439842816,
+    "index_payload_byte_reduction": 1148274091,
+    "index_unused_byte_reduction": 3259015728,
+    "table_page_byte_change": 0,
+    "internal_page_byte_increase": 4096,
+    "dbstat_unattributed_page_count": 1,
+    "dbstat_unattributed_bytes": 4096
+  },
+  "truth_boundary": {
+    "candidate_storage_accounting_proven": true,
+    "candidate_content_or_query_parity_recomputed": false,
+    "production_bytes_reclaimed": false,
+    "apfs_unique_extent_bytes_measured": false,
+    "production_activation_proven": false,
+    "independent_storage_proven": false,
+    "current_wikidict_snapshot_proven": false
+  },
+  "audit_sha256": "aa375605f791d556860f57652df4094ad12d8437cba99ceb10f4dadc1ea67599"
+}
