@@ -252,8 +252,12 @@ hapa-language --state-root ~/.hapa-language data full-backup verify \
 The CLI chooses no destination path: the service derives it from the state
 root and backup ID. `--source-offline` is required for an APFS corpus clone.
 Same-device copies remain useful exact recovery bundles but are explicitly not
-device-loss protection. Destructive restore stays outside the live CLI/API
-adapter and requires the documented offline restore workflow.
+device-loss protection. The service applies the closed 256 GiB logical-size
+ceiling and 64 GiB untouched reserve automatically; neither is inferred from
+the other, and no hidden CLI size override is required. Dry-run output exposes
+that policy but does not claim a live free-space measurement. Destructive
+restore stays outside the live CLI/API adapter and requires the documented
+offline restore workflow.
 
 ## Universal Card-plane review gate and offline handoff
 

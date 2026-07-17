@@ -27,6 +27,11 @@ and is reported as `legacy_v3_not_included` for that audit. It cannot authorize
 a `current_staged` activation because it has no provider-member closure or
 restored vi↔ko oracle.
 
+Likewise, a v3 manifest created before registered legacy-query closure remains
+readable and reports `legacy_v3_not_included` for that audit. It cannot
+authorize a `legacy_slice` activation. A registration receipt without the
+provider's exact restored database is lineage metadata, not recoverability.
+
 ## Closed inventory
 
 The manager selects bytes from explicit authorities rather than recursively
@@ -42,6 +47,7 @@ copying `STATE_ROOT`:
 | Acquisition | Job and quarantine receipts; verified jobs must close every referenced raw object and include README and LICENSE roles |
 | Catalogs | Closed WikiDict and evidence source catalogs supplied by the runtime |
 | Projection receipts | `receipts/{slice,current,diff,query}` when those closed directories are present |
+| Registered legacy query | For every state-relative `legacy_slice` registration: the exact content-addressed `receipt.json` and `index.sqlite3` for either the v1 or runtime-profile-addressed v2 provider |
 | Registered current refresh | For every state-relative `current_staged` registration: its deeply verified content-addressed `graph.sqlite3` and snapshot receipt, plus the exact acquisition receipt and source object selected by every artifact and dumpstatus binding |
 | Decision evidence | Corpus opportunity, score, triage, current-projection, and projection-metadata tables |
 | Data-foundation jobs | Direct canonical JSON receipts only from `data-foundation/jobs`; nested or caller-selected job roots are rejected |
@@ -73,6 +79,19 @@ each acquisition receipt against its object bytes, and runs bounded offline
 query oracles against the sibling stage and again after the installed-tree
 rename. Rehashing an outer manifest therefore cannot hide a changed current
 database or source object.
+
+Legacy-query custody is also registration-driven. The manager never recurses
+over query staging or unregistered indexes. A recoverable registration must use
+the canonical state-relative v1 or v2 content address; an external absolute
+registration blocks creation because restoring it would preserve a pointer to
+bytes outside the restored tree. Before selection, `LegacySnapshotIndex`
+rechecks the exact two-member layout, receipt, schema, SQLite metadata,
+database bytes, logical content digest, row count, coverage, health, and query
+plans. The manifest's `legacy_query_closure` binds those two members and a
+bounded two-page/exact/pair query oracle. Verification, staged restore, and
+installed restore rederive the same oracle. A coherently rehashed outer
+manifest cannot make a changed provider database agree with its embedded
+receipt.
 
 Each content member is stored below `members/` and has an exact normalized
 relative path, scope, logical byte length, SHA-256, creation-time allocated
@@ -132,12 +151,28 @@ append-only source.
 
 ## Capacity and storage truth
 
-Creation inventories and hashes selected source bytes before publication. A
-capacity receipt records logical bytes, reported source allocation, free space,
-the configured reserve, working headroom, and the accounting basis. Normal
-byte/SQLite copies reserve their logical size. Insufficient capacity fails
-before a stage is created. If a clone attempt must fall back, free space is
-checked again against every remaining logical byte plus the reserve.
+Creation inventories and hashes selected source bytes before publication. The
+large-foundation logical-size policy has an explicit 256 GiB default and
+absolute supported ceiling. This replaces the former 64 GiB inventory ceiling,
+which was too small for a 49.6 GB canonical cut plus registered query-provider
+bytes. The ceiling bounds accidental inventory growth; it is never interpreted
+as free disk space. The service and CLI use this safe default without a hidden
+operator override, and reject programmatic overrides above 256 GiB.
+
+A new capacity receipt records the measured logical-byte estimate, configured
+and absolute ceilings, whether the estimate is within the ceiling, independently
+measured live free bytes, a 64 GiB untouched reserve, working headroom, whether
+live capacity is sufficient, and a typed rejection reason. A successful
+receipt has `rejection_reason=null`. A ceiling or live-capacity failure raises
+before staging and attaches the corresponding blocked receipt to the internal
+error. Adapter errors remain path- and capacity-detail-minimized. Older valid
+v1 capacity receipts remain verifiable.
+
+Normal byte/SQLite copies require their logical size in addition to the
+untouched reserve. Clone planning uses bounded metadata headroom, then checks
+free space again against every remaining logical byte plus the reserve before
+any fallback. Neither the 256 GiB logical ceiling nor macOS purgeable-space UI
+labels substitute for this live destination-volume measurement.
 
 Storage truth has three non-interchangeable states:
 
@@ -214,13 +249,14 @@ displaced target is restored. Backup and target paths may not overlap. Runtime
 adapters must stop the application before invoking this primitive; a live API
 restore must remain dry-run only.
 
-For current-snapshot activation, create the backup only after registering the
-current provider. `SnapshotLineageStore.make_activation_safety_proof` requires
-the backup verification and restore receipt to contain the same
-`current_refresh_closure`; it binds every provider and acquisition member into
-the safety proof. A registration JSON by itself no longer authorizes current
-activation. The legacy registration and a verified legacy proof must remain in
-the cut so rollback has an actual previous pointer.
+For snapshot activation, create the backup only after registering the provider.
+`SnapshotLineageStore.make_activation_safety_proof` requires the backup
+verification and restore receipt to contain the same provider closure. A
+current proof binds its snapshot database/receipt and every acquisition member;
+a legacy proof binds its exact query database/receipt. Registration JSON alone
+does not authorize either kind. The legacy registration and its verified
+provider proof must remain in the cut so rollback has an actual previous
+pointer.
 
 ## Real historical restore evidence
 
@@ -247,7 +283,10 @@ This bundle is the older valid v3 shape. Its application recovery audit is
 `legacy_v3_not_included`; event ledgers, the Card-plane spool, opportunity
 index, and managed data-foundation jobs are absent. It contains the historical
 snapshot/import/QA planes and current-capacity debt receipts, not a current
-snapshot. The receipt therefore proves historical local recoverability only.
+snapshot. It also predates `legacy_query_closure`; query registration receipts
+in the 49.6 GB bundle do not imply that registered provider databases were
+included. The receipt therefore proves historical canonical-corpus
+recoverability only and cannot authorize query-provider activation.
 It does not prove independent-device disaster recovery, freshness, complete
 application recovery, expression absence, translation equivalence, Card
 readiness, or teaching acceptance. See the
@@ -280,15 +319,16 @@ ledger, requeries restored sense/usage/alignment evidence, verifies the managed
 job receipt, and proves coherently rehashed job or index tamper still fails
 closed.
 
-The current-route diff/query providers and adapter parity remain separate
-dependency gates. Their persisted receipts can enter the already closed
-receipt scopes, but this core format must not fabricate them or call the board
-Card complete before those providers and their own recovery oracles exist.
-
 The focused lineage integration additionally builds a bounded six-language
 current fixture, registers it, creates and verifies v3, restores it offline,
 reopens the provider from the restored registration, requeries both Vietnamese–
 Korean directions, binds activation to all 38 fixture provider members, and
 proves a coherently rehashed current-database mutation still fails closed. The
-fixture is recovery-mechanism evidence only; production still requires the
-real 24-record acquisition and measured build receipt.
+same integration backs up registered legacy v1 and compact-v2 providers,
+repeats their offline query oracles in staged and installed trees, binds legacy
+activation to the exact two provider members, rejects a registration-only
+proof, rejects external absolute provider custody, and proves a coherently
+rehashed legacy-database mutation still fails closed. These are recovery-
+mechanism fixtures only; production still requires a new closed backup
+containing the selected real provider and, for current, the real 24-record
+acquisition and measured build receipt.

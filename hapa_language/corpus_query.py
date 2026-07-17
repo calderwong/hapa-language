@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .corpus import CorpusStore
+from .corpus import CorpusStore, ReadOnlyCorpusStore
 from .events import canonical_json, utc_now
 from .wikidict_slices import (
     COVERAGE_TRUTH,
@@ -921,7 +921,13 @@ class LegacyQueryIndexBuilder:
             raise CorpusQueryError("state_unsafe", "query state root must be a real directory")
         self.state_root = Path(os.path.realpath(str(requested_root)))
         if corpus.state_root != self.state_root:
-            raise CorpusQueryError("state_mismatch", "corpus and query state roots differ")
+            if not isinstance(corpus, ReadOnlyCorpusStore):
+                raise CorpusQueryError("state_mismatch", "corpus and query state roots differ")
+        elif isinstance(corpus, ReadOnlyCorpusStore):
+            raise CorpusQueryError(
+                "source_output_overlap",
+                "an immutable external corpus source needs a separate query output root",
+            )
         self.corpus = corpus
         self.slice = validate_slice_receipt(slice_receipt)
         if storage_profile not in {
@@ -1656,13 +1662,28 @@ def _decode_cursor(value: Optional[str], query_sha256: str) -> Optional[List[Any
         raise CorpusQueryError("cursor_invalid", "query cursor is malformed") from exc
     if (
         not isinstance(envelope, Mapping)
+        or set(envelope) != {"basis", "sha256"}
         or not isinstance(envelope.get("basis"), Mapping)
+        or set(envelope["basis"]) != {"query_sha256", "after"}
         or envelope.get("sha256") != _digest_json(envelope["basis"])
         or envelope["basis"].get("query_sha256") != query_sha256
         or not isinstance(envelope["basis"].get("after"), list)
     ):
         raise CorpusQueryError("cursor_invalid", "query cursor does not bind this query")
     return list(envelope["basis"]["after"])
+
+
+def _cursor_query_sha(snapshot_id: str, query: Mapping[str, Any]) -> str:
+    """Bind an opaque cursor to both the query semantics and provider cut."""
+
+    return _digest_json(
+        {
+            "snapshot_id": snapshot_id,
+            "query": {
+                key: value for key, value in query.items() if key != "limit"
+            },
+        }
+    )
 
 
 def _prefix_upper(prefix: bytes) -> Optional[bytes]:
@@ -1814,6 +1835,80 @@ class CorpusQueryCore:
             raise CorpusQueryError("snapshot_unavailable", "requested snapshot is not registered")
         return self.providers[snapshot_id]
 
+    def scan(
+        self,
+        snapshot_id: str,
+        *,
+        limit: int = 25,
+        cursor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Traverse one provider through the same hard response bound as queries.
+
+        This is an audit/rebuild primitive, not an unbounded export.  A caller
+        that needs every row must replay the opaque, query-bound cursor until
+        ``next_cursor`` is null.  The item envelope retains the provider's
+        evidence and non-equivalence boundary.
+        """
+
+        provider = self.provider(snapshot_id)
+        limit = _limit(limit)
+        query = {"kind": "scan", "limit": limit}
+        query_sha = _cursor_query_sha(snapshot_id, query)
+        after = _decode_cursor(cursor, query_sha)
+        if provider.kind == "legacy_slice":
+            if after is not None and len(after) != 1:
+                raise CorpusQueryError("cursor_invalid", "scan cursor shape is invalid")
+            after_id = "" if after is None else _text(after[0], "cursor.after")
+            rows = list(
+                provider.connection.execute(
+                    "SELECT * FROM entries WHERE row_id>? "
+                    "ORDER BY row_id LIMIT ?",
+                    (after_id, limit + 1),
+                )
+            )
+            items = [_legacy_item(row, provider) for row in rows[:limit]]
+            last = [rows[limit - 1]["row_id"]] if len(rows) > limit else None
+        else:
+            if after is not None and len(after) != 3:
+                raise CorpusQueryError("cursor_invalid", "scan cursor shape is invalid")
+            after_qid = "" if after is None else _text(after[0], "cursor.qid")
+            after_source = (
+                "" if after is None else _language(after[1], "cursor.source_language")
+            )
+            after_target = (
+                "" if after is None else _language(after[2], "cursor.target_language")
+            )
+            rows = list(
+                provider.connection.execute(
+                    "SELECT * FROM topic_edges "
+                    "WHERE (qid>? OR (qid=? AND (source_language>? OR "
+                    "(source_language=? AND target_language>?)))) "
+                    "ORDER BY qid,source_language,target_language LIMIT ?",
+                    (
+                        after_qid,
+                        after_qid,
+                        after_source,
+                        after_source,
+                        after_target,
+                        limit + 1,
+                    ),
+                )
+            )
+            items = [_current_item(row, provider.snapshot_id) for row in rows[:limit]]
+            last = (
+                [
+                    rows[limit - 1]["qid"],
+                    rows[limit - 1]["source_language"],
+                    rows[limit - 1]["target_language"],
+                ]
+                if len(rows) > limit
+                else None
+            )
+        next_cursor = None if last is None else _encode_cursor(
+            {"query_sha256": query_sha, "after": last}
+        )
+        return _result_envelope(provider, query, items, next_cursor)
+
     def status(self) -> Dict[str, Any]:
         basis = {
             "schema": "hapa.language.wikidict-query-status.v1",
@@ -1853,8 +1948,10 @@ class CorpusQueryCore:
             "title_utf8_hex": raw.hex(),
             "limit": limit,
         }
-        query_sha = _digest_json({key: value for key, value in query.items() if key != "limit"})
+        query_sha = _cursor_query_sha(snapshot_id, query)
         after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 1:
+            raise CorpusQueryError("cursor_invalid", "exact cursor shape is invalid")
         after_id = "" if after is None else _text(after[0], "cursor.after")
         if provider.kind == "legacy_slice":
             parameters: List[Any] = [snapshot_id, language]
@@ -1917,8 +2014,10 @@ class CorpusQueryCore:
             "prefix_utf8_hex": raw.hex(),
             "limit": limit,
         }
-        query_sha = _digest_json({key: value for key, value in query.items() if key != "limit"})
+        query_sha = _cursor_query_sha(snapshot_id, query)
         after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 2:
+            raise CorpusQueryError("cursor_invalid", "prefix cursor shape is invalid")
         after_source = b"" if after is None else bytes.fromhex(_text(after[0], "cursor.source"))
         after_id = "" if after is None else _text(after[1], "cursor.id")
         if provider.kind == "legacy_slice":
@@ -1990,8 +2089,10 @@ class CorpusQueryCore:
             raise CorpusQueryError("direction_invalid", "pair query requires different languages")
         limit = _limit(limit)
         query = {"kind": "pair", "source_language": source, "target_language": target, "limit": limit}
-        query_sha = _digest_json({key: value for key, value in query.items() if key != "limit"})
+        query_sha = _cursor_query_sha(snapshot_id, query)
         after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 1:
+            raise CorpusQueryError("cursor_invalid", "pair cursor shape is invalid")
         after_id = "" if after is None else _text(after[0], "cursor.after")
         if provider.kind == "legacy_slice":
             rows = list(
@@ -2030,32 +2131,65 @@ class CorpusQueryCore:
         title: Union[str, bytes],
         *,
         limit: int = 25,
+        cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
         provider = self.provider(snapshot_id)
         language = _language(language)
         raw = _bytes(title, "title")
         limit = _limit(limit)
         query = {"kind": "neighborhood", "language": language, "title_utf8_hex": raw.hex(), "limit": limit}
+        query_sha = _cursor_query_sha(snapshot_id, query)
+        after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 2:
+            raise CorpusQueryError(
+                "cursor_invalid", "neighborhood cursor shape is invalid"
+            )
+        after_target = "" if after is None else _language(after[0], "cursor.target_language")
+        after_id = "" if after is None else _text(after[1], "cursor.id")
         if provider.kind == "legacy_slice":
             rows = list(
                 provider.connection.execute(
                     "SELECT * FROM entries WHERE snapshot_id=? AND source_language=? "
                     "AND source_sha256=? AND source_bytes=? AND target_language IS NOT NULL "
+                    "AND (target_language>? OR (target_language=? AND row_id>?)) "
                     "ORDER BY target_language,row_id LIMIT ?",
-                    (snapshot_id, language, hashlib.sha256(raw).hexdigest(), raw, limit),
+                    (
+                        snapshot_id,
+                        language,
+                        hashlib.sha256(raw).hexdigest(),
+                        raw,
+                        after_target,
+                        after_target,
+                        after_id,
+                        limit + 1,
+                    ),
                 )
             )
-            items = [_legacy_item(row, provider) for row in rows]
+            items = [_legacy_item(row, provider) for row in rows[:limit]]
+            last = (
+                [rows[limit - 1]["target_language"], rows[limit - 1]["row_id"]]
+                if len(rows) > limit
+                else None
+            )
         else:
             rows = list(
                 provider.connection.execute(
                     "SELECT * FROM topic_edges WHERE source_language=? AND source_title=? "
+                    "AND (target_language>? OR (target_language=? AND qid>?)) "
                     "ORDER BY target_language,qid LIMIT ?",
-                    (language, raw, limit),
+                    (language, raw, after_target, after_target, after_id, limit + 1),
                 )
             )
-            items = [_current_item(row, provider.snapshot_id) for row in rows]
-        return _result_envelope(provider, query, items, None)
+            items = [_current_item(row, provider.snapshot_id) for row in rows[:limit]]
+            last = (
+                [rows[limit - 1]["target_language"], rows[limit - 1]["qid"]]
+                if len(rows) > limit
+                else None
+            )
+        next_cursor = None if last is None else _encode_cursor(
+            {"query_sha256": query_sha, "after": last}
+        )
+        return _result_envelope(provider, query, items, next_cursor)
 
     def reciprocal(
         self,
@@ -2065,6 +2199,7 @@ class CorpusQueryCore:
         source_title: Union[str, bytes],
         *,
         limit: int = 25,
+        cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
         provider = self.provider(snapshot_id)
         source = _language(source_language, "source_language")
@@ -2078,6 +2213,12 @@ class CorpusQueryCore:
             "source_utf8_hex": raw.hex(),
             "limit": limit,
         }
+        query_sha = _cursor_query_sha(snapshot_id, query)
+        after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 2:
+            raise CorpusQueryError("cursor_invalid", "reciprocal cursor shape is invalid")
+        after_forward = "" if after is None else _text(after[0], "cursor.forward")
+        after_reverse = "" if after is None else _text(after[1], "cursor.reverse")
         if provider.kind == "legacy_slice":
             rows = list(
                 provider.connection.execute(
@@ -2094,9 +2235,20 @@ class CorpusQueryCore:
                      AND r.target_bytes=f.source_bytes
                     WHERE f.snapshot_id=? AND f.source_language=? AND f.target_language=?
                       AND f.source_sha256=? AND f.source_bytes=?
+                      AND (f.row_id>? OR (f.row_id=? AND r.row_id>?))
                     ORDER BY f.row_id,r.row_id LIMIT ?
                     """,
-                    (snapshot_id, source, target, hashlib.sha256(raw).hexdigest(), raw, limit),
+                    (
+                        snapshot_id,
+                        source,
+                        target,
+                        hashlib.sha256(raw).hexdigest(),
+                        raw,
+                        after_forward,
+                        after_forward,
+                        after_reverse,
+                        limit + 1,
+                    ),
                 )
             )
             items = [
@@ -2109,8 +2261,13 @@ class CorpusQueryCore:
                     "reverse_classification": row[5],
                     "reciprocal_evidence_only": True,
                 }
-                for row in rows
+                for row in rows[:limit]
             ]
+            last = (
+                [rows[limit - 1][0], rows[limit - 1][1]]
+                if len(rows) > limit
+                else None
+            )
         else:
             rows = list(
                 provider.connection.execute(
@@ -2119,22 +2276,30 @@ class CorpusQueryCore:
                       ON r.qid=f.qid AND r.source_language=f.target_language
                      AND r.target_language=f.source_language
                     WHERE f.source_language=? AND f.target_language=? AND f.source_title=?
+                      AND f.qid>?
                     ORDER BY f.qid LIMIT ?
                     """,
-                    (source, target, raw, limit),
+                    (source, target, raw, after_forward, limit + 1),
                 )
             )
             items = [
                 {**_current_item(row, provider.snapshot_id), "reciprocal_evidence_only": True}
-                for row in rows
+                for row in rows[:limit]
             ]
-        return _result_envelope(provider, query, items, None)
+            last = [rows[limit - 1]["qid"], "current"] if len(rows) > limit else None
+        next_cursor = None if last is None else _encode_cursor(
+            {"query_sha256": query_sha, "after": last}
+        )
+        return _result_envelope(provider, query, items, next_cursor)
 
     def cycle(
         self,
         snapshot_id: str,
         languages: Sequence[str],
         seed: Union[str, bytes],
+        *,
+        limit: int = 25,
+        cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
         provider = self.provider(snapshot_id)
         selected = [_language(value, "languages") for value in languages]
@@ -2144,17 +2309,33 @@ class CorpusQueryCore:
         ):
             raise CorpusQueryError("cycle_invalid", "cycle languages must be unique and bounded")
         raw = _bytes(seed, "seed")
-        query = {"kind": "cycle", "languages": selected, "seed_utf8_hex": raw.hex()}
+        limit = _limit(limit)
+        query = {
+            "kind": "cycle",
+            "languages": selected,
+            "seed_utf8_hex": raw.hex(),
+            "limit": limit,
+        }
+        query_sha = _cursor_query_sha(snapshot_id, query)
+        after = _decode_cursor(cursor, query_sha)
+        if after is not None and len(after) != 1:
+            raise CorpusQueryError("cursor_invalid", "cycle cursor shape is invalid")
+        after_id = "" if after is None else _text(after[0], "cursor.after")
         if provider.kind == "current_staged":
+            language_placeholders = ",".join("?" for _ in selected)
             qids = [
                 str(row[0])
                 for row in provider.connection.execute(
-                    "SELECT qid FROM canonical_pages WHERE language=? AND title=? ORDER BY qid LIMIT 100",
-                    (selected[0], raw),
+                    "SELECT qid FROM canonical_pages "
+                    "WHERE language=? AND title=? AND qid>? AND qid IN ("
+                    "SELECT qid FROM canonical_pages WHERE language IN (%s) "
+                    "GROUP BY qid HAVING COUNT(DISTINCT language)=?"
+                    ") ORDER BY qid LIMIT ?" % language_placeholders,
+                    (selected[0], raw, after_id, *selected, len(selected), limit + 1),
                 )
             ]
             items = []
-            for qid in qids:
+            for qid in qids[:limit]:
                 pages = {
                     str(row[0]): bytes(row[1])
                     for row in provider.connection.execute(
@@ -2162,16 +2343,20 @@ class CorpusQueryCore:
                         (qid,),
                     )
                 }
-                if all(language in pages for language in selected):
-                    items.append(
-                        {
-                            "qid": qid,
-                            "languages": selected,
-                            "titles_utf8_hex": [pages[language].hex() for language in selected],
-                            "cycle_evidence_only": True,
-                        }
-                    )
+                items.append(
+                    {
+                        "qid": qid,
+                        "languages": selected,
+                        "titles_utf8_hex": [pages[language].hex() for language in selected],
+                        "cycle_evidence_only": True,
+                    }
+                )
+            last = qids[limit - 1] if len(qids) > limit else None
         else:
+            if after_id:
+                items = []
+                last = None
+                return _result_envelope(provider, query, items, None)
             current = raw
             edges = []
             closed = True
@@ -2193,7 +2378,11 @@ class CorpusQueryCore:
                 if closed and current == raw
                 else []
             )
-        return _result_envelope(provider, query, items[:MAX_QUERY_LIMIT], None)
+            last = None
+        next_cursor = None if last is None else _encode_cursor(
+            {"query_sha256": query_sha, "after": [last]}
+        )
+        return _result_envelope(provider, query, items[:limit], next_cursor)
 
     def coverage(self, snapshot_id: str) -> Dict[str, Any]:
         provider = self.provider(snapshot_id)
@@ -2233,6 +2422,13 @@ class CorpusQueryCore:
     def query_plan_audit(self) -> Dict[str, Any]:
         plans = {}
         for name, statement, parameters, expected in (
+            (
+                "legacy_scan",
+                "SELECT row_id FROM entries WHERE row_id>? "
+                "ORDER BY row_id LIMIT 10",
+                ("",),
+                "sqlite_autoindex_entries_1",
+            ),
             (
                 "legacy_exact",
                 "SELECT row_id FROM entries WHERE snapshot_id=? AND source_language=? "

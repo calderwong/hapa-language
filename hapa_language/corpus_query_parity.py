@@ -1,0 +1,1016 @@
+"""Capacity-gated read-only production parity for legacy query providers.
+
+The runner never opens its selected corpus through the owning ``CorpusStore``
+initializer.  It regenerates the complete six-language seal through
+``WikidictSliceProjector``, builds the existing v1 and compact-v2 query indexes
+sequentially through ``LegacyQueryIndexBuilder``, traverses them only through
+the bounded ``CorpusQueryCore`` surface, verifies a byte-restored provider, and
+removes the exact temporary trees before publishing a path-redacted receipt.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import resource
+import shutil
+import stat
+import sys
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+
+from .corpus import CorpusError, ReadOnlyCorpusStore
+from .corpus_query import (
+    MAX_QUERY_LIMIT,
+    QUERY_STORAGE_PROFILE_V1,
+    QUERY_STORAGE_PROFILE_V2,
+    CorpusQueryCore,
+    CorpusQueryError,
+    LegacyQueryIndexBuilder,
+    legacy_query_index_directory,
+    validate_slice_receipt,
+)
+from .events import canonical_json
+from .wikidict_current_refresh import _important_usage_capacity
+from .wikidict_slices import (
+    SLICE_RECEIPT_SCHEMA,
+    WikidictSliceError,
+    WikidictSliceProjector,
+    registry_from_catalog,
+    validate_slice_registry,
+)
+
+
+PARITY_RECEIPT_SCHEMA = "hapa.language.wikidict-query-production-parity.v1"
+PARITY_CAPACITY_SCHEMA = "hapa.language.wikidict-query-parity-capacity.v1"
+PARITY_PROVIDER_SCHEMA = "hapa.language.wikidict-query-provider-scan.v1"
+PARITY_CLEANUP_SCHEMA = "hapa.language.wikidict-query-parity-cleanup.v1"
+REAL_SEAL_AUDIT_SCHEMA = "hapa.language.wikidict-six-language-real-seal-audit.v1"
+DEFAULT_RESERVE_BYTES = 64 * 1024 * 1024 * 1024
+CAPACITY_TTL_SECONDS = 300
+JSON_MAX_BYTES = 32 * 1024 * 1024
+CHUNK_BYTES = 1024 * 1024
+_DIGEST_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
+
+
+class CorpusQueryParityError(RuntimeError):
+    """A source, capacity, parity, restore, or cleanup gate failed closed."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _fail(code: str, message: str) -> None:
+    raise CorpusQueryParityError(code, message)
+
+
+def _digest_json(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _receipt(value: Mapping[str, Any]) -> Dict[str, Any]:
+    basis = dict(value)
+    return {**basis, "receipt_sha256": _digest_json(basis)}
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace(
+        "+00:00", "Z"
+    )
+
+
+def _open_regular(path: Path) -> Tuple[int, os.stat_result]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        descriptor = os.open(str(path), flags)
+    except OSError as exc:
+        raise CorpusQueryParityError("unsafe_file", "selected file is unavailable") from exc
+    details = os.fstat(descriptor)
+    if (
+        not stat.S_ISREG(details.st_mode)
+        or details.st_nlink != 1
+        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+    ):
+        os.close(descriptor)
+        _fail("unsafe_file", "selected files must be owner-held single-link regular files")
+    return descriptor, details
+
+
+def _file_hash(path: Path) -> Tuple[int, str]:
+    descriptor, details = _open_regular(path)
+    digest = hashlib.sha256()
+    length = 0
+    try:
+        while True:
+            chunk = os.read(descriptor, CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+            length += len(chunk)
+        after = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    if (
+        length != details.st_size
+        or (
+            details.st_dev,
+            details.st_ino,
+            details.st_size,
+            getattr(details, "st_mtime_ns", int(details.st_mtime * 1e9)),
+            getattr(details, "st_ctime_ns", int(details.st_ctime * 1e9)),
+        )
+        != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            getattr(after, "st_mtime_ns", int(after.st_mtime * 1e9)),
+            getattr(after, "st_ctime_ns", int(after.st_ctime * 1e9)),
+        )
+    ):
+        _fail("file_changed", "selected file changed while it was scanned")
+    return length, digest.hexdigest()
+
+
+def _reject_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            _fail("json_duplicate_key", "selected JSON contains a duplicate key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str) -> None:
+    raise ValueError("non-finite JSON number")
+
+
+def _read_json(path: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    descriptor, details = _open_regular(path)
+    raw = bytearray()
+    try:
+        while True:
+            chunk = os.read(descriptor, CHUNK_BYTES)
+            if not chunk:
+                break
+            raw.extend(chunk)
+            if len(raw) > JSON_MAX_BYTES:
+                _fail("json_too_large", "selected JSON exceeds its byte ceiling")
+        after = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    if (
+        len(raw) != details.st_size
+        or (
+            details.st_dev,
+            details.st_ino,
+            details.st_size,
+            getattr(details, "st_mtime_ns", int(details.st_mtime * 1e9)),
+            getattr(details, "st_ctime_ns", int(details.st_ctime * 1e9)),
+        )
+        != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            getattr(after, "st_mtime_ns", int(after.st_mtime * 1e9)),
+            getattr(after, "st_ctime_ns", int(after.st_ctime * 1e9)),
+        )
+    ):
+        _fail("file_changed", "selected JSON changed while it was read")
+    try:
+        value = json.loads(
+            bytes(raw).decode("utf-8"),
+            object_pairs_hook=_reject_pairs,
+            parse_constant=_reject_constant,
+        )
+    except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise CorpusQueryParityError("json_invalid", "selected JSON is invalid") from exc
+    if not isinstance(value, dict):
+        _fail("json_invalid", "selected JSON must be an object")
+    return value, {
+        "logical_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "single_link_regular_file": True,
+        "path_disclosed": False,
+    }
+
+
+def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    raw = (canonical_json(value) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(str(path), flags, 0o600)
+    try:
+        view = memoryview(raw)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                _fail("write_stalled", "receipt write stalled")
+            view = view[written:]
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _real_directory(path: Path) -> os.stat_result:
+    try:
+        details = path.lstat()
+    except FileNotFoundError as exc:
+        raise CorpusQueryParityError("directory_missing", "selected directory is absent") from exc
+    if (
+        stat.S_ISLNK(details.st_mode)
+        or not stat.S_ISDIR(details.st_mode)
+        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+    ):
+        _fail("unsafe_directory", "selected directories must be real and owner-held")
+    return details
+
+
+def _canonical_directory(value: Union[str, Path]) -> Path:
+    requested = Path(os.path.abspath(os.fspath(Path(value).expanduser())))
+    _real_directory(requested)
+    return Path(os.path.realpath(str(requested)))
+
+
+def _inside(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve(strict=False).relative_to(parent.resolve(strict=False))
+        return True
+    except ValueError:
+        return False
+
+
+def _capacity_receipt(
+    root: Path,
+    *,
+    phase: str,
+    build_peak_bytes: int,
+    untouched_reserve_bytes: int,
+) -> Dict[str, Any]:
+    if (
+        not isinstance(build_peak_bytes, int)
+        or isinstance(build_peak_bytes, bool)
+        or build_peak_bytes < 0
+        or not isinstance(untouched_reserve_bytes, int)
+        or isinstance(untouched_reserve_bytes, bool)
+        or untouched_reserve_bytes < 0
+    ):
+        _fail("capacity_budget_invalid", "capacity budgets must be nonnegative integers")
+    usage = shutil.disk_usage(str(root))
+    important, important_status = _important_usage_capacity(root)
+    if important is not None and important < usage.free:
+        important = None
+        important_status = {
+            **important_status,
+            "status": "measurement_inconsistent_below_immediate_free",
+        }
+    available = max(usage.free, important if important is not None else 0)
+    required = build_peak_bytes + untouched_reserve_bytes
+    ok = usage.free >= untouched_reserve_bytes and available >= required
+    measured = _utc_now()
+    basis = {
+        "schema": PARITY_CAPACITY_SCHEMA,
+        "phase": phase,
+        "append_only_observation": True,
+        "filesystem_device": int(os.stat(str(root)).st_dev),
+        "volume_total_bytes": int(usage.total),
+        "immediately_free_bytes": int(usage.free),
+        "important_usage_available_bytes": important,
+        "estimated_reclaimable_bytes": (
+            max(0, important - usage.free) if important is not None else None
+        ),
+        "important_usage_measurement": important_status,
+        "build_peak_bytes": build_peak_bytes,
+        "untouched_reserve_bytes": untouched_reserve_bytes,
+        "required_free_bytes": required,
+        "available_for_start_bytes": available,
+        "capacity_basis": (
+            "macos_important_usage_with_immediate_reserve"
+            if important is not None
+            else "immediately_free_conservative_fallback"
+        ),
+        "measured_at": _timestamp(measured),
+        "expires_at": _timestamp(measured + timedelta(seconds=CAPACITY_TTL_SECONDS)),
+        "receipt_ttl_seconds": CAPACITY_TTL_SECONDS,
+        "ok": ok,
+        "result": "capacity_ready_for_attempt_only" if ok else "capacity_blocked",
+        "claim_limit": "capacity_permission_only_not_build_or_parity_proof",
+    }
+    return _receipt(basis)
+
+
+def _require_capacity(value: Mapping[str, Any]) -> None:
+    if value.get("ok") is not True:
+        _fail("capacity_blocked", "the selected output volume does not preserve peak plus reserve")
+
+
+def _rss_bytes(value: int) -> int:
+    return int(value) if sys.platform == "darwin" else int(value) * 1024
+
+
+def _resource_start() -> Tuple[float, resource.struct_rusage]:
+    return time.monotonic(), resource.getrusage(resource.RUSAGE_SELF)
+
+
+def _resource_finish(
+    started: Tuple[float, resource.struct_rusage], *, name: str, rows: int
+) -> Dict[str, Any]:
+    before_time, before = started
+    after = resource.getrusage(resource.RUSAGE_SELF)
+    basis = {
+        "schema": "hapa.language.wikidict-query-managed-scan-resource.v1",
+        "operation": name,
+        "duration_milliseconds": int(round((time.monotonic() - before_time) * 1000)),
+        "user_cpu_milliseconds": int(round((after.ru_utime - before.ru_utime) * 1000)),
+        "system_cpu_milliseconds": int(round((after.ru_stime - before.ru_stime) * 1000)),
+        "process_max_rss_bytes": _rss_bytes(int(after.ru_maxrss)),
+        "rows": rows,
+        "network_required": False,
+    }
+    return _receipt(basis)
+
+
+def _authority_recipe(
+    source: ReadOnlyCorpusStore,
+    authority: Mapping[str, Any],
+    acquisition: Mapping[str, Any],
+) -> Tuple[str, str]:
+    if authority.get("schema_version") == SLICE_RECEIPT_SCHEMA:
+        selected = validate_slice_receipt(authority)
+        identity = selected["stable_content"]["source_identity"]
+        return str(identity["import_run_id"]), str(identity["qa_run_id"])
+    if authority.get("schema_version") != REAL_SEAL_AUDIT_SCHEMA:
+        _fail("seal_authority_invalid", "seal authority is neither a full seal nor the reviewed real audit")
+    expected_source = authority.get("source")
+    if not isinstance(expected_source, Mapping):
+        _fail("seal_authority_invalid", "real seal audit source authority is absent")
+    receipt_digest = acquisition.get("receipt_digest")
+    connection = source.connect()
+    try:
+        imports = list(
+            connection.execute(
+                "SELECT import_run_id FROM import_authorities "
+                "WHERE acquisition_receipt_sha256=? AND snapshot_id=? ORDER BY import_run_id",
+                (receipt_digest, expected_source.get("snapshot_id")),
+            )
+        )
+        if len(imports) != 1:
+            _fail("seal_recipe_ambiguous", "exact acquisition authority does not select one import")
+        import_run_id = str(imports[0][0])
+        qa_rows = list(
+            connection.execute(
+                "SELECT qa_run_id,receipt_sha256 FROM wikidict_qa_runs "
+                "WHERE import_run_id=? ORDER BY qa_run_id",
+                (import_run_id,),
+            )
+        )
+        matching = [
+            row for row in qa_rows
+            if row[1] == expected_source.get("qa_receipt_sha256")
+        ]
+        if len(matching) != 1:
+            _fail("seal_recipe_ambiguous", "reviewed QA authority does not select one QA run")
+        return import_run_id, str(matching[0][0])
+    finally:
+        connection.close()
+
+
+def _verify_seal_authority(
+    regenerated: Mapping[str, Any], authority: Mapping[str, Any]
+) -> Dict[str, Any]:
+    sealed = validate_slice_receipt(regenerated)
+    if authority.get("schema_version") == SLICE_RECEIPT_SCHEMA:
+        expected = validate_slice_receipt(authority)
+        if sealed != expected:
+            _fail("seal_mismatch", "regenerated full slice seal differs from selected authority")
+        mode = "exact_full_receipt_match"
+    else:
+        summary = authority.get("seal")
+        source = authority.get("source")
+        global_qa = authority.get("global_qa")
+        if (
+            not isinstance(summary, Mapping)
+            or not isinstance(source, Mapping)
+            or not isinstance(global_qa, Mapping)
+        ):
+            _fail("seal_authority_invalid", "reviewed seal summary is incomplete")
+        stable = sealed["stable_content"]
+        observed = {
+            "projection_id": sealed["projection_id"],
+            "receipt_sha256": sealed["receipt_sha256"],
+            "stable_content_sha256": sealed["stable_content_sha256"],
+            "custody_receipt_sha256": sealed["custody_receipt_sha256"],
+            "registry_sha256": stable["registry"]["registry_sha256"],
+            "coverage_sha256": stable["topology"]["coverage_sha256"],
+            "fixtures_sha256": stable["offline_fixtures"]["fixtures_sha256"],
+            "status": sealed["status"],
+        }
+        expected = {key: summary.get(key) for key in observed}
+        source_identity = stable["source_identity"]
+        source_matches = (
+            source_identity.get("snapshot_id") == source.get("snapshot_id")
+            and source_identity.get("import_digest") == source.get("import_digest")
+            and source_identity.get("qa_facts_sha256")
+            == global_qa.get("facts_sha256")
+        )
+        if observed != expected or not source_matches:
+            _fail("seal_mismatch", "regenerated seal differs from reviewed audit authority")
+        mode = "reviewed_summary_and_source_match"
+    return {
+        "verification_mode": mode,
+        "projection_id": sealed["projection_id"],
+        "receipt_sha256": sealed["receipt_sha256"],
+        "stable_content_sha256": sealed["stable_content_sha256"],
+        "custody_receipt_sha256": sealed["custody_receipt_sha256"],
+        "row_count": sealed["stable_content"]["inventory_summary"]["physical_row_count"],
+        "accepted_for_teaching": False,
+        "lexical_equivalence_claimed": False,
+    }
+
+
+def _paged_digest(
+    fetch: Callable[[Optional[str]], Mapping[str, Any]], *, label: str
+) -> Dict[str, Any]:
+    digest = hashlib.sha256()
+    pages = 0
+    rows = 0
+    cursor: Optional[str] = None
+    seen = set()
+    while True:
+        page = dict(fetch(cursor))
+        if (
+            page.get("bounded") is not True
+            or page.get("network_required") is not False
+            or page.get("lexical_equivalence_claimed") is not False
+            or page.get("accepted_for_teaching") is not False
+            or not isinstance(page.get("items"), list)
+            or len(page["items"]) > MAX_QUERY_LIMIT
+            or page.get("count") != len(page["items"])
+        ):
+            _fail("query_boundary_weakened", "%s page weakened its bounded truth contract" % label)
+        pages += 1
+        for item in page["items"]:
+            raw = canonical_json(item).encode("utf-8")
+            digest.update(len(raw).to_bytes(8, "big"))
+            digest.update(raw)
+            rows += 1
+        next_cursor = page.get("next_cursor")
+        if next_cursor is None:
+            break
+        if not isinstance(next_cursor, str) or next_cursor in seen or next_cursor == cursor:
+            _fail("cursor_nonprogress", "%s cursor did not make deterministic progress" % label)
+        seen.add(next_cursor)
+        cursor = next_cursor
+    return {"rows": rows, "pages": pages, "items_sha256": digest.hexdigest()}
+
+
+def _provider_report(
+    directory: Path,
+    seal: Mapping[str, Any],
+    *,
+    page_limit: int,
+) -> Dict[str, Any]:
+    started = _resource_start()
+    core = CorpusQueryCore(directory)
+    snapshot = core.legacy.snapshot_id
+    try:
+        scan = _paged_digest(
+            lambda cursor: core.scan(snapshot, limit=page_limit, cursor=cursor),
+            label="full_scan",
+        )
+        if scan["rows"] != core.legacy.receipt["row_count"]:
+            _fail("full_scan_incomplete", "bounded scan did not traverse every provider row")
+        fixtures = seal["stable_content"]["offline_fixtures"]
+        exact: Dict[str, Any] = {}
+        prefix: Dict[str, Any] = {}
+        neighborhood: Dict[str, Any] = {}
+        for item in fixtures["exact"]:
+            language = str(item["language"])
+            raw = bytes.fromhex(str(item["query_utf8_hex"]))
+            exact[language] = _paged_digest(
+                lambda cursor, language=language, raw=raw: core.exact_title(
+                    snapshot, language, raw, limit=page_limit, cursor=cursor
+                ),
+                label="exact:%s" % language,
+            )
+            neighborhood[language] = _paged_digest(
+                lambda cursor, language=language, raw=raw: core.neighborhood(
+                    snapshot, language, raw, limit=page_limit, cursor=cursor
+                ),
+                label="neighborhood:%s" % language,
+            )
+        for item in fixtures["prefix"]:
+            language = str(item["language"])
+            raw = bytes.fromhex(str(item["prefix_utf8_hex"]))
+            prefix[language] = _paged_digest(
+                lambda cursor, language=language, raw=raw: core.prefix_title(
+                    snapshot, language, raw, limit=page_limit, cursor=cursor
+                ),
+                label="prefix:%s" % language,
+            )
+        pairs: Dict[str, Any] = {}
+        reciprocal: Dict[str, Any] = {}
+        for item in fixtures["directions"]:
+            if item.get("result_status") != "available_legacy_title_alignment":
+                continue
+            source = str(item["source_language"])
+            target = str(item["target_language"])
+            key = source + ">" + target
+            pairs[key] = _paged_digest(
+                lambda cursor, source=source, target=target: core.pair(
+                    snapshot, source, target, limit=page_limit, cursor=cursor
+                ),
+                label="pair:%s" % key,
+            )
+            seed = bytes.fromhex(str(item["expected"]["source_text_utf8_hex"]))
+            reciprocal[key] = _paged_digest(
+                lambda cursor, source=source, target=target, seed=seed: core.reciprocal(
+                    snapshot,
+                    source,
+                    target,
+                    seed,
+                    limit=page_limit,
+                    cursor=cursor,
+                ),
+                label="reciprocal:%s" % key,
+            )
+        languages = list(seal["stable_content"]["registry"]["languages"])
+        cycle_seed = bytes.fromhex(str(fixtures["exact"][0]["query_utf8_hex"]))
+        cycle = _paged_digest(
+            lambda cursor: core.cycle(
+                snapshot,
+                languages[: min(3, len(languages))],
+                cycle_seed,
+                limit=page_limit,
+                cursor=cursor,
+            ),
+            label="cycle",
+        )
+        coverage = core.coverage(snapshot)
+        health = core.health(snapshot)
+        plans = core.query_plan_audit()
+        if health.get("ok") is not True or plans.get("ok") is not True:
+            _fail("provider_health_failed", "provider health or query-plan audit failed")
+        semantic = {
+            "schema": PARITY_PROVIDER_SCHEMA,
+            "snapshot_id": snapshot,
+            "row_count": core.legacy.receipt["row_count"],
+            "index_content_sha256": core.legacy.receipt["index_content_sha256"],
+            "full_scan": scan,
+            "exact": exact,
+            "prefix": prefix,
+            "pairs": pairs,
+            "neighborhood": neighborhood,
+            "reciprocal": reciprocal,
+            "cycle": cycle,
+            "coverage": coverage,
+            "health": health,
+            "query_plans": plans,
+            "bounded_page_limit": page_limit,
+            "full_traversal_completed": True,
+            "network_required": False,
+            "lexical_equivalence_claimed": False,
+            "accepted_for_teaching": False,
+        }
+        semantic["provider_report_sha256"] = _digest_json(semantic)
+        semantic["resource_receipt"] = _resource_finish(
+            started, name="bounded_provider_traversal", rows=int(scan["rows"])
+        )
+        return semantic
+    finally:
+        core.close()
+
+
+def _copy_restored_provider(source: Path, target: Path) -> Dict[str, Any]:
+    if target.exists() or target.is_symlink():
+        _fail("restore_target_exists", "restored provider target already exists")
+    target.mkdir(mode=0o700)
+    members = []
+    for name in ("index.sqlite3", "receipt.json"):
+        source_path = source / name
+        target_path = target / name
+        before_bytes, before_sha = _file_hash(source_path)
+        shutil.copyfile(str(source_path), str(target_path))
+        os.chmod(str(target_path), 0o600)
+        after_bytes, after_sha = _file_hash(target_path)
+        if (before_bytes, before_sha) != (after_bytes, after_sha):
+            _fail("restore_copy_invalid", "restored provider bytes differ")
+        members.append({"name": name, "bytes": after_bytes, "sha256": after_sha})
+    identity_distinct = all(
+        (
+            os.stat(str(source / item["name"])).st_dev,
+            os.stat(str(source / item["name"])).st_ino,
+        )
+        != (
+            os.stat(str(target / item["name"])).st_dev,
+            os.stat(str(target / item["name"])).st_ino,
+        )
+        for item in members
+    )
+    if not identity_distinct:
+        _fail("restore_copy_invalid", "restored provider reused source file identity")
+    return {
+        "copy_method": "byte_copy",
+        "file_identity_distinct": True,
+        "members": members,
+        "network_required": False,
+    }
+
+
+def _walk_workspace(root: Path) -> List[Tuple[Path, os.stat_result]]:
+    _real_directory(root)
+    entries: List[Tuple[Path, os.stat_result]] = []
+    for current, directories, files in os.walk(str(root), topdown=True, followlinks=False):
+        directories.sort()
+        files.sort()
+        for name in directories + files:
+            path = Path(current) / name
+            details = path.lstat()
+            if (
+                stat.S_ISLNK(details.st_mode)
+                or (not stat.S_ISDIR(details.st_mode) and not stat.S_ISREG(details.st_mode))
+                or (stat.S_ISREG(details.st_mode) and details.st_nlink != 1)
+                or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+            ):
+                _fail("cleanup_refused", "workspace contains unsafe or unknown custody")
+            entries.append((path, details))
+    return entries
+
+
+def _cleanup_workspace(root: Path, *, label: str) -> Dict[str, Any]:
+    entries = _walk_workspace(root)
+    digest = hashlib.sha256()
+    files = 0
+    logical_bytes = 0
+    for path, details in entries:
+        relative = path.relative_to(root).as_posix()
+        if stat.S_ISREG(details.st_mode):
+            length, sha = _file_hash(path)
+            row = {"path": relative, "bytes": length, "sha256": sha}
+            files += 1
+            logical_bytes += length
+        else:
+            row = {"path": relative, "directory": True}
+        digest.update((canonical_json(row) + "\n").encode("utf-8"))
+    shutil.rmtree(str(root))
+    if root.exists() or root.is_symlink():
+        _fail("cleanup_failed", "exact workspace remains after cleanup")
+    basis = {
+        "schema": PARITY_CLEANUP_SCHEMA,
+        "workspace": label,
+        "file_count": files,
+        "logical_bytes": logical_bytes,
+        "tree_sha256": digest.hexdigest(),
+        "source_tree_deleted": False,
+        "exact_target_absent": True,
+    }
+    return _receipt(basis)
+
+
+def _run_profile(
+    workspace: Path,
+    source: ReadOnlyCorpusStore,
+    seal: Mapping[str, Any],
+    *,
+    profile: str,
+    peak_bytes: int,
+    reserve_bytes: int,
+    page_limit: int,
+) -> Dict[str, Any]:
+    phase = "baseline_v1" if profile == QUERY_STORAGE_PROFILE_V1 else "compact_v2"
+    phase_root = workspace / phase
+    phase_root.mkdir(mode=0o700)
+    state = phase_root / "state"
+    state.mkdir(mode=0o700)
+    before = _capacity_receipt(
+        workspace.parent,
+        phase=phase + ":before_build",
+        build_peak_bytes=peak_bytes,
+        untouched_reserve_bytes=reserve_bytes,
+    )
+    _require_capacity(before)
+    custody_before = source.assert_unchanged()
+    started = _resource_start()
+    receipt = LegacyQueryIndexBuilder(
+        state, source, seal, storage_profile=profile
+    ).build()
+    build_resource = _resource_finish(
+        started, name=phase + ":build", rows=int(receipt["row_count"])
+    )
+    custody_after = source.assert_unchanged()
+    if custody_before != custody_after:
+        _fail("source_changed", "read-only source custody changed during build")
+    directory = legacy_query_index_directory(state, receipt)
+    primary = _provider_report(directory, seal, page_limit=page_limit)
+    before_restore = _capacity_receipt(
+        workspace.parent,
+        phase=phase + ":before_restore_copy",
+        build_peak_bytes=int(receipt["database_bytes"]) + JSON_MAX_BYTES,
+        untouched_reserve_bytes=reserve_bytes,
+    )
+    _require_capacity(before_restore)
+    restored = phase_root / "restored-provider"
+    restore_copy = _copy_restored_provider(directory, restored)
+    restored_report = _provider_report(restored, seal, page_limit=page_limit)
+    if primary["provider_report_sha256"] != restored_report["provider_report_sha256"]:
+        _fail("restored_provider_mismatch", "restored provider query digests differ")
+    after = _capacity_receipt(
+        workspace.parent,
+        phase=phase + ":after_verification",
+        build_peak_bytes=0,
+        untouched_reserve_bytes=reserve_bytes,
+    )
+    _require_capacity(after)
+    report = {
+        "profile": profile,
+        "query_receipt_sha256": receipt["receipt_sha256"],
+        "database_bytes": receipt["database_bytes"],
+        "database_sha256": receipt["database_sha256"],
+        "index_content_sha256": receipt["index_content_sha256"],
+        "row_count": receipt["row_count"],
+        "provider": primary,
+        "restored_provider": {
+            "copy": restore_copy,
+            "provider_report_sha256": restored_report["provider_report_sha256"],
+            "exact_digest_parity": True,
+        },
+        "capacity_observations": [before, before_restore, after],
+        "build_resource_receipt": build_resource,
+        "source_custody_unchanged": True,
+        "production_active": False,
+    }
+    cleanup = _cleanup_workspace(phase_root, label=phase)
+    return {**report, "cleanup": cleanup}
+
+
+def run_query_production_parity(
+    *,
+    source_state_root: Union[str, Path],
+    source_database_path: Union[str, Path],
+    output_root: Union[str, Path],
+    acquisition_receipt_path: Union[str, Path],
+    seal_authority_path: Union[str, Path],
+    baseline_peak_bytes: int,
+    compact_peak_bytes: int,
+    catalog_path: Optional[Union[str, Path]] = None,
+    registry_path: Optional[Union[str, Path]] = None,
+    reserve_bytes: int = DEFAULT_RESERVE_BYTES,
+    page_limit: int = MAX_QUERY_LIMIT,
+    fixture_mode: bool = False,
+) -> Dict[str, Any]:
+    """Run and seal a sequential v1/v2 query-provider parity rehearsal."""
+
+    if not isinstance(fixture_mode, bool):
+        _fail("fixture_mode_invalid", "fixture_mode must be a boolean")
+    if (catalog_path is None) == (registry_path is None):
+        _fail("registry_selection_invalid", "select exactly one catalog or fixture registry")
+    if registry_path is not None and fixture_mode is not True:
+        _fail("registry_selection_invalid", "direct registries are fixture-only")
+    for field, value in (
+        ("baseline_peak_bytes", baseline_peak_bytes),
+        ("compact_peak_bytes", compact_peak_bytes),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            _fail("capacity_budget_invalid", "%s must be a positive integer" % field)
+    if (
+        isinstance(reserve_bytes, bool)
+        or not isinstance(reserve_bytes, int)
+        or reserve_bytes < 0
+    ):
+        _fail("capacity_budget_invalid", "reserve_bytes must be a nonnegative integer")
+    if fixture_mode is not True and reserve_bytes < DEFAULT_RESERVE_BYTES:
+        _fail("reserve_below_protocol", "production parity preserves at least 64 GiB")
+    if (
+        not isinstance(page_limit, int)
+        or isinstance(page_limit, bool)
+        or not 1 <= page_limit <= MAX_QUERY_LIMIT
+    ):
+        _fail("page_limit_invalid", "page limit is outside the core response bound")
+    source_root = _canonical_directory(source_state_root)
+    selected_output = _canonical_directory(output_root)
+    database = Path(os.path.abspath(os.fspath(Path(source_database_path).expanduser())))
+    if _inside(selected_output, source_root) or _inside(source_root, selected_output):
+        _fail("source_output_overlap", "source and output trees must be disjoint")
+    if _inside(selected_output, database.parent) or _inside(database, selected_output):
+        _fail("source_output_overlap", "selected database and output trees must be disjoint")
+    acquisition, acquisition_file = _read_json(Path(acquisition_receipt_path))
+    authority, authority_file = _read_json(Path(seal_authority_path))
+    if catalog_path is not None:
+        catalog, registry_file = _read_json(Path(catalog_path))
+        registry = registry_from_catalog(catalog)
+        registry_kind = "validated_source_catalog"
+    else:
+        registry_value, registry_file = _read_json(Path(registry_path))  # type: ignore[arg-type]
+        registry = validate_slice_registry(registry_value)
+        registry_kind = "bounded_fixture_registry"
+    operation_id = "hapa-language-query-parity-" + uuid.uuid4().hex
+    workspace = selected_output / ("." + operation_id)
+    if workspace.exists() or workspace.is_symlink():
+        _fail("workspace_exists", "query parity workspace already exists")
+    workspace.mkdir(mode=0o700)
+    receipts_root = selected_output / "query-parity-receipts"
+    receipts_root_created = False
+    source: Optional[ReadOnlyCorpusStore] = None
+    try:
+        if not receipts_root.exists() and not receipts_root.is_symlink():
+            receipts_root.mkdir(mode=0o700)
+            receipts_root_created = True
+        _real_directory(receipts_root)
+        source = ReadOnlyCorpusStore(source_root, database_path=database)
+        source_before = source.assert_unchanged()
+        import_run_id, qa_run_id = _authority_recipe(source, authority, acquisition)
+        seal_started = _resource_start()
+        regenerated = WikidictSliceProjector(source, registry).seal(
+            import_run_id, qa_run_id, acquisition
+        )
+        seal_resource = _resource_finish(
+            seal_started,
+            name="full_slice_seal_regeneration",
+            rows=int(regenerated["stable_content"]["inventory_summary"]["physical_row_count"]),
+        )
+        seal_verification = _verify_seal_authority(regenerated, authority)
+        source_after_seal = source.assert_unchanged()
+        if source_before != source_after_seal:
+            _fail("source_changed", "source custody changed during full seal regeneration")
+        seal_path = receipts_root / (
+            "slice-seal-" + regenerated["receipt_sha256"] + ".json"
+        )
+        baseline = _run_profile(
+            workspace,
+            source,
+            regenerated,
+            profile=QUERY_STORAGE_PROFILE_V1,
+            peak_bytes=baseline_peak_bytes,
+            reserve_bytes=reserve_bytes,
+            page_limit=page_limit,
+        )
+        compact = _run_profile(
+            workspace,
+            source,
+            regenerated,
+            profile=QUERY_STORAGE_PROFILE_V2,
+            peak_bytes=compact_peak_bytes,
+            reserve_bytes=reserve_bytes,
+            page_limit=page_limit,
+        )
+        if (
+            baseline["provider"]["provider_report_sha256"]
+            != compact["provider"]["provider_report_sha256"]
+        ):
+            _fail("profile_parity_mismatch", "baseline and compact provider digests differ")
+        source_after = source.assert_unchanged()
+        if source_before != source_after:
+            _fail("source_changed", "source custody changed during parity run")
+        workspace_cleanup = _cleanup_workspace(workspace, label="run_workspace")
+        if seal_path.exists():
+            existing, _ = _read_json(seal_path)
+            if existing != regenerated:
+                _fail("seal_receipt_conflict", "persisted regenerated seal conflicts")
+        else:
+            _write_json_exclusive(seal_path, regenerated)
+        basis = {
+            "schema": PARITY_RECEIPT_SCHEMA,
+            "operation_id": operation_id,
+            "status": "passed",
+            "fixture_mode": fixture_mode,
+            "source": {
+                "state_path_disclosed": False,
+                "database_path_disclosed": False,
+                "custody": source_after,
+                "source_was_opened_immutable_read_only": True,
+                "source_write_attempted": False,
+            },
+            "authorities": {
+                "acquisition_receipt_file": acquisition_file,
+                "seal_authority_file": authority_file,
+                "registry_file": registry_file,
+                "registry_kind": registry_kind,
+            },
+            "seal": {**seal_verification, "resource_receipt": seal_resource},
+            "baseline": baseline,
+            "compact": compact,
+            "parity": {
+                "baseline_compact_provider_reports_equal": True,
+                "baseline_restored_provider_equal": True,
+                "compact_restored_provider_equal": True,
+                "full_cursor_traversal_completed": True,
+                "query_plan_audit_passed": True,
+                "production_activation_performed": False,
+            },
+            "cleanup": workspace_cleanup,
+            "truth_boundary": {
+                "title_alignment_is_lexical_equivalence": False,
+                "lexical_absence_claimed": False,
+                "accepted_for_teaching": False,
+                "discovery_eligible_rows": 0,
+                "production_scale_rehearsal_completed": fixture_mode is False,
+                "production_deployment_claimed": False,
+                "sidecars_are_rebuildable_not_canonical": True,
+            },
+        }
+        final = _receipt(basis)
+        receipt_path = receipts_root / (
+            "query-parity-" + final["receipt_sha256"] + ".json"
+        )
+        if receipt_path.exists():
+            existing, _ = _read_json(receipt_path)
+            if existing != final:
+                _fail("parity_receipt_conflict", "persisted parity receipt conflicts")
+        else:
+            _write_json_exclusive(receipt_path, final)
+        return {
+            **final,
+            "receipt_path": str(receipt_path),
+            "regenerated_seal_path": str(seal_path),
+        }
+    except Exception as original:
+        if workspace.is_symlink():
+            raise CorpusQueryParityError(
+                "cleanup_refused", "failed-run workspace changed into a symbolic link"
+            ) from original
+        if workspace.exists():
+            try:
+                _cleanup_workspace(workspace, label="failed_run_workspace")
+            except Exception as cleanup_error:
+                raise cleanup_error from original
+        if receipts_root_created and receipts_root.exists():
+            _real_directory(receipts_root)
+            if not any(receipts_root.iterdir()):
+                receipts_root.rmdir()
+        raise
+    finally:
+        if source is not None:
+            source.close()
+
+
+def _positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("value must be positive")
+    return parsed
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m hapa_language.corpus_query_parity",
+        description="Run immutable legacy query-provider production parity",
+    )
+    parser.add_argument("--source-state-root", required=True)
+    parser.add_argument("--source-database", required=True)
+    parser.add_argument("--output-root", required=True)
+    parser.add_argument("--catalog", required=True)
+    parser.add_argument("--acquisition-receipt", required=True)
+    parser.add_argument("--seal-authority", required=True)
+    parser.add_argument("--baseline-peak-bytes", type=_positive_int, required=True)
+    parser.add_argument("--compact-peak-bytes", type=_positive_int, required=True)
+    parser.add_argument("--reserve-bytes", type=_positive_int, default=DEFAULT_RESERVE_BYTES)
+    parser.add_argument("--page-limit", type=_positive_int, default=MAX_QUERY_LIMIT)
+    args = parser.parse_args(argv)
+    try:
+        result = run_query_production_parity(
+            source_state_root=args.source_state_root,
+            source_database_path=args.source_database,
+            output_root=args.output_root,
+            catalog_path=args.catalog,
+            acquisition_receipt_path=args.acquisition_receipt,
+            seal_authority_path=args.seal_authority,
+            baseline_peak_bytes=args.baseline_peak_bytes,
+            compact_peak_bytes=args.compact_peak_bytes,
+            reserve_bytes=args.reserve_bytes,
+            page_limit=args.page_limit,
+        )
+    except (CorpusQueryParityError, CorpusQueryError, CorpusError, WikidictSliceError) as exc:
+        print(canonical_json({"ok": False, "code": getattr(exc, "code", "corpus_error")}), file=sys.stderr)
+        return 2
+    print(
+        canonical_json(
+            {
+                "ok": True,
+                "receipt_path": result["receipt_path"],
+                "receipt_sha256": result["receipt_sha256"],
+            }
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "CorpusQueryParityError",
+    "DEFAULT_RESERVE_BYTES",
+    "PARITY_CAPACITY_SCHEMA",
+    "PARITY_RECEIPT_SCHEMA",
+    "run_query_production_parity",
+]

@@ -186,6 +186,13 @@ does not remain a current blocker after expiry. Optional macOS capacity is never
 fabricated; unavailable providers fall back to the conservative immediately-
 free gate.
 
+Full-data backup create uses a separate closed large-foundation policy: a
+256 GiB logical inventory ceiling and 64 GiB untouched reserve. Dry-run output
+reports both values and explicitly says that live free space has not yet been
+measured. A real create inventories logical bytes, measures the destination
+volume independently, and records a typed rejection reason if either gate
+fails before staging. The API accepts no caller override for these bounds.
+
 `GET /v1/data-foundation/current-refresh` is the non-measuring inspection
 surface for the pinned `20260701` refresh. It does not run a capacity
 preflight, append a receipt, create a directory, repair lineage, use the
