@@ -5,8 +5,8 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "e64dc10a6150c56f36d295270ad943c6dfab59f3b66c4c0e462b79655611e484",
-    "inventory_sha256": "e6acb48ea238f9a2693d4528e5673096993f6fa7780b55c70055636e419fb00e",
+    "manifest_sha256": "17664b48d65b1294887ab30b0dcaf9ed0464d83116e235d8397687da42acc86e",
+    "inventory_sha256": "59a16b21fb46d48b5a9882d1c726e71af70d709d44aad6273266e22493ecfc26",
     "artifact_count": 184,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
@@ -102,6 +102,8 @@
     "direct_harness_execution_allowed": false,
     "checkout_owned_executable_code_imported": false,
     "mutable_module_global_launch_capability_absent": true,
+    "fresh_isolated_package_child_process": true,
+    "parent_process_function_replacement_cannot_supply_receipt": true,
     "independent_checkout_reverification_before_supervision": true,
     "descriptor_staged_inputs_and_inert_references": true,
     "sealed_runtime_environment_reconstructed": true,
@@ -111,6 +113,11 @@
     "exact_expected_sealed_environment_verified_pre_and_post": true,
     "descriptor_postflight_no_follow_fd_hash_and_path_identity": true,
     "complete_receipt_validated_before_atomic_publication": true,
+    "closed_output_directory_before_receipt_publication": true,
+    "claimed_output_no_follow_descriptor_hash_and_path_identity": true,
+    "claimed_output_single_link_regular_mode_0600": true,
+    "claimed_output_exact_role_filename_bytes_sha256": true,
+    "claimed_outputs_rechecked_across_receipt_publication": true,
     "stage_cleanup_gates_durable_receipt": true,
     "environment": {
       "PATH": "<staged-runtime-bin-only>",
@@ -200,5 +207,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "79811ee4009fc2027650607ca44748ebd4c8f7f8205a9fd316441b157dfd0b0e"
+  "manifest_sha256": "9f480756d8ffc2c115e649cdd599906bd60aa927d6a0c5ccfea72fc3ef1f1396"
 }

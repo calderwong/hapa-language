@@ -69,8 +69,9 @@ references, fixture, optional override, `words.zip`, runtime archive, lock, and
 29 wheels into a fresh mode-0700 stage. Every copied file is mode 0600 and
 single-link. Importing, reloading, resetting globals in, or directly calling a
 retained reference always fails closed. The trusted package fixture boundary
-independently repeats the full pinned checkout verification before calling the
-trusted package supervisor.
+runs in a fresh isolated interpreter, so a parent-process function replacement
+cannot supply an execution result. The child independently repeats the full
+pinned checkout verification before calling the trusted package supervisor.
 
 The launcher safely reconstructs the retained CPython runtime and fixed
 site-packages tree without pip or caller-Python authority. Wheel `.data`
@@ -108,9 +109,13 @@ group; a breach freezes and terminates the group plus every recursively
 observed descendant. Failed runs remove partial output and publish no receipt.
 Postflight hashes every staged file through an `O_NOFOLLOW` descriptor,
 compares descriptor facts before and after to the recorded device, inode, mode,
-link count, and size, and then rechecks path identity. The complete
-owner-private v3 receipt is validated internally before atomic publication. One
-fresh package-bound six-edition pass reproduced the raw and error goldens,
+link count, and size, and then rechecks path identity. Before publication, the
+parent opens the output directory and all four claimed outputs with no-follow
+descriptors, requires a closed filename inventory, single-link mode-0600
+regular files, and exact role/name/length/SHA-256 authority, then rechecks each
+descriptor and pathname across descriptor-relative atomic publication. The
+complete owner-private v3 receipt is validated internally before publication.
+One fresh package-bound six-edition pass reproduced the raw and error goldens,
 including byte-identical non-English output from the two earlier clean
 acceptance passes. One fresh package-bound full-path run likewise reproduced
 the earlier byte-identical output with a peak process count of one.

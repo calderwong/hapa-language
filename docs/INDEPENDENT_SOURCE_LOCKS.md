@@ -169,17 +169,25 @@ a private stage, and reconstructs a fixed `python -S` runtime plus 29-wheel
 site-packages tree without caller-Python or pip authority. No checkout-owned
 Python is imported or executed. Importing, reloading, resetting globals in, or
 directly calling either retained reference always fails closed. The package
-fixture boundary independently repeats the pinned checkout verification before
-its package-owned supervisor can start. Wheel `.data` or unproved native
-layouts remain typed-ineligible.
+fixture boundary runs in a fresh isolated interpreter, so replacing a function
+in the parent process cannot provide an execution result. That child
+independently repeats the pinned checkout verification before its package-owned
+supervisor can start. Wheel `.data` or unproved native layouts remain
+typed-ineligible.
 
 The launcher binds executable/prefix/sys.path/site-packages, all 29
 distributions, and the 4,798-file environment inventory. It requires the exact
 sealed-environment object before and after execution. Staged-file postflight
 opens each path with `O_NOFOLLOW`, hashes the already-open descriptor while
 matching recorded device, inode, mode, link count, and size before and after,
-then rechecks path identity. The complete supervision receipt is internally
-validated before atomic publication, and any failure removes the workspace.
+then rechecks path identity. Before receipt publication, the parent opens the
+mode-0700 output directory without following links, requires exactly the four
+claimed filenames and no other nodes, and opens every claim with `O_NOFOLLOW`.
+Each claim must be a single-link mode-0600 regular file whose descriptor hash,
+before/after facts, final pathname identity, role, filename, byte length, and
+SHA-256 equal the retained authority. Those descriptors remain open and are
+rechecked across descriptor-relative atomic receipt publication. The complete
+supervision receipt is internally validated, and any failure removes the workspace.
 Supervision receipt v3 records exact fixture and optional override bindings,
 runtime/environment/command hashes, fixed limits, golden outputs, and the
 pre/post no-follow policy. A fresh package-bound pass of all six editions and
