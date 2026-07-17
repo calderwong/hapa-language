@@ -698,16 +698,20 @@ class WiktionaryAcquisitionJobBackend:
                 reservation_summary,
             )
         spec = members[index]
-        receipt = acquirer.acquire_artifact(
-            spec.member_id,
-            allow_network=True,
-            byte_budget=self.acquire_step_bytes,
-            progress=lambda force=False: self._reservation_progress(
+        acquire_options: Dict[str, Any] = {
+            "allow_network": True,
+            "byte_budget": self.acquire_step_bytes,
+            "progress": lambda force=False: self._reservation_progress(
                 reservation, force
             ),
-        )
-        self._reservation_progress(reservation, True)
+        }
+        close_callback = getattr(reservation, "close", None)
+        if callable(close_callback):
+            acquire_options["capacity_close"] = close_callback
+        receipt = acquirer.acquire_artifact(spec.member_id, **acquire_options)
         verified = receipt.get("verified") is True
+        if not verified:
+            self._reservation_progress(reservation, True)
         next_index = index + 1 if verified else index
         expected = receipt.get("expected_bytes", spec.expected_bytes)
         observed = receipt.get("observed_bytes")

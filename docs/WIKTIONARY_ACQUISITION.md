@@ -131,11 +131,17 @@ immediately-free gate. Capacity authorizes an attempt; it proves no acquired,
 verified, extracted, backed-up, or promoted bytes.
 
 During acquisition, the shared lease is checked while replaying partial hashes,
-before and after each bounded transport write, throughout compressed XML
-validation, and forcibly before object publication. A detected reserve or
-heartbeat failure is a typed capacity blocker. A validator-bound XML partial
-remains resumable, but no object or immutable member receipt is published. The
-durable job checkpoint records the redacted shared-reservation digest, initial
+immediately after each bounded transport read and before those bytes are
+written, throughout compressed XML validation, and before and after object
+rename and immutable member-receipt publication. Those publication names stay
+reversible until the reservation closes durably. A detected reserve, heartbeat,
+or close failure is a typed capacity blocker. XML rollback restores its full
+validator-bound partial receipt so the exact prefix remains resumable;
+non-resumable metadata staging is removed. No object or immutable member
+receipt is published. Quarantine rename and receipt publication use the same
+pre/post checks and exact rollback. Cleanup failures preserve the original
+typed error and add separate typed cleanup evidence. The durable job checkpoint
+records the redacted shared-reservation digest, initial
 measurement/expiry, peak, and reserve after a successful worker step.
 
 ## Durable jobs and operator surfaces

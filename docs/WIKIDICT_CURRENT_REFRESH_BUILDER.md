@@ -65,10 +65,15 @@ are implied.
 Production acquisition and build also hold the renewable device reservation
 described in [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
 Acquisition now passes that lease into existing-object verification, partial
-hash replay, every bounded transport read/write, and a forced pre-publication
-check. A detected capacity failure leaves a verified-validator resumable
-partial, never a published object or acquisition receipt. The owner-private
-capacity control root must be mutually disjoint from replaceable current state.
+hash replay, every bounded transport read/write, and forced checks immediately
+after a read and before its bytes can be written. Verified-object rename and
+immutable-receipt publication are each checked before and after the mutation.
+Those names remain exactly reversible until the reservation closes durably. A
+detected capacity or close failure therefore leaves a validator-bound resumable
+partial, never a half-published object/receipt pair. Quarantine rename and
+quarantine-receipt publication use the same checked rollback rule. The
+owner-private capacity control root must be mutually disjoint from replaceable
+current state.
 The builder's runtime disk guard now counts only its managed stage and new
 writable process file descriptors on that device, including unlinked SQLite
 temporary files. It no longer attributes unrelated same-volume allocations to
@@ -220,6 +225,13 @@ bound to a closed `AcquisitionSpec` and acquired as follows:
 9. write one immutable receipt binding the source URL, date, byte length,
    official SHA-1, local SHA-256, truth state, and license boundary.
 
+Steps 8 and 9 are one reversible capacity transaction: each publication is
+guarded before and after its rename/write and neither becomes successful until
+the reservation release is durably recorded. A late check or close failure
+restores the verified partial and removes only the receipt created by that
+attempt. Staging and quarantine cleanup are strict; if rollback itself fails,
+the error preserves the original typed cause plus typed cleanup evidence.
+
 The production HTTPS transport sends identity encoding plus the descriptive
 `HapaLanguage/0.1.0 (+https://github.com/calderwong)` User-Agent. This both
 keeps byte/range verification stable and identifies the client to Wikimedia;
@@ -331,7 +343,11 @@ verifies SQLite integrity, vacuums out of WAL, and seals:
 
 The receipt and database are published under the semantic content address. An
 existing snapshot is reused only after its immutable receipt and database hash
-verify. No active snapshot pointer is read or changed here.
+verify. New snapshot-directory publication is checked on both sides of the
+rename and remains reversible until the build reservation closes durably. A
+late close failure returns the directory to staging and strictly removes the
+stage; it cannot report a successful snapshot. No active snapshot pointer is
+read or changed here.
 
 `CurrentSnapshotQuery` rechecks the receipt, full database SHA-256, application
 ID, schema version, and schema fingerprint. It also recomputes the semantic

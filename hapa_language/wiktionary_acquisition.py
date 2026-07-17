@@ -91,6 +91,46 @@ class WiktionaryAcquisitionError(RuntimeError):
         self.status = status
 
 
+def _failure_code(error: BaseException) -> str:
+    value = getattr(error, "code", None)
+    return str(value) if isinstance(value, str) and value else type(error).__name__
+
+
+def _raise_cleanup_failure(
+    code: str,
+    message: str,
+    original: BaseException,
+    cleanup: BaseException,
+) -> None:
+    error = WiktionaryAcquisitionError(
+        code,
+        "%s; original_error=%s; cleanup_error=%s"
+        % (message, _failure_code(original), _failure_code(cleanup)),
+        503,
+    )
+    error.original_error_code = _failure_code(original)  # type: ignore[attr-defined]
+    error.cleanup_evidence = {  # type: ignore[attr-defined]
+        "status": "failed",
+        "cleanup_error": _failure_code(cleanup),
+    }
+    raise error from original
+
+
+def _strict_unlink_staging(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise WiktionaryAcquisitionError(
+            "staging_cleanup_failed",
+            "Wiktionary staging file was not removed",
+            503,
+        ) from exc
+    if path.exists() or path.is_symlink():
+        _fail("staging_cleanup_incomplete", "Wiktionary staging file remains", 503)
+
+
 def _fail(code: str, message: str, status: int = 400) -> None:
     raise WiktionaryAcquisitionError(code, message, status)
 
@@ -906,7 +946,13 @@ class WiktionaryStreamingVault:
                 _fail("member_receipt_invalid", "publisher metadata differs from its lock", 503)
         return value
 
-    def _quarantine_partial(self, spec: WiktionaryMemberSpec, reason: str) -> None:
+    def _quarantine_partial(
+        self,
+        spec: WiktionaryMemberSpec,
+        reason: str,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> None:
         partial = self.partial_path(spec)
         partial_receipt = self.partial_receipt_path(spec)
         if not partial.exists() and not partial.is_symlink():
@@ -914,9 +960,8 @@ class WiktionaryStreamingVault:
         target = self.quarantine / (
             self.spec_id(spec) + "-" + uuid.uuid4().hex + ".partial"
         )
-        os.replace(str(partial), str(target))
-        if partial_receipt.exists() and not partial_receipt.is_symlink():
-            os.replace(str(partial_receipt), str(target) + ".prior.json")
+        prior_path = Path(str(target) + ".prior.json")
+        record_path = Path(str(target) + ".json")
         basis = {
             "schema": QUARANTINE_RECEIPT_SCHEMA,
             "member_id": spec.member_id,
@@ -926,7 +971,60 @@ class WiktionaryStreamingVault:
             "promotion_allowed": False,
         }
         record = {**basis, "receipt_sha256": _digest_json(basis)}
-        _write_json_exclusive(Path(str(target) + ".json"), record)
+        moved_partial = False
+        moved_prior = False
+        try:
+            if progress is not None:
+                progress(True)
+            os.replace(str(partial), str(target))
+            moved_partial = True
+            if progress is not None:
+                progress(True)
+            if partial_receipt.exists() and not partial_receipt.is_symlink():
+                os.replace(str(partial_receipt), str(prior_path))
+                moved_prior = True
+                if progress is not None:
+                    progress(True)
+            _write_json_exclusive(record_path, record)
+            if progress is not None:
+                progress(True)
+        except BaseException as original:
+            cleanup_errors: List[BaseException] = []
+            if record_path.exists() or record_path.is_symlink():
+                try:
+                    record_path.unlink()
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if moved_prior and (prior_path.exists() or prior_path.is_symlink()):
+                try:
+                    if partial_receipt.exists() or partial_receipt.is_symlink():
+                        raise WiktionaryAcquisitionError(
+                            "quarantine_rollback_conflict",
+                            "partial receipt rollback path is occupied",
+                            503,
+                        )
+                    os.replace(str(prior_path), str(partial_receipt))
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if moved_partial and (target.exists() or target.is_symlink()):
+                try:
+                    if partial.exists() or partial.is_symlink():
+                        raise WiktionaryAcquisitionError(
+                            "quarantine_rollback_conflict",
+                            "partial rollback path is occupied",
+                            503,
+                        )
+                    os.replace(str(target), str(partial))
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if cleanup_errors:
+                _raise_cleanup_failure(
+                    "quarantine_rollback_failed",
+                    "Wiktionary quarantine publication could not be rolled back",
+                    original,
+                    cleanup_errors[0],
+                )
+            raise
 
     def acquire(
         self,
@@ -935,6 +1033,7 @@ class WiktionaryStreamingVault:
         *,
         byte_budget: int,
         progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         spec.validate()
         if (
@@ -947,7 +1046,13 @@ class WiktionaryStreamingVault:
             existing = self.verified_member(spec, deep=True, progress=progress)
             if existing is not None:
                 return existing
-            return self._acquire_locked(spec, transport, byte_budget, progress)
+            return self._acquire_locked(
+                spec,
+                transport,
+                byte_budget,
+                progress,
+                capacity_close,
+            )
 
     def _acquire_locked(
         self,
@@ -955,6 +1060,7 @@ class WiktionaryStreamingVault:
         transport: Any,
         byte_budget: int,
         progress: Optional[Callable[[bool], None]],
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]],
     ) -> Dict[str, Any]:
         partial = self.partial_path(spec)
         descriptor = _open_regular(partial, os.O_RDWR | os.O_CREAT)
@@ -1098,6 +1204,11 @@ class WiktionaryStreamingVault:
                             remaining_budget,
                         )
                         chunk = self._read_response(response, request)
+                        # The capacity heartbeat can fail while the network
+                        # read blocks.  Re-check after read and before these
+                        # bytes are written into managed custody.
+                        if progress is not None:
+                            progress(True)
                         if not chunk:
                             _fail("stream_truncated", "transport ended before exact bytes", 503)
                         if len(chunk) > request:
@@ -1174,10 +1285,8 @@ class WiktionaryStreamingVault:
                     self.partial_receipt_path(spec),
                     {**basis, "receipt_sha256": _digest_json(basis)},
                 )
-            elif resumable:
-                resumable = False
             if not resumable:
-                self._quarantine_partial(spec, reason)
+                self._quarantine_partial(spec, reason, progress=progress)
             raise
         finally:
             if descriptor >= 0:
@@ -1206,6 +1315,8 @@ class WiktionaryStreamingVault:
         object_dir = self.objects / observed_sha256[:2]
         _private_directory(object_dir, create=True)
         target = object_dir / observed_sha256
+        object_published = False
+        receipt_published = False
         if target.exists() or target.is_symlink():
             self._object_facts(
                 observed_sha256,
@@ -1213,10 +1324,14 @@ class WiktionaryStreamingVault:
                 deep=True,
                 progress=progress,
             )
-            partial.unlink()
         else:
+            if progress is not None:
+                progress(True)
             os.replace(str(partial), str(target))
+            object_published = True
             os.chmod(str(target), 0o600)
+            if progress is not None:
+                progress(True)
         basis = {
             "schema": MEMBER_RECEIPT_SCHEMA,
             "source_lock_id": SOURCE_LOCK_ID,
@@ -1246,14 +1361,97 @@ class WiktionaryStreamingVault:
         receipt = {**basis, "receipt_sha256": _digest_json(basis)}
         path = self.member_receipt_path(spec)
         try:
-            _write_json_exclusive(path, receipt)
-        except FileExistsError:
-            if self.verified_member(spec, deep=True) != receipt:
-                _fail("member_receipt_conflict", "immutable member receipt conflicts", 409)
-        try:
-            self.partial_receipt_path(spec).unlink()
-        except FileNotFoundError:
-            pass
+            if progress is not None:
+                progress(True)
+            try:
+                _write_json_exclusive(path, receipt)
+                receipt_published = True
+            except FileExistsError:
+                if self.verified_member(spec, deep=True) != receipt:
+                    _fail(
+                        "member_receipt_conflict",
+                        "immutable member receipt conflicts",
+                        409,
+                    )
+            if progress is not None:
+                progress(True)
+            if capacity_close is not None:
+                capacity_close()
+        except BaseException as original:
+            cleanup_errors: List[BaseException] = []
+            if receipt_published:
+                try:
+                    path.unlink()
+                    if path.exists() or path.is_symlink():
+                        raise WiktionaryAcquisitionError(
+                            "receipt_rollback_incomplete",
+                            "Wiktionary member receipt remains after rollback",
+                            503,
+                        )
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if object_published:
+                try:
+                    if not target.exists() and not target.is_symlink():
+                        raise WiktionaryAcquisitionError(
+                            "publication_rollback_missing",
+                            "published Wiktionary object is unavailable",
+                            503,
+                        )
+                    if partial.exists() or partial.is_symlink():
+                        raise WiktionaryAcquisitionError(
+                            "publication_rollback_conflict",
+                            "Wiktionary partial rollback path is occupied",
+                            503,
+                        )
+                    os.replace(str(target), str(partial))
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            # Restore retryable staging truth after a failed logical commit.
+            # XML may resume only with its exact validator/hash receipt;
+            # publisher metadata is deliberately non-resumable and returns to
+            # the pre-attempt absent staging state.
+            try:
+                if spec.role == "pages_articles_xml_bz2" and (
+                    partial.exists() or partial.is_symlink()
+                ):
+                    partial_basis = {
+                        "schema": PARTIAL_RECEIPT_SCHEMA,
+                        "source_lock_id": SOURCE_LOCK_ID,
+                        "source_lock_sha256": spec.source_lock_sha256,
+                        "member_id": spec.member_id,
+                        "role": spec.role,
+                        "expected_bytes": spec.expected_bytes,
+                        "observed_bytes": observed,
+                        "observed_sha1": observed_sha1,
+                        "observed_sha256": observed_sha256,
+                        "transport_validators": validators,
+                        "verified": False,
+                        "queryable": False,
+                        "truth_state": "partial",
+                    }
+                    _write_json_replace(
+                        self.partial_receipt_path(spec),
+                        {
+                            **partial_basis,
+                            "receipt_sha256": _digest_json(partial_basis),
+                        },
+                    )
+                elif spec.role != "pages_articles_xml_bz2":
+                    _strict_unlink_staging(partial)
+                    _strict_unlink_staging(self.partial_receipt_path(spec))
+            except BaseException as cleanup:
+                cleanup_errors.append(cleanup)
+            if cleanup_errors:
+                _raise_cleanup_failure(
+                    "publication_rollback_failed",
+                    "Wiktionary object/receipt rollback failed",
+                    original,
+                    cleanup_errors[0],
+                )
+            raise
+        _strict_unlink_staging(partial)
+        _strict_unlink_staging(self.partial_receipt_path(spec))
         return receipt
 
     def _member_row(
@@ -1764,6 +1962,7 @@ class WiktionaryAcquirer:
         allow_network: bool = False,
         byte_budget: int = DEFAULT_STEP_BYTES,
         progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         specs = self.vault.specs_by_language.get(language)
         if specs is None:
@@ -1777,6 +1976,7 @@ class WiktionaryAcquirer:
             allow_network=allow_network,
             byte_budget=byte_budget,
             progress=progress,
+            capacity_close=capacity_close,
         )
 
     def acquire_artifact(
@@ -1786,6 +1986,7 @@ class WiktionaryAcquirer:
         allow_network: bool = False,
         byte_budget: int = DEFAULT_STEP_BYTES,
         progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         spec = self.vault.specs_by_id.get(member_id)
         if spec is None:
@@ -1808,6 +2009,7 @@ class WiktionaryAcquirer:
             self._transport(allow_network),
             byte_budget=byte_budget,
             progress=progress,
+            capacity_close=capacity_close,
         )
 
     def seal_cohort(self) -> Dict[str, Any]:

@@ -750,6 +750,15 @@ class CapacityReservationCoordinator:
             _fail("capacity_ledger_tampered", "admission receipt fields are invalid")
         if value.get("device") != dict(device):
             _fail("capacity_ledger_tampered", "admission receipt device drifted")
+        if (
+            set(device) != {"filesystem_device", "device_key"}
+            or isinstance(device.get("filesystem_device"), bool)
+            or not isinstance(device.get("filesystem_device"), int)
+            or device["filesystem_device"] < 0
+            or not isinstance(device.get("device_key"), str)
+            or _DIGEST_RE.fullmatch(str(device["device_key"])) is None
+        ):
+            _fail("capacity_ledger_tampered", "admission receipt device is invalid")
         if value.get("receipt_sha256") != _sha256_json(
             {key: item for key, item in value.items() if key != "receipt_sha256"}
         ):
@@ -770,6 +779,43 @@ class CapacityReservationCoordinator:
         ):
             if isinstance(value.get(field), bool) or not isinstance(value.get(field), int) or value[field] < 0:
                 _fail("capacity_ledger_tampered", "admission receipt numeric field is invalid")
+        important = value.get("important_usage_available_bytes")
+        reclaimable = value.get("estimated_reclaimable_bytes")
+        for field, optional_value in (
+            ("important_usage_available_bytes", important),
+            ("estimated_reclaimable_bytes", reclaimable),
+        ):
+            if optional_value is not None and (
+                isinstance(optional_value, bool)
+                or not isinstance(optional_value, int)
+                or optional_value < 0
+            ):
+                _fail(
+                    "capacity_ledger_tampered",
+                    "admission %s is invalid" % field,
+                )
+        if important is not None and (
+            important < value["immediately_free_bytes"]
+        ):
+            _fail(
+                "capacity_ledger_tampered",
+                "admission important-use capacity is invalid",
+            )
+        expected_reclaimable = (
+            None
+            if important is None
+            else max(0, important - value["immediately_free_bytes"])
+        )
+        if reclaimable != expected_reclaimable:
+            _fail(
+                "capacity_ledger_tampered",
+                "admission reclaimable capacity arithmetic is invalid",
+            )
+        if not isinstance(value.get("important_usage_measurement"), Mapping):
+            _fail(
+                "capacity_ledger_tampered",
+                "admission important-use measurement is invalid",
+            )
         if value["active_reserved_peak_bytes_after"] != (
             value["active_reserved_peak_bytes_before"] + value["build_peak_bytes"]
         ):
@@ -1018,6 +1064,16 @@ class CapacityReservationCoordinator:
         important = raw["important_usage_available_bytes"]
         if important is not None and important < raw["immediately_free_bytes"]:
             _fail("capacity_measurement_invalid", "important-usage capacity is inconsistent")
+        expected_reclaimable = (
+            None
+            if important is None
+            else max(0, important - raw["immediately_free_bytes"])
+        )
+        if raw["estimated_reclaimable_bytes"] != expected_reclaimable:
+            _fail(
+                "capacity_measurement_invalid",
+                "estimated reclaimable capacity does not match important-use minus immediate capacity",
+            )
         raw["capacity_basis"] = (
             "macos_important_usage_with_immediate_reserve"
             if important is not None
@@ -1454,6 +1510,7 @@ class CapacityReservation:
         self._thread: Optional[threading.Thread] = None
         self._error: Optional[BaseException] = None
         self._closed = False
+        self._release_attempted = False
         self._last_assertion = 0.0
         self._last_capacity_check = 0.0
 
@@ -1531,9 +1588,23 @@ class CapacityReservation:
             }
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=2.0)
+            # Never append a release while the heartbeat can still renew or
+            # report a reserve breach.  A bounded wait keeps close retryable
+            # when a provider is wedged: the reservation remains active and
+            # ``_closed`` remains false, so a later close can finish against
+            # the same ledger truth.
+            deadline = time.monotonic() + max(
+                5.0, min(30.0, float(self.receipt["lease_seconds"]))
+            )
+            while self._thread.is_alive() and time.monotonic() < deadline:
+                self._thread.join(timeout=0.25)
+            if self._thread.is_alive():
+                _fail(
+                    "capacity_reservation_heartbeat_join_timeout",
+                    "capacity heartbeat did not stop; reservation was not released",
+                )
         heartbeat_error = self._error
-        if heartbeat_error is None:
+        if heartbeat_error is None and not self._release_attempted:
             try:
                 self.check(force=True)
             except BaseException as exc:
@@ -1548,6 +1619,7 @@ class CapacityReservation:
             )
         result: Optional[Dict[str, Any]] = None
         release_error: Optional[BaseException] = None
+        self._release_attempted = True
         try:
             result = self.coordinator.release(
                 self.target_path,
@@ -1556,7 +1628,14 @@ class CapacityReservation:
             )
         except BaseException as exc:
             release_error = exc
-        finally:
+        # A failed append is not a close.  Leave the handle retryable so the
+        # next call re-reads ledger truth and either appends the release or
+        # observes an already-durable release from a torn caller response.
+        if release_error is None or (
+            heartbeat_error is not None
+            and isinstance(release_error, CapacityReservationError)
+            and release_error.code == "capacity_reservation_expired"
+        ):
             self._closed = True
         # A ledger/ownership failure while closing is stronger evidence than
         # the earlier heartbeat symptom and must never be hidden by it.  The
@@ -1587,10 +1666,48 @@ class CapacityReservation:
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> bool:
         try:
             self.close()
-        except Exception:
+        except Exception as cleanup:
             if exc is None:
                 raise
+            original_code = getattr(exc, "code", type(exc).__name__)
+            cleanup_code = getattr(cleanup, "code", type(cleanup).__name__)
+            combined = CapacityReservationError(
+                "capacity_reservation_close_failed_after_operation",
+                "operation_error=%s; close_error=%s"
+                % (original_code, cleanup_code),
+            )
+            combined.original_error_code = str(original_code)  # type: ignore[attr-defined]
+            combined.cleanup_evidence = {  # type: ignore[attr-defined]
+                "status": "failed",
+                "cleanup_error": str(cleanup_code),
+            }
+            raise combined from exc
         return False
+
+
+def validate_reservation_receipt_binding(
+    receipt: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Validate the complete cryptographic admission-receipt binding.
+
+    Artifact verifiers use this closed projection instead of trusting an
+    unattached 64-hex claim.  Ledger presence is deliberately a separate live
+    coordination concern; this proves that every admission field carried by
+    an immutable artifact is exactly the field set covered by its digest.
+    """
+
+    if not isinstance(receipt, Mapping):
+        _fail("capacity_receipt_invalid", "capacity receipt binding is absent")
+    device = receipt.get("device")
+    if not isinstance(device, Mapping):
+        _fail("capacity_receipt_invalid", "capacity receipt device binding is absent")
+    try:
+        return CapacityReservationCoordinator._validate_receipt(receipt, device)
+    except CapacityReservationError as exc:
+        raise CapacityReservationError(
+            "capacity_receipt_invalid",
+            "capacity receipt cryptographic binding does not verify",
+        ) from exc
 
 
 def reserve_capacity(

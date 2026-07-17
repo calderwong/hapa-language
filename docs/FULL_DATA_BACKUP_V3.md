@@ -113,6 +113,15 @@ column bindings, every record digest, the production catalog/rights validators,
 and the complete content digest. A
 coherently rewritten outer manifest cannot hide an invalid inner job or index.
 
+Before mutation, the capacity-control root is checked in both containment
+directions against the selected state, every configured external catalog and
+registry, acquisition-receipt root, private annotation root, backup
+destination, restore bundle, and restore target. Configured external catalogs,
+receipt trees, and private-annotation files are included as exact backup
+members and reverified during staged and installed restore; registered provider
+databases and their authorities are likewise included from their closed
+state-relative custody rather than treated as rebuildable local state.
+
 The artifact audit re-derives metadata record identities, policy, availability,
 object size, and digest. The acquisition audit re-derives receipt and snapshot
 digests, source/Git/path metadata bindings, CC0 custody, and README/LICENSE
@@ -171,6 +180,14 @@ blocked receipt to the internal error. Adapter errors remain path- and
 capacity-detail-minimized. Older valid v1 and v2 capacity receipts remain
 verifiable.
 
+V3 embeds the complete closed admission receipt alongside its digest. Offline
+verification recomputes that digest, validates the receipt's exact field set,
+device binding, numeric and aggregate arithmetic, lease window, and the exact
+reclaimable formula, then compares the capacity projection back to the bound
+receipt. An arbitrary self-chosen 64-hex value is not evidence. This is an
+immutable artifact binding; current live-ledger presence remains a separate
+coordination fact and is not claimed by offline verification.
+
 Every copy strategy reserves the complete logical byte-copy worst case, so an
 APFS clone fallback cannot escape aggregate admission. On macOS, a consistent
 important-usage measurement may cover that peak only while immediately free
@@ -226,6 +243,12 @@ parent. Repeating the same operation and destination returns the already
 verified receipt. Exception cleanup removes the stage; a retry removes stale
 stages only for that exact operation identity.
 
+The destination rename is still provisional: a forced post-publication guard
+and durable reservation close occur before create returns success. Failure at
+either point moves the bundle back to its operation stage and strictly removes
+it. If rollback or release also fails, the raised error retains the original
+typed code and separate typed cleanup evidence.
+
 The multi-database cut is ordered around write causality. Canonical JSON job
 receipts are inventoried first; the corpus snapshot is taken before the
 authoritative event-ledger snapshots, so an in-flight curator write can leave
@@ -255,6 +278,12 @@ post-install audit failure restores the displaced target and removes the failed
 new tree. Backup, restore target, and shared capacity-control paths must be
 mutually disjoint. Runtime adapters must stop the application before invoking
 this primitive; a live API restore must remain dry-run only.
+
+After the final installed audit, restore performs a forced capacity check and
+durably closes its reservation while the displaced old tree is still retained.
+Only then is the restore marked complete and the old tree deleted. A late
+check, close, or cleanup failure restores the original target; the operation
+cannot discard the last known-good tree and then report failure.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup

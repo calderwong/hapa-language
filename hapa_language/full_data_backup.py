@@ -20,6 +20,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
@@ -38,6 +39,7 @@ from .capacity_reservations import (
     _default_capacity_probe as _shared_capacity_probe,
     _reserve_guard,
     capacity_control_root as canonical_capacity_control_root,
+    validate_reservation_receipt_binding,
 )
 from .constants import asset_root
 from .corpus import CORPUS_APPLICATION_ID, CORPUS_DATABASE_NAME, CORPUS_SCHEMA_VERSION, CorpusStore
@@ -161,6 +163,58 @@ class FullDataBackupError(RuntimeError):
         self.capacity_receipt = (
             None if capacity_receipt is None else dict(capacity_receipt)
         )
+
+
+def _failure_code(error: BaseException) -> str:
+    value = getattr(error, "code", None)
+    return str(value) if isinstance(value, str) and value else type(error).__name__
+
+
+def _raise_cleanup_failure(
+    code: str,
+    message: str,
+    original: BaseException,
+    cleanup: BaseException,
+) -> None:
+    error = FullDataBackupError(
+        code,
+        "%s; original_error=%s; cleanup_error=%s"
+        % (message, _failure_code(original), _failure_code(cleanup)),
+    )
+    error.original_error_code = _failure_code(original)  # type: ignore[attr-defined]
+    error.cleanup_evidence = {  # type: ignore[attr-defined]
+        "status": "failed",
+        "cleanup_error": _failure_code(cleanup),
+    }
+    raise error from original
+
+
+def _strict_remove_tree(
+    path: Path,
+    *,
+    original: Optional[BaseException] = None,
+    code: str = "backup_cleanup_failed",
+) -> None:
+    try:
+        details = path.lstat()
+    except FileNotFoundError:
+        return
+    try:
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+            raise FullDataBackupError(
+                "cleanup_refused", "managed cleanup target is not a real directory"
+            )
+        shutil.rmtree(str(path))
+        if path.exists() or path.is_symlink():
+            raise FullDataBackupError(
+                "cleanup_incomplete", "managed cleanup target remains"
+            )
+    except BaseException as cleanup:
+        if original is not None:
+            _raise_cleanup_failure(code, "managed cleanup failed", original, cleanup)
+        if isinstance(cleanup, FullDataBackupError):
+            raise
+        raise FullDataBackupError(code, "managed cleanup failed") from cleanup
 
 
 def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -1869,6 +1923,19 @@ class FullDataBackupManager:
             if private_annotation_root is not None
             else self.state_root / "private-annotations"
         ).expanduser().absolute()
+        for label, selected in [
+            *[("catalog", path) for path in self.catalog_paths.values()],
+            *[("receipt", path) for path in self.receipt_roots.values()],
+            ("private_annotation", self.private_annotation_root),
+        ]:
+            if _inside(self.capacity_control_root, selected) or _inside(
+                selected, self.capacity_control_root
+            ):
+                raise FullDataBackupError(
+                    "capacity_control_source_overlap",
+                    "capacity coordination must be disjoint from every external %s source"
+                    % label,
+                )
         self.legacy_manager = legacy_manager or BackupManager(self.state_root)
         if (
             Path(self.legacy_manager.state_root).resolve(strict=True)
@@ -3231,6 +3298,7 @@ class FullDataBackupManager:
                 "reservation_receipt_sha256": reservation_receipt[
                     "receipt_sha256"
                 ],
+                "reservation_receipt": dict(reservation_receipt),
                 "measured_at": reservation_receipt["measured_at"],
                 "expires_at": reservation_receipt["expires_at"],
                 "shared_reservation_recorded": True,
@@ -3243,8 +3311,16 @@ class FullDataBackupManager:
             staging = Path(tempfile.mkdtemp(prefix=prefix, dir=str(parent)))
             os.chmod(str(staging), 0o700)
             self._capacity_progress(capacity_lease, force=True)
-        except Exception:
-            capacity_lease.close()
+        except Exception as original:
+            try:
+                capacity_lease.close()
+            except BaseException as cleanup:
+                _raise_cleanup_failure(
+                    "capacity_release_cleanup_failed",
+                    "backup staging failure was followed by a reservation close failure",
+                    original,
+                    cleanup,
+                )
             raise
         try:
             member_root = staging / MEMBERS_DIRECTORY
@@ -3472,9 +3548,40 @@ class FullDataBackupManager:
             if verification.get("ok") is not True:
                 raise FullDataBackupError("staged_verification_failed", "staged full-data bundle does not verify")
             self._capacity_progress(capacity_lease, force=True)
-            os.replace(str(staging), str(destination_path))
+            published = False
+            try:
+                os.replace(str(staging), str(destination_path))
+                published = True
+                _fsync_directory(parent)
+                self._capacity_progress(capacity_lease, force=True)
+                # The destination name is reversible until the admission
+                # release is durably appended.  Only a successful close makes
+                # the verified bundle an operation commit.
+                capacity_lease.close()
+            except BaseException as original:
+                if published:
+                    try:
+                        if not destination_path.exists() or destination_path.is_symlink():
+                            raise FullDataBackupError(
+                                "backup_rollback_missing",
+                                "published backup is unavailable for rollback",
+                            )
+                        if staging.exists() or staging.is_symlink():
+                            raise FullDataBackupError(
+                                "backup_rollback_conflict",
+                                "backup staging rollback path is occupied",
+                            )
+                        os.replace(str(destination_path), str(staging))
+                        _fsync_directory(parent)
+                    except BaseException as cleanup:
+                        _raise_cleanup_failure(
+                            "backup_publication_rollback_failed",
+                            "backup publication could not be rolled back",
+                            original,
+                            cleanup,
+                        )
+                raise
             staging = Path()
-            _fsync_directory(parent)
             return {
                 "ok": True,
                 "idempotent": False,
@@ -3492,11 +3599,29 @@ class FullDataBackupManager:
                 "stale_stages_cleaned": stale_cleaned,
             }
         finally:
+            original = sys.exc_info()[1]
+            cleanup_error: Optional[BaseException] = None
             try:
-                if str(staging) not in {"", "."} and staging.exists():
-                    shutil.rmtree(str(staging))
-            finally:
+                if str(staging) not in {"", "."} and (
+                    staging.exists() or staging.is_symlink()
+                ):
+                    _strict_remove_tree(staging)
+            except BaseException as cleanup:
+                cleanup_error = cleanup
+            try:
                 capacity_lease.close()
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+            if cleanup_error is not None:
+                if original is not None:
+                    _raise_cleanup_failure(
+                        "backup_failure_cleanup_failed",
+                        "backup failure cleanup did not complete exactly",
+                        original,
+                        cleanup_error,
+                    )
+                raise cleanup_error
 
     create_backup = create
 
@@ -3784,6 +3909,7 @@ class FullDataBackupManager:
                 "capacity_basis",
                 "immediate_reserve_sufficient",
                 "reservation_receipt_sha256",
+                "reservation_receipt",
                 "measured_at",
                 "expires_at",
                 "shared_reservation_recorded",
@@ -3974,6 +4100,39 @@ class FullDataBackupManager:
                         "capacity_claim_invalid",
                         "shared reservation capacity receipt is internally inconsistent",
                     )
+                try:
+                    bound_reservation = validate_reservation_receipt_binding(
+                        capacity.get("reservation_receipt")
+                    )
+                except CapacityReservationError as exc:
+                    raise FullDataBackupError(
+                        "capacity_claim_invalid",
+                        "shared reservation receipt binding does not verify",
+                    ) from exc
+                if (
+                    bound_reservation.get("receipt_sha256")
+                    != capacity.get("reservation_receipt_sha256")
+                    or bound_reservation.get("volume_total_bytes")
+                    != capacity.get("volume_total_bytes")
+                    or bound_reservation.get("immediately_free_bytes")
+                    != capacity.get("immediately_free_bytes")
+                    or bound_reservation.get("important_usage_available_bytes")
+                    != capacity.get("important_usage_available_bytes")
+                    or bound_reservation.get("estimated_reclaimable_bytes")
+                    != capacity.get("estimated_reclaimable_bytes")
+                    or bound_reservation.get("build_peak_bytes")
+                    != capacity.get("build_peak_bytes")
+                    or bound_reservation.get("untouched_reserve_bytes")
+                    != capacity.get("untouched_reserve_bytes")
+                    or bound_reservation.get("measured_at")
+                    != capacity.get("measured_at")
+                    or bound_reservation.get("expires_at")
+                    != capacity.get("expires_at")
+                ):
+                    raise FullDataBackupError(
+                        "capacity_claim_invalid",
+                        "capacity projection differs from its bound admission receipt",
+                    )
             if manifest.get("compatibility") != {
                 "lighter_v2_format": BACKUP_FORMAT,
                 "v2_verification_and_restore_unchanged": True,
@@ -4109,6 +4268,13 @@ class FullDataBackupManager:
         replace: bool = False,
     ) -> Dict[str, Any]:
         bundle = Path(backup_path).expanduser().absolute()
+        if _inside(self.capacity_control_root, bundle) or _inside(
+            bundle, self.capacity_control_root
+        ):
+            raise FullDataBackupError(
+                "capacity_control_restore_bundle_overlap",
+                "capacity coordination and restore bundle must be disjoint",
+            )
         if self._format(bundle) == BACKUP_FORMAT:
             selected = self.state_root if target_root is None else Path(target_root).expanduser().absolute()
             if selected != self.state_root:
@@ -4273,10 +4439,18 @@ class FullDataBackupManager:
                 os.replace(str(stage), str(target))
                 installed = True
                 _fsync_directory(parent)
-            except Exception:
+            except Exception as original_install:
                 if displaced_present and not target.exists():
-                    os.replace(str(displaced), str(target))
-                    displaced_present = False
+                    try:
+                        os.replace(str(displaced), str(target))
+                        displaced_present = False
+                    except BaseException as cleanup:
+                        _raise_cleanup_failure(
+                            "restore_install_rollback_failed",
+                            "failed restore installation could not restore the displaced target",
+                            original_install,
+                            cleanup,
+                        )
                 raise
             final_claims = _corpus_audit(target / "corpus" / CORPUS_DATABASE_NAME)
             if final_claims != manifest["corpus_recovery_claims"]:
@@ -4314,9 +4488,13 @@ class FullDataBackupManager:
             # Post-install verification is the commit point.  Retain the exact
             # displaced target until every final audit passes so any earlier
             # exception can atomically put it back.
+            self._capacity_progress(capacity_lease, force=True)
+            capacity_lease.close()
             restore_completed = True
             if displaced_present:
-                shutil.rmtree(str(displaced))
+                _strict_remove_tree(
+                    displaced, code="restore_displaced_cleanup_failed"
+                )
                 displaced_present = False
                 _fsync_directory(parent)
             return {
@@ -4340,6 +4518,8 @@ class FullDataBackupManager:
                 ],
             }
         finally:
+            original = sys.exc_info()[1]
+            cleanup_error: Optional[BaseException] = None
             try:
                 if installed and not restore_completed:
                     if displaced_present:
@@ -4370,21 +4550,46 @@ class FullDataBackupManager:
                         if failed_install.is_symlink():
                             failed_install.unlink()
                         elif failed_install.exists():
-                            shutil.rmtree(str(failed_install))
+                            _strict_remove_tree(
+                                failed_install,
+                                code="restore_rollback_cleanup_failed",
+                            )
                         _fsync_directory(parent)
                     elif target.exists() or target.is_symlink():
                         if target.is_symlink():
                             target.unlink()
                         else:
-                            shutil.rmtree(str(target))
+                            _strict_remove_tree(
+                                target,
+                                code="restore_rollback_cleanup_failed",
+                            )
                         installed = False
                         _fsync_directory(parent)
-                if not installed and stage.exists():
-                    shutil.rmtree(str(stage))
-                if displaced_present and displaced.exists() and not target.exists():
+                if not installed and (stage.exists() or stage.is_symlink()):
+                    _strict_remove_tree(
+                        stage,
+                        code="restore_stage_cleanup_failed",
+                    )
+                if displaced_present and (
+                    displaced.exists() or displaced.is_symlink()
+                ) and not (target.exists() or target.is_symlink()):
                     os.replace(str(displaced), str(target))
-            finally:
+            except BaseException as cleanup:
+                cleanup_error = cleanup
+            try:
                 capacity_lease.close()
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+            if cleanup_error is not None:
+                if original is not None:
+                    _raise_cleanup_failure(
+                        "restore_failure_cleanup_failed",
+                        "restore failure cleanup did not complete exactly",
+                        original,
+                        cleanup_error,
+                    )
+                raise cleanup_error
 
 
 __all__ = [
