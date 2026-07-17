@@ -216,7 +216,13 @@ does not use that field: it consumes the canonical deep seal return. Successful
 digest-bound `deep_verification` object with 18-member/six-relation counts,
 cohort, inventory, and ordered relation-receipt digests, current-byte rehash,
 publisher-metadata and XML semantic revalidation, post-publication receipt
-revalidation, and an evidence SHA-256. These results still claim no extraction,
+revalidation, and an evidence SHA-256. The evidence also binds the canonical
+production lock ID, schema, and `LOCK_SHA256`, `synthetic: false`, every
+production receipt schema, exact production byte/count closure, and the
+matching `wiktionary-acquisition` vault identity. Any mismatch fails the worker
+or atomically removes completion, deep truth, verified counts, and custody
+digests from the public result. Fixture receipts can never satisfy this bundle.
+These results still claim no extraction,
 queryability, backup, promotion, Card creation, or teaching acceptance.
 
 `GET /v1/data-foundation/current-refresh` is the non-measuring inspection
@@ -339,7 +345,8 @@ state, a retained-byte lower bound across 169,059 metadata bytes and
 receipt presence, rights, and every readiness blocker. Status checks canonical
 receipts and current lengths but does not rehash or reparse the full cohort, so
 it never labels receipt presence as current verified integrity. The explicit
-`verify` worker owns that deep pass. Dump custody
+`verify` worker owns that deep pass, and acquire/verify jobs cannot enter the
+`complete` state without the exact production deep-evidence bundle. Dump custody
 always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
 and not accepted for teaching.
 

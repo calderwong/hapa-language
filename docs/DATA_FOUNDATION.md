@@ -124,8 +124,12 @@ identities. Synthetic fixtures use a distinct lock ID, schema family, marker,
 and storage root that production surfaces cannot accept. Ordinary status shows
 receipt presence and current lengths without claiming a fresh deep rehash.
 Final acquisition closure and the explicit `verify` worker each return a
-separate hash-bound result from a canonical 18-member/six-relation deep pass;
-neither derives completion from the conservative status projection.
+single atomic hash-bound result from a canonical 18-member/six-relation deep
+pass. It binds the canonical production lock ID/schema/digest,
+`synthetic: false`, production receipt schemas, exact counts/bytes, and the
+matching production vault; fixture or tampered evidence cannot complete a job
+and cannot leave partial deep claims in the projection. Neither derives
+completion from the conservative status projection.
 Only `acquire` can receive explicit authority for the exact locked Wikimedia
 HTTPS URLs. Callers cannot provide paths, URLs, mirrors, filenames, or `latest`
 aliases. No production artifact has been admitted to the vault; the bounded
