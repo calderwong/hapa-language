@@ -300,5 +300,9 @@ receipt/database tampering, and network-disabled fixture rebuild/query.
 
 The synthetic proof is parser and custody parity only. Before any production
 snapshot can become `current_active`, separate Cards must still provide and
-verify production acquisition, performance evidence, backup-v3, restore,
-compare-and-swap activation, rollback, and UI/API/CLI truth-state exposure.
+verify production acquisition and performance evidence. Full-data v3 now has
+a fixture-proven exact current-provider/acquisition closure, repeated restored
+query oracles, and activation-proof membership; the real 24-record snapshot
+must still pass that backup/restore path. Compare-and-swap activation, rollback
+from an established verified legacy pointer, and UI/API/CLI truth-state
+exposure also remain production gates.

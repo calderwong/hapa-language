@@ -22,6 +22,11 @@ contains missing event history. Such a bundle cannot satisfy a current create
 idempotency replay; the operator must choose a new destination for the expanded
 cut.
 
+A v3 manifest created before registered-current closure also remains readable
+and is reported as `legacy_v3_not_included` for that audit. It cannot authorize
+a `current_staged` activation because it has no provider-member closure or
+restored vi↔ko oracle.
+
 ## Closed inventory
 
 The manager selects bytes from explicit authorities rather than recursively
@@ -37,6 +42,7 @@ copying `STATE_ROOT`:
 | Acquisition | Job and quarantine receipts; verified jobs must close every referenced raw object and include README and LICENSE roles |
 | Catalogs | Closed WikiDict and evidence source catalogs supplied by the runtime |
 | Projection receipts | `receipts/{slice,current,diff,query}` when those closed directories are present |
+| Registered current refresh | For every state-relative `current_staged` registration: its deeply verified content-addressed `graph.sqlite3` and snapshot receipt, plus the exact acquisition receipt and source object selected by every artifact and dumpstatus binding |
 | Decision evidence | Corpus opportunity, score, triage, current-projection, and projection-metadata tables |
 | Data-foundation jobs | Direct canonical JSON receipts only from `data-foundation/jobs`; nested or caller-selected job roots are rejected |
 | Opportunity evidence index | One online SQLite snapshot at `data-foundation/opportunity-evidence.sqlite` when that fixed managed index exists |
@@ -48,6 +54,25 @@ because it would represent a mixed/incomplete cut. Runtime locks, sessions,
 bootstrap secrets, bearer tokens, identity private keys, unrelated artifacts,
 and `export_class=never` media are excluded. Structured catalogs and receipts
 with secret-bearing field names fail before staging.
+
+Current-refresh custody is registration-driven. The manager does not recurse
+over `wikidict-current-refresh` and does not include unregistered snapshots,
+unrelated objects, partial downloads, locks, quarantine, or build staging. A
+registered provider must use the canonical state-relative semantic address.
+Its snapshot receipt and database are deeply verified before selection. For a
+production snapshot, that transitively selects exactly six dated dumpstatus
+receipts and objects plus 18 SQL artifact receipts and objects. A synthetic
+fixture retains its truthful 18-artifact/no-dumpstatus shape and cannot be
+mistaken for a production closure.
+
+The manifest's `current_refresh_closure` binds each registration, provider
+member, acquisition member, semantic digest, and record count. Verification
+reopens the immutable database and rehashes its logical semantics, revalidates
+each acquisition receipt against its object bytes, and runs bounded offline
+`vi→ko` and `ko→vi` query oracles. Restore repeats the same closure and both
+query oracles against the sibling stage and again after the installed-tree
+rename. Rehashing an outer manifest therefore cannot hide a changed current
+database or source object.
 
 Each content member is stored below `members/` and has an exact normalized
 relative path, scope, logical byte length, SHA-256, creation-time allocated
@@ -189,6 +214,14 @@ displaced target is restored. Backup and target paths may not overlap. Runtime
 adapters must stop the application before invoking this primitive; a live API
 restore must remain dry-run only.
 
+For current-snapshot activation, create the backup only after registering the
+current provider. `SnapshotLineageStore.make_activation_safety_proof` requires
+the backup verification and restore receipt to contain the same
+`current_refresh_closure`; it binds every provider and acquisition member into
+the safety proof. A registration JSON by itself no longer authorizes current
+activation. The legacy registration and a verified legacy proof must remain in
+the cut so rollback has an actual previous pointer.
+
 ## Real historical restore evidence
 
 The frozen six-language WikiDict foundation has one dated real recovery
@@ -251,3 +284,11 @@ The current-route diff/query providers and adapter parity remain separate
 dependency gates. Their persisted receipts can enter the already closed
 receipt scopes, but this core format must not fabricate them or call the board
 Card complete before those providers and their own recovery oracles exist.
+
+The focused lineage integration additionally builds a bounded six-language
+current fixture, registers it, creates and verifies v3, restores it offline,
+reopens the provider from the restored registration, requeries both Vietnamese–
+Korean directions, binds activation to all 38 fixture provider members, and
+proves a coherently rehashed current-database mutation still fails closed. The
+fixture is recovery-mechanism evidence only; production still requires the
+real 24-record acquisition and measured build receipt.

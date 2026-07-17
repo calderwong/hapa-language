@@ -166,6 +166,8 @@ def activation_safety_proof(
     *,
     registration_receipt_sha256: str,
     registration_member_sha256: str,
+    provider_backup_members: Optional[List[Mapping[str, Any]]] = None,
+    current_refresh_closure_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Bind one verified full-data backup and its offline restore drill."""
 
@@ -191,6 +193,44 @@ def activation_safety_proof(
             "activation_safety_invalid",
             "activation requires the same verified full-data backup and offline restore drill",
         )
+    provider_members = [dict(item) for item in (provider_backup_members or [])]
+    if provider_members != sorted(
+        provider_members, key=lambda item: (str(item.get("role")), str(item.get("path")))
+    ):
+        raise SnapshotLineageError(
+            "activation_provider_members_invalid",
+            "activation provider members must be deterministically ordered",
+        )
+    seen_paths = set()
+    for member in provider_members:
+        if (
+            set(member) != {"path", "scope", "role", "sha256", "byte_length"}
+            or not isinstance(member.get("path"), str)
+            or not member["path"]
+            or member["path"] in seen_paths
+            or not isinstance(member.get("scope"), str)
+            or not member["scope"]
+            or not isinstance(member.get("role"), str)
+            or not member["role"]
+            or not isinstance(member.get("sha256"), str)
+            or _DIGEST_RE.fullmatch(member["sha256"]) is None
+            or not isinstance(member.get("byte_length"), int)
+            or isinstance(member.get("byte_length"), bool)
+            or member["byte_length"] < 0
+        ):
+            raise SnapshotLineageError(
+                "activation_provider_members_invalid",
+                "activation provider backup membership is invalid",
+            )
+        seen_paths.add(member["path"])
+    if bool(provider_members) != (current_refresh_closure_sha256 is not None) or (
+        current_refresh_closure_sha256 is not None
+        and _DIGEST_RE.fullmatch(current_refresh_closure_sha256) is None
+    ):
+        raise SnapshotLineageError(
+            "activation_provider_members_invalid",
+            "current provider membership and its closure digest must be supplied together",
+        )
     basis = {
         "schema": LINEAGE_SAFETY_SCHEMA,
         "snapshot_id": snapshot_id,
@@ -198,6 +238,8 @@ def activation_safety_proof(
         "manifest_digest": manifest,
         "registration_receipt_sha256": registration_receipt_sha256,
         "registration_member_sha256": registration_member_sha256,
+        "provider_backup_members": provider_members,
+        "current_refresh_closure_sha256": current_refresh_closure_sha256,
         "backup_verified": True,
         "offline_restore_drill_verified": True,
         "proof_scope": "operator_supplied_verified_full_data_cut",
@@ -207,6 +249,30 @@ def activation_safety_proof(
 
 def _validate_safety(value: Mapping[str, Any], snapshot_id: str) -> Dict[str, Any]:
     proof = dict(value)
+    provider_members = proof.get("provider_backup_members", [])
+    closure_sha256 = proof.get("current_refresh_closure_sha256")
+    if not isinstance(provider_members, list):
+        raise SnapshotLineageError("activation_safety_invalid", "activation provider membership is invalid")
+    normalized_members = [dict(item) for item in provider_members if isinstance(item, Mapping)]
+    if len(normalized_members) != len(provider_members):
+        raise SnapshotLineageError("activation_safety_invalid", "activation provider membership is invalid")
+    try:
+        activation_safety_proof(
+            snapshot_id,
+            {"ok": True, "backup_id": proof.get("backup_id"), "manifest_digest": proof.get("manifest_digest")},
+            {
+                "ok": True,
+                "offline": True,
+                "backup_id": proof.get("backup_id"),
+                "manifest_digest": proof.get("manifest_digest"),
+            },
+            registration_receipt_sha256=str(proof.get("registration_receipt_sha256")),
+            registration_member_sha256=str(proof.get("registration_member_sha256")),
+            provider_backup_members=normalized_members,
+            current_refresh_closure_sha256=closure_sha256,
+        )
+    except SnapshotLineageError as exc:
+        raise SnapshotLineageError("activation_safety_invalid", "activation safety proof is invalid") from exc
     if (
         proof.get("schema") != LINEAGE_SAFETY_SCHEMA
         or proof.get("snapshot_id") != snapshot_id
@@ -421,12 +487,113 @@ class SnapshotLineageStore:
                 "activation_registration_not_backed_up",
                 "verified full-data backup does not contain the selected snapshot registration",
             )
+        provider_members: List[Mapping[str, Any]] = []
+        current_refresh_closure_sha256: Optional[str] = None
+        if registration["snapshot_kind"] == "current_staged":
+            backup_current = backup_verification.get("current_refresh_audit")
+            restore_current = restore_verification.get("current_refresh_audit")
+            if (
+                not isinstance(backup_current, Mapping)
+                or not isinstance(restore_current, Mapping)
+                or dict(backup_current) != dict(restore_current)
+                or backup_current.get("status") != "included"
+                or not isinstance(backup_current.get("closure_sha256"), str)
+                or _DIGEST_RE.fullmatch(str(backup_current["closure_sha256"])) is None
+                or not isinstance(backup_current.get("snapshots"), list)
+            ):
+                raise SnapshotLineageError(
+                    "activation_current_restore_unproven",
+                    "current activation requires the same deeply verified provider closure in backup and restore",
+                )
+            selected = [
+                item
+                for item in backup_current["snapshots"]
+                if isinstance(item, Mapping) and item.get("snapshot_id") == snapshot_id
+            ]
+            if len(selected) != 1 or not isinstance(
+                selected[0].get("provider_members"), list
+            ):
+                raise SnapshotLineageError(
+                    "activation_current_provider_missing",
+                    "the verified full-data cut does not contain the selected current provider",
+                )
+            raw_provider_members = selected[0]["provider_members"]
+            if any(not isinstance(item, Mapping) for item in raw_provider_members):
+                raise SnapshotLineageError(
+                    "activation_current_provider_unbound",
+                    "current activation provider membership is malformed",
+                )
+            provider_members = [dict(item) for item in raw_provider_members]
+            manifest_members = {
+                str(item.get("path")): item
+                for item in manifest["members"]
+                if isinstance(item, Mapping)
+            }
+            required_scopes = {
+                "current_refresh_snapshot_receipt",
+                "current_refresh_snapshot_database",
+                "current_refresh_acquisition_receipt",
+                "current_refresh_artifact_object",
+            }
+            observed_scopes = set()
+            for provider_member in provider_members:
+                manifest_member = manifest_members.get(str(provider_member.get("path")))
+                if (
+                    manifest_member is None
+                    or manifest_member.get("scope") != provider_member.get("scope")
+                    or manifest_member.get("sha256") != provider_member.get("sha256")
+                    or manifest_member.get("byte_length")
+                    != provider_member.get("byte_length")
+                ):
+                    raise SnapshotLineageError(
+                        "activation_current_provider_unbound",
+                        "current activation provider membership differs from the verified manifest",
+                    )
+                observed_scopes.add(provider_member.get("scope"))
+            artifact_records = selected[0].get("artifact_record_count")
+            dumpstatus_records = selected[0].get("dumpstatus_record_count")
+            if (
+                not isinstance(artifact_records, int)
+                or isinstance(artifact_records, bool)
+                or artifact_records <= 0
+                or not isinstance(dumpstatus_records, int)
+                or isinstance(dumpstatus_records, bool)
+                or dumpstatus_records < 0
+            ):
+                raise SnapshotLineageError(
+                    "activation_current_closure_incomplete",
+                    "current activation closure counts are invalid",
+                )
+            expected_records = artifact_records + dumpstatus_records
+            if (
+                observed_scopes != required_scopes
+                or expected_records <= 0
+                or sum(
+                    item.get("scope") == "current_refresh_acquisition_receipt"
+                    for item in provider_members
+                )
+                != expected_records
+                or sum(
+                    item.get("scope") == "current_refresh_artifact_object"
+                    for item in provider_members
+                )
+                != expected_records
+            ):
+                raise SnapshotLineageError(
+                    "activation_current_closure_incomplete",
+                    "current activation requires every acquisition receipt and source object",
+                )
+            current_refresh_closure_sha256 = str(
+                backup_current["closure_sha256"]
+            )
         return activation_safety_proof(
             snapshot_id,
             backup_verification,
             restore_verification,
             registration_receipt_sha256=registration["receipt_sha256"],
             registration_member_sha256=member_sha,
+            provider_backup_members=provider_members,
+            current_refresh_closure_sha256=current_refresh_closure_sha256,
         )
 
     def _diff_key(self, before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
@@ -649,8 +816,17 @@ class SnapshotLineageStore:
             or pointer.get("reason_code") not in _REASON_CODES
         ):
             raise SnapshotLineageError("active_pointer_invalid", "active snapshot pointer is invalid")
-        self.registration(pointer["snapshot_id"])
-        _validate_safety(pointer["safety_proof"], pointer["snapshot_id"])
+        registration = self.registration(pointer["snapshot_id"])
+        proof = _validate_safety(pointer["safety_proof"], pointer["snapshot_id"])
+        if registration["snapshot_kind"] == "current_staged" and (
+            not proof.get("provider_backup_members")
+            or not isinstance(proof.get("current_refresh_closure_sha256"), str)
+            or _DIGEST_RE.fullmatch(proof["current_refresh_closure_sha256"]) is None
+        ):
+            raise SnapshotLineageError(
+                "active_current_provider_unproven",
+                "an active current pointer must bind its restored provider closure",
+            )
         return pointer
 
     def _commit_pointer(self, pointer: Mapping[str, Any]) -> Dict[str, Any]:
@@ -696,6 +872,15 @@ class SnapshotLineageStore:
             raise SnapshotLineageError(
                 "activation_registration_unbound",
                 "activation safety proof does not bind the selected registration",
+            )
+        if registration["snapshot_kind"] == "current_staged" and (
+            not proof.get("provider_backup_members")
+            or not isinstance(proof.get("current_refresh_closure_sha256"), str)
+            or _DIGEST_RE.fullmatch(proof["current_refresh_closure_sha256"]) is None
+        ):
+            raise SnapshotLineageError(
+                "activation_current_provider_unproven",
+                "current activation requires a backed-up and restored provider closure",
             )
         previous = None
         if self.active_path.exists():

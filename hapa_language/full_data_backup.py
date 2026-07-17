@@ -52,6 +52,12 @@ from .storage import (
     PRIVATE_SCHEMA,
     PUBLIC_SCHEMA,
 )
+from .wikidict_current_refresh import (
+    ACQUISITION_RECEIPT_SCHEMA,
+    AcquisitionSpec,
+    CurrentRefreshError,
+    ResumableArtifactVault,
+)
 
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
@@ -95,6 +101,17 @@ _OPPORTUNITY_INDEX_SCOPE = "opportunity_evidence_sqlite_backup_image"
 _DATA_FOUNDATION_JOB_PREFIX = "data-foundation/jobs/"
 _DATA_FOUNDATION_JOB_SCOPE = "data_foundation_job_receipt"
 _DATA_FOUNDATION_JOB_SCHEMA = "hapa.language.data-foundation-job.v1"
+_CURRENT_REGISTRATION_SCHEMA = "hapa.language.wikidict-snapshot-registration.v1"
+_CURRENT_REFRESH_AUDIT_SCHEMA = "hapa.language.current-refresh-backup-closure.v1"
+_CURRENT_REFRESH_PREFIX = "wikidict-current-refresh/"
+_CURRENT_REFRESH_SCOPES = frozenset(
+    {
+        "current_refresh_acquisition_receipt",
+        "current_refresh_artifact_object",
+        "current_refresh_snapshot_database",
+        "current_refresh_snapshot_receipt",
+    }
+)
 _CORPUS_PLANES: Mapping[str, Tuple[str, ...]] = {
     "snapshot": ("datasets", "dataset_files"),
     "import": ("import_runs", "import_authorities", "file_imports", "source_rows"),
@@ -353,6 +370,497 @@ def _artifact_references(value: Any, *, snapshot_inventory: bool = False) -> Dic
 def _merge_artifact_references(target: Dict[str, set], value: Mapping[str, set]) -> None:
     for artifact_class in ("raw", "derived"):
         target[artifact_class].update(value.get(artifact_class, set()))
+
+
+def _validate_current_registration(value: Mapping[str, Any]) -> Dict[str, Any]:
+    receipt = dict(value)
+    expected_fields = {
+        "schema",
+        "snapshot_id",
+        "snapshot_kind",
+        "provider_locator",
+        "provider_receipt_sha256",
+        "provider_content_sha256",
+        "row_count",
+        "coverage_sha256",
+        "registered_at",
+        "immutable",
+        "production_current_claimed",
+        "receipt_sha256",
+    }
+    locator = receipt.get("provider_locator")
+    if (
+        set(receipt) != expected_fields
+        or receipt.get("schema") != _CURRENT_REGISTRATION_SCHEMA
+        or receipt.get("snapshot_kind") != "current_staged"
+        or receipt.get("immutable") is not True
+        or receipt.get("production_current_claimed") is not False
+        or not isinstance(receipt.get("snapshot_id"), str)
+        or not receipt["snapshot_id"]
+        or not isinstance(locator, Mapping)
+        or set(locator) != {"kind", "path"}
+        or locator.get("kind") != "state_relative"
+        or not isinstance(locator.get("path"), str)
+        or not isinstance(receipt.get("row_count"), int)
+        or isinstance(receipt.get("row_count"), bool)
+        or receipt["row_count"] < 0
+        or any(
+            not isinstance(receipt.get(field), str)
+            or _DIGEST_RE.fullmatch(str(receipt[field])) is None
+            for field in (
+                "provider_receipt_sha256",
+                "provider_content_sha256",
+                "coverage_sha256",
+                "receipt_sha256",
+            )
+        )
+        or receipt.get("receipt_sha256")
+        != _sha256_json(
+            {key: item for key, item in receipt.items() if key != "receipt_sha256"}
+        )
+    ):
+        raise FullDataBackupError(
+            "current_registration_invalid",
+            "a current snapshot registration is invalid or is not restorable state-relative custody",
+        )
+    return receipt
+
+
+def _current_registrations(root: Path) -> List[Dict[str, Any]]:
+    if not root.exists() and not root.is_symlink():
+        return []
+    registrations: List[Dict[str, Any]] = []
+    seen = set()
+    for path in _walk_regular(root):
+        if path.suffix.lower() != ".json":
+            continue
+        value = _read_json(path)
+        if value.get("schema") != _CURRENT_REGISTRATION_SCHEMA:
+            continue
+        if value.get("snapshot_kind") != "current_staged":
+            continue
+        receipt = _validate_current_registration(value)
+        snapshot_id = receipt["snapshot_id"]
+        expected_name = "snapshot-%s.json" % _sha256_json(snapshot_id)
+        if path.parent != root or path.name != expected_name:
+            raise FullDataBackupError(
+                "current_registration_path_invalid",
+                "a current registration is not stored at its canonical mirror path",
+            )
+        if snapshot_id in seen:
+            raise FullDataBackupError(
+                "current_registration_duplicate",
+                "a current snapshot has more than one registration receipt",
+            )
+        seen.add(snapshot_id)
+        registrations.append(receipt)
+    return sorted(registrations, key=lambda item: item["snapshot_id"])
+
+
+def _current_provider_relative(registration: Mapping[str, Any]) -> str:
+    relative = _safe_logical_path(str(registration["provider_locator"]["path"]))
+    parts = PurePosixPath(relative).parts
+    if (
+        len(parts) != 5
+        or parts[:3] != ("wikidict-current-refresh", "snapshots", "sha256")
+        or _DIGEST_RE.fullmatch(parts[4]) is None
+        or parts[3] != parts[4][:2]
+    ):
+        raise FullDataBackupError(
+            "current_provider_path_invalid",
+            "a registered current provider is outside the immutable snapshot address space",
+        )
+    return relative
+
+
+def _readonly_current_vault(root: Path) -> ResumableArtifactVault:
+    """Construct a verifier-only vault view without creating managed paths."""
+
+    vault = object.__new__(ResumableArtifactVault)
+    vault.chunk_bytes = CHUNK_BYTES
+    vault.state_root = root.parent
+    vault.root = root
+    vault.partials = root / "partials"
+    vault.objects = root / "objects" / "sha256"
+    vault.receipts = root / "receipts"
+    vault.quarantine = root / "quarantine"
+    vault.locks = root / "locks"
+    return vault
+
+
+def _current_receipt_candidates(
+    vault: ResumableArtifactVault,
+) -> Dict[str, Tuple[Path, AcquisitionSpec, Dict[str, Any]]]:
+    root = vault.receipts
+    if not root.exists() and not root.is_symlink():
+        return {}
+    result: Dict[str, Tuple[Path, AcquisitionSpec, Dict[str, Any]]] = {}
+    for path in _walk_regular(root):
+        if path.parent != root or path.suffix.lower() != ".json":
+            raise FullDataBackupError(
+                "current_receipt_path_invalid",
+                "current acquisition receipts must be direct JSON members",
+            )
+        value = _read_json(path)
+        if value.get("schema") != ACQUISITION_RECEIPT_SCHEMA:
+            raise FullDataBackupError(
+                "current_receipt_schema_invalid",
+                "the current acquisition receipt directory contains an unsupported record",
+            )
+        spec_value = value.get("spec")
+        if not isinstance(spec_value, Mapping):
+            raise FullDataBackupError(
+                "current_receipt_invalid", "a current acquisition receipt lacks its closed spec"
+            )
+        try:
+            spec = AcquisitionSpec(**dict(spec_value))
+            spec.validate()
+        except (TypeError, CurrentRefreshError) as exc:
+            raise FullDataBackupError(
+                "current_receipt_invalid", "a current acquisition receipt spec is invalid"
+            ) from exc
+        if vault.receipt_path(spec) != path:
+            raise FullDataBackupError(
+                "current_receipt_path_invalid",
+                "a current acquisition receipt is not stored at its spec address",
+            )
+        digest = value.get("receipt_digest")
+        if not isinstance(digest, str) or _DIGEST_RE.fullmatch(digest) is None:
+            raise FullDataBackupError(
+                "current_receipt_invalid", "a current acquisition receipt digest is invalid"
+            )
+        if digest in result:
+            raise FullDataBackupError(
+                "current_receipt_duplicate", "current acquisition receipt identity is duplicated"
+            )
+        result[digest] = (path, spec, value)
+    return result
+
+
+def _verify_current_binding(
+    binding: Mapping[str, Any],
+    receipt: Mapping[str, Any],
+    spec: AcquisitionSpec,
+    *,
+    dumpstatus: bool,
+) -> None:
+    common = (
+        spec.language == binding.get("language")
+        and spec.snapshot_date == binding.get("snapshot_date")
+        and spec.source_url == binding.get("source_url")
+        and spec.expected_bytes == binding.get("bytes")
+        and receipt.get("local_sha256") == binding.get("local_sha256")
+        and receipt.get("receipt_digest") == binding.get("receipt_digest")
+    )
+    if dumpstatus:
+        valid = (
+            common
+            and spec.table == "dumpstatus"
+            and spec.expected_sha1 is None
+            and spec.expected_sha256 == binding.get("pinned_source_sha256")
+        )
+    else:
+        valid = (
+            common
+            and spec.table == binding.get("table")
+            and spec.expected_sha1 == binding.get("official_sha1")
+            and spec.expected_sha256
+            in {None, binding.get("local_sha256")}
+        )
+    if not valid:
+        raise FullDataBackupError(
+            "current_binding_invalid",
+            "a current snapshot binding does not match its verified acquisition receipt",
+        )
+
+
+def _current_query_oracle(provider: Any) -> Dict[str, Any]:
+    pairs: Dict[str, Any] = {}
+    for source, target in (("vi", "ko"), ("ko", "vi")):
+        key = source + ">" + target
+        rows = provider.connection.execute(
+            "SELECT qid,source_title,target_title,relation FROM topic_edges "
+            "WHERE source_language=? AND target_language=? ORDER BY qid LIMIT 1",
+            (source, target),
+        ).fetchall()
+        sample = [
+            {
+                "qid": str(row["qid"]),
+                "source_title_sha256": hashlib.sha256(
+                    bytes(row["source_title"])
+                ).hexdigest(),
+                "target_title_sha256": hashlib.sha256(
+                    bytes(row["target_title"])
+                ).hexdigest(),
+                "relation": row["relation"],
+            }
+            for row in rows
+        ]
+        total = int(provider.receipt["directed_pair_counts"][key])
+        if len(sample) != min(total, 1):
+            raise FullDataBackupError(
+                "current_query_oracle_failed",
+                "a restored Vietnamese/Korean query disagrees with the sealed pair count",
+            )
+        basis = {
+            "direction": key,
+            "total_rows": total,
+            "sample": sample,
+            "network_required": False,
+            "lexical_equivalence_claimed": False,
+        }
+        pairs[key] = {**basis, "result_sha256": _sha256_json(basis)}
+    return pairs
+
+
+def _registered_current_closure(
+    state_root: Path, registration: Mapping[str, Any]
+) -> Dict[str, Any]:
+    from .corpus_query import CorpusQueryError, CurrentSnapshotIndex
+
+    relative = _current_provider_relative(registration)
+    provider_path = state_root / PurePosixPath(relative)
+    if not _inside(provider_path, state_root):
+        raise FullDataBackupError(
+            "current_provider_path_invalid", "a current provider escapes the selected state root"
+        )
+    try:
+        index = CurrentSnapshotIndex(provider_path)
+    except (CorpusQueryError, CurrentRefreshError, OSError) as exc:
+        raise FullDataBackupError(
+            "current_provider_invalid", "a registered current provider does not deeply verify"
+        ) from exc
+    try:
+        coverage = index.coverage()
+        snapshot_receipt = dict(index.receipt)
+        if (
+            index.snapshot_id != registration["snapshot_id"]
+            or snapshot_receipt.get("receipt_digest")
+            != registration["provider_receipt_sha256"]
+            or snapshot_receipt.get("semantic_digest")
+            != registration["provider_content_sha256"]
+            or snapshot_receipt.get("counts", {}).get("directed_topic_edges")
+            != registration["row_count"]
+            or _sha256_json(coverage) != registration["coverage_sha256"]
+        ):
+            raise FullDataBackupError(
+                "current_registration_provider_mismatch",
+                "a current registration does not bind its provider",
+            )
+        oracle = _current_query_oracle(index)
+    except FullDataBackupError:
+        raise
+    except (KeyError, TypeError, ValueError, sqlite3.Error) as exc:
+        raise FullDataBackupError(
+            "current_query_oracle_failed",
+            "a registered current snapshot cannot satisfy the offline query oracle",
+        ) from exc
+    finally:
+        index.close()
+
+    vault_root = state_root / "wikidict-current-refresh"
+    if vault_root.is_symlink() or not vault_root.is_dir():
+        raise FullDataBackupError(
+            "current_vault_missing", "registered current custody has no real artifact vault"
+        )
+    vault = _readonly_current_vault(vault_root)
+    _real_directory(vault.objects)
+    candidates = _current_receipt_candidates(vault)
+    sources: Dict[str, Dict[str, Any]] = {}
+
+    def add_source(path: Path, logical: str, scope: str, role: str) -> None:
+        logical = _safe_logical_path(logical)
+        prior = sources.get(logical)
+        row = {"source_path": path, "path": logical, "scope": scope, "role": role}
+        if prior is not None and prior != row:
+            raise FullDataBackupError(
+                "current_member_conflict", "current refresh closure selects conflicting members"
+            )
+        sources[logical] = row
+
+    add_source(
+        provider_path / "receipt.json",
+        relative + "/receipt.json",
+        "current_refresh_snapshot_receipt",
+        "snapshot_receipt",
+    )
+    add_source(
+        provider_path / "graph.sqlite3",
+        relative + "/graph.sqlite3",
+        "current_refresh_snapshot_database",
+        "snapshot_database",
+    )
+    acquisition_rows: List[Dict[str, Any]] = []
+    binding_sets = (
+        (snapshot_receipt.get("artifact_bindings", []), False),
+        (snapshot_receipt.get("dumpstatus_bindings", []), True),
+    )
+    for bindings, dumpstatus in binding_sets:
+        for binding in bindings:
+            digest = binding.get("receipt_digest") if isinstance(binding, Mapping) else None
+            candidate = candidates.get(str(digest))
+            if candidate is None:
+                raise FullDataBackupError(
+                    "current_receipt_missing",
+                    "a registered current snapshot acquisition receipt is missing",
+                )
+            receipt_path, spec, raw_receipt = candidate
+            try:
+                verified = vault.verified_receipt(spec)
+            except (CurrentRefreshError, OSError) as exc:
+                raise FullDataBackupError(
+                    "current_receipt_invalid",
+                    "a registered current acquisition receipt or object does not verify",
+                ) from exc
+            if verified is None or verified != raw_receipt:
+                raise FullDataBackupError(
+                    "current_receipt_invalid",
+                    "a registered current acquisition receipt changed during verification",
+                )
+            _verify_current_binding(binding, verified, spec, dumpstatus=dumpstatus)
+            object_path = vault.object_path(str(verified["local_sha256"]))
+            _real_directory(object_path.parent)
+            receipt_logical = (
+                "wikidict-current-refresh/receipts/" + receipt_path.name
+            )
+            object_logical = (
+                "wikidict-current-refresh/objects/sha256/%s/%s"
+                % (verified["local_sha256"][:2], verified["local_sha256"])
+            )
+            role = (
+                "dumpstatus:%s" % spec.language
+                if dumpstatus
+                else "artifact:%s:%s" % (spec.language, spec.table)
+            )
+            add_source(
+                receipt_path,
+                receipt_logical,
+                "current_refresh_acquisition_receipt",
+                role + ":receipt",
+            )
+            add_source(
+                object_path,
+                object_logical,
+                "current_refresh_artifact_object",
+                role + ":object",
+            )
+            acquisition_rows.append(
+                {
+                    "role": role,
+                    "receipt_digest": verified["receipt_digest"],
+                    "local_sha256": verified["local_sha256"],
+                    "receipt_path": receipt_logical,
+                    "object_path": object_logical,
+                }
+            )
+    return {
+        "snapshot_id": registration["snapshot_id"],
+        "semantic_digest": snapshot_receipt["semantic_digest"],
+        "synthetic_fixture": snapshot_receipt["synthetic_fixture"],
+        "artifact_record_count": snapshot_receipt["artifact_record_count"],
+        "dumpstatus_record_count": snapshot_receipt["dumpstatus_record_count"],
+        "provider_path": relative,
+        "registration_receipt_sha256": registration["receipt_sha256"],
+        "acquisition": sorted(acquisition_rows, key=lambda item: item["role"]),
+        "acquisition_manifest_sha256": _sha256_json(
+            sorted(acquisition_rows, key=lambda item: item["role"])
+        ),
+        "vi_ko_query_oracle": oracle,
+        "sources": [sources[key] for key in sorted(sources)],
+    }
+
+
+def _current_refresh_audit(
+    state_root: Path, members: Sequence[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    registrations = _current_registrations(state_root / "receipts" / "diff")
+    current_members = {
+        str(member["path"]): member
+        for member in members
+        if member.get("scope") in _CURRENT_REFRESH_SCOPES
+    }
+    if not registrations:
+        if current_members:
+            raise FullDataBackupError(
+                "current_members_unregistered",
+                "current refresh members have no registered snapshot authority",
+            )
+        basis = {
+            "schema": _CURRENT_REFRESH_AUDIT_SCHEMA,
+            "status": "not_present",
+            "registered_snapshot_count": 0,
+            "production_snapshot_count": 0,
+            "synthetic_snapshot_count": 0,
+            "acquisition_receipt_count": 0,
+            "object_count": 0,
+            "snapshots": [],
+        }
+        return {**basis, "closure_sha256": _sha256_json(basis)}
+
+    expected_paths: Dict[str, Dict[str, Any]] = {}
+    snapshots: List[Dict[str, Any]] = []
+    for registration in registrations:
+        closure = _registered_current_closure(state_root, registration)
+        provider_members: List[Dict[str, Any]] = []
+        for source in closure.pop("sources"):
+            logical = source["path"]
+            member = current_members.get(logical)
+            if member is None or member.get("scope") != source["scope"]:
+                raise FullDataBackupError(
+                    "current_member_missing",
+                    "a registered current snapshot member is absent from the full-data cut",
+                )
+            expected_paths[logical] = source
+            provider_members.append(
+                {
+                    "path": logical,
+                    "scope": source["scope"],
+                    "role": source["role"],
+                    "sha256": member["sha256"],
+                    "byte_length": member["byte_length"],
+                }
+            )
+        snapshots.append(
+            {
+                **closure,
+                "provider_members": sorted(
+                    provider_members, key=lambda item: (item["role"], item["path"])
+                ),
+            }
+        )
+    if set(current_members) != set(expected_paths):
+        raise FullDataBackupError(
+            "current_member_closure_inexact",
+            "the full-data cut has missing or unrelated current refresh members",
+        )
+    snapshots.sort(key=lambda item: item["snapshot_id"])
+    unique_receipts = {
+        member["path"]
+        for snapshot in snapshots
+        for member in snapshot["provider_members"]
+        if member["scope"] == "current_refresh_acquisition_receipt"
+    }
+    unique_objects = {
+        member["path"]
+        for snapshot in snapshots
+        for member in snapshot["provider_members"]
+        if member["scope"] == "current_refresh_artifact_object"
+    }
+    basis = {
+        "schema": _CURRENT_REFRESH_AUDIT_SCHEMA,
+        "status": "included",
+        "registered_snapshot_count": len(snapshots),
+        "production_snapshot_count": sum(
+            item["synthetic_fixture"] is False for item in snapshots
+        ),
+        "synthetic_snapshot_count": sum(
+            item["synthetic_fixture"] is True for item in snapshots
+        ),
+        "acquisition_receipt_count": len(unique_receipts),
+        "object_count": len(unique_objects),
+        "snapshots": snapshots,
+    }
+    return {**basis, "closure_sha256": _sha256_json(basis)}
 
 
 def _sql_value(value: Any) -> Any:
@@ -1072,6 +1580,32 @@ class FullDataBackupManager:
             }
         )
 
+    def _add_current_refresh_specs(self, specs: List[Dict[str, Any]]) -> None:
+        """Select only registered immutable current providers and their closure."""
+
+        registrations = _current_registrations(self.receipt_roots["diff"])
+        selected: Dict[str, Dict[str, Any]] = {}
+        for registration in registrations:
+            closure = _registered_current_closure(self.state_root, registration)
+            for source in closure["sources"]:
+                logical = str(source["path"])
+                prior = selected.get(logical)
+                if prior is not None and prior != source:
+                    raise FullDataBackupError(
+                        "current_member_conflict",
+                        "registered current snapshots select conflicting source members",
+                    )
+                selected[logical] = source
+        for logical in sorted(selected):
+            source = selected[logical]
+            self._add_one_spec(
+                specs,
+                source["source_path"],
+                logical,
+                source["scope"],
+                structured=source["scope"].endswith("_receipt"),
+            )
+
     def _source_specs(self, corpus: CorpusStore) -> List[Dict[str, Any]]:
         specs: List[Dict[str, Any]] = []
         references: Dict[str, set] = {"raw": set(), "derived": set()}
@@ -1111,6 +1645,7 @@ class FullDataBackupManager:
             self._add_tree_specs(
                 specs, root, "receipts/%s" % scope, "%s_receipt" % scope
             )
+        self._add_current_refresh_specs(specs)
         if self.data_foundation_root.exists() or self.data_foundation_root.is_symlink():
             _real_directory(self.data_foundation_root)
         if self.data_foundation_jobs_root.exists() or self.data_foundation_jobs_root.is_symlink():
@@ -1300,6 +1835,44 @@ class FullDataBackupManager:
                 allowed = scope == "source_catalog" and parts[-1].endswith(".json")
             elif len(parts) >= 3 and parts[0] == "receipts" and parts[1] in _RECEIPT_SCOPES:
                 allowed = scope == "%s_receipt" % parts[1]
+            elif parts[:2] == ("wikidict-current-refresh", "receipts"):
+                allowed = (
+                    len(parts) == 3
+                    and scope == "current_refresh_acquisition_receipt"
+                    and parts[-1].endswith(".json")
+                    and _DIGEST_RE.fullmatch(parts[-1][:-5]) is not None
+                )
+            elif parts[:3] == (
+                "wikidict-current-refresh",
+                "objects",
+                "sha256",
+            ):
+                allowed = (
+                    len(parts) == 5
+                    and scope == "current_refresh_artifact_object"
+                    and _DIGEST_RE.fullmatch(parts[-1]) is not None
+                    and parts[-2] == parts[-1][:2]
+                )
+            elif parts[:3] == (
+                "wikidict-current-refresh",
+                "snapshots",
+                "sha256",
+            ):
+                valid_address = (
+                    len(parts) == 6
+                    and _DIGEST_RE.fullmatch(parts[-2]) is not None
+                    and parts[-3] == parts[-2][:2]
+                )
+                allowed = valid_address and (
+                    (
+                        parts[-1] == "receipt.json"
+                        and scope == "current_refresh_snapshot_receipt"
+                    )
+                    or (
+                        parts[-1] == "graph.sqlite3"
+                        and scope == "current_refresh_snapshot_database"
+                    )
+                )
             elif len(parts) >= 2 and parts[0] == "private-annotations":
                 allowed = (
                     scope == "encrypted_private_annotation"
@@ -1884,11 +2457,23 @@ class FullDataBackupManager:
         destination_path = Path(destination).expanduser().absolute()
         if destination_path.exists() or destination_path.is_symlink():
             verification = self.verify(destination_path)
+            live_current_ids = {
+                item["snapshot_id"]
+                for item in _current_registrations(self.receipt_roots["diff"])
+            }
+            backed_current_ids = {
+                item["snapshot_id"]
+                for item in verification.get("current_refresh_audit", {}).get(
+                    "snapshots", []
+                )
+                if isinstance(item, Mapping)
+            }
             if (
                 verification.get("ok") is True
                 and verification.get("manifest", {}).get("operation_id") == operation_id
                 and verification.get("application_recovery_audit", {}).get("status")
                 == "included"
+                and live_current_ids == backed_current_ids
             ):
                 return {
                     "ok": True,
@@ -1906,7 +2491,20 @@ class FullDataBackupManager:
                     "data_foundation_job_audit": verification[
                         "data_foundation_job_audit"
                     ],
+                    "current_refresh_audit": verification[
+                        "current_refresh_audit"
+                    ],
                 }
+            if (
+                verification.get("ok") is True
+                and verification.get("manifest", {}).get("operation_id")
+                == operation_id
+                and live_current_ids != backed_current_ids
+            ):
+                raise FullDataBackupError(
+                    "existing_v3_current_refresh_mismatch",
+                    "existing v3 does not contain the currently registered refresh closure; use a new destination",
+                )
             if (
                 verification.get("ok") is True
                 and verification.get("manifest", {}).get("operation_id") == operation_id
@@ -2101,6 +2699,7 @@ class FullDataBackupManager:
             data_foundation_job_audit = _data_foundation_job_audit(
                 member_root, members
             )
+            current_refresh_audit = _current_refresh_audit(member_root, members)
             methods: Dict[str, int] = {}
             for member in members:
                 methods[member["copy_method"]] = methods.get(member["copy_method"], 0) + 1
@@ -2144,6 +2743,7 @@ class FullDataBackupManager:
                 "corpus_recovery_claims": corpus_claims,
                 "artifact_closure": artifact_audit,
                 "acquisition_closure": acquisition_audit,
+                "current_refresh_closure": current_refresh_audit,
                 "compatibility": {
                     "lighter_v2_format": BACKUP_FORMAT,
                     "v2_verification_and_restore_unchanged": True,
@@ -2155,6 +2755,8 @@ class FullDataBackupManager:
                     "identity private keys",
                     "sessions",
                     "mutable acquisition source cache",
+                    "unregistered current-refresh snapshots and objects",
+                    "current-refresh partials, locks, quarantine, and staging",
                     "in-progress acquisition staging",
                     "unencrypted private annotations",
                 ],
@@ -2193,6 +2795,7 @@ class FullDataBackupManager:
                 "application_recovery_audit": application_audit,
                 "opportunity_index_audit": opportunity_index_audit,
                 "data_foundation_job_audit": data_foundation_job_audit,
+                "current_refresh_audit": current_refresh_audit,
                 "stale_stages_cleaned": stale_cleaned,
             }
         finally:
@@ -2256,7 +2859,11 @@ class FullDataBackupManager:
                 "compatibility",
                 "excluded",
             }
-            if set(manifest) != expected_manifest_fields:
+            manifest_fields = set(manifest)
+            if frozenset(manifest_fields) not in {
+                frozenset(expected_manifest_fields),
+                frozenset(expected_manifest_fields | {"current_refresh_closure"}),
+            }:
                 raise FullDataBackupError("manifest_fields_inexact", "manifest fields are not the closed v3 schema")
             if manifest_path.read_bytes() != _json_bytes(manifest):
                 raise FullDataBackupError("manifest_not_canonical", "manifest JSON is not canonical")
@@ -2327,6 +2934,35 @@ class FullDataBackupManager:
             data_foundation_job_audit = _data_foundation_job_audit(
                 bundle / MEMBERS_DIRECTORY, members
             )
+            if "current_refresh_closure" in manifest:
+                current_refresh_audit = _current_refresh_audit(
+                    bundle / MEMBERS_DIRECTORY, members
+                )
+                if current_refresh_audit != manifest.get("current_refresh_closure"):
+                    raise FullDataBackupError(
+                        "current_refresh_audit_mismatch",
+                        "current refresh recovery closure does not verify",
+                    )
+            else:
+                if any(
+                    member.get("scope") in _CURRENT_REFRESH_SCOPES
+                    for member in members
+                ):
+                    raise FullDataBackupError(
+                        "current_refresh_manifest_missing",
+                        "current refresh members require a closed recovery claim",
+                    )
+                current_refresh_audit = {
+                    "schema": _CURRENT_REFRESH_AUDIT_SCHEMA,
+                    "status": "legacy_v3_not_included",
+                    "registered_snapshot_count": 0,
+                    "production_snapshot_count": 0,
+                    "synthetic_snapshot_count": 0,
+                    "acquisition_receipt_count": 0,
+                    "object_count": 0,
+                    "snapshots": [],
+                    "closure_sha256": None,
+                }
             artifact = _artifact_audit(bundle / MEMBERS_DIRECTORY)
             if artifact != manifest.get("artifact_closure"):
                 raise FullDataBackupError("artifact_audit_mismatch", "artifact closure claim is stale")
@@ -2420,7 +3056,7 @@ class FullDataBackupManager:
                 "v2_is_not_full_data": True,
             }:
                 raise FullDataBackupError("compatibility_claim_invalid", "v2 compatibility claim is invalid")
-            if manifest.get("excluded") != [
+            legacy_excluded = [
                 "bootstrap secrets",
                 "bearer tokens",
                 "identity private keys",
@@ -2428,7 +3064,24 @@ class FullDataBackupManager:
                 "mutable acquisition source cache",
                 "in-progress acquisition staging",
                 "unencrypted private annotations",
-            ]:
+            ]
+            current_excluded = [
+                "bootstrap secrets",
+                "bearer tokens",
+                "identity private keys",
+                "sessions",
+                "mutable acquisition source cache",
+                "unregistered current-refresh snapshots and objects",
+                "current-refresh partials, locks, quarantine, and staging",
+                "in-progress acquisition staging",
+                "unencrypted private annotations",
+            ]
+            expected_excluded = (
+                current_excluded
+                if "current_refresh_closure" in manifest
+                else legacy_excluded
+            )
+            if manifest.get("excluded") != expected_excluded:
                 raise FullDataBackupError("exclusion_claim_invalid", "backup exclusions are invalid")
             storage = manifest.get("storage")
             if not isinstance(storage, Mapping):
@@ -2485,6 +3138,7 @@ class FullDataBackupManager:
                 "application_recovery_audit": application_audit,
                 "opportunity_index_audit": opportunity_index_audit,
                 "data_foundation_job_audit": data_foundation_job_audit,
+                "current_refresh_audit": current_refresh_audit,
                 "errors": [],
             }
         except (OSError, UnicodeError, FullDataBackupError) as exc:
@@ -2584,6 +3238,16 @@ class FullDataBackupManager:
                     "staged_data_foundation_jobs_mismatch",
                     "staged data-foundation job receipts do not verify",
                 )
+            staged_current_refresh_audit = (
+                _current_refresh_audit(stage, manifest["members"])
+                if "current_refresh_closure" in manifest
+                else verification["current_refresh_audit"]
+            )
+            if staged_current_refresh_audit != verification["current_refresh_audit"]:
+                raise FullDataBackupError(
+                    "staged_current_refresh_mismatch",
+                    "staged current refresh custody or query oracle does not verify",
+                )
             restored_paths = {
                 path.relative_to(stage).as_posix(): path for path in _walk_regular(stage)
             }
@@ -2616,10 +3280,17 @@ class FullDataBackupManager:
                 target, manifest["members"]
             )
             final_job_audit = _data_foundation_job_audit(target, manifest["members"])
+            final_current_refresh_audit = (
+                _current_refresh_audit(target, manifest["members"])
+                if "current_refresh_closure" in manifest
+                else verification["current_refresh_audit"]
+            )
             if (
                 final_application_audit != verification["application_recovery_audit"]
                 or final_index_audit != verification["opportunity_index_audit"]
                 or final_job_audit != verification["data_foundation_job_audit"]
+                or final_current_refresh_audit
+                != verification["current_refresh_audit"]
             ):
                 raise FullDataBackupError(
                     "installed_managed_state_mismatch",
@@ -2637,6 +3308,7 @@ class FullDataBackupManager:
                 "application_recovery_audit": final_application_audit,
                 "opportunity_index_audit": final_index_audit,
                 "data_foundation_job_audit": final_job_audit,
+                "current_refresh_audit": final_current_refresh_audit,
                 "empty_planes": [
                     name
                     for name, value in sorted(final_claims["planes"].items())
