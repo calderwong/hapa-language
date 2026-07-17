@@ -1016,7 +1016,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/WIKTIONARY_ACQUISITION.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "e55fd830f486176bfae9b03a484b4b084f36248ef217737667697637426bbae1",
+      "sha256": "15ada173cbd01c69fa9368fe62cdefdc73c47724840c7d3cec0522efdfe112bc",
       "source_path": "docs/WIKTIONARY_ACQUISITION.md",
       "status": "current",
       "summary": "Status: implemented custody mechanics; production bytes not acquired Reviewed: 2026-07-16 Board Card: `hlang-wiktionary-core-six-acquire`",

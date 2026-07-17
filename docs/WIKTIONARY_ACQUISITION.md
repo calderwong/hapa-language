@@ -1,7 +1,7 @@
 # Exact core-six Wiktionary acquisition
 
-Status: implemented custody mechanics; production bytes not acquired  
-Reviewed: 2026-07-16  
+Status: implemented custody mechanics; production bytes not acquired
+Reviewed: 2026-07-16
 Board Card: `hlang-wiktionary-core-six-acquire`
 
 Hapa Language has one production Wiktionary byte-acquisition boundary for the
