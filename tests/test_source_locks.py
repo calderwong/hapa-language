@@ -51,8 +51,11 @@ class SourceLockTests(unittest.TestCase):
         lock = self.bundle["wiktionary"]
         self.assertEqual(len(lock["members"]), 6)
         self.assertEqual(
-            sum(row["expected_bytes"] for row in lock["members"]), 2161677694
+            sum(row["expected_bytes"] for row in lock["members"]),
+            lock["expected_xml_total_bytes"],
         )
+        self.assertEqual(lock["expected_xml_total_bytes"], 2161677694)
+        self.assertEqual(lock["expected_total_bytes"], 2161846753)
         self.assertEqual(
             [row["hapa_language"] for row in lock["members"]],
             ["en", "it", "ja", "zh", "vi", "ko"],
@@ -69,6 +72,41 @@ class SourceLockTests(unittest.TestCase):
         self.assertTrue(lock["rights"]["contributor_history_required"])
         self.assertFalse(lock["rights"]["non_text_media_included"])
         self.assertFalse(lock["acquisition"]["source_bytes_acquired"])
+        self.assertEqual(lock["custody"]["artifact_member_count"], 18)
+        self.assertEqual(lock["custody"]["relation_count"], 6)
+        self.assertEqual(lock["custody"]["metadata_total_bytes"], 169059)
+        self.assertEqual(lock["custody"]["cohort_total_bytes"], 2161846753)
+        self.assertEqual(
+            {row["hapa_language"]: row["dumpstatus_job"] for row in lock["members"]},
+            {
+                "en": "articlesdumprecombine",
+                "it": "articlesdump",
+                "ja": "articlesdump",
+                "zh": "articlesdumprecombine",
+                "vi": "articlesdump",
+                "ko": "articlesdump",
+            },
+        )
+        siteinfo = lock["extraction_dependency_recommendation"]
+        self.assertEqual(siteinfo["dumpstatus_job"], "namespacesv2")
+        self.assertEqual(siteinfo["member_count"], 6)
+        self.assertEqual(siteinfo["expected_total_bytes"], 43052)
+        self.assertFalse(siteinfo["included_in_source_custody_cohort"])
+        self.assertFalse(siteinfo["acquisition_allowed_by_this_lock"])
+
+    def test_wiktionary_job_and_raw_metadata_pin_tamper_fail_closed(self):
+        for language, replacement in (("en", "articlesdump"), ("it", "articlesdumprecombine")):
+            changed = copy.deepcopy(self.bundle["wiktionary"])
+            member = next(row for row in changed["members"] if row["hapa_language"] == language)
+            member["dumpstatus_job"] = replacement
+            changed["manifest_sha256"] = manifest_digest(changed)
+            with self.subTest(language=language), self.assertRaises(SourceLockError):
+                validate_wiktionary_source_lock(changed)
+        changed = copy.deepcopy(self.bundle["wiktionary"])
+        changed["members"][0]["dumpstatus_sha256"] = "0" * 64
+        changed["manifest_sha256"] = manifest_digest(changed)
+        with self.assertRaises(SourceLockError):
+            validate_wiktionary_source_lock(changed)
 
     def test_tatoeba_lock_closes_33_members_and_fifteen_direct_pairs(self):
         lock = self.bundle["tatoeba"]
@@ -170,6 +208,7 @@ class SourceLockTests(unittest.TestCase):
         cases = []
         wiktionary = copy.deepcopy(self.bundle["wiktionary"])
         wiktionary["members"][0]["expected_bytes"] += 1
+        wiktionary["expected_xml_total_bytes"] += 1
         wiktionary["expected_total_bytes"] += 1
         wiktionary["capacity"]["caps_bytes"]["compressed_source"] += 1
         wiktionary["manifest_sha256"] = manifest_digest(wiktionary)

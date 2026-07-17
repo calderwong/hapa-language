@@ -109,6 +109,7 @@ schemas/review-action.schema.json
 schemas/review-case.schema.json
 schemas/trajectory.schema.json
 schemas/wikidict-source-catalog.schema.json
+schemas/wiktionary-acquisition-custody.schema.json
 docs/API.md
 docs/ARCHITECTURE.md
 docs/BACKUP_RECOVERY.md

@@ -234,10 +234,12 @@ lineage proofs fail closed. This GET route exposes no mutation control and does
 not claim lexical equivalence, current production coverage without a bound
 active pointer, or teaching acceptance.
 
-`GET /v1/data-foundation/source-locks` validates the exact committed six-member
-Wiktionary lock, 33-member mutable Tatoeba lock, and Wiktextract toolchain lock.
+`GET /v1/data-foundation/source-locks` validates the exact committed
+six-edition, 18-artifact Wiktionary lock, 33-member mutable Tatoeba lock, and
+Wiktextract toolchain lock.
 It is network-free and read-only. The response exposes exact lock digests,
-member and byte totals, rights planes, typed debts, Tatoeba expiry state, and
+artifact/relation and byte totals, exact per-edition dumpstatus jobs, the
+separate siteinfo2 recommendation, rights planes, typed debts, Tatoeba expiry state, and
 the pinned extractor commits. It never acquires production corpus bytes,
 records Human authority, renews a mutable cohort, or starts extraction.
 Wiktextract fixture eligibility reflects an exact offline runtime, wheelhouse,
@@ -316,9 +318,10 @@ bearer clients receive the same JSON model.
 ### Exact core-six Wiktionary acquisition
 
 `GET /v1/data-foundation/wiktionary-acquisition` is a network-free,
-non-mutating projection of the exact `20260701` six-member source lock. It
-reports verified/partial/quarantined/missing members, a downloaded-byte lower
-bound, atomic cohort state, rights, and every readiness blocker. Dump custody
+non-mutating projection of the exact `20260701` 18-member source lock. It
+reports artifact and six-relation verified/partial/quarantined/missing state,
+a downloaded-byte lower bound across 169,059 metadata bytes and 2,161,677,694
+XML bytes, atomic inventory/cohort state, rights, and every readiness blocker. Dump custody
 always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
 and not accepted for teaching.
 
@@ -337,10 +340,11 @@ The separate job submit accepts only this closed body:
 `operation` is `plan`, `acquire`, or `verify`; only `acquire` accepts network
 authority. Callers cannot supply a URL, path, filename, mirror, `latest` alias,
 redirect, checksum, member, or byte-chunk setting. Acquisition streams bounded
-chunks into an owner-only partial, replays local hashes before every resume,
-requires exact range/length/final-URL behavior, verifies publisher SHA-1 and
-local SHA-256, and quarantines permanent integrity failures. A six-of-six
-cohort receipt is atomic. Jobs use the same immutable hash-chain,
+metadata as exact non-resumable objects and streams XML into an owner-only
+partial. XML resume replays hashes and binds ETag plus Last-Modified with
+If-Range. Offline revalidation parses dumpstatus and the SHA-1 manifest,
+verifies bzip2/XML integrity, and quarantines permanent failures. An 18-of-18
+inventory/cohort plus six relation receipts is atomic. Jobs use the same immutable hash-chain,
 idempotency, compare-and-set control, lease, cancellation, and recovery model
 described above. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 

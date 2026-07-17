@@ -56,6 +56,7 @@ EXPECTED_SCHEMAS = frozenset(
         "review-case.schema.json",
         "trajectory.schema.json",
         "wikidict-source-catalog.schema.json",
+        "wiktionary-acquisition-custody.schema.json",
         "hapa-card-envelope.schema.json",
         "hapa-card-event.schema.json",
     }

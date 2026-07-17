@@ -1887,21 +1887,29 @@
     const partialMembers = optionalInteger(source.partial_members);
     const quarantinedMembers = optionalInteger(source.quarantined_members);
     const missingMembers = optionalInteger(source.missing_members);
+    const expectedRelations = optionalInteger(source.expected_relations);
+    const verifiedRelations = optionalInteger(source.verified_relations);
     const expectedBytes = optionalInteger(source.expected_total_bytes);
+    const expectedMetadataBytes = optionalInteger(source.expected_metadata_bytes);
+    const expectedXmlBytes = optionalInteger(source.expected_xml_bytes);
     const downloadedBytes = optionalInteger(source.downloaded_bytes_lower_bound);
     if (
       source.ok !== true ||
-      source.schema_version !== "hapa.language.wiktionary-acquisition-status.v1" ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-status.v2" ||
       source.source_lock_id !== "source-lock:wiktionary:core-six:20260701" ||
       !/^[0-9a-f]{64}$/.test(source.source_lock_sha256 || "") ||
       source.snapshot_date !== "20260701" || source.read_only !== true ||
       source.network_used_by_status !== false || source.state_mutated_by_status !== false ||
       source.queryable !== false || source.extraction_performed !== false ||
       source.backup_verified !== false || source.promotion_allowed !== false ||
-      expectedMembers !== 6 || verifiedMembers == null || partialMembers == null ||
+      expectedMembers !== 18 || expectedRelations !== 6 || verifiedRelations == null ||
+      verifiedRelations < 0 || verifiedRelations > 6 ||
+      verifiedMembers == null || partialMembers == null ||
       quarantinedMembers == null || missingMembers == null ||
-      verifiedMembers + partialMembers + quarantinedMembers + missingMembers !== 6 ||
-      expectedBytes !== 2161677694 || downloadedBytes == null ||
+      verifiedMembers + partialMembers + quarantinedMembers + missingMembers !== 18 ||
+      expectedMetadataBytes !== 169059 || expectedXmlBytes !== 2161677694 ||
+      expectedBytes !== 2161846753 || expectedMetadataBytes + expectedXmlBytes !== expectedBytes ||
+      downloadedBytes == null ||
       downloadedBytes < 0 || downloadedBytes > expectedBytes ||
       members.length !== 6 || rights.attribution_required !== true ||
       rights.share_alike !== true || readiness.accepted_for_teaching !== false ||
@@ -1909,43 +1917,99 @@
       typeof readiness.ready !== "boolean" || !Array.isArray(readiness.blockers) ||
       readiness.ready !== (readiness.blockers.length === 0)
     ) return null;
+    const cohortDigest = /^[0-9a-f]{64}$/.test(source.cohort_receipt_sha256 || "");
+    const inventoryDigest = /^[0-9a-f]{64}$/.test(source.inventory_sha256 || "");
+    if (
+      source.cohort_sealed !== (cohortDigest && inventoryDigest) ||
+      (source.cohort_sealed === true && (verifiedMembers !== 18 || verifiedRelations !== 6)) ||
+      (source.cohort_sealed !== true && (source.cohort_receipt_sha256 !== null || source.inventory_sha256 !== null))
+    ) return null;
     const normalizedMembers = members.flatMap((value, index) => {
       const row = object(value);
       const expected = LANGUAGES[index];
       const memberBytes = optionalInteger(row.expected_bytes);
+      const xmlBytes = optionalInteger(row.expected_xml_bytes);
       const partialBytes = optionalInteger(row.partial_bytes);
       const state = text(row.acquisition_state, null, 32);
+      const expectedArtifacts = optionalInteger(row.expected_artifacts);
+      const verifiedArtifacts = optionalInteger(row.verified_artifacts);
+      const artifacts = Array.isArray(row.artifacts) ? row.artifacts : [];
+      const roles = ["dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"];
+      const suffixes = ["dumpstatus", "sha1sums", "pages-articles"];
+      const normalizedArtifacts = artifacts.flatMap((value, artifactIndex) => {
+        const artifact = object(value);
+        const expectedArtifactBytes = optionalInteger(artifact.expected_bytes);
+        const artifactPartialBytes = optionalInteger(artifact.partial_bytes);
+        const artifactState = text(artifact.acquisition_state, null, 32);
+        if (
+          artifact.role !== roles[artifactIndex] ||
+          artifact.member_id !== "wiktionary:" + expected.code + ":20260701:" + suffixes[artifactIndex] ||
+          expectedArtifactBytes == null || expectedArtifactBytes <= 0 || artifactPartialBytes == null ||
+          artifactPartialBytes > expectedArtifactBytes ||
+          !new Set(["missing", "partial", "quarantined", "verified"]).has(artifactState) ||
+          artifact.path_disclosed !== false || artifact.url_disclosed !== false ||
+          artifact.verified !== (artifactState === "verified") ||
+          (artifact.local_sha256 !== null && !/^[0-9a-f]{64}$/.test(artifact.local_sha256 || ""))
+        ) return [];
+        return [{ role: artifact.role, expectedBytes: expectedArtifactBytes, partialBytes: artifactPartialBytes, state: artifactState, verified: artifact.verified === true }];
+      });
       if (
         row.language !== expected.code ||
-        row.member_id !== "wiktionary:" + expected.code + ":20260701:pages-articles" ||
+        row.relation_id !== "wiktionary:" + expected.code + ":20260701:pages-articles" ||
+        !new Set(["articlesdump", "articlesdumprecombine"]).has(row.dumpstatus_job) ||
+        row.dumpstatus_job !== ((expected.code === "en" || expected.code === "zh") ? "articlesdumprecombine" : "articlesdump") ||
+        expectedArtifacts !== 3 || verifiedArtifacts == null || verifiedArtifacts < 0 || verifiedArtifacts > 3 ||
+        normalizedArtifacts.length !== 3 || normalizedArtifacts.filter((item) => item.verified).length !== verifiedArtifacts ||
         memberBytes == null || memberBytes <= 0 || partialBytes == null ||
-        partialBytes > memberBytes ||
+        xmlBytes == null || xmlBytes !== normalizedArtifacts[2].expectedBytes ||
+        memberBytes !== normalizedArtifacts.reduce((total, item) => total + item.expectedBytes, 0) ||
+        partialBytes !== normalizedArtifacts.reduce((total, item) => total + item.partialBytes, 0) ||
         !new Set(["missing", "partial", "quarantined", "verified"]).has(state) ||
         row.path_disclosed !== false || row.url_disclosed !== false ||
-        row.verified !== (state === "verified")
+        row.relation_verified !== (state === "verified") ||
+        (row.relation_receipt_sha256 !== null && !/^[0-9a-f]{64}$/.test(row.relation_receipt_sha256 || "")) ||
+        row.relation_verified !== /^[0-9a-f]{64}$/.test(row.relation_receipt_sha256 || "")
       ) return [];
       return [{
         language: expected.code,
         label: expected.label,
-        memberId: row.member_id,
+        relationId: row.relation_id,
         expectedBytes: memberBytes,
+        expectedXmlBytes: xmlBytes,
         partialBytes,
         state,
-        verified: row.verified === true
+        relationVerified: row.relation_verified === true,
+        verifiedArtifacts,
+        artifacts: normalizedArtifacts
       }];
     });
     if (normalizedMembers.length !== 6) return null;
+    const allArtifacts = normalizedMembers.flatMap((item) => item.artifacts);
+    const stateCount = (name) => allArtifacts.filter((item) => item.state === name).length;
+    if (
+      normalizedMembers.reduce((total, item) => total + item.expectedBytes, 0) !== expectedBytes ||
+      normalizedMembers.reduce((total, item) => total + item.expectedXmlBytes, 0) !== expectedXmlBytes ||
+      normalizedMembers.filter((item) => item.relationVerified).length !== verifiedRelations ||
+      stateCount("verified") !== verifiedMembers || stateCount("partial") !== partialMembers ||
+      stateCount("quarantined") !== quarantinedMembers || stateCount("missing") !== missingMembers ||
+      allArtifacts.reduce((total, item) => total + (item.verified ? item.expectedBytes : item.partialBytes), 0) !== downloadedBytes
+    ) return null;
     return {
       truthState: text(source.truth_state, "unavailable", 64),
       expectedMembers,
+      expectedRelations,
       verifiedMembers,
+      verifiedRelations,
       partialMembers,
       quarantinedMembers,
       missingMembers,
       expectedBytes,
+      expectedMetadataBytes,
+      expectedXmlBytes,
       downloadedBytes,
       cohortSealed: source.cohort_sealed === true,
-      cohortReceiptSha256: /^[0-9a-f]{64}$/.test(source.cohort_receipt_sha256 || "") ? source.cohort_receipt_sha256 : null,
+      cohortReceiptSha256: cohortDigest ? source.cohort_receipt_sha256 : null,
+      inventorySha256: inventoryDigest ? source.inventory_sha256 : null,
       readiness: {
         ready: readiness.ready,
         blockers: readiness.blockers.filter((item) => PORTABLE_ID.test(item || "")),
@@ -1982,7 +2046,7 @@
     const networkAuthority = text(source.network_authority, null, 64);
     if (
       source.ok !== true ||
-      source.schema_version !== "hapa.language.wiktionary-acquisition-job.v1" ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-job.v2" ||
       !WIKTIONARY_JOB_ID.test(id || "") || !WIKTIONARY_JOB_OPERATIONS.has(operation) ||
       !WIKTIONARY_JOB_STATES.has(jobState) || version == null || version < 1 ||
       !/^[0-9a-f]{64}$/.test(source.receipt_sha256 || "") ||
@@ -2029,7 +2093,7 @@
     const source = object(value);
     if (
       source.ok !== true ||
-      source.schema_version !== "hapa.language.wiktionary-acquisition-job-list.v1" ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-job-list.v2" ||
       source.results_redacted !== true || !Array.isArray(source.items)
     ) return null;
     const items = source.items.map(wiktionaryAcquisitionJob).filter(Boolean);
@@ -3210,16 +3274,16 @@
     const symbols = { ready: "◆", partial: "◐", unavailable: "○", unauthorized: "×", offline: "◇", error: "!", loading: "◌" };
     badge.dataset.state = stateName;
     badge.textContent = (symbols[stateName] || "○") + " " + (model ? humanize(model.truthState) : (message || "Unavailable"));
-    setText("wiktionary-acquisition-members", model ? formatFoundationCount(model.verifiedMembers) + " / 6 verified" : "— / 6 verified");
+    setText("wiktionary-acquisition-members", model ? formatFoundationCount(model.verifiedMembers) + " / 18 artifacts verified" : "— / 18 artifacts verified");
     setText(
       "wiktionary-acquisition-member-copy",
       model
-        ? formatFoundationCount(model.partialMembers) + " partial · " + formatFoundationCount(model.quarantinedMembers) + " quarantined · " + formatFoundationCount(model.missingMembers) + " missing"
+        ? formatFoundationCount(model.verifiedRelations) + " / 6 edition relations · " + formatFoundationCount(model.partialMembers) + " partial · " + formatFoundationCount(model.quarantinedMembers) + " quarantined · " + formatFoundationCount(model.missingMembers) + " missing"
         : "Exact publisher SHA-1 and local SHA-256 receipts unavailable"
     );
     setText("wiktionary-acquisition-bytes", model ? formatFoundationBytes(model.downloadedBytes) : "—");
     setText("wiktionary-acquisition-total", model ? "of exact " + formatFoundationBytes(model.expectedBytes) + " locked bytes" : "Expected locked bytes unavailable");
-    setText("wiktionary-acquisition-cohort", model ? (model.cohortSealed ? "Sealed 6 / 6" : "Not sealed") : "Unavailable");
+    setText("wiktionary-acquisition-cohort", model ? (model.cohortSealed ? "Sealed 18 / 18 + 6 proofs" : "Not sealed") : "Unavailable");
     setText("wiktionary-acquisition-readiness", model ? (model.readiness.ready ? "Ready" : "Blocked") : "Blocked");
     setText(
       "wiktionary-acquisition-blockers",

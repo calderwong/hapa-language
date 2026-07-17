@@ -14,7 +14,7 @@ from hapa_language.api import create_server
 from hapa_language.cli import main
 from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
-from hapa_language.wiktionary_acquisition import CAPACITY_SCHEMA
+from hapa_language.wiktionary_acquisition import CAPACITY_SCHEMA, LOCK_SHA256
 from hapa_language.wiktionary_acquisition_jobs import (
     NETWORK_EXACT_WIKIMEDIA,
     JobStepResult,
@@ -128,6 +128,21 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
             self.state, backend=backend, clock=self.clock
         )
         queued = manager.submit(self.command("acquire"), "acquire-one")
+        expected_job = "wiktionary-acquisition-job:sha256:" + hashlib.sha256(
+            (
+                "hapa.language.wiktionary-acquisition-job.v2\x00"
+                + LOCK_SHA256
+                + "\x00acquire-one"
+            ).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(queued["job_id"], expected_job)
+        self.assertNotEqual(
+            queued["job_id"],
+            "wiktionary-acquisition-job:sha256:"
+            + hashlib.sha256(
+                b"hapa.language.wiktionary-acquisition-job\x00acquire-one"
+            ).hexdigest(),
+        )
         replay = manager.submit(self.command("acquire"), "acquire-one")
         self.assertTrue(replay["idempotent_replay"])
         self.assertEqual(queued["job_id"], replay["job_id"])
@@ -230,7 +245,26 @@ class WiktionaryAcquisitionSurfaceTests(unittest.TestCase):
             "GET", "/v1/data-foundation/wiktionary-acquisition", headers=token
         )
         self.assertEqual(status[0], 200, status)
-        self.assertEqual(status[2]["expected_members"], 6)
+        self.assertEqual(status[2]["expected_members"], 18)
+        self.assertEqual(status[2]["expected_relations"], 6)
+        self.assertEqual(status[2]["expected_total_bytes"], 2_161_846_753)
+        self.assertEqual(status[2]["expected_metadata_bytes"], 169_059)
+        self.assertEqual(status[2]["expected_xml_bytes"], 2_161_677_694)
+        self.assertEqual(len(status[2]["members"]), 6)
+        self.assertTrue(
+            all(len(row["artifacts"]) == 3 for row in status[2]["members"])
+        )
+        self.assertEqual(
+            [row["dumpstatus_job"] for row in status[2]["members"]],
+            [
+                "articlesdumprecombine",
+                "articlesdump",
+                "articlesdump",
+                "articlesdumprecombine",
+                "articlesdump",
+                "articlesdump",
+            ],
+        )
         self.assertFalse(status[2]["queryable"])
 
         command = self.command = {
@@ -319,17 +353,23 @@ context.globalThis=context; vm.createContext(context); vm.runInContext(prefix,co
 const sizes=[1609343112,70997844,91625578,280761920,61628424,47320816];
 const languages=["en","it","ja","zh","vi","ko"];
 const status={
-  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v1",
+  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v2",
   source_lock_id:"source-lock:wiktionary:core-six:20260701",source_lock_sha256:"a".repeat(64),snapshot_date:"20260701",
   read_only:true,network_used_by_status:false,state_mutated_by_status:false,queryable:false,extraction_performed:false,backup_verified:false,promotion_allowed:false,
-  expected_members:6,verified_members:0,partial_members:0,quarantined_members:0,missing_members:6,
-  expected_total_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_sealed:false,cohort_receipt_sha256:null,truth_state:"not_started",
-  members:languages.map((language,index)=>({language,member_id:`wiktionary:${language}:20260701:pages-articles`,expected_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,verified:false})),
+  expected_members:18,expected_relations:6,verified_members:0,verified_relations:0,partial_members:0,quarantined_members:0,missing_members:18,
+  expected_total_bytes:2161846753,expected_metadata_bytes:169059,expected_xml_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_sealed:false,cohort_receipt_sha256:null,inventory_sha256:null,truth_state:"not_started",
+  members:languages.map((language,index)=>{
+    const meta=index===0?[59271,20972]:index===3?[21501,6672]:[11921+(index===2?6:index===4?3:index===5?-2:0),3238];
+    const artifactSizes=[meta[0],meta[1],sizes[index]];
+    const roles=["dumpstatus_json","publisher_sha1_manifest","pages_articles_xml_bz2"];
+    const suffixes=["dumpstatus","sha1sums","pages-articles"];
+    return {language,relation_id:`wiktionary:${language}:20260701:pages-articles`,dumpstatus_job:["en","zh"].includes(language)?"articlesdumprecombine":"articlesdump",expected_artifacts:3,verified_artifacts:0,relation_verified:false,relation_receipt_sha256:null,expected_bytes:artifactSizes.reduce((a,b)=>a+b,0),expected_xml_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,artifacts:artifactSizes.map((expected_bytes,i)=>({member_id:`wiktionary:${language}:20260701:${suffixes[i]}`,role:roles[i],expected_bytes,partial_bytes:0,acquisition_state:"missing",verified:false,local_sha256:null,path_disclosed:false,url_disclosed:false}))};
+  }),
   rights:{attribution_required:true,share_alike:true,contributor_history_required:true},
-  production_readiness:{ready:false,blockers:["atomic_six_member_cohort_present"],toolchain_debt_codes:["offline_clean_install_not_proven"],accepted_for_teaching:false,queryable:false,extraction_performed:false}
+  production_readiness:{ready:false,blockers:["atomic_18_member_6_relation_cohort_present"],toolchain_debt_codes:["offline_clean_install_not_proven"],accepted_for_teaching:false,queryable:false,extraction_performed:false}
 };
 const job={
-  ok:true,schema_version:"hapa.language.wiktionary-acquisition-job.v1",job_id:"wiktionary-acquisition-job:sha256:"+"b".repeat(64),
+  ok:true,schema_version:"hapa.language.wiktionary-acquisition-job.v2",job_id:"wiktionary-acquisition-job:sha256:"+"b".repeat(64),
   operation:"acquire",state:"partial",version:3,network_authority:"allow_exact_locked_wikimedia_https",network_authorized:true,
   progress:{phase:"acquire",basis_points:2000,completed_members:1,total_members:6,current_language:"it",current_member_id:"wiktionary:it:20260701:pages-articles"},
   error:null,receipt_sha256:"c".repeat(64),activation_performed:false,queryable:false,extraction_performed:false,backup_verified:false,promotion_allowed:false,accepted_for_teaching:false,privacy_class:"local_private",export_class:"never"
@@ -338,7 +378,7 @@ const validStatus=context.HapaDataFoundation.wiktionaryAcquisition(status);
 const overclaimStatus=context.HapaDataFoundation.wiktionaryAcquisition({...status,queryable:true});
 const validJob=context.HapaDataFoundation.wiktionaryAcquisitionJob(job);
 const overclaimJob=context.HapaDataFoundation.wiktionaryAcquisitionJob({...job,backup_verified:true});
-const list=context.HapaDataFoundation.wiktionaryAcquisitionJobs({ok:true,schema_version:"hapa.language.wiktionary-acquisition-job-list.v1",results_redacted:true,items:[job],total:1,bounded:true});
+const list=context.HapaDataFoundation.wiktionaryAcquisitionJobs({ok:true,schema_version:"hapa.language.wiktionary-acquisition-job-list.v2",results_redacted:true,items:[job],total:1,bounded:true});
 console.log(JSON.stringify({validStatus,overclaimStatus,validJob,overclaimJob,list}));
 '''
         result = subprocess.run(
@@ -346,7 +386,8 @@ console.log(JSON.stringify({validStatus,overclaimStatus,validJob,overclaimJob,li
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         value = json.loads(result.stdout)
-        self.assertEqual(value["validStatus"]["expectedMembers"], 6)
+        self.assertEqual(value["validStatus"]["expectedMembers"], 18)
+        self.assertEqual(value["validStatus"]["expectedRelations"], 6)
         self.assertIsNone(value["overclaimStatus"])
         self.assertEqual(value["validJob"]["state"], "partial")
         self.assertIsNone(value["overclaimJob"])

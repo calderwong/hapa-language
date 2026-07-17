@@ -65,7 +65,8 @@ python3 -m unittest \
 
 These tests use six tiny `fixture://` members and injected in-memory responses.
 They exercise bounded reads, exact resume ranges, SHA-1/SHA-256 closure,
-quarantine, atomic six-of-six sealing, append-only job recovery, security, and
+quarantine, ETag/Last-Modified-bound XML resume, raw metadata relation parsing,
+bzip2/XML integrity, atomic 18-of-18 plus six-proof sealing, append-only job recovery, security, and
 closed browser models. They make no Wikimedia request and are not production
 download, extraction, or runtime evidence.
 

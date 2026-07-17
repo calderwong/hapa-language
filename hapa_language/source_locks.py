@@ -25,7 +25,7 @@ from .events import canonical_json
 
 SOURCE_LOCK_SCHEMA = "hapa.language.source-lock.v1"
 TOOLCHAIN_LOCK_SCHEMA = "hapa.language.wiktextract-toolchain-lock.v2"
-STATUS_SCHEMA = "hapa.language.source-lock-status.v1"
+STATUS_SCHEMA = "hapa.language.source-lock-status.v2"
 CORE_LANGUAGES = ("en", "it", "ja", "zh", "vi", "ko")
 TATOEBA_LANGUAGE_CODES = {
     "en": "eng",
@@ -52,7 +52,7 @@ MANIFEST_FILENAMES = {
 }
 EXPECTED_MANIFEST_DIGESTS = {
     "source-lock:wiktionary:core-six:20260701": (
-        "586087d73df7404df4a79408380b6e918cea089abcb9fb7e3ddb57beb744b647"
+        "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"
     ),
     "source-lock:tatoeba:core-six:weekly-20260711": (
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
@@ -223,7 +223,7 @@ def _validate_acquisition_false(value: Any, *, tatoeba: bool = False) -> None:
 
 
 def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
-    """Validate the exact six-member dated Wiktionary metadata lock."""
+    """Validate six edition relations and their exact 18-member custody lock."""
 
     top = _closed(
         value,
@@ -239,8 +239,11 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
             "publisher_digest",
             "rights",
             "capacity",
+            "custody",
             "members",
+            "expected_xml_total_bytes",
             "expected_total_bytes",
+            "extraction_dependency_recommendation",
             "debts",
             "acquisition",
             "manifest_sha256",
@@ -294,8 +297,59 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
         "Wiktionary publisher digest policy is invalid",
     )
     members = top["members"]
-    _require(isinstance(members, list) and len(members) == 6, "source_lock_members", "Wiktionary lock must contain six members")
+    _require(
+        isinstance(members, list) and len(members) == 6,
+        "source_lock_members",
+        "Wiktionary lock must contain six edition relations",
+    )
+    custody = _closed(
+        top["custody"],
+        (
+            "artifact_member_count",
+            "relation_count",
+            "role_counts",
+            "metadata_total_bytes",
+            "xml_total_bytes",
+            "cohort_total_bytes",
+            "publication_policy",
+            "offline_revalidation_required",
+            "metadata_transport",
+            "xml_transport",
+            "inventory_schema",
+        ),
+        "source_lock_custody",
+    )
+    role_counts = _closed(
+        custody["role_counts"],
+        ("dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"),
+        "source_lock_custody",
+    )
+    _require(
+        custody["artifact_member_count"] == 18
+        and custody["relation_count"] == 6
+        and dict(role_counts)
+        == {
+            "dumpstatus_json": 6,
+            "publisher_sha1_manifest": 6,
+            "pages_articles_xml_bz2": 6,
+        }
+        and custody["metadata_total_bytes"] == 169059
+        and custody["xml_total_bytes"] == 2161677694
+        and custody["cohort_total_bytes"] == 2161846753
+        and custody["publication_policy"]
+        == "atomic_18_of_18_plus_6_offline_relation_proofs"
+        and custody["offline_revalidation_required"] is True
+        and custody["metadata_transport"]
+        == "bounded_exact_get_no_redirect_no_resume_identity_encoding"
+        and custody["xml_transport"]
+        == "bounded_exact_get_range_resume_bound_to_etag_and_last_modified_via_if_range"
+        and custody["inventory_schema"]
+        == "hapa.language.wiktionary-acquisition-inventory.v2",
+        "source_lock_custody",
+        "Wiktionary 18-member custody policy is invalid",
+    )
     observed = []
+    metadata_observed = []
     member_fields = (
         "member_id",
         "role",
@@ -308,7 +362,11 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
         "dumpstatus_url",
         "dumpstatus_job",
         "dumpstatus_expected",
+        "dumpstatus_expected_bytes",
+        "dumpstatus_sha256",
         "publisher_digest_url",
+        "publisher_digest_expected_bytes",
+        "publisher_digest_sha256",
     )
     for member in members:
         row = _closed(member, member_fields, "source_lock_member")
@@ -316,6 +374,9 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
         edition = row["source_edition"]
         filename = "%s-20260701-pages-articles.xml.bz2" % edition
         base = "https://dumps.wikimedia.org/%s/20260701" % edition
+        expected_job = (
+            "articlesdumprecombine" if language in {"en", "zh"} else "articlesdump"
+        )
         _require(
             row["member_id"] == "wiktionary:%s:20260701:pages-articles" % language
             and row["role"] == "pages_articles_xml_bz2"
@@ -323,7 +384,7 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
             and row["url"] == "%s/%s" % (base, filename)
             and "/latest/" not in row["url"]
             and row["dumpstatus_url"] == "%s/dumpstatus.json" % base
-            and row["dumpstatus_job"] == "articlesdump"
+            and row["dumpstatus_job"] == expected_job
             and row["dumpstatus_expected"] == "done"
             and row["publisher_digest_url"] == "%s/%s-20260701-sha1sums.txt" % (base, edition)
             and isinstance(row["expected_bytes"], int)
@@ -332,12 +393,99 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
             "Wiktionary member metadata is invalid",
         )
         observed.append((language, edition, row["expected_bytes"], row["publisher_sha1"]))
+        _require(
+            isinstance(row["dumpstatus_expected_bytes"], int)
+            and row["dumpstatus_expected_bytes"] > 0
+            and SHA256.fullmatch(row["dumpstatus_sha256"]) is not None
+            and isinstance(row["publisher_digest_expected_bytes"], int)
+            and row["publisher_digest_expected_bytes"] > 0
+            and SHA256.fullmatch(row["publisher_digest_sha256"]) is not None,
+            "source_lock_member",
+            "Wiktionary raw publisher metadata pins are invalid",
+        )
+        metadata_observed.append(
+            (
+                row["dumpstatus_expected_bytes"],
+                row["dumpstatus_sha256"],
+                row["publisher_digest_expected_bytes"],
+                row["publisher_digest_sha256"],
+            )
+        )
     _require(tuple(observed) == WIKTIONARY_MEMBERS, "source_lock_member", "Wiktionary member selection drifted")
     _require(
-        top["expected_total_bytes"] == 2161677694
-        and sum(row["expected_bytes"] for row in members) == top["expected_total_bytes"],
+        top["expected_xml_total_bytes"] == 2161677694
+        and top["expected_total_bytes"] == 2161846753
+        and sum(row["expected_bytes"] for row in members)
+        == top["expected_xml_total_bytes"],
         "source_lock_total",
         "Wiktionary byte total is invalid",
+    )
+    _require(
+        tuple(metadata_observed)
+        == (
+            (59271, "a1972369d00791a72d115952f8ad44624bcd65d288952e33058918030518c4ee", 20972, "d1a84803e79a73ff665d46da5a08bee02d7f0248281eaa15bead684f7e85bf11"),
+            (11921, "9d3794994c66e84e1a6a8e52b23174c197a604cf4f4f352ac9465fcde73ff6da", 3238, "dfec876c5813950114a9b83b6b2c5a4bfd7d7ce08b44a65c69a5cc453e9da2c9"),
+            (11927, "b877b4feae8947637f562e13225950c402989f0099685f48d0ac74cbcc885642", 3238, "f529f3777019e3bdbd821beb4c1c08cf272e92d3e66af4e2bed243617a63bc49"),
+            (21501, "611d3ebae1d7bba6e8ec59178e6be599783de02e88953669e43258fc4db7271a", 6672, "b721273e29e5f2c2aea968a0e0d94200efd98e628c4ae52c8676d1aa532767d6"),
+            (11924, "7efdac792149fc5e4d165cd7e0fc62f439270ac48611ee8b3577d4a2f8791bd1", 3238, "f78651ada7a2b6fe6ad1bccd3b1ac65d669c5f33cbae8e9dc53526a2d0cdaca2"),
+            (11919, "9a936c1afbc59c5bd4e0abdd219e0047dced9fd3c1eb4f431a98562bfd77e21f", 3238, "2d9e50b2c53aa7f5656af8375412c4c385caff4a504fc31e6a611da14a12865b"),
+        )
+        and sum(item[0] + item[2] for item in metadata_observed)
+        == custody["metadata_total_bytes"]
+        and top["expected_xml_total_bytes"] + custody["metadata_total_bytes"]
+        == top["expected_total_bytes"]
+        == custody["cohort_total_bytes"],
+        "source_lock_member",
+        "Wiktionary raw metadata member selection drifted",
+    )
+    extraction = _closed(
+        top["extraction_dependency_recommendation"],
+        (
+            "status",
+            "source_role",
+            "snapshot_date",
+            "dumpstatus_job",
+            "dumpstatus_expected",
+            "member_count",
+            "expected_total_bytes",
+            "included_in_source_custody_cohort",
+            "acquisition_allowed_by_this_lock",
+            "semantic_scope",
+            "semantic_scope_excludes",
+            "members",
+            "next_gate",
+        ),
+        "source_lock_extraction_dependency",
+    )
+    siteinfo = extraction["members"]
+    _require(
+        extraction["status"] == "recommended_separate_source_lock_required"
+        and extraction["source_role"] == "dated_siteinfo2_namespace_metadata"
+        and extraction["snapshot_date"] == "20260701"
+        and extraction["dumpstatus_job"] == "namespacesv2"
+        and extraction["dumpstatus_expected"] == "done"
+        and extraction["member_count"] == 6
+        and extraction["expected_total_bytes"] == 43052
+        and extraction["included_in_source_custody_cohort"] is False
+        and extraction["acquisition_allowed_by_this_lock"] is False
+        and extraction["semantic_scope"]
+        == ["namespaces", "namespace_aliases", "magicwords", "general"]
+        and extraction["semantic_scope_excludes"] == ["interwiki"]
+        and isinstance(siteinfo, list)
+        and len(siteinfo) == 6
+        and sum(row.get("expected_bytes", 0) for row in siteinfo) == 43052
+        and [row.get("hapa_language") for row in siteinfo] == list(CORE_LANGUAGES)
+        and all(
+            set(row) == {"hapa_language", "filename", "expected_bytes", "publisher_sha1"}
+            and row["filename"]
+            == "%swiktionary-20260701-siteinfo2-namespacesv2.json.gz"
+            % row["hapa_language"]
+            and isinstance(row["expected_bytes"], int)
+            and SHA1.fullmatch(row["publisher_sha1"]) is not None
+            for row in siteinfo
+        ),
+        "source_lock_extraction_dependency",
+        "siteinfo2 must remain a separate exact extraction-dependency recommendation",
     )
     rights = top["rights"]
     _require(
@@ -363,7 +511,7 @@ def validate_wiktionary_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
         "source_lock_debt",
         "Wiktionary debt closure is invalid",
     )
-    _validate_capacity(top["capacity"], top["expected_total_bytes"])
+    _validate_capacity(top["capacity"], custody["cohort_total_bytes"])
     _validate_acquisition_false(top["acquisition"])
     _validate_manifest_digest(top)
     return copy.deepcopy(dict(top))
@@ -993,8 +1141,22 @@ def source_lock_status(
                 "lock_id": wiktionary["lock_id"],
                 "state": "locked_metadata_only_acquisition_not_started",
                 "manifest_sha256": wiktionary["manifest_sha256"],
-                "member_count": len(wiktionary["members"]),
-                "expected_total_bytes": wiktionary["expected_total_bytes"],
+                "member_count": wiktionary["custody"]["artifact_member_count"],
+                "edition_relation_count": wiktionary["custody"]["relation_count"],
+                "expected_total_bytes": wiktionary["custody"]["cohort_total_bytes"],
+                "expected_metadata_bytes": wiktionary["custody"]["metadata_total_bytes"],
+                "expected_xml_bytes": wiktionary["custody"]["xml_total_bytes"],
+                "dumpstatus_jobs": {
+                    row["hapa_language"]: row["dumpstatus_job"]
+                    for row in wiktionary["members"]
+                },
+                "siteinfo2_extraction_dependency": {
+                    "status": wiktionary["extraction_dependency_recommendation"]["status"],
+                    "member_count": wiktionary["extraction_dependency_recommendation"]["member_count"],
+                    "expected_total_bytes": wiktionary["extraction_dependency_recommendation"]["expected_total_bytes"],
+                    "included_in_source_custody_cohort": False,
+                    "acquisition_allowed_by_this_lock": False,
+                },
                 "license_plane": wiktionary["rights"]["license_plane"],
                 "publisher_digest_status": wiktionary["publisher_digest"]["status"],
                 "debt_codes": [row["code"] for row in wiktionary["debts"]],
