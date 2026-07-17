@@ -5,8 +5,8 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "17664b48d65b1294887ab30b0dcaf9ed0464d83116e235d8397687da42acc86e",
-    "inventory_sha256": "59a16b21fb46d48b5a9882d1c726e71af70d709d44aad6273266e22493ecfc26",
+    "manifest_sha256": "9c2278caf8c09374a70917bdc0daeb199deca7b0e84c4075e3b48416eedada59",
+    "inventory_sha256": "7d7d924e630139776a6a2f5924e3cb81b4b94009de3544ba9a98379ed92ea855",
     "artifact_count": 184,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
@@ -104,6 +104,9 @@
     "mutable_module_global_launch_capability_absent": true,
     "fresh_isolated_package_child_process": true,
     "parent_process_function_replacement_cannot_supply_receipt": true,
+    "application_executor_callback_absent_from_success_path": true,
+    "trusted_launcher_process_interpreter_stdlib_and_os_boundary_assumed_intact": true,
+    "arbitrary_code_execution_inside_trusted_launcher_process_resisted": false,
     "independent_checkout_reverification_before_supervision": true,
     "descriptor_staged_inputs_and_inert_references": true,
     "sealed_runtime_environment_reconstructed": true,
@@ -118,6 +121,11 @@
     "claimed_output_single_link_regular_mode_0600": true,
     "claimed_output_exact_role_filename_bytes_sha256": true,
     "claimed_outputs_rechecked_across_receipt_publication": true,
+    "receipt_publication_atomic_no_clobber_hard_link": true,
+    "receipt_device_inode_mode_link_count_length_sha256_bound": true,
+    "receipt_publication_directory_fsync_required": true,
+    "postpublication_failure_uses_bound_durable_receipt_cleanup": true,
+    "unknown_or_replaced_receipt_never_unlinked_by_cleanup": true,
     "stage_cleanup_gates_durable_receipt": true,
     "environment": {
       "PATH": "<staged-runtime-bin-only>",
@@ -207,5 +215,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "9f480756d8ffc2c115e649cdd599906bd60aa927d6a0c5ccfea72fc3ef1f1396"
+  "manifest_sha256": "50afea4aea47b04aa22748b876b33ad4d3705449294de360acc4eb6cf9154fb9"
 }
