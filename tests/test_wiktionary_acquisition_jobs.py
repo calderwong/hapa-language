@@ -10,10 +10,13 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 from hapa_language import wiktionary_acquisition as acquisition_module
 from hapa_language.api import create_server
+from hapa_language.capacity_reservations import CapacityReservationCoordinator
 from hapa_language.cli import main
 from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
@@ -507,6 +510,163 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         self.assertEqual(result["state"], "blocked")
         self.assertEqual(result["error"]["code"], "capacity_receipt_stale")
         self.assertEqual(backend.executions, [])
+
+    def test_shared_device_reservation_blocks_cross_operation_overcommit(self):
+        gib = 1024**3
+        control = self.state / "capacity-control"
+        state = self.state / "application-state"
+        state.mkdir()
+
+        def probe(_path):
+            return {
+                "volume_total_bytes": 400 * gib,
+                "immediately_free_bytes": 200 * gib,
+                "important_usage_available_bytes": None,
+                "estimated_reclaimable_bytes": None,
+                "important_usage_measurement": {
+                    "provider": "fixture",
+                    "status": "unavailable",
+                },
+            }
+
+        coordinator = CapacityReservationCoordinator(
+            control,
+            create_registry=True,
+            capacity_probe=probe,
+        )
+        other = coordinator.acquire(
+            target_path=state,
+            operation_id="other-build",
+            operation_type="wikidict_current_build",
+            build_peak_bytes=120 * gib,
+            untouched_reserve_bytes=64 * gib,
+            idempotency_key="other-build-one",
+        )
+        backend = WiktionaryAcquisitionJobBackend(
+            state,
+            capacity_registry_root=control,
+            capacity_coordinator=coordinator,
+        )
+        try:
+            with self.assertRaises(WiktionaryAcquisitionError) as denied:
+                backend.execute(
+                    "acquire",
+                    network_authority=NETWORK_EXACT_WIKIMEDIA,
+                    checkpoint={},
+                )
+            self.assertEqual(denied.exception.code, "capacity_reservation_denied")
+        finally:
+            other.close()
+
+        with self.assertRaises(WiktionaryAcquisitionJobError) as overlap:
+            WiktionaryAcquisitionJobBackend(
+                state,
+                capacity_registry_root=state / "replaceable-control",
+            )
+        self.assertEqual(overlap.exception.code, "capacity_control_state_overlap")
+
+    def test_successful_backend_step_binds_shared_receipt_and_callbacks(self):
+        state = self.state / "application-state-success"
+        state.mkdir()
+
+        class FixtureLease:
+            def __init__(self):
+                self.checks = []
+                self.closed = False
+                self.receipt = {
+                    "receipt_sha256": "a" * 64,
+                    "measured_at": "2026-07-17T05:00:00.000Z",
+                    "expires_at": "2026-07-17T05:05:00.000Z",
+                    "build_peak_bytes": 10_760_169_953,
+                    "untouched_reserve_bytes": 68_719_476_736,
+                }
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, _kind, _value, _traceback):
+                self.closed = True
+                return False
+
+            def check(self, *, force=False):
+                self.checks.append(force)
+                return {"ok": True}
+
+        class FixtureCoordinator:
+            def __init__(self, lease):
+                self.lease = lease
+                self.request = None
+
+            def acquire(self, **kwargs):
+                self.request = kwargs
+                return self.lease
+
+        class FixtureAcquirer:
+            def __init__(self, _state_root, *, create):
+                self.specs = [
+                    SimpleNamespace(
+                        member_id="wiktionary:en:20260701:dumpstatus",
+                        language="en",
+                        expected_bytes=10,
+                    )
+                ]
+                self.create = create
+
+            def acquire_artifact(
+                self,
+                member_id,
+                *,
+                allow_network,
+                byte_budget,
+                progress,
+            ):
+                self.member_id = member_id
+                self.byte_budget = byte_budget
+                self.allow_network = allow_network
+                progress(False)
+                progress(True)
+                return {
+                    "verified": False,
+                    "expected_bytes": 10,
+                    "observed_bytes": 5,
+                }
+
+        lease = FixtureLease()
+        coordinator = FixtureCoordinator(lease)
+        backend = WiktionaryAcquisitionJobBackend(
+            state,
+            capacity_registry_root=self.state / "success-capacity-control",
+            capacity_coordinator=coordinator,
+        )
+        with mock.patch(
+            "hapa_language.wiktionary_acquisition_jobs.WiktionaryAcquirer",
+            FixtureAcquirer,
+        ):
+            step = backend.execute(
+                "acquire",
+                network_authority=NETWORK_EXACT_WIKIMEDIA,
+                checkpoint={},
+            )
+        self.assertFalse(step.done)
+        self.assertTrue(lease.closed)
+        self.assertIn(False, lease.checks)
+        self.assertGreaterEqual(lease.checks.count(True), 2)
+        self.assertEqual(
+            step.capacity_reservation["shared_capacity_receipt_sha256"],
+            "a" * 64,
+        )
+        self.assertTrue(
+            step.capacity_reservation["shared_capacity_reserved"]
+        )
+        self.assertEqual(
+            coordinator.request["operation_type"], "wiktionary_acquisition"
+        )
+        self.assertEqual(
+            coordinator.request["build_peak_bytes"], 10_760_169_953
+        )
+        self.assertEqual(
+            coordinator.request["target_path"], state
+        )
 
 
 class WiktionaryAcquisitionSurfaceTests(unittest.TestCase):

@@ -132,7 +132,14 @@ cohort receipt returned from the matching `wiktionary-acquisition` vault.
 ## Capacity permission
 
 Every worker phase records a fresh append-only observation with a five-minute
-TTL. The receipt separates:
+TTL. An `acquire` phase must additionally obtain the canonical device-scoped
+shared reservation before it constructs the mutating acquirer. The reservation
+covers the complete compressed custody closure, locked quarantine allowance,
+and bounded I/O chunk while preserving the 64 GiB untouched reserve. It is
+aggregated with current WikiDict builds, parity work, and full-data backup or
+restore on the same device. State and capacity-control roots must be disjoint.
+
+The observational receipt separates:
 
 ```text
 volume_total_bytes
@@ -150,6 +157,14 @@ immediately-free space must preserve the 64 GiB untouched reserve. An
 unavailable or inconsistent optional reading falls back to the conservative
 immediately-free gate. Capacity authorizes an attempt; it proves no acquired,
 verified, extracted, backed-up, or promoted bytes.
+
+During acquisition, the shared lease is checked while replaying partial hashes,
+before and after each bounded transport write, throughout compressed XML
+validation, and forcibly before object publication. A detected reserve or
+heartbeat failure is a typed capacity blocker. A validator-bound XML partial
+remains resumable, but no object or immutable member receipt is published. The
+durable job checkpoint records the redacted shared-reservation digest, initial
+measurement/expiry, peak, and reserve after a successful worker step.
 
 ## Durable jobs and operator surfaces
 
@@ -216,6 +231,9 @@ Production readiness remains false because:
 - template/module closure and full-path decompressor/extractor execution are
   not proven under the production sandbox;
 - production-scale extraction and its memory envelope are not proven;
+- no production Wiktextract durable worker yet acquires a
+  `wiktextract_extraction` shared reservation or feeds its cooperative guard
+  into the process-tree supervisor and output stages;
 - no current Wiktionary builder/query provider or independent-device backup is
   verified; and
 - extraction, promotion, review, and teaching authority remain downstream

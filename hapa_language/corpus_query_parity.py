@@ -974,10 +974,19 @@ def run_query_production_parity(
     database = Path(os.path.abspath(os.fspath(Path(source_database_path).expanduser())))
     if _inside(selected_output, source_root) or _inside(source_root, selected_output):
         _fail("source_output_overlap", "source and output trees must be disjoint")
-    if _inside(selected_capacity_control, source_root):
+    if _inside(selected_capacity_control, source_root) or _inside(
+        source_root, selected_capacity_control
+    ):
         _fail(
             "capacity_control_immutable_source_overlap",
             "capacity coordination ledger cannot be written into immutable source custody",
+        )
+    if _inside(selected_capacity_control, selected_output) or _inside(
+        selected_output, selected_capacity_control
+    ):
+        _fail(
+            "capacity_control_output_overlap",
+            "capacity coordination ledger and mutable parity output must be disjoint",
         )
     if _inside(selected_output, database.parent) or _inside(database, selected_output):
         _fail("source_output_overlap", "selected database and output trees must be disjoint")
