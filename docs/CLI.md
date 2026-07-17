@@ -212,8 +212,11 @@ or rolls back a snapshot.
 `data wiktionary` is a distinct exact-lock byte-custody surface. `status` is
 read-only and network-free. It reports receipt presence and current lengths,
 not a fresh content hash: `verified_members`, `verified_relations`, and
-`cohort_sealed` remain conservative until the explicit deep `verify` worker
-result. `plan`, `acquire`, and `verify` queue the durable
+`cohort_sealed` remain conservative in that projection. Final `acquire`
+closure and explicit `verify` completion instead return a hash-bound
+`deep_verification` object with the 18/6 counts, cohort/inventory/relation
+receipt digests, current-byte/semantic checks, publication revalidation, and
+its own evidence digest. `plan`, `acquire`, and `verify` queue the durable
 job of the same name; `jobs`, `show`, `cancel`, `resume`, `recover`, and
 `worker --once` share the current-job state/version and idempotency mechanics.
 Only `acquire` accepts

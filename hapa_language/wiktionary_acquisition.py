@@ -1948,7 +1948,12 @@ class WiktionaryStreamingVault:
         }
 
     def _seal_inventory_unlocked(self) -> Dict[str, Any]:
-        basis = self._inventory_basis(deep=False)
+        # Inventory publication is an integrity assertion, not a receipt-count
+        # projection.  The deep basis re-opens all 18 objects through the six
+        # edition relations, rehashes their current bytes, and re-runs the
+        # publisher-metadata and XML semantic validators before any inventory
+        # receipt can become visible.
+        basis = self._inventory_basis(deep=True)
         inventory = {**basis, "inventory_sha256": _digest_json(basis)}
         path = self.inventory_path()
         try:
@@ -2009,8 +2014,10 @@ class WiktionaryStreamingVault:
             }
             receipt = {**basis, "receipt_sha256": _digest_json(basis)}
             path = self.cohort_receipt_path()
+            published_here = False
             try:
                 _write_json_exclusive(path, receipt)
+                published_here = True
             except FileExistsError:
                 if self.verified_cohort(deep=True) != receipt:
                     _fail(
@@ -2018,13 +2025,25 @@ class WiktionaryStreamingVault:
                         "immutable cohort receipt conflicts",
                         409,
                     )
-            if self.verified_cohort(deep=False) != receipt:
+            try:
+                # The receipt itself is not completion evidence until the
+                # canonical reader has repeated the full current-byte and
+                # semantic verification after publication.  This closes the
+                # same-length mutation window at the publication boundary.
+                published = self.verified_cohort(deep=True)
+            except Exception:
+                if published_here:
+                    _guarded_unlink(path, missing_ok=True)
+                raise
+            if published != receipt:
+                if published_here:
+                    _guarded_unlink(path, missing_ok=True)
                 _fail(
                     "cohort_publication_revalidation_failed",
                     "published cohort did not survive immediate deep revalidation",
                     503,
                 )
-            return receipt
+            return published
 
     def verified_cohort(self, *, deep: bool) -> Optional[Dict[str, Any]]:
         path = self.cohort_receipt_path()

@@ -122,8 +122,10 @@ before publication, and rejects missing, extra, or symlinked active-custody
 entries. CAS deduplication is counted separately from the 18 artifact
 identities. Synthetic fixtures use a distinct lock ID, schema family, marker,
 and storage root that production surfaces cannot accept. Ordinary status shows
-receipt presence and current lengths without claiming a fresh deep rehash;
-the explicit `verify` worker owns current integrity.
+receipt presence and current lengths without claiming a fresh deep rehash.
+Final acquisition closure and the explicit `verify` worker each return a
+separate hash-bound result from a canonical 18-member/six-relation deep pass;
+neither derives completion from the conservative status projection.
 Only `acquire` can receive explicit authority for the exact locked Wikimedia
 HTTPS URLs. Callers cannot provide paths, URLs, mirrors, filenames, or `latest`
 aliases. No production artifact has been admitted to the vault; the bounded

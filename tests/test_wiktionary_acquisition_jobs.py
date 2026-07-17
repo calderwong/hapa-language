@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -9,18 +10,31 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
+from hapa_language import wiktionary_acquisition as acquisition_module
 from hapa_language.api import create_server
 from hapa_language.cli import main
 from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
-from hapa_language.wiktionary_acquisition import CAPACITY_SCHEMA, LOCK_SHA256
+from hapa_language.wiktionary_acquisition import (
+    CAPACITY_SCHEMA,
+    LOCK_SHA256,
+    WiktionaryAcquirer,
+    WiktionaryAcquisitionError,
+    WiktionaryStreamingVault,
+)
 from hapa_language.wiktionary_acquisition_jobs import (
+    DEEP_VERIFICATION_METHOD,
+    DEEP_VERIFICATION_SCHEMA,
     NETWORK_EXACT_WIKIMEDIA,
     JobStepResult,
+    WiktionaryAcquisitionJobBackend,
     WiktionaryAcquisitionJobError,
     WiktionaryAcquisitionJobManager,
+    _safe_result,
 )
+from tests.test_wiktionary_acquisition import FixtureTransport, fixture_specs
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +113,146 @@ class BlockingBackend(FakeBackend):
             network_authority=network_authority,
             checkpoint=checkpoint,
         )
+
+
+class WiktionaryRealBackendClosureTests(unittest.TestCase):
+    """Exercise the production executor over the real streaming-vault code."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.state = Path(self.temporary.name)
+        self.specs, self.data = fixture_specs()
+        self.vault = WiktionaryStreamingVault(
+            self.state, self.specs, chunk_bytes=7, create=True
+        )
+        self.transport = FixtureTransport(self.data)
+        self.acquirer = WiktionaryAcquirer.__new__(WiktionaryAcquirer)
+        self.acquirer.bundle = {}
+        self.acquirer.source_lock = {
+            "manifest_sha256": self.vault.source_lock_sha256
+        }
+        self.acquirer.toolchain_lock = {
+            "execution_eligible": False,
+            "wheel_lock": {},
+            "runtime": {},
+            "debts": [],
+        }
+        self.acquirer.specs = self.specs
+        self.acquirer.vault = self.vault
+        self.acquirer._transport = lambda allow_network: self.transport
+        self.backend = WiktionaryAcquisitionJobBackend(
+            self.state,
+            acquire_step_bytes=1024,
+            acquirer_factory=lambda _state_root, *, create: self.acquirer,
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _acquire_members(self):
+        for index in range(len(self.specs)):
+            step = self.backend.execute(
+                "acquire",
+                network_authority=NETWORK_EXACT_WIKIMEDIA,
+                checkpoint={"member_index": index},
+            )
+            self.assertFalse(step.done)
+            self.assertEqual(step.progress["member_index"], index + 1)
+
+    def _closure_step(self):
+        return self.backend.execute(
+            "acquire",
+            network_authority=NETWORK_EXACT_WIKIMEDIA,
+            checkpoint={"member_index": len(self.specs)},
+        )
+
+    def _xml_object(self):
+        spec = self.specs[2]
+        receipt = self.vault.verified_member(spec, deep=True)
+        self.assertIsNotNone(receipt)
+        return self.vault.object_path(receipt["local_sha256"])
+
+    def _flip_same_length_byte(self, path):
+        before = path.stat().st_size
+        with path.open("r+b") as stream:
+            first = stream.read(1)
+            self.assertTrue(first)
+            stream.seek(0)
+            stream.write(bytes([first[0] ^ 1]))
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.assertEqual(path.stat().st_size, before)
+
+    def test_real_backend_completes_from_returned_deep_seal_evidence(self):
+        self._acquire_members()
+        closure = self._closure_step()
+        self.assertTrue(closure.done)
+        result = dict(closure.result)
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(result["cohort_sealed"])
+        self.assertTrue(result["deep_verification_performed"])
+        self.assertEqual(result["verified_members"], 18)
+        self.assertEqual(result["verified_relations"], 6)
+        evidence = result["deep_verification"]
+        self.assertEqual(evidence["schema"], DEEP_VERIFICATION_SCHEMA)
+        self.assertEqual(evidence["verification_method"], DEEP_VERIFICATION_METHOD)
+        self.assertTrue(evidence["current_content_rehashed"])
+        self.assertTrue(evidence["publisher_metadata_revalidated"])
+        self.assertTrue(evidence["xml_streams_reparsed"])
+        self.assertTrue(evidence["publication_receipt_revalidated"])
+        self.assertEqual(_safe_result(result), result)
+
+        ordinary = self.acquirer.status()
+        self.assertTrue(ordinary["cohort_receipt_present"])
+        self.assertFalse(ordinary["cohort_sealed"])
+        verified = self.backend.execute(
+            "verify", network_authority="none", checkpoint={}
+        )
+        self.assertTrue(verified.done)
+        self.assertTrue(verified.result["deep_verification_performed"])
+        self.assertEqual(
+            verified.result["deep_verification"]["evidence_sha256"],
+            evidence["evidence_sha256"],
+        )
+        self.assertEqual(_safe_result(verified.result), verified.result)
+
+    def test_real_backend_rejects_pre_inventory_same_length_tamper(self):
+        self._acquire_members()
+        target = self._xml_object()
+        original = self.vault._seal_inventory_unlocked
+
+        def tamper_before_inventory():
+            self._flip_same_length_byte(target)
+            return original()
+
+        self.vault._seal_inventory_unlocked = tamper_before_inventory
+        with self.assertRaises(WiktionaryAcquisitionError) as caught:
+            self._closure_step()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertFalse(self.vault.inventory_path().exists())
+        self.assertFalse(self.vault.cohort_receipt_path().exists())
+
+    def test_real_backend_rolls_back_publication_boundary_tamper(self):
+        self._acquire_members()
+        target = self._xml_object()
+        cohort_path = self.vault.cohort_receipt_path()
+        original_write = acquisition_module._write_json_exclusive
+
+        def tamper_after_publication(path, value):
+            original_write(path, value)
+            if Path(path) == cohort_path:
+                self._flip_same_length_byte(target)
+
+        with patch.object(
+            acquisition_module,
+            "_write_json_exclusive",
+            side_effect=tamper_after_publication,
+        ):
+            with self.assertRaises(WiktionaryAcquisitionError) as caught:
+                self._closure_step()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertTrue(self.vault.inventory_path().is_file())
+        self.assertFalse(cohort_path.exists())
 
 
 class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):

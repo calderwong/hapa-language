@@ -39,6 +39,7 @@ from .wiktionary_acquisition import (
     WiktionaryAcquisitionError,
     capacity_preflight,
     capacity_receipt_is_live,
+    production_readiness,
 )
 
 
@@ -85,6 +86,12 @@ MAX_LIST_LIMIT = 100
 MAX_PUBLIC_TRANSITIONS = 32
 DEFAULT_LEASE_SECONDS = 30
 DEFAULT_ACQUIRE_STEP_BYTES = 64 * 1024 * 1024
+DEEP_VERIFICATION_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-deep-verification-evidence.v1"
+)
+DEEP_VERIFICATION_METHOD = (
+    "canonical_18_member_6_relation_current_content_rehash_and_semantic_reparse"
+)
 
 _EVENT_FIELDS = frozenset(
     {
@@ -244,6 +251,64 @@ def _safe_progress(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any
     return selected
 
 
+def _safe_deep_verification(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, Mapping):
+        return None
+    fields = {
+        "schema",
+        "verification_method",
+        "source_lock_sha256",
+        "cohort_receipt_sha256",
+        "inventory_sha256",
+        "relation_receipt_sha256s",
+        "verified_members",
+        "verified_relations",
+        "current_content_rehashed",
+        "publisher_metadata_revalidated",
+        "xml_streams_reparsed",
+        "publication_receipt_revalidated",
+        "evidence_sha256",
+    }
+    relation_digests = value.get("relation_receipt_sha256s")
+    if (
+        set(value) != fields
+        or value.get("schema") != DEEP_VERIFICATION_SCHEMA
+        or value.get("verification_method") != DEEP_VERIFICATION_METHOD
+        or value.get("verified_members") != EXPECTED_MEMBER_COUNT
+        or value.get("verified_relations") != len(LANGUAGES)
+        or any(
+            value.get(key) is not True
+            for key in (
+                "current_content_rehashed",
+                "publisher_metadata_revalidated",
+                "xml_streams_reparsed",
+                "publication_receipt_revalidated",
+            )
+        )
+        or not all(
+            isinstance(value.get(key), str)
+            and HEX64_RE.fullmatch(value[key]) is not None
+            for key in (
+                "source_lock_sha256",
+                "cohort_receipt_sha256",
+                "inventory_sha256",
+                "evidence_sha256",
+            )
+        )
+        or not isinstance(relation_digests, list)
+        or len(relation_digests) != len(LANGUAGES)
+        or not all(
+            isinstance(item, str) and HEX64_RE.fullmatch(item) is not None
+            for item in relation_digests
+        )
+    ):
+        return None
+    basis = {key: value[key] for key in fields if key != "evidence_sha256"}
+    if value["evidence_sha256"] != _digest(basis):
+        return None
+    return dict(value)
+
+
 def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     if value is None:
         return None
@@ -283,6 +348,7 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
     for key in (
         "source_lock_sha256",
         "cohort_receipt_sha256",
+        "inventory_sha256",
         "readiness_sha256",
     ):
         item = value.get(key)
@@ -320,6 +386,23 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
             for item in blockers[:32]
             if isinstance(item, str) and SAFE_PUBLIC_TOKEN_RE.fullmatch(item)
         ]
+    evidence = _safe_deep_verification(value.get("deep_verification"))
+    deep_consistent = (
+        evidence is not None
+        and value.get("deep_verification_performed") is True
+        and value.get("cohort_sealed") is True
+        and value.get("verified_members") == evidence["verified_members"]
+        and value.get("verified_relations") == evidence["verified_relations"]
+        and value.get("source_lock_sha256") == evidence["source_lock_sha256"]
+        and value.get("cohort_receipt_sha256")
+        == evidence["cohort_receipt_sha256"]
+        and value.get("inventory_sha256") == evidence["inventory_sha256"]
+    )
+    if deep_consistent:
+        selected["deep_verification_performed"] = True
+        selected["deep_verification"] = evidence
+    elif value.get("cohort_sealed") is True:
+        selected.pop("cohort_sealed", None)
     return selected
 
 
@@ -483,11 +566,16 @@ class WiktionaryAcquisitionJobBackend:
         state_root: Union[str, Path],
         *,
         acquire_step_bytes: int = DEFAULT_ACQUIRE_STEP_BYTES,
+        acquirer_factory: Optional[Callable[..., WiktionaryAcquirer]] = None,
     ) -> None:
         self.state_root = Path(state_root)
         self.acquire_step_bytes = _bounded_int(
             acquire_step_bytes, "acquire_step_bytes", 1024, 512 * 1024 * 1024
         )
+        self._acquirer_factory = acquirer_factory or WiktionaryAcquirer
+
+    def _new_acquirer(self, *, create: bool) -> WiktionaryAcquirer:
+        return self._acquirer_factory(self.state_root, create=create)
 
     def preflight(self, operation: str) -> Mapping[str, Any]:
         if operation not in OPERATIONS:
@@ -546,6 +634,88 @@ class WiktionaryAcquisitionJobBackend:
             "network_used": network_used,
         }
 
+    @staticmethod
+    def _deep_verification_evidence(
+        acquirer: WiktionaryAcquirer, receipt: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        relation_digests = receipt.get("relation_receipt_sha256s")
+        expected_lock = getattr(acquirer.vault, "source_lock_sha256", None)
+        if (
+            receipt.get("verified") is not True
+            or receipt.get("atomic_18_of_18_closure") is not True
+            or receipt.get("member_count") != EXPECTED_MEMBER_COUNT
+            or receipt.get("relation_count") != len(LANGUAGES)
+            or not isinstance(expected_lock, str)
+            or receipt.get("source_lock_sha256") != expected_lock
+            or not isinstance(receipt.get("receipt_sha256"), str)
+            or HEX64_RE.fullmatch(receipt["receipt_sha256"]) is None
+            or not isinstance(receipt.get("inventory_sha256"), str)
+            or HEX64_RE.fullmatch(receipt["inventory_sha256"]) is None
+            or not isinstance(relation_digests, list)
+            or len(relation_digests) != len(LANGUAGES)
+            or not all(
+                isinstance(item, str) and HEX64_RE.fullmatch(item) is not None
+                for item in relation_digests
+            )
+        ):
+            raise WiktionaryAcquisitionError(
+                "deep_verification_evidence_invalid",
+                "canonical deep cohort evidence is incomplete",
+                503,
+            )
+        basis = {
+            "schema": DEEP_VERIFICATION_SCHEMA,
+            "verification_method": DEEP_VERIFICATION_METHOD,
+            "source_lock_sha256": expected_lock,
+            "cohort_receipt_sha256": receipt["receipt_sha256"],
+            "inventory_sha256": receipt["inventory_sha256"],
+            "relation_receipt_sha256s": list(relation_digests),
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": len(LANGUAGES),
+            "current_content_rehashed": True,
+            "publisher_metadata_revalidated": True,
+            "xml_streams_reparsed": True,
+            "publication_receipt_revalidated": True,
+        }
+        return {**basis, "evidence_sha256": _digest(basis)}
+
+    @classmethod
+    def _deep_result(
+        cls,
+        operation: str,
+        acquirer: WiktionaryAcquirer,
+        status: Mapping[str, Any],
+        receipt: Mapping[str, Any],
+        *,
+        network_used: bool,
+    ) -> Dict[str, Any]:
+        evidence = cls._deep_verification_evidence(acquirer, receipt)
+        readiness = production_readiness(acquirer, cohort_present=True)
+        result = cls._status_result(operation, status, network_used=network_used)
+        result.update(
+            {
+                "status": "complete",
+                "source_lock_sha256": evidence["source_lock_sha256"],
+                "verified_members": EXPECTED_MEMBER_COUNT,
+                "verified_relations": len(LANGUAGES),
+                "partial_members": 0,
+                "quarantined_members": 0,
+                "missing_members": 0,
+                "downloaded_bytes_lower_bound": status.get(
+                    "expected_total_bytes", EXPECTED_TOTAL_BYTES
+                ),
+                "cohort_sealed": True,
+                "cohort_receipt_sha256": evidence["cohort_receipt_sha256"],
+                "inventory_sha256": evidence["inventory_sha256"],
+                "deep_verification_performed": True,
+                "deep_verification": evidence,
+                "readiness_sha256": readiness["readiness_sha256"],
+                "readiness_blockers": list(readiness["blockers"]),
+                "truth_state": "deep_verified_cohort_current_integrity_recomputed",
+            }
+        )
+        return result
+
     def _acquire(
         self, network_authority: str, checkpoint: Mapping[str, Any]
     ) -> JobStepResult:
@@ -555,7 +725,7 @@ class WiktionaryAcquisitionJobBackend:
                 "acquire requires explicit exact locked Wikimedia HTTPS authority",
                 409,
             )
-        acquirer = WiktionaryAcquirer(self.state_root, create=True)
+        acquirer = self._new_acquirer(create=True)
         members = list(acquirer.specs)
         raw_index = checkpoint.get("member_index", 0)
         index = raw_index if isinstance(raw_index, int) and not isinstance(raw_index, bool) else 0
@@ -564,15 +734,11 @@ class WiktionaryAcquisitionJobBackend:
                 "job_checkpoint_invalid", "durable acquisition checkpoint is invalid", 503
             )
         if index == len(members):
-            acquirer.seal_cohort()
+            receipt = acquirer.seal_cohort()
             status = acquirer.status()
-            if status.get("cohort_sealed") is not True:
-                raise WiktionaryAcquisitionError(
-                    "acquisition_closure_incomplete",
-                    "exact 18-member source closure is incomplete",
-                    409,
-                )
-            result = self._status_result("acquire", status, network_used=True)
+            result = self._deep_result(
+                "acquire", acquirer, status, receipt, network_used=True
+            )
             return JobStepResult(
                 True,
                 {
@@ -620,10 +786,12 @@ class WiktionaryAcquisitionJobBackend:
         )
 
     def _verify(self) -> JobStepResult:
-        acquirer = WiktionaryAcquirer(self.state_root, create=False)
-        acquirer.verify_cohort()
+        acquirer = self._new_acquirer(create=False)
+        receipt = acquirer.verify_cohort()
         status = acquirer.status()
-        result = self._status_result("verify", status, network_used=False)
+        result = self._deep_result(
+            "verify", acquirer, status, receipt, network_used=False
+        )
         return JobStepResult(
             True,
             {"phase": "verify", "basis_points": 10_000},
@@ -638,7 +806,7 @@ class WiktionaryAcquisitionJobBackend:
         checkpoint: Mapping[str, Any],
     ) -> JobStepResult:
         if operation == "plan":
-            status = WiktionaryAcquirer(self.state_root, create=True).status()
+            status = self._new_acquirer(create=True).status()
             result = self._status_result("plan", status, network_used=False)
             result["status"] = "planned"
             return JobStepResult(
