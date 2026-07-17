@@ -26,11 +26,20 @@ Activation is a compare-and-swap pointer transition with a closed reason code.
 Before `activate`, call `make_activation_safety_proof` with the output of
 `FullDataBackupManager.verify` and a successful offline restore drill. The
 proof checks that the selected snapshot registration is an exact member of
-that verified backup. Prepared transitions, the active pointer, and commits
-are separately durable; startup recovery finalizes a committed pointer or
-discards an orphan prepare. `rollback` uses the same gate and returns to the
-recorded previous snapshot.
+that verified backup. For `current_staged`, registration membership is only
+the first check: the same backup and restored-tree audits must contain the
+selected snapshot receipt/database, every bound acquisition receipt and source
+object, and the successful offline `vi→ko` / `ko→vi` query oracle. The safety
+proof embeds the deterministic provider-member list and complete refresh-cut
+digest. A current pointer without that provider closure fails validation.
+
+Prepared transitions, the active pointer, and commits are separately durable;
+startup recovery finalizes a committed pointer or discards an orphan prepare.
+`rollback` uses the same gate and returns to the recorded previous snapshot.
+Consequently, an operator must establish the verified legacy pointer before
+activating current; first-activating current with no previous pointer does not
+constitute rollback evidence.
 
 ```text
-python3 -m unittest -v tests.test_wikidict_lineage
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_wikidict_lineage
 ```

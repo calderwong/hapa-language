@@ -255,7 +255,10 @@ Backup v2 still deliberately excludes the entire artifact vault and dedicated
 source, license, consent, retention, derivation, and optional
 `extensions.dataset_snapshot` relationships describe local custody, but do not
 claim that database-only backup v2 protects those bytes. Full artifact backup
-and restore remains a separately versioned backup-v3 release gate.
+and restore remains a separately versioned backup-v3 release gate. V3 now
+closes registered current-refresh provider and acquisition bytes and repeats
+deep vi↔ko restore queries; only a real 24-record run can satisfy that gate for
+the production current snapshot.
 
 The corpus database has a distinct application ID and hashes the exact ordered
 migration script. Startup refuses foreign, future, partial, or digest-drifting

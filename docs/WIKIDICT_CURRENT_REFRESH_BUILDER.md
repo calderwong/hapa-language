@@ -321,8 +321,11 @@ six-language edges, measured vi–ko directions, semantic/path/count rederivatio
 receipt/database tampering, and network-disabled fixture rebuild/query.
 
 The synthetic proof is parser and custody parity only. The read-only
-UI/API/CLI truth-state projection is now implemented, but it does not satisfy
-or expose any mutation. Before any production snapshot can become
-`current_active`, separate Cards must still provide and verify production
-acquisition, performance evidence, backup-v3, restore, compare-and-swap
-activation, and rollback.
+UI/API/CLI truth-state projection is implemented, but it does not satisfy or
+expose any mutation. Full-data v3 now has a fixture-proven exact
+current-provider/acquisition closure, repeated restored query oracles, and
+activation-proof membership; the real 24-record snapshot must still pass that
+backup/restore path. Before any production snapshot can become
+`current_active`, separate Cards must also provide and verify production
+acquisition and performance evidence, compare-and-swap activation, and
+rollback from an established verified legacy pointer.
