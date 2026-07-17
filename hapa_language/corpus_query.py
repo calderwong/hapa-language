@@ -32,17 +32,136 @@ from .wikidict_slices import (
 from .wikidict_current_refresh import capacity_receipt_is_live
 
 
-QUERY_INDEX_SCHEMA = "hapa.language.wikidict-query-index.v1"
-QUERY_RECEIPT_SCHEMA = "hapa.language.wikidict-query-receipt.v1"
+QUERY_INDEX_SCHEMA_V1 = "hapa.language.wikidict-query-index.v1"
+QUERY_INDEX_SCHEMA_V2 = "hapa.language.wikidict-query-index.v2"
+QUERY_INDEX_SCHEMA = QUERY_INDEX_SCHEMA_V1
+QUERY_RECEIPT_SCHEMA_V1 = "hapa.language.wikidict-query-receipt.v1"
+QUERY_RECEIPT_SCHEMA_V2 = "hapa.language.wikidict-query-receipt.v2"
+QUERY_RECEIPT_SCHEMA = QUERY_RECEIPT_SCHEMA_V1
 QUERY_RESULT_SCHEMA = "hapa.language.wikidict-query-result.v1"
 CURRENT_DEBT_SCHEMA = "hapa.language.wikidict-current-debt.v1"
 QUERY_APPLICATION_ID = 0x484C5149  # HLQI
-QUERY_USER_VERSION = 1
+QUERY_USER_VERSION_V1 = 1
+QUERY_USER_VERSION_V2 = 2
+QUERY_USER_VERSION = QUERY_USER_VERSION_V1
+QUERY_STORAGE_PROFILE_V1 = "legacy-v1"
+QUERY_STORAGE_PROFILE_V2 = "compact-v2"
+QUERY_SCHEMA_FINGERPRINT_V2 = (
+    "bfb6a7998f7b74907487a2497791e9810d06d4be4111d1d0cd188956bbc5c56b"
+)
 MAX_QUERY_LIMIT = 100
 MAX_CYCLE_LANGUAGES = 8
 CHUNK_BYTES = 1024 * 1024
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
+_V1_RECEIPT_FIELDS = {
+    "schema",
+    "snapshot_id",
+    "snapshot_kind",
+    "stable_content_sha256",
+    "custody_receipt_sha256",
+    "slice_receipt_sha256",
+    "corpus_digest",
+    "index_content_sha256",
+    "row_count",
+    "database_bytes",
+    "database_sha256",
+    "sqlite_application_id",
+    "sqlite_user_version",
+    "schema_fingerprint",
+    "languages",
+    "coverage_sha256",
+    "fixtures_sha256",
+    "topology_summary",
+    "truth_boundary",
+    "coverage_truth",
+    "accepted_for_teaching",
+    "discovery_eligible_rows",
+    "built_at",
+    "receipt_sha256",
+}
+_V2_RECEIPT_FIELDS = {
+    "schema",
+    "snapshot_id",
+    "snapshot_kind",
+    "stable_content_sha256",
+    "custody_receipt_sha256",
+    "slice_receipt_sha256",
+    "index_content_sha256",
+    "row_count",
+    "database_bytes",
+    "database_sha256",
+    "sqlite_application_id",
+    "sqlite_user_version",
+    "schema_fingerprint",
+    "languages",
+    "coverage_sha256",
+    "fixtures_sha256",
+    "topology_summary",
+    "truth_boundary",
+    "coverage_truth",
+    "accepted_for_teaching",
+    "discovery_eligible_rows",
+    "storage_profile",
+    "storage_profile_sha256",
+    "invariant_policy",
+    "sqlite_runtime",
+    "receipt_sha256",
+}
+
+
+def _compact_invariant_policy() -> Dict[str, Any]:
+    return {
+        "schema": "hapa.language.wikidict-query-invariant-policy.v1",
+        "discovery_eligible": False,
+        "evidence_source": "wikidict_legacy_exact_source_row",
+        "namespace_status": "unknown_namespace",
+        "semantic_status_by_row_kind": {
+            "pair": "interwiki_title_alignment_only",
+            "wordlist": "monolingual_title_membership_only",
+        },
+        "uncertainty": [
+            "numeric_namespace_unknown_and_title_alignment_not_lexical_equivalence"
+        ],
+    }
+
+
+def _sqlite_runtime(connection: sqlite3.Connection) -> Dict[str, Any]:
+    return {
+        "schema": "hapa.language.sqlite-runtime.v1",
+        "library_version": str(connection.execute("SELECT sqlite_version()").fetchone()[0]),
+        "source_id": str(connection.execute("SELECT sqlite_source_id()").fetchone()[0]),
+        "compile_options": sorted(
+            str(row[0]) for row in connection.execute("PRAGMA compile_options")
+        ),
+    }
+
+
+def _current_sqlite_runtime() -> Dict[str, Any]:
+    connection = sqlite3.connect(":memory:")
+    try:
+        return _sqlite_runtime(connection)
+    finally:
+        connection.close()
+
+
+def _storage_profile_sha256(
+    sqlite_runtime: Optional[Mapping[str, Any]] = None,
+) -> str:
+    runtime = dict(sqlite_runtime or _current_sqlite_runtime())
+    return _digest_json(
+        {
+            "schema": QUERY_INDEX_SCHEMA_V2,
+            "canonical_schema_fingerprint": _expected_schema_fingerprint(
+                QUERY_STORAGE_PROFILE_V2
+            ),
+            "sqlite_application_id": QUERY_APPLICATION_ID,
+            "sqlite_user_version": QUERY_USER_VERSION_V2,
+            "storage_profile": QUERY_STORAGE_PROFILE_V2,
+            "invariant_policy": _compact_invariant_policy(),
+            "sqlite_runtime": runtime,
+        }
+    )
 
 
 class CorpusQueryError(RuntimeError):
@@ -119,13 +238,31 @@ def _file_hash(path: Path) -> Tuple[int, str]:
     return length, digest.hexdigest()
 
 
+def _validate_index_directory_layout(root: Path) -> None:
+    try:
+        members = {entry.name for entry in os.scandir(str(root))}
+    except OSError as exc:
+        raise CorpusQueryError("index_unsafe", "query index layout is unavailable") from exc
+    if members != {"index.sqlite3", "receipt.json"}:
+        raise CorpusQueryError("index_layout_invalid", "query index members are not closed")
+    _file_hash(root / "index.sqlite3")
+    _file_hash(root / "receipt.json")
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("non-standard JSON constant: %s" % value)
+
+
 def _read_json(path: Path) -> Dict[str, Any]:
     length, _ = _file_hash(path)
     if length > 32 * 1024 * 1024:
         raise CorpusQueryError("receipt_too_large", "query receipt exceeds its byte bound")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
+        value = json.loads(
+            path.read_text(encoding="utf-8"),
+            parse_constant=_reject_json_constant,
+        )
+    except (UnicodeError, ValueError) as exc:
         raise CorpusQueryError("receipt_invalid", "query receipt is invalid JSON") from exc
     if not isinstance(value, dict):
         raise CorpusQueryError("receipt_invalid", "query receipt must be an object")
@@ -148,6 +285,133 @@ def _write_json(path: Path, value: Mapping[str, Any], *, exclusive: bool = False
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def _fsync_file(path: Path) -> None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(str(path), flags)
+    try:
+        details = os.fstat(descriptor)
+        if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
+            raise CorpusQueryError("unsafe_file", "query file is not safely fsyncable")
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(str(path), os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
+    try:
+        if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise CorpusQueryError("index_unsafe", "query directory is unsafe")
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _ensure_external_receipt(path: Path, receipt: Mapping[str, Any]) -> None:
+    validated = _validate_query_receipt(receipt)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_name(
+        ".%s.%s.tmp" % (path.name, validated["receipt_sha256"])
+    )
+
+    # The final index's embedded receipt is authoritative for this derivative
+    # copy. A deterministic temporary name lets a retry close every crash
+    # window without overwriting a different valid receipt.
+    for _ in range(6):
+        target_exists = path.exists() or path.is_symlink()
+        temporary_exists = temporary.exists() or temporary.is_symlink()
+
+        if temporary_exists:
+            if temporary.is_symlink():
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "query receipt temporary is unsafe"
+                )
+            temporary_stat = os.lstat(str(temporary))
+            if not stat.S_ISREG(temporary_stat.st_mode):
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "query receipt temporary is unsafe"
+                )
+            if target_exists and not path.is_symlink():
+                target_stat = os.lstat(str(path))
+                if (
+                    stat.S_ISREG(target_stat.st_mode)
+                    and target_stat.st_dev == temporary_stat.st_dev
+                    and target_stat.st_ino == temporary_stat.st_ino
+                ):
+                    os.unlink(str(temporary))
+                    _fsync_directory(path.parent)
+                    continue
+            if temporary_stat.st_nlink != 1:
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "query receipt temporary is unsafe"
+                )
+            try:
+                temporary_receipt = _validate_query_receipt(
+                    _read_json(temporary), require_current_runtime=False
+                )
+            except CorpusQueryError:
+                os.unlink(str(temporary))
+                _fsync_directory(path.parent)
+                continue
+            if temporary_receipt != validated:
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "persisted query receipt conflicts"
+                )
+
+        if target_exists:
+            if path.is_symlink():
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "persisted query receipt conflicts"
+                )
+            target_stat = os.lstat(str(path))
+            if not stat.S_ISREG(target_stat.st_mode) or target_stat.st_nlink != 1:
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "persisted query receipt is unsafe"
+                )
+            try:
+                target_receipt = _validate_query_receipt(
+                    _read_json(path), require_current_runtime=False
+                )
+            except CorpusQueryError:
+                # A partial legacy/direct write is not an alternate authority.
+                # Remove it only because the caller already supplied the
+                # verified receipt embedded in the immutable final index.
+                os.unlink(str(path))
+                _fsync_directory(path.parent)
+                continue
+            if target_receipt != validated:
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "persisted query receipt conflicts"
+                )
+            if temporary.exists():
+                os.unlink(str(temporary))
+                _fsync_directory(path.parent)
+            _fsync_file(path)
+            _fsync_directory(path.parent)
+            return
+
+        if not temporary_exists:
+            _write_json(temporary, validated, exclusive=True)
+            _fsync_directory(path.parent)
+        else:
+            _fsync_file(temporary)
+            _fsync_directory(path.parent)
+        try:
+            os.link(str(temporary), str(path), follow_symlinks=False)
+        except FileExistsError:
+            continue
+        _fsync_directory(path.parent)
+        os.unlink(str(temporary))
+        _fsync_directory(path.parent)
+        _fsync_file(path)
+        _fsync_directory(path.parent)
+        return
+
+    raise CorpusQueryError(
+        "query_receipt_conflict", "query receipt publication did not converge"
+    )
 
 
 def validate_slice_receipt(value: Any) -> Dict[str, Any]:
@@ -185,6 +449,7 @@ def validate_slice_receipt(value: Any) -> Dict[str, Any]:
         not isinstance(boundary, Mapping)
         or boundary.get("title_alignment_is_lexical_equivalence") is not False
         or boundary.get("accepted_for_teaching") is not False
+        or not _closed_integer(boundary.get("discovery_eligible_rows"))
         or boundary.get("discovery_eligible_rows") != 0
         or not isinstance(source, Mapping)
         or source.get("truth_boundary") != TRUTH_BOUNDARY
@@ -193,7 +458,61 @@ def validate_slice_receipt(value: Any) -> Dict[str, Any]:
     return receipt
 
 
-def _schema(connection: sqlite3.Connection) -> None:
+def legacy_query_index_directory(
+    state_root: Union[str, Path], receipt: Mapping[str, Any]
+) -> Path:
+    """Derive the profile path after validating the complete receipt semantics."""
+
+    validated = _validate_query_receipt(receipt)
+    stable_digest = validated["stable_content_sha256"]
+    receipt_schema = validated["schema"]
+    canonical_root = Path(
+        os.path.realpath(
+            os.path.abspath(os.fspath(Path(state_root).expanduser()))
+        )
+    )
+    root = canonical_root / "wikidict-query-core" / "indexes"
+    if receipt_schema == QUERY_RECEIPT_SCHEMA_V2:
+        profile_digest = validated["storage_profile_sha256"]
+        root = (
+            root
+            / "v2"
+            / "profiles"
+            / "sha256"
+            / profile_digest[:2]
+            / profile_digest
+            / "snapshots"
+        )
+    return root / "sha256" / stable_digest[:2] / stable_digest
+
+
+def legacy_query_receipt_path(
+    state_root: Union[str, Path], receipt: Mapping[str, Any]
+) -> Path:
+    """Derive the external receipt path from a fully validated receipt."""
+
+    validated = _validate_query_receipt(receipt)
+    stable_digest = validated["stable_content_sha256"]
+    canonical_root = Path(
+        os.path.realpath(
+            os.path.abspath(os.fspath(Path(state_root).expanduser()))
+        )
+    )
+    root = canonical_root / "receipts" / "query"
+    if validated["schema"] == QUERY_RECEIPT_SCHEMA_V2:
+        profile_digest = validated["storage_profile_sha256"]
+        root = (
+            root
+            / "v2"
+            / "profiles"
+            / "sha256"
+            / profile_digest[:2]
+            / profile_digest
+        )
+    return root / (stable_digest + ".json")
+
+
+def _schema_v1(connection: sqlite3.Connection) -> None:
     connection.executescript(
         """
         PRAGMA application_id=1212961097;
@@ -247,6 +566,64 @@ def _schema(connection: sqlite3.Connection) -> None:
     )
 
 
+def _schema_v2(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        PRAGMA application_id=1212961097;
+        PRAGMA user_version=2;
+        PRAGMA journal_mode=DELETE;
+        PRAGMA synchronous=FULL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE entries(
+          snapshot_id TEXT NOT NULL,
+          row_id TEXT PRIMARY KEY,
+          file_import_id TEXT NOT NULL,
+          file_id TEXT NOT NULL,
+          source_path TEXT NOT NULL,
+          source_revision TEXT NOT NULL,
+          line_number INTEGER NOT NULL,
+          row_kind TEXT NOT NULL CHECK(row_kind IN ('pair','wordlist')),
+          source_language TEXT NOT NULL,
+          target_language TEXT,
+          source_bytes BLOB NOT NULL,
+          target_bytes BLOB,
+          source_sha256 TEXT NOT NULL,
+          target_sha256 TEXT,
+          classification TEXT NOT NULL,
+          semantic_eligibility TEXT NOT NULL
+        );
+        CREATE INDEX entries_exact_idx ON entries(
+          snapshot_id,source_language,target_language,source_sha256,source_bytes,row_id
+        );
+        CREATE INDEX entries_exact_all_idx ON entries(
+          snapshot_id,source_language,source_sha256,source_bytes,row_id
+        );
+        CREATE INDEX entries_prefix_idx ON entries(
+          snapshot_id,source_language,target_language,source_bytes,row_id
+        );
+        CREATE INDEX entries_prefix_all_idx ON entries(
+          snapshot_id,source_language,source_bytes,row_id
+        );
+        CREATE INDEX entries_target_idx ON entries(
+          snapshot_id,source_language,target_language,target_bytes,source_bytes,row_id
+        ) WHERE row_kind='pair';
+        CREATE INDEX entries_direction_idx ON entries(
+          snapshot_id,source_language,target_language,row_id
+        );
+        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
+        """
+    )
+
+
+def _schema(connection: sqlite3.Connection, storage_profile: str) -> None:
+    if storage_profile == QUERY_STORAGE_PROFILE_V1:
+        _schema_v1(connection)
+    elif storage_profile == QUERY_STORAGE_PROFILE_V2:
+        _schema_v2(connection)
+    else:
+        raise CorpusQueryError("storage_profile_invalid", "query storage profile is invalid")
+
+
 def _schema_fingerprint(connection: sqlite3.Connection) -> str:
     rows = [
         list(row)
@@ -258,8 +635,203 @@ def _schema_fingerprint(connection: sqlite3.Connection) -> str:
     return _digest_json(rows)
 
 
-def _entry_basis(row: Sequence[Any]) -> List[Any]:
-    return [
+_EXPECTED_SCHEMA_FINGERPRINTS: Dict[str, str] = {}
+
+
+def _expected_schema_fingerprint(storage_profile: str) -> str:
+    cached = _EXPECTED_SCHEMA_FINGERPRINTS.get(storage_profile)
+    if cached is not None:
+        return cached
+    if storage_profile not in {QUERY_STORAGE_PROFILE_V1, QUERY_STORAGE_PROFILE_V2}:
+        raise CorpusQueryError("storage_profile_invalid", "query storage profile is invalid")
+    connection = sqlite3.connect(":memory:")
+    try:
+        _schema(connection, storage_profile)
+        fingerprint = _schema_fingerprint(connection)
+    finally:
+        connection.close()
+    if (
+        storage_profile == QUERY_STORAGE_PROFILE_V2
+        and fingerprint != QUERY_SCHEMA_FINGERPRINT_V2
+    ):
+        raise CorpusQueryError(
+            "query_schema_contract_invalid",
+            "compact query DDL differs from its pinned schema fingerprint",
+        )
+    _EXPECTED_SCHEMA_FINGERPRINTS[storage_profile] = fingerprint
+    return fingerprint
+
+
+def _closed_integer(value: Any, *, minimum: int = 0) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+
+
+def _validate_topology_summary(value: Any, languages: Sequence[str]) -> None:
+    fields = {
+        "ordered_direction_count",
+        "available_direction_count",
+        "resource_debt_direction_count",
+        "unordered_pair_count",
+        "reciprocal_unordered_pair_count",
+        "one_way_unordered_pair_count",
+        "absent_unordered_pair_count",
+    }
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise CorpusQueryError("query_receipt_invalid", "query topology summary is invalid")
+    if any(not _closed_integer(value[field]) for field in fields):
+        raise CorpusQueryError("query_receipt_invalid", "query topology counts are invalid")
+    language_count = len(languages)
+    ordered = language_count * max(0, language_count - 1)
+    unordered = ordered // 2
+    if (
+        value["ordered_direction_count"] != ordered
+        or value["unordered_pair_count"] != unordered
+        or value["available_direction_count"]
+        + value["resource_debt_direction_count"]
+        != ordered
+        or value["available_direction_count"]
+        != 2 * value["reciprocal_unordered_pair_count"]
+        + value["one_way_unordered_pair_count"]
+        or value["resource_debt_direction_count"]
+        != value["one_way_unordered_pair_count"]
+        + 2 * value["absent_unordered_pair_count"]
+        or value["reciprocal_unordered_pair_count"]
+        + value["one_way_unordered_pair_count"]
+        + value["absent_unordered_pair_count"]
+        != unordered
+    ):
+        raise CorpusQueryError(
+            "query_receipt_invalid", "query topology relationships do not close"
+        )
+
+
+def _validate_sqlite_runtime(
+    value: Any, *, require_current_runtime: bool = True
+) -> Dict[str, Any]:
+    fields = {"schema", "library_version", "source_id", "compile_options"}
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise CorpusQueryError("query_runtime_invalid", "query SQLite runtime is invalid")
+    options = value.get("compile_options")
+    if (
+        value.get("schema") != "hapa.language.sqlite-runtime.v1"
+        or not isinstance(value.get("library_version"), str)
+        or not value.get("library_version")
+        or not isinstance(value.get("source_id"), str)
+        or not value.get("source_id")
+        or not isinstance(options, list)
+        or not options
+        or any(not isinstance(item, str) or not item for item in options)
+        or options != sorted(set(options))
+    ):
+        raise CorpusQueryError("query_runtime_invalid", "query SQLite runtime is invalid")
+    runtime = json.loads(canonical_json(value))
+    if require_current_runtime and runtime != _current_sqlite_runtime():
+        raise CorpusQueryError(
+            "query_runtime_mismatch", "query index SQLite runtime differs from this process"
+        )
+    return runtime
+
+
+def _validate_query_receipt(
+    value: Any, *, require_current_runtime: bool = True
+) -> Dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise CorpusQueryError("query_receipt_invalid", "query receipt must be an object")
+    try:
+        receipt = json.loads(canonical_json(value))
+    except (TypeError, ValueError) as exc:
+        raise CorpusQueryError(
+            "query_receipt_invalid", "query receipt is not canonical JSON"
+        ) from exc
+    schema = receipt.get("schema")
+    if schema == QUERY_RECEIPT_SCHEMA_V1:
+        fields = _V1_RECEIPT_FIELDS
+        storage_profile = QUERY_STORAGE_PROFILE_V1
+        user_version = QUERY_USER_VERSION_V1
+    elif schema == QUERY_RECEIPT_SCHEMA_V2:
+        fields = _V2_RECEIPT_FIELDS
+        storage_profile = QUERY_STORAGE_PROFILE_V2
+        user_version = QUERY_USER_VERSION_V2
+    else:
+        raise CorpusQueryError("query_receipt_invalid", "query receipt schema is unsupported")
+    if set(receipt) != fields:
+        raise CorpusQueryError("query_receipt_invalid", "query receipt fields are not closed")
+    digest_fields = {
+        "stable_content_sha256",
+        "custody_receipt_sha256",
+        "slice_receipt_sha256",
+        "index_content_sha256",
+        "database_sha256",
+        "schema_fingerprint",
+        "coverage_sha256",
+        "fixtures_sha256",
+        "receipt_sha256",
+    }
+    if schema == QUERY_RECEIPT_SCHEMA_V1:
+        digest_fields.add("corpus_digest")
+    else:
+        digest_fields.add("storage_profile_sha256")
+    if any(
+        not isinstance(receipt.get(field), str)
+        or _DIGEST_RE.fullmatch(receipt[field]) is None
+        for field in digest_fields
+    ):
+        raise CorpusQueryError("query_receipt_invalid", "query receipt digest is invalid")
+    stable_digest = receipt["stable_content_sha256"]
+    snapshot_id = "urn:hapa:language:wikidict-snapshot:legacy:sha256:" + stable_digest
+    languages = receipt.get("languages")
+    if (
+        receipt["receipt_sha256"] != _receipt_digest(receipt)
+        or receipt.get("snapshot_id") != snapshot_id
+        or receipt.get("snapshot_kind") != "legacy_slice"
+        or not _closed_integer(receipt.get("sqlite_application_id"), minimum=1)
+        or receipt.get("sqlite_application_id") != QUERY_APPLICATION_ID
+        or not _closed_integer(receipt.get("sqlite_user_version"), minimum=1)
+        or receipt.get("sqlite_user_version") != user_version
+        or receipt.get("schema_fingerprint")
+        != _expected_schema_fingerprint(storage_profile)
+        or not _closed_integer(receipt.get("row_count"))
+        or not _closed_integer(receipt.get("database_bytes"), minimum=1)
+        or not isinstance(languages, list)
+        or not languages
+        or any(
+            not isinstance(language, str) or _LANGUAGE_RE.fullmatch(language) is None
+            for language in languages
+        )
+        or len(languages) != len(set(languages))
+        or receipt.get("truth_boundary") != TRUTH_BOUNDARY
+        or receipt.get("coverage_truth") != COVERAGE_TRUTH
+        or receipt.get("accepted_for_teaching") is not False
+        or not _closed_integer(receipt.get("discovery_eligible_rows"))
+        or receipt.get("discovery_eligible_rows") != 0
+    ):
+        raise CorpusQueryError("query_receipt_invalid", "query receipt semantics are invalid")
+    _validate_topology_summary(receipt.get("topology_summary"), languages)
+    if schema == QUERY_RECEIPT_SCHEMA_V1:
+        if not isinstance(receipt.get("built_at"), str) or not receipt["built_at"]:
+            raise CorpusQueryError("query_receipt_invalid", "legacy build time is invalid")
+    else:
+        runtime = _validate_sqlite_runtime(
+            receipt.get("sqlite_runtime"),
+            require_current_runtime=require_current_runtime,
+        )
+        if (
+            receipt.get("storage_profile") != QUERY_STORAGE_PROFILE_V2
+            or canonical_json(receipt.get("invariant_policy"))
+            != canonical_json(_compact_invariant_policy())
+            or receipt.get("storage_profile_sha256")
+            != _storage_profile_sha256(runtime)
+        ):
+            raise CorpusQueryError(
+                "query_invariant_invalid", "compact query storage policy is invalid"
+            )
+    return receipt
+
+
+def _entry_basis(
+    row: Sequence[Any], invariant_policy: Optional[Mapping[str, Any]] = None
+) -> List[Any]:
+    basis = [
         row[0],
         row[1],
         row[2],
@@ -275,24 +847,60 @@ def _entry_basis(row: Sequence[Any]) -> List[Any]:
         row[12],
         row[13],
         row[14],
-        row[15],
-        row[16],
     ]
+    if invariant_policy is None:
+        basis.extend((row[15], row[16]))
+    else:
+        row_kind = str(row[6])
+        statuses = invariant_policy["semantic_status_by_row_kind"]
+        basis.extend((invariant_policy["namespace_status"], statuses[row_kind]))
+    return basis
 
 
-def _index_content_digest(connection: sqlite3.Connection) -> Tuple[str, int]:
+def _validate_compact_source_row(row: Sequence[Any]) -> None:
+    policy = _compact_invariant_policy()
+    row_kind = str(row[6])
+    semantic_statuses = policy["semantic_status_by_row_kind"]
+    if (
+        row_kind not in semantic_statuses
+        or str(row[15]) != policy["namespace_status"]
+        or str(row[16]) != semantic_statuses[row_kind]
+    ):
+        raise CorpusQueryError(
+            "query_invariant_mismatch",
+            "source row disagrees with the compact query invariant policy",
+        )
+
+
+def _index_content_digest(
+    connection: sqlite3.Connection,
+    user_version: int,
+    invariant_policy: Optional[Mapping[str, Any]] = None,
+) -> Tuple[str, int]:
     digest = hashlib.sha256()
     count = 0
-    for row in connection.execute(
-        """
+    if user_version == QUERY_USER_VERSION_V1:
+        statement = """
         SELECT row_id,file_import_id,file_id,source_path,source_revision,line_number,row_kind,
                source_language,target_language,source_bytes,target_bytes,
                source_sha256,target_sha256,classification,
                semantic_eligibility,namespace_status,semantic_status
         FROM entries ORDER BY row_id
         """
-    ):
-        digest.update((canonical_json(_entry_basis(row)) + "\n").encode("utf-8"))
+    elif user_version == QUERY_USER_VERSION_V2 and invariant_policy is not None:
+        statement = """
+        SELECT row_id,file_import_id,file_id,source_path,source_revision,line_number,row_kind,
+               source_language,target_language,source_bytes,target_bytes,
+               source_sha256,target_sha256,classification,semantic_eligibility
+        FROM entries ORDER BY row_id
+        """
+    else:
+        raise CorpusQueryError("query_schema_invalid", "query index version is unsupported")
+    for row in connection.execute(statement):
+        basis = _entry_basis(
+            row, invariant_policy if user_version == QUERY_USER_VERSION_V2 else None
+        )
+        digest.update((canonical_json(basis) + "\n").encode("utf-8"))
         count += 1
     return digest.hexdigest(), count
 
@@ -305,6 +913,8 @@ class LegacyQueryIndexBuilder:
         state_root: Union[str, Path],
         corpus: CorpusStore,
         slice_receipt: Mapping[str, Any],
+        *,
+        storage_profile: str = QUERY_STORAGE_PROFILE_V1,
     ) -> None:
         requested_root = Path(os.path.abspath(os.fspath(Path(state_root).expanduser())))
         if requested_root.is_symlink() or not requested_root.is_dir():
@@ -314,33 +924,125 @@ class LegacyQueryIndexBuilder:
             raise CorpusQueryError("state_mismatch", "corpus and query state roots differ")
         self.corpus = corpus
         self.slice = validate_slice_receipt(slice_receipt)
-        self.root = self.state_root / "wikidict-query-core" / "indexes" / "sha256"
+        if storage_profile not in {
+            QUERY_STORAGE_PROFILE_V1,
+            QUERY_STORAGE_PROFILE_V2,
+        }:
+            raise CorpusQueryError(
+                "storage_profile_invalid", "query storage profile is invalid"
+            )
+        self.storage_profile = storage_profile
+        indexes = self.state_root / "wikidict-query-core" / "indexes"
+        self.storage_profile_sha256: Optional[str] = None
+        if storage_profile == QUERY_STORAGE_PROFILE_V1:
+            self.root = indexes / "sha256"
+        else:
+            self.storage_profile_sha256 = _storage_profile_sha256()
+            self.root = (
+                indexes
+                / "v2"
+                / "profiles"
+                / "sha256"
+                / self.storage_profile_sha256[:2]
+                / self.storage_profile_sha256
+                / "snapshots"
+                / "sha256"
+            )
 
     def build(self) -> Dict[str, Any]:
         stable_digest = str(self.slice["stable_content_sha256"])
         snapshot_id = "urn:hapa:language:wikidict-snapshot:legacy:sha256:" + stable_digest
         final = self.root / stable_digest[:2] / stable_digest
-        receipt_path = self.state_root / "receipts" / "query" / (stable_digest + ".json")
-        prior_receipt = _read_json(receipt_path) if receipt_path.exists() else None
+        receipt_root = self.state_root / "receipts" / "query"
+        if self.storage_profile == QUERY_STORAGE_PROFILE_V2:
+            assert self.storage_profile_sha256 is not None
+            receipt_root = (
+                receipt_root
+                / "v2"
+                / "profiles"
+                / "sha256"
+                / self.storage_profile_sha256[:2]
+                / self.storage_profile_sha256
+            )
+        receipt_path = receipt_root / (stable_digest + ".json")
+        expected_receipt_schema = (
+            QUERY_RECEIPT_SCHEMA_V1
+            if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+            else QUERY_RECEIPT_SCHEMA_V2
+        )
+
+        def receipt_binds_request(receipt: Mapping[str, Any]) -> bool:
+            return (
+                receipt.get("schema") == expected_receipt_schema
+                and receipt.get("stable_content_sha256") == stable_digest
+                and receipt.get("custody_receipt_sha256")
+                == self.slice["custody_receipt_sha256"]
+                and receipt.get("slice_receipt_sha256")
+                == self.slice["receipt_sha256"]
+                and (
+                    self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                    or receipt.get("storage_profile_sha256")
+                    == self.storage_profile_sha256
+                )
+            )
+
         if final.exists() or final.is_symlink():
-            receipt = _read_json(final / "receipt.json")
-            LegacySnapshotIndex(final).close()
-            if prior_receipt is not None and prior_receipt != receipt:
-                raise CorpusQueryError("query_receipt_conflict", "persisted query receipt conflicts")
+            index = LegacySnapshotIndex(final)
+            try:
+                receipt = index.receipt
+                if (
+                    index.storage_profile != self.storage_profile
+                    or not receipt_binds_request(receipt)
+                    or legacy_query_index_directory(self.state_root, receipt) != final
+                ):
+                    raise CorpusQueryError(
+                        "query_index_conflict",
+                        "existing query index does not bind the requested profile and slice",
+                    )
+            finally:
+                index.close()
+            _ensure_external_receipt(receipt_path, receipt)
             return receipt
+        prior_receipt = None
+        if receipt_path.exists() or receipt_path.is_symlink():
+            prior_receipt = _validate_query_receipt(_read_json(receipt_path))
+            if (
+                not receipt_binds_request(prior_receipt)
+                or legacy_query_receipt_path(self.state_root, prior_receipt)
+                != receipt_path
+            ):
+                raise CorpusQueryError(
+                    "query_receipt_conflict", "persisted query receipt conflicts"
+                )
         source_identity = self.slice["stable_content"]["source_identity"]
         import_run_id = _text(source_identity.get("import_run_id"), "import_run_id")
         expected_rows = int(
             self.slice["stable_content"]["inventory_summary"]["physical_row_count"]
         )
+        stable = self.slice["stable_content"]
         staging_parent = self.state_root / "wikidict-query-core" / "staging"
         staging_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         stage = Path(tempfile.mkdtemp(prefix=".query-stage-", dir=str(staging_parent)))
         database = stage / "index.sqlite3"
-        target = sqlite3.connect(str(database), isolation_level=None)
-        source = self.corpus.connect()
         try:
-            _schema(target)
+            target = sqlite3.connect(str(database), isolation_level=None)
+        except Exception:
+            shutil.rmtree(str(stage), ignore_errors=True)
+            raise
+        source: Optional[sqlite3.Connection] = None
+        try:
+            source = self.corpus.connect()
+            _schema(target, self.storage_profile)
+            sqlite_runtime = _sqlite_runtime(target)
+            if (
+                self.storage_profile == QUERY_STORAGE_PROFILE_V2
+                and _storage_profile_sha256(sqlite_runtime)
+                != self.storage_profile_sha256
+            ):
+                raise CorpusQueryError(
+                    "query_runtime_changed",
+                    "query SQLite runtime changed after profile addressing",
+                )
             target.execute("BEGIN IMMEDIATE")
             cursor = source.execute(
                 """
@@ -369,33 +1071,44 @@ class LegacyQueryIndexBuilder:
                 for row in rows:
                     basis = _entry_basis(row)
                     digest.update((canonical_json(basis) + "\n").encode("utf-8"))
-                    values.append(
-                        (
-                            snapshot_id,
-                            row[0],
-                            row[1],
-                            row[2],
-                            row[3],
-                            row[4],
-                            int(row[5]),
-                            row[6],
-                            row[7],
-                            row[8],
-                            bytes(row[9]),
-                            None if row[10] is None else bytes(row[10]),
-                            row[11],
-                            row[12],
-                            row[13],
-                            row[14],
-                            row[15],
-                            row[16],
-                            "wikidict_legacy_exact_source_row",
-                            0,
-                            "numeric_namespace_unknown_and_title_alignment_not_lexical_equivalence",
-                        )
+                    common = (
+                        snapshot_id,
+                        row[0],
+                        row[1],
+                        row[2],
+                        row[3],
+                        row[4],
+                        int(row[5]),
+                        row[6],
+                        row[7],
+                        row[8],
+                        bytes(row[9]),
+                        None if row[10] is None else bytes(row[10]),
+                        row[11],
+                        row[12],
+                        row[13],
+                        row[14],
                     )
+                    if self.storage_profile == QUERY_STORAGE_PROFILE_V1:
+                        values.append(
+                            common
+                            + (
+                                row[15],
+                                row[16],
+                                "wikidict_legacy_exact_source_row",
+                                0,
+                                "numeric_namespace_unknown_and_title_alignment_not_lexical_equivalence",
+                            )
+                        )
+                    else:
+                        _validate_compact_source_row(row)
+                        values.append(common)
                 target.executemany(
-                    "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                        if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                        else "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                    ),
                     values,
                 )
                 inserted += len(values)
@@ -405,11 +1118,33 @@ class LegacyQueryIndexBuilder:
                 )
             content_digest = digest.hexdigest()
             metadata = {
-                "schema": QUERY_INDEX_SCHEMA,
+                "schema": (
+                    QUERY_INDEX_SCHEMA_V1
+                    if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                    else QUERY_INDEX_SCHEMA_V2
+                ),
                 "snapshot_id": snapshot_id,
                 "stable_content_sha256": stable_digest,
                 "index_content_sha256": content_digest,
             }
+            if self.storage_profile == QUERY_STORAGE_PROFILE_V2:
+                metadata.update(
+                    {
+                        "canonical_schema_fingerprint": _expected_schema_fingerprint(
+                            QUERY_STORAGE_PROFILE_V2
+                        ),
+                        "coverage_sha256": str(stable["topology"]["coverage_sha256"]),
+                        "coverage_truth": COVERAGE_TRUTH,
+                        "fixtures_sha256": str(
+                            stable["offline_fixtures"]["fixtures_sha256"]
+                        ),
+                        "invariant_policy": canonical_json(_compact_invariant_policy()),
+                        "languages": canonical_json(list(stable["registry"]["languages"])),
+                        "sqlite_runtime": canonical_json(sqlite_runtime),
+                        "storage_profile_sha256": _storage_profile_sha256(sqlite_runtime),
+                        "topology_summary": canonical_json(stable["topology"]["summary"]),
+                    }
+                )
             target.executemany(
                 "INSERT INTO metadata(key,value) VALUES (?,?)", sorted(metadata.items())
             )
@@ -417,6 +1152,10 @@ class LegacyQueryIndexBuilder:
             if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise CorpusQueryError("index_integrity_failed", "query index integrity failed")
             schema_digest = _schema_fingerprint(target)
+            if schema_digest != _expected_schema_fingerprint(self.storage_profile):
+                raise CorpusQueryError(
+                    "query_schema_invalid", "built query schema is not canonical"
+                )
             target.execute("VACUUM")
         except Exception:
             try:
@@ -424,57 +1163,86 @@ class LegacyQueryIndexBuilder:
             except sqlite3.Error:
                 pass
             target.close()
-            source.close()
+            if source is not None:
+                source.close()
             shutil.rmtree(str(stage), ignore_errors=True)
             raise
         target.close()
-        source.close()
-        os.chmod(str(database), 0o600)
-        database_bytes, database_sha256 = _file_hash(database)
-        stable = self.slice["stable_content"]
-        receipt_basis = {
-            "schema": QUERY_RECEIPT_SCHEMA,
-            "snapshot_id": snapshot_id,
-            "snapshot_kind": "legacy_slice",
-            "stable_content_sha256": stable_digest,
-            "custody_receipt_sha256": self.slice["custody_receipt_sha256"],
-            "slice_receipt_sha256": self.slice["receipt_sha256"],
-            "corpus_digest": self.corpus.corpus_digest(),
-            "index_content_sha256": content_digest,
-            "row_count": inserted,
-            "database_bytes": database_bytes,
-            "database_sha256": database_sha256,
-            "sqlite_application_id": QUERY_APPLICATION_ID,
-            "sqlite_user_version": QUERY_USER_VERSION,
-            "schema_fingerprint": schema_digest,
-            "languages": list(stable["registry"]["languages"]),
-            "coverage_sha256": stable["topology"]["coverage_sha256"],
-            "fixtures_sha256": stable["offline_fixtures"]["fixtures_sha256"],
-            "topology_summary": stable["topology"]["summary"],
-            "truth_boundary": TRUTH_BOUNDARY,
-            "coverage_truth": COVERAGE_TRUTH,
-            "accepted_for_teaching": False,
-            "discovery_eligible_rows": 0,
-            "built_at": prior_receipt.get("built_at") if prior_receipt is not None else utc_now(),
-        }
-        receipt = {**receipt_basis, "receipt_sha256": _digest_json(receipt_basis)}
-        if prior_receipt is not None and prior_receipt != receipt:
-            shutil.rmtree(str(stage), ignore_errors=True)
-            raise CorpusQueryError("query_receipt_conflict", "rebuilt query receipt conflicts")
-        _write_json(stage / "receipt.json", receipt, exclusive=True)
-        final.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.replace(str(stage), str(final))
-        parent_fd = os.open(str(final.parent), os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
+        if source is not None:
+            source.close()
+        published = False
         try:
-            os.fsync(parent_fd)
-        finally:
-            os.close(parent_fd)
-        if receipt_path.exists():
-            if _read_json(receipt_path) != receipt:
+            os.chmod(str(database), 0o600)
+            database_bytes, database_sha256 = _file_hash(database)
+            receipt_basis = {
+                "schema": (
+                    QUERY_RECEIPT_SCHEMA_V1
+                    if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                    else QUERY_RECEIPT_SCHEMA_V2
+                ),
+                "snapshot_id": snapshot_id,
+                "snapshot_kind": "legacy_slice",
+                "stable_content_sha256": stable_digest,
+                "custody_receipt_sha256": self.slice["custody_receipt_sha256"],
+                "slice_receipt_sha256": self.slice["receipt_sha256"],
+                "index_content_sha256": content_digest,
+                "row_count": inserted,
+                "database_bytes": database_bytes,
+                "database_sha256": database_sha256,
+                "sqlite_application_id": QUERY_APPLICATION_ID,
+                "sqlite_user_version": (
+                    QUERY_USER_VERSION_V1
+                    if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                    else QUERY_USER_VERSION_V2
+                ),
+                "schema_fingerprint": schema_digest,
+                "languages": list(stable["registry"]["languages"]),
+                "coverage_sha256": stable["topology"]["coverage_sha256"],
+                "fixtures_sha256": stable["offline_fixtures"]["fixtures_sha256"],
+                "topology_summary": stable["topology"]["summary"],
+                "truth_boundary": TRUTH_BOUNDARY,
+                "coverage_truth": COVERAGE_TRUTH,
+                "accepted_for_teaching": False,
+                "discovery_eligible_rows": 0,
+            }
+            if self.storage_profile == QUERY_STORAGE_PROFILE_V1:
+                receipt_basis["corpus_digest"] = self.corpus.corpus_digest()
+                receipt_basis["built_at"] = (
+                    prior_receipt.get("built_at")
+                    if prior_receipt is not None
+                    else utc_now()
+                )
+            else:
+                receipt_basis.update(
+                    {
+                        "storage_profile": QUERY_STORAGE_PROFILE_V2,
+                        "storage_profile_sha256": _storage_profile_sha256(
+                            sqlite_runtime
+                        ),
+                        "invariant_policy": _compact_invariant_policy(),
+                        "sqlite_runtime": sqlite_runtime,
+                    }
+                )
+            receipt = {
+                **receipt_basis,
+                "receipt_sha256": _digest_json(receipt_basis),
+            }
+            receipt = _validate_query_receipt(receipt)
+            if prior_receipt is not None and prior_receipt != receipt:
                 raise CorpusQueryError("query_receipt_conflict", "persisted query receipt conflicts")
-        else:
-            _write_json(receipt_path, receipt, exclusive=True)
-        return receipt
+            _write_json(stage / "receipt.json", receipt, exclusive=True)
+            _fsync_file(database)
+            _fsync_directory(stage)
+            final.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.replace(str(stage), str(final))
+            published = True
+            _fsync_directory(final.parent)
+            _ensure_external_receipt(receipt_path, receipt)
+            return receipt
+        except Exception:
+            if not published and stage.exists() and not stage.is_symlink():
+                shutil.rmtree(str(stage), ignore_errors=True)
+            raise
 
 
 class LegacySnapshotIndex:
@@ -484,16 +1252,9 @@ class LegacySnapshotIndex:
         self.root = Path(directory).expanduser().absolute()
         if self.root.is_symlink() or not self.root.is_dir():
             raise CorpusQueryError("index_unsafe", "query index root is unsafe")
-        self.receipt = _read_json(self.root / "receipt.json")
-        if (
-            self.receipt.get("schema") != QUERY_RECEIPT_SCHEMA
-            or self.receipt.get("receipt_sha256") != _receipt_digest(self.receipt)
-            or self.receipt.get("snapshot_kind") != "legacy_slice"
-            or self.receipt.get("truth_boundary") != TRUTH_BOUNDARY
-            or self.receipt.get("accepted_for_teaching") is not False
-            or self.receipt.get("discovery_eligible_rows") != 0
-        ):
-            raise CorpusQueryError("query_receipt_invalid", "query receipt does not verify")
+        _validate_index_directory_layout(self.root)
+        self.receipt = _validate_query_receipt(_read_json(self.root / "receipt.json"))
+        receipt_schema = self.receipt.get("schema")
         database = self.root / "index.sqlite3"
         observed_bytes, observed_digest = _file_hash(database)
         if (
@@ -505,16 +1266,79 @@ class LegacySnapshotIndex:
         self.connection = sqlite3.connect(uri, uri=True)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA query_only=ON")
+        user_version = int(self.connection.execute("PRAGMA user_version").fetchone()[0])
+        expected_user_version = (
+            QUERY_USER_VERSION_V1
+            if receipt_schema == QUERY_RECEIPT_SCHEMA_V1
+            else QUERY_USER_VERSION_V2
+        )
+        storage_profile = (
+            QUERY_STORAGE_PROFILE_V1
+            if user_version == QUERY_USER_VERSION_V1
+            else QUERY_STORAGE_PROFILE_V2
+        )
+        expected_schema = _expected_schema_fingerprint(storage_profile)
+        observed_runtime = _sqlite_runtime(self.connection)
         if (
             int(self.connection.execute("PRAGMA application_id").fetchone()[0])
             != QUERY_APPLICATION_ID
-            or int(self.connection.execute("PRAGMA user_version").fetchone()[0])
-            != QUERY_USER_VERSION
-            or _schema_fingerprint(self.connection) != self.receipt.get("schema_fingerprint")
+            or user_version != expected_user_version
+            or self.receipt.get("sqlite_application_id") != QUERY_APPLICATION_ID
+            or self.receipt.get("sqlite_user_version") != expected_user_version
+            or self.receipt.get("schema_fingerprint") != expected_schema
+            or _schema_fingerprint(self.connection) != expected_schema
+            or (
+                user_version == QUERY_USER_VERSION_V2
+                and self.receipt.get("sqlite_runtime") != observed_runtime
+            )
         ):
             self.close()
             raise CorpusQueryError("query_schema_invalid", "query index schema does not verify")
-        digest, count = _index_content_digest(self.connection)
+        self.user_version = user_version
+        self.storage_profile = storage_profile
+        self.invariant_policy = _compact_invariant_policy()
+        metadata = {
+            str(row[0]): str(row[1])
+            for row in self.connection.execute(
+                "SELECT key,value FROM metadata ORDER BY key"
+            )
+        }
+        expected_metadata = {
+            "schema": (
+                QUERY_INDEX_SCHEMA_V1
+                if user_version == QUERY_USER_VERSION_V1
+                else QUERY_INDEX_SCHEMA_V2
+            ),
+            "snapshot_id": str(self.receipt.get("snapshot_id")),
+            "stable_content_sha256": str(self.receipt.get("stable_content_sha256")),
+            "index_content_sha256": str(self.receipt.get("index_content_sha256")),
+        }
+        if user_version == QUERY_USER_VERSION_V2:
+            expected_metadata.update(
+                {
+                    "canonical_schema_fingerprint": expected_schema,
+                    "coverage_sha256": str(self.receipt["coverage_sha256"]),
+                    "coverage_truth": COVERAGE_TRUTH,
+                    "fixtures_sha256": str(self.receipt["fixtures_sha256"]),
+                    "invariant_policy": canonical_json(self.invariant_policy),
+                    "languages": canonical_json(self.receipt["languages"]),
+                    "sqlite_runtime": canonical_json(observed_runtime),
+                    "storage_profile_sha256": _storage_profile_sha256(observed_runtime),
+                    "topology_summary": canonical_json(
+                        self.receipt["topology_summary"]
+                    ),
+                }
+            )
+        if metadata != expected_metadata:
+            self.close()
+            raise CorpusQueryError(
+                "query_metadata_invalid", "query metadata does not match its closed receipt"
+            )
+        digest, count = _index_content_digest(
+            self.connection,
+            user_version,
+            self.invariant_policy if user_version == QUERY_USER_VERSION_V2 else None,
+        )
         if digest != self.receipt.get("index_content_sha256") or count != self.receipt.get("row_count"):
             self.close()
             raise CorpusQueryError("query_content_invalid", "query index content does not verify")
@@ -525,35 +1349,56 @@ class LegacySnapshotIndex:
         self.connection.close()
 
     def identity_rows(self) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
+        status_columns = (
+            ",namespace_status,semantic_status"
+            if self.user_version == QUERY_USER_VERSION_V1
+            else ""
+        )
         for row in self.connection.execute(
             """
             SELECT row_id,source_path,source_revision,line_number,
                    source_language,target_language,source_bytes,target_bytes,
-                   classification,semantic_eligibility,namespace_status,semantic_status
+                   classification,semantic_eligibility,row_kind%s
             FROM entries
             ORDER BY hex(CAST(source_path AS BLOB)),line_number,
                      source_language,COALESCE(target_language,''),row_id
-            """
+            """ % status_columns
         ):
+            namespace_status = (
+                row["namespace_status"]
+                if self.user_version == QUERY_USER_VERSION_V1
+                else self.invariant_policy["namespace_status"]
+            )
+            semantic_status = (
+                row["semantic_status"]
+                if self.user_version == QUERY_USER_VERSION_V1
+                else self.invariant_policy["semantic_status_by_row_kind"][
+                    row["row_kind"]
+                ]
+            )
             content = {
-                "evidence_row_id": row[0],
-                "source_path": row[1],
-                "source_revision": row[2],
-                "line_number": int(row[3]),
-                "source_language": row[4],
-                "target_language": row[5],
-                "source_hex": bytes(row[6]).hex(),
-                "target_hex": None if row[7] is None else bytes(row[7]).hex(),
-                "classification": row[8],
-                "semantic_eligibility": row[9],
-                "namespace_status": row[10],
-                "semantic_status": row[11],
+                "evidence_row_id": row["row_id"],
+                "source_path": row["source_path"],
+                "source_revision": row["source_revision"],
+                "line_number": int(row["line_number"]),
+                "source_language": row["source_language"],
+                "target_language": row["target_language"],
+                "source_hex": bytes(row["source_bytes"]).hex(),
+                "target_hex": (
+                    None
+                    if row["target_bytes"] is None
+                    else bytes(row["target_bytes"]).hex()
+                ),
+                "classification": row["classification"],
+                "semantic_eligibility": row["semantic_eligibility"],
+                "namespace_status": namespace_status,
+                "semantic_status": semantic_status,
             }
             identity = "legacy-line:%s:%020d:%s:%s" % (
-                str(row[1]).encode("utf-8").hex(),
-                int(row[3]),
-                row[4],
-                row[5] or "-",
+                str(row["source_path"]).encode("utf-8").hex(),
+                int(row["line_number"]),
+                row["source_language"],
+                row["target_language"] or "-",
             )
             comparison_content = {
                 key: content[key]
@@ -856,9 +1701,20 @@ def _result_envelope(
     return {**basis, "result_sha256": _digest_json(basis)}
 
 
-def _legacy_item(row: sqlite3.Row) -> Dict[str, Any]:
+def _legacy_item(row: sqlite3.Row, provider: LegacySnapshotIndex) -> Dict[str, Any]:
     source = bytes(row["source_bytes"])
     target = None if row["target_bytes"] is None else bytes(row["target_bytes"])
+    if provider.user_version == QUERY_USER_VERSION_V1:
+        namespace_status = row["namespace_status"]
+        semantic_status = row["semantic_status"]
+        evidence_source = row["evidence_source"]
+        uncertainty = row["uncertainty"]
+    else:
+        policy = provider.invariant_policy
+        namespace_status = policy["namespace_status"]
+        semantic_status = policy["semantic_status_by_row_kind"][row["row_kind"]]
+        evidence_source = policy["evidence_source"]
+        uncertainty = policy["uncertainty"][0]
     return {
         "identity": row["row_id"],
         "language": row["source_language"],
@@ -873,18 +1729,18 @@ def _legacy_item(row: sqlite3.Row) -> Dict[str, Any]:
         "target_original_string": None if target is None else target.decode("utf-8", "strict"),
         "target_utf8_hex": None if target is None else target.hex(),
         "evidence_source": {
-            "kind": row["evidence_source"],
+            "kind": evidence_source,
             "file_id": row["file_id"],
             "line_number": int(row["line_number"]),
         },
         "eligibility": {
             "semantic_eligibility": row["semantic_eligibility"],
-            "namespace_status": row["namespace_status"],
+            "namespace_status": namespace_status,
             "discovery_eligible": False,
         },
-        "uncertainty": [row["uncertainty"]],
+        "uncertainty": [uncertainty],
         "classification": row["classification"],
-        "semantic_status": row["semantic_status"],
+        "semantic_status": semantic_status,
     }
 
 
@@ -1011,7 +1867,7 @@ class CorpusQueryCore:
             statement += "AND source_sha256=? AND source_bytes=? AND row_id>? ORDER BY row_id LIMIT ?"
             parameters.extend((hashlib.sha256(raw).hexdigest(), raw, after_id, limit + 1))
             rows = list(provider.connection.execute(statement, tuple(parameters)))
-            items = [_legacy_item(row) for row in rows[:limit]]
+            items = [_legacy_item(row, provider) for row in rows[:limit]]
             last = rows[limit - 1]["row_id"] if len(rows) > limit else None
         else:
             parameters = [language, raw]
@@ -1078,7 +1934,7 @@ class CorpusQueryCore:
             )
             parameters.extend((raw, upper, after_source, after_source, after_id, limit + 1))
             rows = list(provider.connection.execute(statement, tuple(parameters)))
-            items = [_legacy_item(row) for row in rows[:limit]]
+            items = [_legacy_item(row, provider) for row in rows[:limit]]
             last = (
                 [bytes(rows[limit - 1]["source_bytes"]).hex(), rows[limit - 1]["row_id"]]
                 if len(rows) > limit
@@ -1145,7 +2001,7 @@ class CorpusQueryCore:
                     (snapshot_id, source, target, after_id, limit + 1),
                 )
             )
-            items = [_legacy_item(row) for row in rows[:limit]]
+            items = [_legacy_item(row, provider) for row in rows[:limit]]
             last = rows[limit - 1]["row_id"] if len(rows) > limit else None
         else:
             rows = list(
@@ -1189,7 +2045,7 @@ class CorpusQueryCore:
                     (snapshot_id, language, hashlib.sha256(raw).hexdigest(), raw, limit),
                 )
             )
-            items = [_legacy_item(row) for row in rows]
+            items = [_legacy_item(row, provider) for row in rows]
         else:
             rows = list(
                 provider.connection.execute(
@@ -1427,8 +2283,21 @@ __all__ = [
     "LegacyQueryIndexBuilder",
     "LegacySnapshotIndex",
     "MAX_QUERY_LIMIT",
+    "QUERY_INDEX_SCHEMA",
+    "QUERY_INDEX_SCHEMA_V1",
+    "QUERY_INDEX_SCHEMA_V2",
     "QUERY_RECEIPT_SCHEMA",
+    "QUERY_RECEIPT_SCHEMA_V1",
+    "QUERY_RECEIPT_SCHEMA_V2",
+    "QUERY_SCHEMA_FINGERPRINT_V2",
+    "QUERY_STORAGE_PROFILE_V1",
+    "QUERY_STORAGE_PROFILE_V2",
+    "QUERY_USER_VERSION",
+    "QUERY_USER_VERSION_V1",
+    "QUERY_USER_VERSION_V2",
     "current_snapshot_debt",
+    "legacy_query_index_directory",
+    "legacy_query_receipt_path",
     "persist_current_snapshot_debt",
     "validate_slice_receipt",
 ]

@@ -18,6 +18,9 @@ immutable source artifacts
           v
 Hapa Language SQLite (canonical local corpus)
           |
+          +-- content-addressed bounded query rows -------> local query SQLite
+          |                                                 (rebuildable)
+          |
           +-- eligible, snapshot-bound search documents --> Elasticsearch
           |                                                 (rebuildable)
           |
@@ -54,6 +57,34 @@ If stores disagree, SQLite wins and the projection is taken out of service.
 SQLite size is not a reason to transfer authority to a serving tier. Measured
 page accounting and safe compaction are specified in
 [canonical corpus storage optimization](CORPUS_STORAGE_OPTIMIZATION.md).
+
+The local legacy query SQLite sidecar is also rebuildable rather than
+authoritative. Public aliases and the builder default remain v1; compact v2 is
+an explicit opt-in profile in a separate path. It stores the closed legacy
+namespace, semantic-status, eligibility, evidence-source, and uncertainty
+policy once instead of repeating invariant strings in every query row. It
+reconstructs the exact v1 public values and verifies the same stable row IDs
+and content digest. Its receipt binds the frozen canonical DDL fingerprint and
+the SQLite library version, source ID, and sorted compile options. Deterministic
+fixture bytes and receipts are claimed only for identical sealed fixture/input
+bytes under the same query-core implementation and bound SQLite runtime.
+The DDL fingerprint is literal-pinned, and the runtime-profile digest is part
+of both v2 index and external-receipt addresses so runtime-specific rebuilds do
+not collide at a source-only path.
+
+Each sidecar directory is closed to `index.sqlite3` and `receipt.json`.
+Publication fsyncs the members and completed stage before atomic rename, then
+fsyncs the final directory's immediate parent. The external receipt uses a
+deterministic fsynced temporary and exclusive hard-link publication; retry
+recovers missing, partial, or interrupted derivative publication from the
+verified final index and re-fsyncs matching state, while a different valid
+receipt fails as a conflict. Existing finals must bind the requested profile,
+schema, source, slice, custody, and address. This does not claim ancestor-
+directory fsync coverage. Frozen-v1 compatibility is proved through
+an independently written pre-v2 fixture, not across every historic runtime or
+unrecorded variant. Fixture parity and `dbstat` reduction are verified, but the
+18.9-million-row sidecar has not been rebuilt, measured, or activated, and this
+profile does not shrink or replace the canonical corpus.
 
 ### Elasticsearch
 
@@ -169,7 +200,7 @@ gate.
 | Layer | Implemented now | Not yet wired or evidenced |
 | --- | --- | --- |
 | Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
-| SQLite corpus | Canonical schema, bounded query core, snapshot/QA/recovery contracts, storage audit, fail-closed offline compaction staging, a verified unactivated real-corpus v5 candidate, and a verified retained same-device clone restore | Independent-device/full-application backup evidence, operator activation and post-swap review of the sealed candidate, plus a current-snapshot production cutover |
+| SQLite corpus | Canonical schema, bounded query core with default v1 and runtime-profile-addressed opt-in compact-v2 rebuildable sidecars, snapshot/QA/recovery contracts, storage audit, fail-closed offline compaction staging, a verified unactivated real-corpus v5 candidate, and a verified retained same-device clone restore | Compact-v2 full pagination/full scans and treatment of unpaginated graph queries, 18.9-million-row build/measurement, SQLite-runtime portability, nested-v2 full-data backup/restore rehearsal, any compact-v2 production activation, independent-device/full-application backup evidence, operator activation and post-swap review of the sealed candidate, plus a current-snapshot production cutover |
 | Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, typed state assessment, and one-shot injected shadow create/bulk client | Background builder, observation/monitoring path, reviewed alias execution, read routing, and real-corpus benchmark |
 | Redis | Digest-bound records plus a bounded injected adapter for atomic store/get, eviction, invalidation, locks, SQLite hydration, and fallback | Socket transport, production cache fill/read routing, monitoring, restart evidence, and real workload evidence |
 | Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |

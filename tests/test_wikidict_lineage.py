@@ -3,7 +3,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hapa_language.corpus_query import LegacyQueryIndexBuilder
+from hapa_language.corpus_query import (
+    LegacyQueryIndexBuilder,
+    legacy_query_index_directory,
+)
 from hapa_language.full_data_backup import FullDataBackupManager
 from hapa_language.wikidict_lineage import SnapshotLineageStore
 from hapa_language.wikidict_slices import WikidictSliceProjector
@@ -24,14 +27,7 @@ class WikidictLineageTests(unittest.TestCase):
             imported["import_run_id"], qa["qa_run_id"], acquisition
         )
         query = LegacyQueryIndexBuilder(state, corpus, seal).build()
-        directory = (
-            corpus.state_root
-            / "wikidict-query-core"
-            / "indexes"
-            / "sha256"
-            / query["stable_content_sha256"][:2]
-            / query["stable_content_sha256"]
-        )
+        directory = legacy_query_index_directory(corpus.state_root, query)
         return corpus.state_root, corpus, query, directory
 
     def test_streamed_diff_preserves_versions_and_activation_is_reversible(self):

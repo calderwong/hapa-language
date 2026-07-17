@@ -258,12 +258,60 @@ Failure leaves the previous corpus authoritative. A successful index drop is
 still only a storage optimization; it does not establish current WikiDict
 freshness, lexical equivalence, a language gap, or teaching acceptance.
 
+## Compact local query plane v2
+
+The rebuildable legacy query sidecar now has an additive compact-v2 profile.
+It lifts invariant namespace, semantic-status, evidence-source, discovery-
+eligibility, and uncertainty values from every `entries` row into one closed,
+receipt-bound metadata policy. The builder fails if a source row disagrees
+with that policy; the reader reconstructs the exact v1 public fields and
+recomputes the unchanged stable row/content identity before serving a query.
+The public schema, receipt, and user-version aliases plus the builder default
+remain v1. Compact v2 requires an explicit `QUERY_STORAGE_PROFILE_V2` selection,
+uses a separate content-addressed path, and is not production-active.
+
+The compact receipt omits mutable whole-corpus and wall-clock build fields. It
+binds a literal-pinned canonical DDL fingerprint and a closed SQLite runtime
+record: library version, source ID, and sorted compile options. The derived
+runtime-profile digest is part of both v2 index and external-receipt addresses,
+so a runtime change selects a separate rebuild location instead of colliding
+with an older runtime-specific artifact. Focused v1/v2 fixtures
+prove rebuild-byte and receipt determinism only for identical sealed
+fixture/input bytes, the same query-core implementation, and the same bound
+SQLite runtime. They also prove bounded result and plan parity, rehashed
+schema/metadata tamper rejection, invariant-drift rejection, coexistence, and
+lower `dbstat` row payload. Frozen-v1 compatibility is exercised with an
+independent pre-v2 fixture writer; that evidence does not cover every historic
+SQLite runtime or unrecorded v1 variant.
+
+The closed index directory contains only `index.sqlite3` and `receipt.json`.
+The database and receipt members and the completed stage are fsynced before
+atomic publication, the final directory's immediate parent is fsynced after
+rename, and the external receipt uses a deterministic fsynced temporary plus
+exclusive hard-link publication. Retry repairs missing or partial derivative
+receipts from a verified final index, closes an interrupted link, and re-fsyncs
+a matching file and parent; a different valid receipt fails as a conflict.
+Existing finals must bind the exact requested profile, schema, content, slice,
+custody, and address. This is not an ancestor-directory durability claim.
+
+At 18,882,228 rows, the removed invariant strings represent an analytical
+2.60--2.66 GiB of raw payload before SQLite record/page overhead. No real-scale
+sidecar build was run, so no production file or APFS reduction is claimed.
+Production consideration remains gated on an 18.9-million-row build and
+measurement, full pagination and full scans, explicit pagination or treatment
+of bounded/unpaginated graph queries, supported-runtime portability, and a
+full-data backup/restore rehearsal that covers the nested v2 sidecar and
+external receipt. This
+advances the repeated-status and active-plane portion of the storage Card
+without mutating the canonical v5 corpus, retained sessions, production
+routing, or activation state.
+
 ## Next compaction candidates
 
 The remaining amplification is dominated by exact row custody and repeated
 wide keys. Future migrations may reference immutable artifact ID plus byte
 offset/length instead of duplicating raw row bytes, encode SHA-256 values as
-32-byte blobs, dictionary-code repeated language/status values, and separate
-cold QA evidence from active query structures. Each change must reconstruct
-the exact prior row and preserve stable identities and canonical digests before
-the original representation can be retired.
+32-byte blobs, dictionary-code remaining language/status values, and more
+fully separate cold QA evidence from eligible active query structures. Each
+change must reconstruct the exact prior row and preserve stable identities and
+canonical digests before the original representation can be retired.
