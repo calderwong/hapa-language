@@ -168,6 +168,7 @@ def activation_safety_proof(
     registration_member_sha256: str,
     provider_backup_members: Optional[List[Mapping[str, Any]]] = None,
     current_refresh_closure_sha256: Optional[str] = None,
+    legacy_query_closure_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Bind one verified full-data backup and its offline restore drill."""
 
@@ -223,13 +224,25 @@ def activation_safety_proof(
                 "activation provider backup membership is invalid",
             )
         seen_paths.add(member["path"])
-    if bool(provider_members) != (current_refresh_closure_sha256 is not None) or (
-        current_refresh_closure_sha256 is not None
-        and _DIGEST_RE.fullmatch(current_refresh_closure_sha256) is None
+    closure_digests = [
+        value
+        for value in (
+            current_refresh_closure_sha256,
+            legacy_query_closure_sha256,
+        )
+        if value is not None
+    ]
+    if (
+        bool(provider_members) != (len(closure_digests) == 1)
+        or len(closure_digests) > 1
+        or any(
+            not isinstance(value, str) or _DIGEST_RE.fullmatch(value) is None
+            for value in closure_digests
+        )
     ):
         raise SnapshotLineageError(
             "activation_provider_members_invalid",
-            "current provider membership and its closure digest must be supplied together",
+            "exactly one provider closure digest must accompany provider membership",
         )
     basis = {
         "schema": LINEAGE_SAFETY_SCHEMA,
@@ -240,6 +253,7 @@ def activation_safety_proof(
         "registration_member_sha256": registration_member_sha256,
         "provider_backup_members": provider_members,
         "current_refresh_closure_sha256": current_refresh_closure_sha256,
+        "legacy_query_closure_sha256": legacy_query_closure_sha256,
         "backup_verified": True,
         "offline_restore_drill_verified": True,
         "proof_scope": "operator_supplied_verified_full_data_cut",
@@ -251,6 +265,7 @@ def _validate_safety(value: Mapping[str, Any], snapshot_id: str) -> Dict[str, An
     proof = dict(value)
     provider_members = proof.get("provider_backup_members", [])
     closure_sha256 = proof.get("current_refresh_closure_sha256")
+    legacy_closure_sha256 = proof.get("legacy_query_closure_sha256")
     if not isinstance(provider_members, list):
         raise SnapshotLineageError("activation_safety_invalid", "activation provider membership is invalid")
     normalized_members = [dict(item) for item in provider_members if isinstance(item, Mapping)]
@@ -270,6 +285,7 @@ def _validate_safety(value: Mapping[str, Any], snapshot_id: str) -> Dict[str, An
             registration_member_sha256=str(proof.get("registration_member_sha256")),
             provider_backup_members=normalized_members,
             current_refresh_closure_sha256=closure_sha256,
+            legacy_query_closure_sha256=legacy_closure_sha256,
         )
     except SnapshotLineageError as exc:
         raise SnapshotLineageError("activation_safety_invalid", "activation safety proof is invalid") from exc
@@ -489,6 +505,7 @@ class SnapshotLineageStore:
             )
         provider_members: List[Mapping[str, Any]] = []
         current_refresh_closure_sha256: Optional[str] = None
+        legacy_query_closure_sha256: Optional[str] = None
         if registration["snapshot_kind"] == "current_staged":
             backup_current = backup_verification.get("current_refresh_audit")
             restore_current = restore_verification.get("current_refresh_audit")
@@ -586,6 +603,91 @@ class SnapshotLineageStore:
             current_refresh_closure_sha256 = str(
                 backup_current["closure_sha256"]
             )
+        elif registration["snapshot_kind"] == "legacy_slice":
+            backup_legacy = backup_verification.get("legacy_query_audit")
+            restore_legacy = restore_verification.get("legacy_query_audit")
+            if (
+                not isinstance(backup_legacy, Mapping)
+                or not isinstance(restore_legacy, Mapping)
+                or dict(backup_legacy) != dict(restore_legacy)
+                or backup_legacy.get("status") != "included"
+                or not isinstance(backup_legacy.get("closure_sha256"), str)
+                or _DIGEST_RE.fullmatch(str(backup_legacy["closure_sha256"]))
+                is None
+                or not isinstance(backup_legacy.get("snapshots"), list)
+            ):
+                raise SnapshotLineageError(
+                    "activation_legacy_restore_unproven",
+                    "legacy activation requires the same deeply verified provider closure in backup and restore",
+                )
+            selected = [
+                item
+                for item in backup_legacy["snapshots"]
+                if isinstance(item, Mapping) and item.get("snapshot_id") == snapshot_id
+            ]
+            if len(selected) != 1 or not isinstance(
+                selected[0].get("provider_members"), list
+            ):
+                raise SnapshotLineageError(
+                    "activation_legacy_provider_missing",
+                    "the verified full-data cut does not contain the selected legacy provider",
+                )
+            selected_snapshot = selected[0]
+            if (
+                selected_snapshot.get("registration_receipt_sha256")
+                != registration["receipt_sha256"]
+                or selected_snapshot.get("provider_receipt_sha256")
+                != registration["provider_receipt_sha256"]
+                or selected_snapshot.get("provider_content_sha256")
+                != registration["provider_content_sha256"]
+                or selected_snapshot.get("row_count") != registration["row_count"]
+            ):
+                raise SnapshotLineageError(
+                    "activation_legacy_provider_unbound",
+                    "legacy provider closure differs from the selected registration",
+                )
+            raw_provider_members = selected_snapshot["provider_members"]
+            if any(not isinstance(item, Mapping) for item in raw_provider_members):
+                raise SnapshotLineageError(
+                    "activation_legacy_provider_unbound",
+                    "legacy activation provider membership is malformed",
+                )
+            provider_members = [dict(item) for item in raw_provider_members]
+            manifest_members = {
+                str(item.get("path")): item
+                for item in manifest["members"]
+                if isinstance(item, Mapping)
+            }
+            observed_scopes = set()
+            for provider_member in provider_members:
+                manifest_member = manifest_members.get(str(provider_member.get("path")))
+                if (
+                    manifest_member is None
+                    or manifest_member.get("scope") != provider_member.get("scope")
+                    or manifest_member.get("sha256") != provider_member.get("sha256")
+                    or manifest_member.get("byte_length")
+                    != provider_member.get("byte_length")
+                ):
+                    raise SnapshotLineageError(
+                        "activation_legacy_provider_unbound",
+                        "legacy activation provider membership differs from the verified manifest",
+                    )
+                observed_scopes.add(provider_member.get("scope"))
+            if (
+                len(provider_members) != 2
+                or observed_scopes
+                != {
+                    "legacy_query_snapshot_receipt",
+                    "legacy_query_snapshot_database",
+                }
+                or {item.get("role") for item in provider_members}
+                != {"provider_receipt", "provider_database"}
+            ):
+                raise SnapshotLineageError(
+                    "activation_legacy_closure_incomplete",
+                    "legacy activation requires the exact provider receipt and database",
+                )
+            legacy_query_closure_sha256 = str(backup_legacy["closure_sha256"])
         return activation_safety_proof(
             snapshot_id,
             backup_verification,
@@ -594,6 +696,7 @@ class SnapshotLineageStore:
             registration_member_sha256=member_sha,
             provider_backup_members=provider_members,
             current_refresh_closure_sha256=current_refresh_closure_sha256,
+            legacy_query_closure_sha256=legacy_query_closure_sha256,
         )
 
     def _diff_key(self, before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
@@ -827,6 +930,15 @@ class SnapshotLineageStore:
                 "active_current_provider_unproven",
                 "an active current pointer must bind its restored provider closure",
             )
+        if registration["snapshot_kind"] == "legacy_slice" and (
+            not proof.get("provider_backup_members")
+            or not isinstance(proof.get("legacy_query_closure_sha256"), str)
+            or _DIGEST_RE.fullmatch(proof["legacy_query_closure_sha256"]) is None
+        ):
+            raise SnapshotLineageError(
+                "active_legacy_provider_unproven",
+                "an active legacy pointer must bind its restored provider closure",
+            )
         return pointer
 
     def _commit_pointer(self, pointer: Mapping[str, Any]) -> Dict[str, Any]:
@@ -881,6 +993,15 @@ class SnapshotLineageStore:
             raise SnapshotLineageError(
                 "activation_current_provider_unproven",
                 "current activation requires a backed-up and restored provider closure",
+            )
+        if registration["snapshot_kind"] == "legacy_slice" and (
+            not proof.get("provider_backup_members")
+            or not isinstance(proof.get("legacy_query_closure_sha256"), str)
+            or _DIGEST_RE.fullmatch(proof["legacy_query_closure_sha256"]) is None
+        ):
+            raise SnapshotLineageError(
+                "activation_legacy_provider_unproven",
+                "legacy activation requires a backed-up and restored provider closure",
             )
         previous = None
         if self.active_path.exists():

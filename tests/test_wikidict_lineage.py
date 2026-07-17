@@ -11,9 +11,11 @@ from unittest import mock
 from hapa_language.corpus_query import (
     CurrentSnapshotIndex,
     LegacyQueryIndexBuilder,
+    QUERY_STORAGE_PROFILE_V1,
+    QUERY_STORAGE_PROFILE_V2,
     legacy_query_index_directory,
 )
-from hapa_language.full_data_backup import FullDataBackupManager
+from hapa_language.full_data_backup import FullDataBackupError, FullDataBackupManager
 from hapa_language.events import canonical_json
 from hapa_language.wikidict_lineage import (
     SnapshotLineageError,
@@ -30,7 +32,7 @@ from tests.test_wikidict_current_refresh import acquire_fixture
 
 
 class WikidictLineageTests(unittest.TestCase):
-    def _build(self, root, now):
+    def _build(self, root, now, storage_profile=QUERY_STORAGE_PROFILE_V1):
         root.mkdir(parents=True, exist_ok=True)
         fixture = root / "fixture"
         fixture.mkdir()
@@ -42,9 +44,37 @@ class WikidictLineageTests(unittest.TestCase):
         seal = WikidictSliceProjector(corpus, registry).seal(
             imported["import_run_id"], qa["qa_run_id"], acquisition
         )
-        query = LegacyQueryIndexBuilder(state, corpus, seal).build()
+        query = LegacyQueryIndexBuilder(
+            state, corpus, seal, storage_profile=storage_profile
+        ).build()
         directory = legacy_query_index_directory(corpus.state_root, query)
         return corpus.state_root, corpus, query, directory
+
+    def test_external_legacy_registration_cannot_claim_restorable_backup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, corpus, _query, _directory = self._build(
+                root / "local", "2026-07-16T02:00:00.000Z"
+            )
+            _external_state, external_corpus, _external_query, external_directory = (
+                self._build(root / "external", "2026-07-16T02:00:01.000Z")
+            )
+            try:
+                SnapshotLineageStore(state).register_legacy(external_directory)
+                manager = FullDataBackupManager(state, reserve_bytes=0)
+                with self.assertRaises(FullDataBackupError) as blocked:
+                    manager.create(
+                        root / "unsafe-external-cut",
+                        operation_id="external-provider-is-not-restorable",
+                        storage_intent="same_device",
+                        copy_strategy="byte_copy",
+                    )
+                self.assertEqual(
+                    blocked.exception.code, "legacy_query_registration_invalid"
+                )
+            finally:
+                corpus.close()
+                external_corpus.close()
 
     def test_streamed_diff_preserves_versions_and_activation_is_reversible(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -54,12 +84,20 @@ class WikidictLineageTests(unittest.TestCase):
             )
             with mock.patch.dict(SAMPLES, {"en": "waters"}, clear=False):
                 state_b, corpus_b, query_b, directory_b = self._build(
-                    root / "b", "2026-07-16T02:00:01.000Z"
+                    root / "b",
+                    "2026-07-16T02:00:01.000Z",
+                    QUERY_STORAGE_PROFILE_V2,
                 )
 
             lineage = SnapshotLineageStore(state_a)
             registration_a = lineage.register_legacy(directory_a)
-            registration_b = lineage.register_legacy(directory_b)
+            # Full-data recovery only accepts restorable state-relative
+            # providers.  Import the second immutable provider into the same
+            # content-addressed custody before registration.
+            local_directory_b = legacy_query_index_directory(state_a, query_b)
+            local_directory_b.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(directory_b, local_directory_b)
+            registration_b = lineage.register_legacy(local_directory_b)
             self.assertNotEqual(registration_a["snapshot_id"], registration_b["snapshot_id"])
             receipt = lineage.diff(registration_a["snapshot_id"], registration_b["snapshot_id"])
             self.assertEqual(receipt, lineage.diff(registration_a["snapshot_id"], registration_b["snapshot_id"]))
@@ -100,8 +138,16 @@ class WikidictLineageTests(unittest.TestCase):
             )
             verification = manager.verify(backup_path)
             self.assertTrue(verification["ok"])
+            self.assertEqual(
+                verification["legacy_query_audit"]["registered_snapshot_count"],
+                2,
+            )
             restore = manager.restore(backup_path, root / "restore-drill", offline=True)
             self.assertTrue(restore["ok"])
+            self.assertEqual(
+                restore["legacy_query_audit"],
+                verification["legacy_query_audit"],
+            )
             proof_a = lineage.make_activation_safety_proof(
                 query_a["snapshot_id"], verification, restore
             )
@@ -160,6 +206,10 @@ class WikidictLineageTests(unittest.TestCase):
             verification = manager.verify(backup_path)
             self.assertTrue(verification["ok"])
             audit = verification["current_refresh_audit"]
+            legacy_audit = verification["legacy_query_audit"]
+            self.assertEqual(legacy_audit["status"], "included")
+            self.assertEqual(legacy_audit["registered_snapshot_count"], 1)
+            self.assertEqual(len(legacy_audit["snapshots"][0]["provider_members"]), 2)
             self.assertEqual(audit["status"], "included")
             self.assertEqual(audit["registered_snapshot_count"], 1)
             self.assertEqual(audit["synthetic_snapshot_count"], 1)
@@ -223,6 +273,57 @@ class WikidictLineageTests(unittest.TestCase):
                 "current_provider_invalid",
             )
 
+            coherently_rehashed_legacy = root / "coherently-rehashed-legacy-v3"
+            shutil.copytree(backup_path, coherently_rehashed_legacy)
+            legacy_database_member = next(
+                item
+                for item in legacy_audit["snapshots"][0]["provider_members"]
+                if item["scope"] == "legacy_query_snapshot_database"
+            )
+            tampered_legacy_database = (
+                coherently_rehashed_legacy
+                / "members"
+                / legacy_database_member["path"]
+            )
+            tampered_legacy_database.chmod(0o600)
+            writer = sqlite3.connect(str(tampered_legacy_database))
+            writer.execute(
+                "UPDATE entries SET source_path='forged/source/path' "
+                "WHERE row_id=(SELECT row_id FROM entries ORDER BY row_id LIMIT 1)"
+            )
+            writer.commit()
+            writer.close()
+            tampered_sha = hashlib.sha256(
+                tampered_legacy_database.read_bytes()
+            ).hexdigest()
+            manifest_path = coherently_rehashed_legacy / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for member in manifest["members"]:
+                if member["path"] == legacy_database_member["path"]:
+                    member["sha256"] = tampered_sha
+            for snapshot in manifest["legacy_query_closure"]["snapshots"]:
+                for member in snapshot["provider_members"]:
+                    if member["path"] == legacy_database_member["path"]:
+                        member["sha256"] = tampered_sha
+            closure = dict(manifest["legacy_query_closure"])
+            closure.pop("closure_sha256")
+            manifest["legacy_query_closure"]["closure_sha256"] = hashlib.sha256(
+                canonical_json(closure).encode("utf-8")
+            ).hexdigest()
+            manifest_bytes = (canonical_json(manifest) + "\n").encode("utf-8")
+            manifest_path.write_bytes(manifest_bytes)
+            (coherently_rehashed_legacy / "manifest.sha256").write_text(
+                hashlib.sha256(manifest_bytes).hexdigest() + "\n", encoding="ascii"
+            )
+            tampered_legacy_verification = manager.verify(
+                coherently_rehashed_legacy
+            )
+            self.assertFalse(tampered_legacy_verification["ok"])
+            self.assertEqual(
+                tampered_legacy_verification["errors"][0]["error"],
+                "legacy_query_provider_invalid",
+            )
+
             restore = manager.restore(
                 backup_path, root / "restore-current-drill", offline=True
             )
@@ -275,6 +376,33 @@ class WikidictLineageTests(unittest.TestCase):
             )
             self.assertEqual(
                 len(current_proof["provider_backup_members"]), 38
+            )
+            self.assertEqual(
+                legacy_proof["legacy_query_closure_sha256"],
+                legacy_audit["closure_sha256"],
+            )
+            self.assertEqual(len(legacy_proof["provider_backup_members"]), 2)
+            weak_legacy_proof = activation_safety_proof(
+                legacy_registration["snapshot_id"],
+                verification,
+                restore,
+                registration_receipt_sha256=legacy_proof[
+                    "registration_receipt_sha256"
+                ],
+                registration_member_sha256=legacy_proof[
+                    "registration_member_sha256"
+                ],
+            )
+            with self.assertRaises(SnapshotLineageError) as weak_legacy_activation:
+                lineage.activate(
+                    legacy_registration["snapshot_id"],
+                    reason_code="initial_verified_activation",
+                    safety_proof=weak_legacy_proof,
+                    expected_previous_snapshot_id=None,
+                )
+            self.assertEqual(
+                weak_legacy_activation.exception.code,
+                "activation_legacy_provider_unproven",
             )
             lineage.activate(
                 legacy_receipt["snapshot_id"],

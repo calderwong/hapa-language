@@ -58,14 +58,16 @@ from .wikidict_current_refresh import (
     CurrentRefreshError,
     ResumableArtifactVault,
 )
+from .corpus_query import CorpusQueryCore, CorpusQueryError, LegacySnapshotIndex
 
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
 FULL_DATA_MANIFEST = "manifest.json"
 FULL_DATA_MANIFEST_DIGEST = "manifest.sha256"
 MEMBERS_DIRECTORY = "members"
-DEFAULT_RESERVE_BYTES = 8 * 1024 * 1024 * 1024
-DEFAULT_MAX_LOGICAL_BYTES = 64 * 1024 * 1024 * 1024
+DEFAULT_RESERVE_BYTES = 64 * 1024 * 1024 * 1024
+ABSOLUTE_MAX_LOGICAL_BYTES = 256 * 1024 * 1024 * 1024
+DEFAULT_MAX_LOGICAL_BYTES = ABSOLUTE_MAX_LOGICAL_BYTES
 CLONE_METADATA_HEADROOM_BYTES = 64 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
 
@@ -112,6 +114,10 @@ _CURRENT_REFRESH_SCOPES = frozenset(
         "current_refresh_snapshot_receipt",
     }
 )
+_LEGACY_QUERY_AUDIT_SCHEMA = "hapa.language.legacy-query-backup-closure.v1"
+_LEGACY_QUERY_SCOPES = frozenset(
+    {"legacy_query_snapshot_database", "legacy_query_snapshot_receipt"}
+)
 _CORPUS_PLANES: Mapping[str, Tuple[str, ...]] = {
     "snapshot": ("datasets", "dataset_files"),
     "import": ("import_runs", "import_authorities", "file_imports", "source_rows"),
@@ -136,9 +142,18 @@ _CORPUS_PLANES: Mapping[str, Tuple[str, ...]] = {
 class FullDataBackupError(RuntimeError):
     """A stable, fail-closed full-data backup error."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        capacity_receipt: Optional[Mapping[str, Any]] = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.capacity_receipt = (
+            None if capacity_receipt is None else dict(capacity_receipt)
+        )
 
 
 def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
@@ -863,6 +878,306 @@ def _current_refresh_audit(
     return {**basis, "closure_sha256": _sha256_json(basis)}
 
 
+def _validate_legacy_query_registration(value: Mapping[str, Any]) -> Dict[str, Any]:
+    receipt = dict(value)
+    fields = {
+        "schema",
+        "snapshot_id",
+        "snapshot_kind",
+        "provider_locator",
+        "provider_receipt_sha256",
+        "provider_content_sha256",
+        "row_count",
+        "coverage_sha256",
+        "registered_at",
+        "immutable",
+        "production_current_claimed",
+        "receipt_sha256",
+    }
+    locator = receipt.get("provider_locator")
+    if (
+        set(receipt) != fields
+        or receipt.get("schema") != _CURRENT_REGISTRATION_SCHEMA
+        or receipt.get("snapshot_kind") != "legacy_slice"
+        or receipt.get("immutable") is not True
+        or receipt.get("production_current_claimed") is not False
+        or not isinstance(receipt.get("snapshot_id"), str)
+        or not receipt["snapshot_id"]
+        or not isinstance(locator, Mapping)
+        or set(locator) != {"kind", "path"}
+        or locator.get("kind") != "state_relative"
+        or not isinstance(locator.get("path"), str)
+        or not isinstance(receipt.get("row_count"), int)
+        or isinstance(receipt.get("row_count"), bool)
+        or receipt["row_count"] < 0
+        or any(
+            not isinstance(receipt.get(field), str)
+            or _DIGEST_RE.fullmatch(str(receipt[field])) is None
+            for field in (
+                "provider_receipt_sha256",
+                "provider_content_sha256",
+                "coverage_sha256",
+                "receipt_sha256",
+            )
+        )
+        or receipt.get("receipt_sha256")
+        != _sha256_json(
+            {key: item for key, item in receipt.items() if key != "receipt_sha256"}
+        )
+    ):
+        raise FullDataBackupError(
+            "legacy_query_registration_invalid",
+            "legacy query registration is invalid or not restorable state-relative custody",
+        )
+    return receipt
+
+
+def _legacy_query_registrations(root: Path) -> List[Dict[str, Any]]:
+    if not root.exists() and not root.is_symlink():
+        return []
+    result: List[Dict[str, Any]] = []
+    seen = set()
+    for path in _walk_regular(root):
+        if path.suffix.lower() != ".json":
+            continue
+        value = _read_json(path)
+        if (
+            value.get("schema") != _CURRENT_REGISTRATION_SCHEMA
+            or value.get("snapshot_kind") != "legacy_slice"
+        ):
+            continue
+        receipt = _validate_legacy_query_registration(value)
+        snapshot_id = receipt["snapshot_id"]
+        if path.parent != root or path.name != "snapshot-%s.json" % _sha256_json(snapshot_id):
+            raise FullDataBackupError(
+                "legacy_query_registration_path_invalid",
+                "legacy query registration is not stored at its canonical mirror path",
+            )
+        if snapshot_id in seen:
+            raise FullDataBackupError(
+                "legacy_query_registration_duplicate",
+                "legacy query snapshot has more than one registration receipt",
+            )
+        seen.add(snapshot_id)
+        result.append(receipt)
+    return sorted(result, key=lambda item: item["snapshot_id"])
+
+
+def _legacy_query_provider_relative(registration: Mapping[str, Any]) -> str:
+    relative = _safe_logical_path(str(registration["provider_locator"]["path"]))
+    parts = PurePosixPath(relative).parts
+    v1 = (
+        len(parts) == 5
+        and parts[:3] == ("wikidict-query-core", "indexes", "sha256")
+        and _DIGEST_RE.fullmatch(parts[4]) is not None
+        and parts[3] == parts[4][:2]
+    )
+    v2 = (
+        len(parts) == 11
+        and parts[:5]
+        == ("wikidict-query-core", "indexes", "v2", "profiles", "sha256")
+        and _DIGEST_RE.fullmatch(parts[6]) is not None
+        and parts[5] == parts[6][:2]
+        and parts[7:9] == ("snapshots", "sha256")
+        and _DIGEST_RE.fullmatch(parts[10]) is not None
+        and parts[9] == parts[10][:2]
+    )
+    if not (v1 or v2):
+        raise FullDataBackupError(
+            "legacy_query_provider_path_invalid",
+            "registered legacy provider is outside the immutable query address space",
+        )
+    return relative
+
+
+def _legacy_query_oracle(provider: LegacySnapshotIndex) -> Dict[str, Any]:
+    core = CorpusQueryCore(provider)
+    snapshot_id = provider.snapshot_id
+    try:
+        first = core.scan(snapshot_id, limit=3)
+        second = (
+            core.scan(snapshot_id, limit=3, cursor=first["next_cursor"])
+            if first["next_cursor"] is not None
+            else None
+        )
+        witness = provider.connection.execute(
+            "SELECT source_language,target_language,source_bytes FROM entries "
+            "ORDER BY row_id LIMIT 1"
+        ).fetchone()
+        exact = None
+        pair = None
+        if witness is not None:
+            exact = core.exact_title(
+                snapshot_id, str(witness[0]), bytes(witness[2]), limit=3
+            )
+            if witness[1] is not None:
+                pair = core.pair(
+                    snapshot_id, str(witness[0]), str(witness[1]), limit=3
+                )
+        basis = {
+            "schema": "hapa.language.legacy-query-backup-oracle.v1",
+            "snapshot_id": snapshot_id,
+            "first_scan_page": first,
+            "second_scan_page": second,
+            "exact_witness": exact,
+            "pair_witness": pair,
+            "coverage": core.coverage(snapshot_id),
+            "health": core.health(snapshot_id),
+            "query_plans": core.query_plan_audit(),
+            "network_required": False,
+            "lexical_equivalence_claimed": False,
+            "accepted_for_teaching": False,
+        }
+        if basis["health"].get("ok") is not True or basis["query_plans"].get("ok") is not True:
+            raise FullDataBackupError(
+                "legacy_query_provider_invalid",
+                "registered legacy provider failed health or query-plan verification",
+            )
+        return {**basis, "oracle_sha256": _sha256_json(basis)}
+    finally:
+        core.close()
+
+
+def _registered_legacy_query_closure(
+    state_root: Path, registration: Mapping[str, Any]
+) -> Dict[str, Any]:
+    relative = _legacy_query_provider_relative(registration)
+    root = state_root / PurePosixPath(relative)
+    if not _inside(root, state_root):
+        raise FullDataBackupError(
+            "legacy_query_provider_path_invalid",
+            "a legacy query provider escapes the selected state root",
+        )
+    try:
+        provider = LegacySnapshotIndex(root)
+    except (CorpusQueryError, OSError) as exc:
+        raise FullDataBackupError(
+            "legacy_query_provider_invalid",
+            "a registered legacy query provider does not deeply verify",
+        ) from exc
+    try:
+        coverage = provider.coverage()
+        if (
+            provider.snapshot_id != registration["snapshot_id"]
+            or provider.receipt["receipt_sha256"]
+            != registration["provider_receipt_sha256"]
+            or provider.receipt["index_content_sha256"]
+            != registration["provider_content_sha256"]
+            or provider.receipt["row_count"] != registration["row_count"]
+            or _sha256_json(coverage) != registration["coverage_sha256"]
+        ):
+            raise FullDataBackupError(
+                "legacy_query_provider_drift",
+                "registered legacy query provider differs from its registration",
+            )
+        receipt_sha256 = str(provider.receipt["receipt_sha256"])
+        content_sha256 = str(provider.receipt["index_content_sha256"])
+        row_count = int(provider.receipt["row_count"])
+        storage_profile = str(provider.storage_profile)
+        oracle = _legacy_query_oracle(provider)
+    except FullDataBackupError:
+        raise
+    except (CorpusQueryError, KeyError, TypeError, ValueError, sqlite3.Error) as exc:
+        raise FullDataBackupError(
+            "legacy_query_provider_invalid",
+            "a registered legacy query provider cannot satisfy the offline query oracle",
+        ) from exc
+    finally:
+        provider.close()
+    sources = [
+        {
+            "source_path": root / "receipt.json",
+            "path": relative + "/receipt.json",
+            "scope": "legacy_query_snapshot_receipt",
+            "role": "provider_receipt",
+        },
+        {
+            "source_path": root / "index.sqlite3",
+            "path": relative + "/index.sqlite3",
+            "scope": "legacy_query_snapshot_database",
+            "role": "provider_database",
+        },
+    ]
+    return {
+        "snapshot_id": registration["snapshot_id"],
+        "registration_receipt_sha256": registration["receipt_sha256"],
+        "provider_receipt_sha256": receipt_sha256,
+        "provider_content_sha256": content_sha256,
+        "row_count": row_count,
+        "storage_profile": storage_profile,
+        "provider_path": relative,
+        "query_oracle": oracle,
+        "sources": sources,
+    }
+
+
+def _legacy_query_audit(
+    state_root: Path, members: Sequence[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    registrations = _legacy_query_registrations(state_root / "receipts" / "diff")
+    selected_members = {
+        str(member["path"]): member
+        for member in members
+        if member.get("scope") in _LEGACY_QUERY_SCOPES
+    }
+    if not registrations:
+        if selected_members:
+            raise FullDataBackupError(
+                "legacy_query_members_unregistered",
+                "legacy query members have no registration authority",
+            )
+        basis = {
+            "schema": _LEGACY_QUERY_AUDIT_SCHEMA,
+            "status": "not_present",
+            "registered_snapshot_count": 0,
+            "snapshots": [],
+        }
+        return {**basis, "closure_sha256": _sha256_json(basis)}
+    expected_paths = set()
+    snapshots = []
+    for registration in registrations:
+        closure = _registered_legacy_query_closure(state_root, registration)
+        provider_members = []
+        for source in closure.pop("sources"):
+            member = selected_members.get(source["path"])
+            if member is None or member.get("scope") != source["scope"]:
+                raise FullDataBackupError(
+                    "legacy_query_member_missing",
+                    "registered legacy query provider is absent from the full-data cut",
+                )
+            expected_paths.add(source["path"])
+            provider_members.append(
+                {
+                    "path": source["path"],
+                    "scope": source["scope"],
+                    "role": source["role"],
+                    "sha256": member["sha256"],
+                    "byte_length": member["byte_length"],
+                }
+            )
+        snapshots.append(
+            {
+                **closure,
+                "provider_members": sorted(
+                    provider_members, key=lambda item: (item["role"], item["path"])
+                ),
+            }
+        )
+    if set(selected_members) != expected_paths:
+        raise FullDataBackupError(
+            "legacy_query_member_closure_inexact",
+            "full-data cut has unrelated or missing legacy query members",
+        )
+    snapshots.sort(key=lambda item: item["snapshot_id"])
+    basis = {
+        "schema": _LEGACY_QUERY_AUDIT_SCHEMA,
+        "status": "included",
+        "registered_snapshot_count": len(snapshots),
+        "snapshots": snapshots,
+    }
+    return {**basis, "closure_sha256": _sha256_json(basis)}
+
+
 def _sql_value(value: Any) -> Any:
     if value is None:
         return ["null", None]
@@ -1495,8 +1810,15 @@ class FullDataBackupManager:
         _real_directory(self.state_root)
         if isinstance(reserve_bytes, bool) or not isinstance(reserve_bytes, int) or reserve_bytes < 0:
             raise FullDataBackupError("invalid_reserve", "reserve_bytes must be a nonnegative integer")
-        if isinstance(max_logical_bytes, bool) or not isinstance(max_logical_bytes, int) or max_logical_bytes <= 0:
-            raise FullDataBackupError("invalid_limit", "max_logical_bytes must be positive")
+        if (
+            isinstance(max_logical_bytes, bool)
+            or not isinstance(max_logical_bytes, int)
+            or not 0 < max_logical_bytes <= ABSOLUTE_MAX_LOGICAL_BYTES
+        ):
+            raise FullDataBackupError(
+                "invalid_limit",
+                "max_logical_bytes must be positive and no greater than the 256 GiB supported ceiling",
+            )
         self.reserve_bytes = reserve_bytes
         self.max_logical_bytes = max_logical_bytes
         if catalog_paths is None:
@@ -1606,6 +1928,32 @@ class FullDataBackupManager:
                 structured=source["scope"].endswith("_receipt"),
             )
 
+    def _add_legacy_query_specs(self, specs: List[Dict[str, Any]]) -> None:
+        """Select exact bytes for every state-relative registered legacy provider."""
+
+        registrations = _legacy_query_registrations(self.receipt_roots["diff"])
+        selected: Dict[str, Dict[str, Any]] = {}
+        for registration in registrations:
+            closure = _registered_legacy_query_closure(self.state_root, registration)
+            for source in closure["sources"]:
+                logical = str(source["path"])
+                prior = selected.get(logical)
+                if prior is not None and prior != source:
+                    raise FullDataBackupError(
+                        "legacy_query_member_conflict",
+                        "registered legacy providers select conflicting source members",
+                    )
+                selected[logical] = source
+        for logical in sorted(selected):
+            source = selected[logical]
+            self._add_one_spec(
+                specs,
+                source["source_path"],
+                logical,
+                source["scope"],
+                structured=source["scope"] == "legacy_query_snapshot_receipt",
+            )
+
     def _source_specs(self, corpus: CorpusStore) -> List[Dict[str, Any]]:
         specs: List[Dict[str, Any]] = []
         references: Dict[str, set] = {"raw": set(), "derived": set()}
@@ -1646,6 +1994,7 @@ class FullDataBackupManager:
                 specs, root, "receipts/%s" % scope, "%s_receipt" % scope
             )
         self._add_current_refresh_specs(specs)
+        self._add_legacy_query_specs(specs)
         if self.data_foundation_root.exists() or self.data_foundation_root.is_symlink():
             _real_directory(self.data_foundation_root)
         if self.data_foundation_jobs_root.exists() or self.data_foundation_jobs_root.is_symlink():
@@ -1871,6 +2220,30 @@ class FullDataBackupManager:
                     or (
                         parts[-1] == "graph.sqlite3"
                         and scope == "current_refresh_snapshot_database"
+                    )
+                )
+            elif parts[:2] == ("wikidict-query-core", "indexes"):
+                provider_relative = PurePosixPath(*parts[:-1]).as_posix()
+                try:
+                    _legacy_query_provider_relative(
+                        {
+                            "provider_locator": {
+                                "kind": "state_relative",
+                                "path": provider_relative,
+                            }
+                        }
+                    )
+                    valid_provider = True
+                except FullDataBackupError:
+                    valid_provider = False
+                allowed = valid_provider and (
+                    (
+                        parts[-1] == "receipt.json"
+                        and scope == "legacy_query_snapshot_receipt"
+                    )
+                    or (
+                        parts[-1] == "index.sqlite3"
+                        and scope == "legacy_query_snapshot_database"
                     )
                 )
             elif len(parts) >= 2 and parts[0] == "private-annotations":
@@ -2282,8 +2655,6 @@ class FullDataBackupManager:
             + managed_sqlite_allocated
         )
         logical = source_logical + corpus_estimate + managed_sqlite_estimate
-        if logical > self.max_logical_bytes:
-            raise FullDataBackupError("backup_limit_exceeded", "full-data logical size exceeds its configured ceiling")
         usage = shutil.disk_usage(destination_parent)
         if clone_eligible:
             working = (
@@ -2296,19 +2667,48 @@ class FullDataBackupManager:
             working = logical
             basis = "logical_byte_copy_or_sqlite_snapshot"
         required = self.reserve_bytes + working
-        if usage.free < required:
-            raise FullDataBackupError("insufficient_free_space", "full-data backup would breach its reserve")
-        return {
-            "schema": "hapa.language.full-data-capacity-receipt.v1",
+        size_ok = logical <= self.max_logical_bytes
+        free_ok = usage.free >= required
+        rejection_reason = (
+            None
+            if size_ok and free_ok
+            else "logical_bytes_estimate_exceeds_configured_ceiling"
+            if not size_ok
+            else "measured_live_free_space_would_breach_reserve"
+        )
+        receipt = {
+            "schema": "hapa.language.full-data-capacity-receipt.v2",
             "logical_bytes_estimate": logical,
+            "logical_size_ceiling_bytes": self.max_logical_bytes,
+            "absolute_supported_ceiling_bytes": ABSOLUTE_MAX_LOGICAL_BYTES,
+            "logical_size_policy": "explicit_large_foundation_ceiling",
+            "logical_size_within_ceiling": size_ok,
+            "live_free_space_sufficient": free_ok,
+            "rejection_reason": rejection_reason,
+            "ok": size_ok and free_ok,
+            "free_space_measured_independently_from_logical_ceiling": True,
             "source_allocated_bytes_reported": source_allocated,
             "free_bytes_before": int(usage.free),
             "reserve_bytes": self.reserve_bytes,
+            "untouched_reserve_bytes": self.reserve_bytes,
             "working_headroom_bytes": working,
             "required_free_bytes": required,
             "accounting_basis": basis,
             "allocated_bytes_are_file_blocks_not_unique_extent_ownership": True,
         }
+        if not size_ok:
+            raise FullDataBackupError(
+                "backup_limit_exceeded",
+                "full-data logical size exceeds its configured ceiling",
+                capacity_receipt=receipt,
+            )
+        if not free_ok:
+            raise FullDataBackupError(
+                "insufficient_free_space",
+                "full-data backup would breach its reserve",
+                capacity_receipt=receipt,
+            )
+        return receipt
 
     def _require_byte_fallback_capacity(self, parent: Path, remaining_bytes: int) -> None:
         if shutil.disk_usage(parent).free < self.reserve_bytes + remaining_bytes:
@@ -2468,12 +2868,26 @@ class FullDataBackupManager:
                 )
                 if isinstance(item, Mapping)
             }
+            live_legacy_ids = {
+                item["snapshot_id"]
+                for item in _legacy_query_registrations(
+                    self.receipt_roots["diff"]
+                )
+            }
+            backed_legacy_ids = {
+                item["snapshot_id"]
+                for item in verification.get("legacy_query_audit", {}).get(
+                    "snapshots", []
+                )
+                if isinstance(item, Mapping)
+            }
             if (
                 verification.get("ok") is True
                 and verification.get("manifest", {}).get("operation_id") == operation_id
                 and verification.get("application_recovery_audit", {}).get("status")
                 == "included"
                 and live_current_ids == backed_current_ids
+                and live_legacy_ids == backed_legacy_ids
             ):
                 return {
                     "ok": True,
@@ -2494,6 +2908,8 @@ class FullDataBackupManager:
                     "current_refresh_audit": verification[
                         "current_refresh_audit"
                     ],
+                    "legacy_query_audit": verification["legacy_query_audit"],
+                    "capacity": verification["manifest"]["capacity"],
                 }
             if (
                 verification.get("ok") is True
@@ -2504,6 +2920,16 @@ class FullDataBackupManager:
                 raise FullDataBackupError(
                     "existing_v3_current_refresh_mismatch",
                     "existing v3 does not contain the currently registered refresh closure; use a new destination",
+                )
+            if (
+                verification.get("ok") is True
+                and verification.get("manifest", {}).get("operation_id")
+                == operation_id
+                and live_legacy_ids != backed_legacy_ids
+            ):
+                raise FullDataBackupError(
+                    "existing_v3_legacy_query_mismatch",
+                    "existing v3 does not contain the currently registered legacy query closure; use a new destination",
                 )
             if (
                 verification.get("ok") is True
@@ -2700,6 +3126,7 @@ class FullDataBackupManager:
                 member_root, members
             )
             current_refresh_audit = _current_refresh_audit(member_root, members)
+            legacy_query_audit = _legacy_query_audit(member_root, members)
             methods: Dict[str, int] = {}
             for member in members:
                 methods[member["copy_method"]] = methods.get(member["copy_method"], 0) + 1
@@ -2744,6 +3171,7 @@ class FullDataBackupManager:
                 "artifact_closure": artifact_audit,
                 "acquisition_closure": acquisition_audit,
                 "current_refresh_closure": current_refresh_audit,
+                "legacy_query_closure": legacy_query_audit,
                 "compatibility": {
                     "lighter_v2_format": BACKUP_FORMAT,
                     "v2_verification_and_restore_unchanged": True,
@@ -2757,6 +3185,7 @@ class FullDataBackupManager:
                     "mutable acquisition source cache",
                     "unregistered current-refresh snapshots and objects",
                     "current-refresh partials, locks, quarantine, and staging",
+                    "unregistered legacy query providers and query staging",
                     "in-progress acquisition staging",
                     "unencrypted private annotations",
                 ],
@@ -2796,6 +3225,7 @@ class FullDataBackupManager:
                 "opportunity_index_audit": opportunity_index_audit,
                 "data_foundation_job_audit": data_foundation_job_audit,
                 "current_refresh_audit": current_refresh_audit,
+                "legacy_query_audit": legacy_query_audit,
                 "stale_stages_cleaned": stale_cleaned,
             }
         finally:
@@ -2860,10 +3290,13 @@ class FullDataBackupManager:
                 "excluded",
             }
             manifest_fields = set(manifest)
-            if frozenset(manifest_fields) not in {
-                frozenset(expected_manifest_fields),
-                frozenset(expected_manifest_fields | {"current_refresh_closure"}),
-            }:
+            optional_closures = {"current_refresh_closure", "legacy_query_closure"}
+            if not (
+                expected_manifest_fields.issubset(manifest_fields)
+                and manifest_fields.difference(expected_manifest_fields).issubset(
+                    optional_closures
+                )
+            ):
                 raise FullDataBackupError("manifest_fields_inexact", "manifest fields are not the closed v3 schema")
             if manifest_path.read_bytes() != _json_bytes(manifest):
                 raise FullDataBackupError("manifest_not_canonical", "manifest JSON is not canonical")
@@ -2963,6 +3396,31 @@ class FullDataBackupManager:
                     "snapshots": [],
                     "closure_sha256": None,
                 }
+            if "legacy_query_closure" in manifest:
+                legacy_query_audit = _legacy_query_audit(
+                    bundle / MEMBERS_DIRECTORY, members
+                )
+                if legacy_query_audit != manifest.get("legacy_query_closure"):
+                    raise FullDataBackupError(
+                        "legacy_query_audit_mismatch",
+                        "legacy query provider recovery closure does not verify",
+                    )
+            else:
+                if any(
+                    member.get("scope") in _LEGACY_QUERY_SCOPES
+                    for member in members
+                ):
+                    raise FullDataBackupError(
+                        "legacy_query_manifest_missing",
+                        "legacy query members require a closed recovery claim",
+                    )
+                legacy_query_audit = {
+                    "schema": _LEGACY_QUERY_AUDIT_SCHEMA,
+                    "status": "legacy_v3_not_included",
+                    "registered_snapshot_count": 0,
+                    "snapshots": [],
+                    "closure_sha256": None,
+                }
             artifact = _artifact_audit(bundle / MEMBERS_DIRECTORY)
             if artifact != manifest.get("artifact_closure"):
                 raise FullDataBackupError("artifact_audit_mismatch", "artifact closure claim is stale")
@@ -3014,7 +3472,7 @@ class FullDataBackupManager:
             if manifest.get("protection") != expected_protection:
                 raise FullDataBackupError("protection_claim_invalid", "bundle protection claim is invalid")
             capacity = manifest.get("capacity")
-            capacity_fields = {
+            capacity_v1_fields = {
                 "schema",
                 "logical_bytes_estimate",
                 "source_allocated_bytes_reported",
@@ -3025,21 +3483,51 @@ class FullDataBackupManager:
                 "accounting_basis",
                 "allocated_bytes_are_file_blocks_not_unique_extent_ownership",
             }
-            if not isinstance(capacity, Mapping) or set(capacity) != capacity_fields:
+            capacity_v2_fields = capacity_v1_fields | {
+                "logical_size_ceiling_bytes",
+                "absolute_supported_ceiling_bytes",
+                "logical_size_policy",
+                "logical_size_within_ceiling",
+                "live_free_space_sufficient",
+                "rejection_reason",
+                "ok",
+                "free_space_measured_independently_from_logical_ceiling",
+                "untouched_reserve_bytes",
+            }
+            if not isinstance(capacity, Mapping) or (
+                capacity.get("schema")
+                == "hapa.language.full-data-capacity-receipt.v1"
+                and set(capacity) != capacity_v1_fields
+            ) or (
+                capacity.get("schema")
+                == "hapa.language.full-data-capacity-receipt.v2"
+                and set(capacity) != capacity_v2_fields
+            ) or capacity.get("schema") not in {
+                "hapa.language.full-data-capacity-receipt.v1",
+                "hapa.language.full-data-capacity-receipt.v2",
+            }:
                 raise FullDataBackupError("capacity_claim_invalid", "capacity receipt fields are invalid")
-            for field in (
+            integer_fields = [
                 "logical_bytes_estimate",
                 "source_allocated_bytes_reported",
                 "free_bytes_before",
                 "reserve_bytes",
                 "working_headroom_bytes",
                 "required_free_bytes",
-            ):
+            ]
+            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v2":
+                integer_fields.extend(
+                    [
+                        "logical_size_ceiling_bytes",
+                        "absolute_supported_ceiling_bytes",
+                        "untouched_reserve_bytes",
+                    ]
+                )
+            for field in integer_fields:
                 if isinstance(capacity.get(field), bool) or not isinstance(capacity.get(field), int) or capacity[field] < 0:
                     raise FullDataBackupError("capacity_claim_invalid", "capacity receipt value is invalid")
             if (
-                capacity.get("schema") != "hapa.language.full-data-capacity-receipt.v1"
-                or capacity.get("required_free_bytes")
+                capacity.get("required_free_bytes")
                 != capacity.get("reserve_bytes") + capacity.get("working_headroom_bytes")
                 or capacity.get("free_bytes_before") < capacity.get("required_free_bytes")
                 or capacity.get("allocated_bytes_are_file_blocks_not_unique_extent_ownership") is not True
@@ -3050,6 +3538,28 @@ class FullDataBackupManager:
                 }
             ):
                 raise FullDataBackupError("capacity_claim_invalid", "capacity receipt is internally inconsistent")
+            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v2" and (
+                capacity.get("absolute_supported_ceiling_bytes")
+                != ABSOLUTE_MAX_LOGICAL_BYTES
+                or not 0 < capacity.get("logical_size_ceiling_bytes", 0)
+                <= ABSOLUTE_MAX_LOGICAL_BYTES
+                or capacity.get("logical_bytes_estimate")
+                > capacity.get("logical_size_ceiling_bytes")
+                or capacity.get("logical_size_policy")
+                != "explicit_large_foundation_ceiling"
+                or capacity.get("logical_size_within_ceiling") is not True
+                or capacity.get("live_free_space_sufficient") is not True
+                or capacity.get("rejection_reason") is not None
+                or capacity.get("ok") is not True
+                or capacity.get("free_space_measured_independently_from_logical_ceiling")
+                is not True
+                or capacity.get("untouched_reserve_bytes")
+                != capacity.get("reserve_bytes")
+            ):
+                raise FullDataBackupError(
+                    "capacity_claim_invalid",
+                    "large-foundation capacity receipt is internally inconsistent",
+                )
             if manifest.get("compatibility") != {
                 "lighter_v2_format": BACKUP_FORMAT,
                 "v2_verification_and_restore_unchanged": True,
@@ -3076,11 +3586,16 @@ class FullDataBackupManager:
                 "in-progress acquisition staging",
                 "unencrypted private annotations",
             ]
-            expected_excluded = (
+            expected_excluded = list(
                 current_excluded
                 if "current_refresh_closure" in manifest
                 else legacy_excluded
             )
+            if "legacy_query_closure" in manifest:
+                expected_excluded.insert(
+                    expected_excluded.index("in-progress acquisition staging"),
+                    "unregistered legacy query providers and query staging",
+                )
             if manifest.get("excluded") != expected_excluded:
                 raise FullDataBackupError("exclusion_claim_invalid", "backup exclusions are invalid")
             storage = manifest.get("storage")
@@ -3139,6 +3654,7 @@ class FullDataBackupManager:
                 "opportunity_index_audit": opportunity_index_audit,
                 "data_foundation_job_audit": data_foundation_job_audit,
                 "current_refresh_audit": current_refresh_audit,
+                "legacy_query_audit": legacy_query_audit,
                 "errors": [],
             }
         except (OSError, UnicodeError, FullDataBackupError) as exc:
@@ -3248,6 +3764,16 @@ class FullDataBackupManager:
                     "staged_current_refresh_mismatch",
                     "staged current refresh custody or query oracle does not verify",
                 )
+            staged_legacy_query_audit = (
+                _legacy_query_audit(stage, manifest["members"])
+                if "legacy_query_closure" in manifest
+                else verification["legacy_query_audit"]
+            )
+            if staged_legacy_query_audit != verification["legacy_query_audit"]:
+                raise FullDataBackupError(
+                    "staged_legacy_query_mismatch",
+                    "staged legacy query custody or query oracle does not verify",
+                )
             restored_paths = {
                 path.relative_to(stage).as_posix(): path for path in _walk_regular(stage)
             }
@@ -3285,12 +3811,19 @@ class FullDataBackupManager:
                 if "current_refresh_closure" in manifest
                 else verification["current_refresh_audit"]
             )
+            final_legacy_query_audit = (
+                _legacy_query_audit(target, manifest["members"])
+                if "legacy_query_closure" in manifest
+                else verification["legacy_query_audit"]
+            )
             if (
                 final_application_audit != verification["application_recovery_audit"]
                 or final_index_audit != verification["opportunity_index_audit"]
                 or final_job_audit != verification["data_foundation_job_audit"]
                 or final_current_refresh_audit
                 != verification["current_refresh_audit"]
+                or final_legacy_query_audit
+                != verification["legacy_query_audit"]
             ):
                 raise FullDataBackupError(
                     "installed_managed_state_mismatch",
@@ -3309,6 +3842,7 @@ class FullDataBackupManager:
                 "opportunity_index_audit": final_index_audit,
                 "data_foundation_job_audit": final_job_audit,
                 "current_refresh_audit": final_current_refresh_audit,
+                "legacy_query_audit": final_legacy_query_audit,
                 "empty_planes": [
                     name
                     for name, value in sorted(final_claims["planes"].items())
@@ -3323,6 +3857,9 @@ class FullDataBackupManager:
 
 
 __all__ = [
+    "ABSOLUTE_MAX_LOGICAL_BYTES",
+    "DEFAULT_MAX_LOGICAL_BYTES",
+    "DEFAULT_RESERVE_BYTES",
     "FULL_DATA_BACKUP_FORMAT",
     "FullDataBackupError",
     "FullDataBackupManager",

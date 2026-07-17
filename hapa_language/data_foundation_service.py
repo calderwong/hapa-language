@@ -34,7 +34,13 @@ from .current_refresh_projection import (
 )
 from .evidence_catalog import validate_evidence_source_catalog
 from .events import canonical_json
-from .full_data_backup import FullDataBackupError, FullDataBackupManager
+from .full_data_backup import (
+    ABSOLUTE_MAX_LOGICAL_BYTES,
+    DEFAULT_MAX_LOGICAL_BYTES,
+    DEFAULT_RESERVE_BYTES,
+    FullDataBackupError,
+    FullDataBackupManager,
+)
 from .gap_discovery import GapDiscoveryEngine, GapDiscoveryError
 from .opportunity_evaluation import (
     OpportunityEvaluationError,
@@ -1878,6 +1884,12 @@ class DataFoundationService:
             "destination_selected_by_service": True,
             "caller_selected_path": False,
             "device_loss_protection_inferred": False,
+            "logical_size_policy": "explicit_large_foundation_ceiling",
+            "logical_size_ceiling_bytes": DEFAULT_MAX_LOGICAL_BYTES,
+            "absolute_supported_ceiling_bytes": ABSOLUTE_MAX_LOGICAL_BYTES,
+            "untouched_reserve_bytes": DEFAULT_RESERVE_BYTES,
+            "live_free_space_measured_at_execution": not dry_run,
+            "free_space_inferred_from_logical_size_ceiling": False,
         }
         if dry_run:
             return {**plan, "status": "validated_no_write"}

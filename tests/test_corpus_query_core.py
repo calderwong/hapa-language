@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import hapa_language.corpus_query as corpus_query_module
@@ -394,8 +395,40 @@ class CorpusQueryCoreTests(unittest.TestCase):
                     core.pair(snapshot, "en", "ja", limit=2, cursor=first["next_cursor"])
                 self.assertEqual(rejected.exception.code, "cursor_invalid")
 
-                neighborhood = core.neighborhood(snapshot, "en", "water")
-                self.assertGreaterEqual(neighborhood["count"], 3)
+                scan_first = core.scan(snapshot, limit=2)
+                self.assertEqual(scan_first["count"], 2)
+                self.assertIsNotNone(scan_first["next_cursor"])
+                scan_second = core.scan(
+                    snapshot, limit=2, cursor=scan_first["next_cursor"]
+                )
+                self.assertTrue(
+                    set(item["identity"] for item in scan_first["items"]).isdisjoint(
+                        item["identity"] for item in scan_second["items"]
+                    )
+                )
+                with self.assertRaises(CorpusQueryError) as scan_reuse:
+                    core.neighborhood(
+                        snapshot,
+                        "en",
+                        "water",
+                        limit=2,
+                        cursor=scan_first["next_cursor"],
+                    )
+                self.assertEqual(scan_reuse.exception.code, "cursor_invalid")
+
+                neighborhood = core.neighborhood(
+                    snapshot, "en", "water", limit=2
+                )
+                self.assertEqual(neighborhood["count"], 2)
+                self.assertIsNotNone(neighborhood["next_cursor"])
+                neighborhood_second = core.neighborhood(
+                    snapshot,
+                    "en",
+                    "water",
+                    limit=2,
+                    cursor=neighborhood["next_cursor"],
+                )
+                self.assertGreaterEqual(neighborhood_second["count"], 1)
                 reciprocal = core.reciprocal(snapshot, "en", "ja", "water")
                 self.assertEqual(reciprocal["count"], 1)
                 cycle = core.cycle(snapshot, ["en", "ja", "zh"], "water")
@@ -431,6 +464,44 @@ class CorpusQueryCoreTests(unittest.TestCase):
             finally:
                 core.close()
                 corpus.close()
+
+    def test_current_scan_cursor_uses_the_exact_sqlite_tuple_order(self):
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.execute(
+            "CREATE TABLE topic_edges("
+            "qid TEXT NOT NULL,source_language TEXT NOT NULL,"
+            "target_language TEXT NOT NULL,source_title BLOB NOT NULL,"
+            "target_title BLOB NOT NULL,relation TEXT NOT NULL)"
+        )
+        for qid in ("Q2", "Q10", "Q1"):
+            connection.execute(
+                "INSERT INTO topic_edges VALUES (?,?,?,?,?,?)",
+                (qid, "en", "it", qid.encode("ascii"), b"target", "topic_alignment"),
+            )
+        snapshot_id = "urn:hapa:language:test-current-scan"
+        provider = SimpleNamespace(
+            connection=connection,
+            kind="current_staged",
+            snapshot_id=snapshot_id,
+        )
+        core = CorpusQueryCore.__new__(CorpusQueryCore)
+        core.providers = {snapshot_id: provider}
+        try:
+            identities = []
+            cursor = None
+            while True:
+                page = core.scan(snapshot_id, limit=1, cursor=cursor)
+                identities.extend(item["identity"] for item in page["items"])
+                cursor = page["next_cursor"]
+                if cursor is None:
+                    break
+            self.assertEqual(
+                identities,
+                ["Q1|en|it", "Q10|en|it", "Q2|en|it"],
+            )
+        finally:
+            connection.close()
 
     def test_compact_v2_coexists_with_v1_and_preserves_all_query_semantics(self):
         with tempfile.TemporaryDirectory() as temporary:

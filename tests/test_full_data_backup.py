@@ -15,6 +15,9 @@ from hapa_language.backup import BackupManager
 from hapa_language.corpus import CorpusStore
 from hapa_language.events import canonical_json
 from hapa_language.full_data_backup import (
+    ABSOLUTE_MAX_LOGICAL_BYTES,
+    DEFAULT_MAX_LOGICAL_BYTES,
+    DEFAULT_RESERVE_BYTES,
     FULL_DATA_BACKUP_FORMAT,
     FullDataBackupError,
     FullDataBackupManager,
@@ -444,6 +447,28 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(manifest["acquisition_closure"]["logical_objects"], 3)
         self.assertEqual(manifest["acquisition_closure"]["license_members"], 1)
         self.assertEqual(manifest["acquisition_closure"]["readme_members"], 1)
+        capacity = manifest["capacity"]
+        self.assertEqual(
+            capacity["schema"], "hapa.language.full-data-capacity-receipt.v2"
+        )
+        self.assertEqual(
+            capacity["logical_size_ceiling_bytes"], 32 * 1024 * 1024
+        )
+        self.assertEqual(
+            capacity["absolute_supported_ceiling_bytes"],
+            ABSOLUTE_MAX_LOGICAL_BYTES,
+        )
+        self.assertLessEqual(
+            capacity["logical_bytes_estimate"],
+            capacity["logical_size_ceiling_bytes"],
+        )
+        self.assertTrue(capacity["logical_size_within_ceiling"])
+        self.assertTrue(capacity["live_free_space_sufficient"])
+        self.assertTrue(
+            capacity["free_space_measured_independently_from_logical_ceiling"]
+        )
+        self.assertIsNone(capacity["rejection_reason"])
+        self.assertTrue(capacity["ok"])
         scopes = {member["scope"] for member in manifest["members"]}
         self.assertTrue(
             {
@@ -772,6 +797,52 @@ class FullDataBackupTests(unittest.TestCase):
                 )
 
     def test_capacity_idempotence_stale_cleanup_storage_truth_and_crash_cleanup(self):
+        default_manager = FullDataBackupManager(
+            self.fixture.state,
+            catalog_paths={
+                "wikidict": self.fixture.wikidict_catalog,
+                "evidence": self.fixture.evidence_catalog,
+            },
+        )
+        self.assertEqual(DEFAULT_MAX_LOGICAL_BYTES, 256 * 1024 * 1024 * 1024)
+        self.assertEqual(ABSOLUTE_MAX_LOGICAL_BYTES, DEFAULT_MAX_LOGICAL_BYTES)
+        self.assertEqual(DEFAULT_RESERVE_BYTES, 64 * 1024 * 1024 * 1024)
+        self.assertEqual(default_manager.max_logical_bytes, DEFAULT_MAX_LOGICAL_BYTES)
+        self.assertEqual(default_manager.reserve_bytes, DEFAULT_RESERVE_BYTES)
+        with self.assertRaises(FullDataBackupError) as unsupported:
+            FullDataBackupManager(
+                self.fixture.state,
+                max_logical_bytes=ABSOLUTE_MAX_LOGICAL_BYTES + 1,
+            )
+        self.assertEqual(unsupported.exception.code, "invalid_limit")
+
+        tiny_ceiling = FullDataBackupManager(
+            self.fixture.state,
+            catalog_paths={
+                "wikidict": self.fixture.wikidict_catalog,
+                "evidence": self.fixture.evidence_catalog,
+            },
+            reserve_bytes=0,
+            max_logical_bytes=1,
+        )
+        with self.assertRaises(FullDataBackupError) as size_blocked:
+            tiny_ceiling.create(
+                Path(self.temporary.name) / "ceiling-blocked",
+                operation_id="ceiling-blocked",
+                copy_strategy="byte_copy",
+            )
+        self.assertEqual(size_blocked.exception.code, "backup_limit_exceeded")
+        size_receipt = size_blocked.exception.capacity_receipt
+        self.assertIsNotNone(size_receipt)
+        self.assertEqual(size_receipt["logical_size_ceiling_bytes"], 1)
+        self.assertGreater(size_receipt["logical_bytes_estimate"], 1)
+        self.assertFalse(size_receipt["logical_size_within_ceiling"])
+        self.assertEqual(
+            size_receipt["rejection_reason"],
+            "logical_bytes_estimate_exceeds_configured_ceiling",
+        )
+        self.assertFalse(size_receipt["ok"])
+
         destination = Path(self.temporary.name) / "idempotent"
         first = self.fixture.manager.create(
             destination, operation_id="stable-operation", copy_strategy="byte_copy"
@@ -781,6 +852,10 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertFalse(first["idempotent"])
         self.assertTrue(second["idempotent"])
+        self.assertEqual(second["capacity"], first["capacity"])
+        self.assertEqual(
+            second["legacy_query_audit"], first["legacy_query_audit"]
+        )
         with self.assertRaises(FullDataBackupError):
             self.fixture.manager.create(
                 destination, operation_id="different-operation", copy_strategy="byte_copy"
@@ -811,12 +886,20 @@ class FullDataBackupTests(unittest.TestCase):
         with mock.patch(
             "hapa_language.full_data_backup.shutil.disk_usage", return_value=low
         ):
-            with self.assertRaisesRegex(FullDataBackupError, "reserve"):
+            with self.assertRaisesRegex(FullDataBackupError, "reserve") as no_space:
                 self.fixture.manager.create(
                     Path(self.temporary.name) / "no-capacity",
                     operation_id="no-capacity",
                     copy_strategy="byte_copy",
                 )
+        free_receipt = no_space.exception.capacity_receipt
+        self.assertIsNotNone(free_receipt)
+        self.assertTrue(free_receipt["logical_size_within_ceiling"])
+        self.assertFalse(free_receipt["live_free_space_sufficient"])
+        self.assertEqual(
+            free_receipt["rejection_reason"],
+            "measured_live_free_space_would_breach_reserve",
+        )
         self.assertFalse((Path(self.temporary.name) / "no-capacity").exists())
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-stage-*no-capacity*")), []
@@ -970,6 +1053,21 @@ class FullDataBackupTests(unittest.TestCase):
             "private_annotations": "not_present",
             "secrets": "excluded_fail_closed",
         }
+        manifest["capacity"]["schema"] = (
+            "hapa.language.full-data-capacity-receipt.v1"
+        )
+        for field in (
+            "logical_size_ceiling_bytes",
+            "absolute_supported_ceiling_bytes",
+            "logical_size_policy",
+            "logical_size_within_ceiling",
+            "live_free_space_sufficient",
+            "rejection_reason",
+            "ok",
+            "free_space_measured_independently_from_logical_ceiling",
+            "untouched_reserve_bytes",
+        ):
+            manifest["capacity"].pop(field)
         encoded = (canonical_json(manifest) + "\n").encode("utf-8")
         (bundle / "manifest.json").write_bytes(encoded)
         (bundle / "manifest.sha256").write_text(

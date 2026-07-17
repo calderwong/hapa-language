@@ -140,9 +140,12 @@ observed absent; the backup bundle remains retained. The bundle predates the
 expanded v3 application-state closure, so verification labels its event
 ledgers, Card-plane spool, opportunity index, and managed jobs
 `legacy_v3_not_included`. It contains current-capacity debt receipts but no
-current snapshot bytes. This proves exact historical local recoverability,
-not freshness, complete application-state recovery, independent-device
-protection, linguistic truth, or Card readiness. See the
+current snapshot bytes. It also predates registered legacy-query provider
+closure, so its query registration receipts do not prove that the sidecar
+databases are restorable and cannot authorize activation. This proves exact
+historical canonical-corpus recoverability, not freshness, complete
+application-state or query-provider recovery, independent-device protection,
+linguistic truth, or Card readiness. See the
 [real backup/restore audit](audits/2026-07-16-wikidict-full-data-backup-restore.md).
 
 The audited bundle is an owner-selected workspace-sibling destination, not a

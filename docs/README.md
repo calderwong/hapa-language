@@ -41,6 +41,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [Expression-opportunity taxonomy](EXPRESSION_OPPORTUNITY_TAXONOMY.md)
 - [Lexical and corpus evidence source catalog](LEXICAL_EVIDENCE_SOURCE_CATALOG.md)
 - [Bounded corpus query core](CORPUS_QUERY_CORE.md)
+- [Corpus query production-parity runner](CORPUS_QUERY_PRODUCTION_PARITY.md)
 - [WikiDict snapshot lineage and diff](WIKIDICT_SNAPSHOT_LINEAGE.md)
 - [Catalog-driven additional-language expansion](WIKIDICT_ETC_EXPANSION.md)
 - [Opportunity discovery pipeline](OPPORTUNITY_DISCOVERY_PIPELINE.md)
