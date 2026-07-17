@@ -26,9 +26,9 @@ from hapa_language.wikidict_current_refresh import (
     capacity_preflight,
 )
 from hapa_language.events import canonical_json
+from hapa_language.full_data_backup import FullDataBackupManager
 from hapa_language.wikidict_lineage import (
     SnapshotLineageStore,
-    activation_safety_proof,
 )
 from tests.test_wikidict_current_refresh import acquire_fixture
 
@@ -268,24 +268,22 @@ class CurrentRefreshProjectionTests(unittest.TestCase):
         lineage = SnapshotLineageStore(self.state)
         registration_a = lineage.register_current(directory_a)
         registration_b = lineage.register_current(directory_b)
-        manifest_digest = "a" * 64
+        manager = FullDataBackupManager(self.state, reserve_bytes=0)
+        backup = self.root / "projection-lineage-backup"
+        manager.create(
+            backup,
+            operation_id="projection-lineage-proof",
+            storage_intent="same_device",
+            copy_strategy="byte_copy",
+        )
+        verification = manager.verify(backup)
+        restore = manager.restore(
+            backup, self.root / "projection-lineage-restore", offline=True
+        )
 
-        def proof(snapshot_id, registration):
-            return activation_safety_proof(
-                snapshot_id,
-                {
-                    "ok": True,
-                    "backup_id": "fixture-backup",
-                    "manifest_digest": manifest_digest,
-                },
-                {
-                    "ok": True,
-                    "offline": True,
-                    "backup_id": "fixture-backup",
-                    "manifest_digest": manifest_digest,
-                },
-                registration_receipt_sha256=registration["receipt_sha256"],
-                registration_member_sha256="b" * 64,
+        def proof(snapshot_id, _registration):
+            return lineage.make_activation_safety_proof(
+                snapshot_id, verification, restore
             )
 
         lineage.activate(
