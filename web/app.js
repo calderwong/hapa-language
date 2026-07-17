@@ -1570,6 +1570,11 @@
     const disk = object(source.disk);
     const backup = object(source.backup);
     const science = object(source.opportunity_science);
+    const hybrid = object(source.hybrid_projection);
+    const hybridAuthority = object(hybrid.authority);
+    const elasticsearch = object(hybrid.elasticsearch);
+    const redis = object(hybrid.redis);
+    const overwind = object(hybrid.overwind);
     return {
       schemaVersion: text(source.schema_version, null, 128),
       truthStatus: text(source.truth_status, "unavailable", 96),
@@ -1613,6 +1618,26 @@
         candidateCount: optionalInteger(science.candidate_count),
         resourceGapCount: optionalInteger(science.resource_gap_count),
         calibrationStatus: text(science.calibration_status, "unavailable", 96)
+      },
+      hybrid: {
+        schemaVersion: text(hybrid.schema_version, null, 128),
+        ok: optionalBoolean(hybrid.ok),
+        truthStatus: text(hybrid.truth_status, "unavailable", 96),
+        canonicalStore: text(hybridAuthority.canonical_store, "unavailable", 96),
+        activeReadFallback: text(hybridAuthority.active_read_fallback, "unavailable", 96),
+        elasticsearchStatus: text(elasticsearch.status, "unavailable", 96),
+        elasticsearchReason: text(elasticsearch.reason, "unavailable", 160),
+        expectedDocuments: optionalInteger(elasticsearch.expected_document_count),
+        observedDocuments: optionalInteger(elasticsearch.observed_document_count),
+        invalidReceipts: optionalInteger(elasticsearch.invalid_receipt_count),
+        redisStatus: text(redis.status, "unavailable", 160),
+        overwindStatus: text(overwind.status, "unavailable", 160),
+        readOnly: optionalBoolean(hybrid.read_only),
+        networkUsed: optionalBoolean(hybrid.network_used),
+        stateMutated: optionalBoolean(hybrid.state_mutated),
+        aliasActivationPerformed: optionalBoolean(hybrid.alias_activation_performed),
+        sqliteRemainsCanonical: optionalBoolean(hybrid.sqlite_remains_canonical),
+        acceptedForTeaching: optionalBoolean(hybrid.accepted_for_teaching)
       },
       candidateOnly: optionalBoolean(source.candidate_only),
       acceptedForTeaching: optionalBoolean(source.accepted_for_teaching)
@@ -2256,6 +2281,7 @@
     recommendationPolicy: "/v1/recommendations/policy",
     recommendationPreview: "/v1/recommendations/preview",
     dataFoundationStatus: "/v1/data-foundation/status",
+    dataFoundationHybridProjection: "/v1/data-foundation/hybrid-projection",
     dataFoundationCurrentRefresh: "/v1/data-foundation/current-refresh",
     dataFoundationCurrentJobs: "/v1/data-foundation/current-refresh/jobs",
     dataFoundationCurrentJobTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}",
@@ -3486,6 +3512,23 @@
     setText("data-foundation-backup-copy", model ? (model.backup.verified === true ? "Verified · " : model.backup.verified === false ? "Not verified · " : "Verification not returned · ") + humanize(model.backup.storageTruth) : "Verification and storage truth not returned");
     setText("data-foundation-science-state", model ? humanize(model.science.status) : "Unavailable");
     setText("data-foundation-science-copy", model ? formatFoundationCount(model.science.candidateCount) + " candidates · " + formatFoundationCount(model.science.resourceGapCount) + " resource gaps · " + humanize(model.science.calibrationStatus) : "Candidate and calibration counts not returned");
+    const hybrid = model ? model.hybrid : null;
+    byId("hybrid-projection-state").dataset.state = hybrid
+      ? (hybrid.ok === false ? "danger" : hybrid.truthStatus)
+      : "unavailable";
+    setText("hybrid-projection-state", hybrid ? humanize(hybrid.truthStatus) : "Awaiting protected status");
+    setText("hybrid-canonical-store", hybrid && hybrid.canonicalStore === "hapa_language_sqlite" ? "SQLite canonical" : "Unavailable");
+    setText("hybrid-canonical-copy", hybrid ? "Active fallback " + humanize(hybrid.activeReadFallback) + " · projection authority remains false" : "Canonical authority has not been returned");
+    setText("hybrid-elasticsearch-state", hybrid ? humanize(hybrid.elasticsearchStatus) : "Unavailable");
+    setText("hybrid-elasticsearch-copy", hybrid ? formatFoundationCount(hybrid.observedDocuments) + " / " + formatFoundationCount(hybrid.expectedDocuments) + " documents · " + formatFoundationCount(hybrid.invalidReceipts) + " invalid receipts" : "No verified shadow receipt returned");
+    setText("hybrid-redis-state", hybrid ? humanize(hybrid.redisStatus) : "Unavailable");
+    setText("hybrid-overwind-state", hybrid ? humanize(hybrid.overwindStatus) : "Unavailable");
+    setText(
+      "hybrid-projection-boundary",
+      hybrid && hybrid.readOnly === true && hybrid.networkUsed === false && hybrid.stateMutated === false && hybrid.aliasActivationPerformed === false && hybrid.sqliteRemainsCanonical === true && hybrid.acceptedForTeaching === false
+        ? "Read-only receipt projection. No socket, state write, alias activation, corpus-authority transfer, or teaching acceptance occurred."
+        : "Hybrid safety boundary was not fully returned. SQLite remains the only permitted corpus authority and no projection activation is inferred."
+    );
     const jobs = byId("data-foundation-jobs");
     jobs.replaceChildren();
     setText("data-foundation-job-count", model ? model.jobs.length + " jobs" : "— jobs");

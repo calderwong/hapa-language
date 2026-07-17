@@ -6,7 +6,7 @@ Authority: read surfaces and local-private candidate workflow only
 
 ## Purpose
 
-The Data Foundation view answers a nontechnical question: *what language data is actually safe and available on this machine?* Its primary protected response reports the six initial WikiDict languages, corpus/query state, direction coverage, freshly measured current-refresh capacity, backup truth, managed jobs, and opportunity-science state. An independent protected read projects existing current-refresh acquisition, snapshot, lineage, and gate evidence without measuring or mutating it.
+The Data Foundation view answers a nontechnical question: *what language data is actually safe and available on this machine?* Its primary protected response reports the six initial WikiDict languages, corpus/query state, direction coverage, freshly measured current-refresh capacity, backup truth, managed jobs, opportunity-science state, and the read-only hybrid storage boundary. An independent protected read projects existing current-refresh acquisition, snapshot, lineage, and gate evidence without measuring or mutating it.
 
 The Opportunity Lab is a resident master/detail workbench for expression-opportunity hypotheses. It keeps scientific confidence separate from learning value and exposes evidence, counterevidence, realization class, calibration, value factors, uncertainty, review cost, hard gates, typed obligations, lineage, decisions, Card-marker receipts, and candidate-draft state.
 
@@ -75,6 +75,20 @@ Expected envelope:
   "backup": {"status": "...", "verified": false, "storage_truth": "...", "path": "..."},
   "jobs": [],
   "opportunity_science": {"status": "...", "candidate_count": 0, "resource_gap_count": 0, "calibration_status": "..."},
+  "hybrid_projection": {
+    "schema_version": "hapa.language.hybrid-projection-status.v1",
+    "truth_status": "not_built",
+    "authority": {"canonical_store": "hapa_language_sqlite", "active_read_fallback": "hapa_language_sqlite"},
+    "elasticsearch": {"status": "not_built", "shadow_only": true, "serving_activation_performed": false},
+    "redis": {"status": "bounded_contract_only_socket_transport_not_wired", "authority": false},
+    "overwind": {"status": "reviewed_card_events_only_live_delivery_not_wired", "corpus_store": false},
+    "read_only": true,
+    "network_used": false,
+    "state_mutated": false,
+    "alias_activation_performed": false,
+    "sqlite_remains_canonical": true,
+    "accepted_for_teaching": false
+  },
   "candidate_only": true,
   "accepted_for_teaching": false
 }
@@ -90,6 +104,15 @@ reserve separately, and displays the measurement and expiry times. A null
 important-usage value is rendered as unavailable rather than zero. Capacity is
 a short-lived permission observation; it is neither snapshot proof nor a
 permanent blocker.
+
+The hybrid panel consumes that embedded pure projection. It shows the
+canonical SQLite fallback, Elasticsearch shadow receipt state and exact
+observed/expected counts, the bounded Redis contract state, and the
+reviewed-Card-only Overwind boundary. Unknown or invalid fields never become a
+success default. The panel has no build, alias, route, cache, delivery, or Card
+review control. The dedicated API/CLI projection is
+`GET /v1/data-foundation/hybrid-projection` / `data hybrid status`; the browser
+receives the same object inside its existing Data Foundation status response.
 
 ### Current refresh
 

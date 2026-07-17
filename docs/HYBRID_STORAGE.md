@@ -1,8 +1,9 @@
 # Hybrid corpus, search, cache, and reviewed-Card storage
 
-Status: projection contracts, bounded injected Elasticsearch and Redis
-adapters, safe corpus-compaction staging, and reviewed-Card eligibility are
-implemented; live projection serving and reviewed Card delivery are not wired
+Status: projection contracts, a literal-loopback Elasticsearch 8 shadow
+runtime, append-only hybrid status, bounded injected Redis adapter, safe
+corpus-compaction staging, and reviewed-Card eligibility are implemented;
+production projection serving and reviewed Card delivery are not wired
 Reviewed: 2026-07-16
 
 The approved storage shape preserves one authority for each kind of truth. Exact
@@ -115,13 +116,25 @@ closed rights and namespace eligibility.
 
 Deterministic rebuild plans bind the physical index, exact content manifest,
 bulk receipts, source snapshot, and a reviewed-but-unexecuted atomic alias
-plan. Typed observations distinguish unavailable, incompatible, stale,
-partial, and ready-but-unactivated projections. An injected, credential-free,
-literal-loopback one-shot client can create one shadow index or submit one
-bounded bulk request. It deliberately exposes no alias activation or retry
-method. A production background builder, observation collector, read router,
-health surface, real-corpus receipt, and operational cutover are not currently
-wired.
+plan. Typed observations distinguish unavailable, incompatible, stale, partial,
+and ready-but-unactivated projections. The credential-free literal-loopback
+runtime can create one exact physical shadow, submit every closed
+`create`-only batch, refresh it, observe the Elasticsearch major and exact
+mapping, read the current alias target, and exhaustively scan the physical
+index in `document_id` order. It recomputes the global content manifest, source
+snapshot, six-language counts, and document count before appending a verified
+runtime receipt. Its HTTP transport disables proxies and redirects, rejects
+credentials and authority-bearing headers, fixes one literal loopback origin,
+bounds bodies and timeouts, and performs no automatic retry.
+
+The runtime has no alias mutation, delete, generic indexing, read-routing,
+Redis, Card, or Overwind method. A separate alias-review record can bind a
+ready receipt, full-corpus closure, backup receipt, benchmark receipt,
+reviewer, and exact cutover digest, but that record explicitly cannot execute
+the cutover. The service, API, CLI, and browser project the append-only receipt
+inventory without opening a socket or creating state. A production SQLite-to-
+document streaming runner, scheduler, live real-corpus receipt, separate CAS
+alias executor, read router, and post-cutover monitoring remain unwired.
 
 Every bulk capability is reparsed as canonical UTF-8 NDJSON immediately before
 transport. Only exact `create` pairs targeting the bound physical shadow index
@@ -206,7 +219,7 @@ gate.
 | --- | --- | --- |
 | Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
 | SQLite corpus | Canonical schema, bounded query core with snapshot-bound pagination for full scan/exact/prefix/pair/neighborhood/reciprocal/cycle, default v1 and runtime-profile-addressed opt-in compact-v2 sidecars, immutable sequential parity runner, fixture-proven v1/v2 full-data provider closure and restore oracle, snapshot/QA/recovery contracts, storage audit, fail-closed offline compaction staging, a verified unactivated real-corpus v5 candidate, and a verified retained same-device clone restore | 18.9-million-row v1/v2 build/measurement/parity receipt, SQLite-runtime portability, a new real provider-inclusive full-data backup/restore, any compact-v2 production activation, independent-device/full-application backup evidence, operator activation and post-swap review of the sealed candidate, plus a current-snapshot production cutover |
-| Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, typed state assessment, and one-shot injected shadow create/bulk client | Background builder, observation/monitoring path, reviewed alias execution, read routing, and real-corpus benchmark |
+| Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, literal-loopback shadow create/bulk/refresh, exhaustive mapping/alias/document observation, append-only runtime receipts, non-executing promotion review, and read-only UI/API/CLI status | Production SQLite-to-document streaming runner, background scheduling, reviewed CAS alias execution, read routing, post-cutover monitoring, and real-corpus benchmark/receipt |
 | Redis | Digest-bound records plus a bounded injected adapter for atomic store/get, eviction, invalidation, locks, SQLite hydration, and fallback | Socket transport, production cache fill/read routing, monitoring, restart evidence, and real workload evidence |
 | Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |
 | Shadow benchmark | Deterministic receipt builder with exact ordered-result parity and p50/p95 metrics | A live runner, production-scale receipt, operator review, and any routing activation |

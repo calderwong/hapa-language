@@ -143,6 +143,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
 | GET | `/v1/data-foundation/status` | bearer or session | no | available; local corpus/custody/science truth |
+| GET | `/v1/data-foundation/hybrid-projection` | bearer or session | no | available; pure append-only SQLite/Elasticsearch/Redis/Overwind boundary status |
 | GET | `/v1/data-foundation/current-refresh` | bearer or session | no | available; pure read-only current-refresh custody and gate projection |
 | GET | `/v1/data-foundation/source-locks` | bearer or session | no | available; pure source, rights, expiry, scope, and extractor-debt projection |
 | GET | `/v1/data-foundation/current-refresh/jobs?limit=…` | bearer or session | no | available; bounded redacted durable-job summaries |
@@ -182,7 +183,15 @@ caller-selected filesystem path. WikiDict is a pinned historical title-
 alignment source, not lexical equivalence. Status and catalog responses expose
 historical/current, partial, stale, quarantined, and uncalibrated states.
 Current acquisition requires a live, unexpired capacity receipt; an adapter
-cannot weaken that gate. The status response exposes
+cannot weaken that gate. `GET /v1/data-foundation/hybrid-projection` is a pure
+read of owner-local append-only runtime receipts. It does not open an
+Elasticsearch or Redis socket, initialize writable stores, mutate an alias,
+route a search, or deliver a Card. Its authority block always names Hapa
+Language SQLite as canonical; Elasticsearch is shadow-only, Redis is
+disposable contract-only acceleration, and Overwind is restricted to reviewed
+Card events. An invalid receipt inventory is quarantined rather than inferred
+healthy. The same projection is embedded in Data Foundation status for the
+browser. The status response exposes
 `volume_total_bytes`, `immediately_free_bytes`, optional
 `important_usage_available_bytes`, optional `estimated_reclaimable_bytes`,
 `build_peak_bytes`, `untouched_reserve_bytes`, `measured_at`, `expires_at`, and

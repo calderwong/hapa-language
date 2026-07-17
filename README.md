@@ -50,6 +50,12 @@ source custody remains unextracted, non-queryable, unbacked-up, and ineligible
 for Cards. See [Exact core-six Wiktionary acquisition](docs/WIKTIONARY_ACQUISITION.md).
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
+The agreed hybrid boundary now has a literal-loopback Elasticsearch 8 shadow
+runtime and append-only receipt status across the UI, API, and
+`data hybrid status` CLI. SQLite remains the canonical corpus and active
+fallback; no alias activation, Redis socket routing, or reviewed-Card delivery
+is exposed. See [hybrid storage](docs/HYBRID_STORAGE.md).
+
 The independent lexical evidence boundary now pins exact Wiktionary and
 Tatoeba source cohorts plus the Wiktextract source revisions without acquiring
 their bytes. CLI and authenticated API status are read-only; mutable-cohort

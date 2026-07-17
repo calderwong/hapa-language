@@ -1552,6 +1552,24 @@ def _validated_full_corpus_projection(
     return rebuilt
 
 
+def validate_full_corpus_projection(
+    value: FullCorpusProjection,
+    *,
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> FullCorpusProjection:
+    """Validate one complete shadow projection without executing transport.
+
+    This public wrapper keeps live runtimes on the same closed validation spine
+    as fixture builders.  It does not create an index, write an alias, or make a
+    network request.
+    """
+
+    return _validated_full_corpus_projection(
+        value,
+        index_contract=index_contract,
+    )
+
+
 def build_rebuild_plan(
     documents: Sequence[Mapping[str, Any]],
     *,
@@ -1952,6 +1970,16 @@ def _validated_rebuild_plan(
     return plan
 
 
+def validate_rebuild_plan(
+    value: Mapping[str, Any],
+    *,
+    index_contract: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Validate one deterministic shadow plan without executing it."""
+
+    return _validated_rebuild_plan(value, index_contract=index_contract)
+
+
 def assess_projection_state(
     rebuild_plan: Mapping[str, Any],
     observation: Mapping[str, Any],
@@ -2028,7 +2056,8 @@ def assess_projection_state(
         or observed.get("policy_sha256") != plan["policy_sha256"]
         or observed.get("index_contract_sha256")
         != plan["index_contract_sha256"]
-        or observed.get("alias_target") == plan["physical_index_name"]
+        or observed.get("alias_target")
+        != plan["expected_current_index_name"]
     ):
         state = "incompatible"
         reason = "engine_contract_or_activation_incompatible"
@@ -2460,4 +2489,6 @@ __all__ = [
     "build_index_document",
     "build_rebuild_plan",
     "validate_index_document",
+    "validate_full_corpus_projection",
+    "validate_rebuild_plan",
 ]

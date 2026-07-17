@@ -75,6 +75,16 @@ never claims production-current coverage or satisfies an integrity-dependent
 build, activation, or rollback gate. The browser gives this projection its own
 read-only refresh control, separate from the measuring Data Foundation status.
 
+The same status response embeds the pure hybrid-storage projection, also
+available as `GET /v1/data-foundation/hybrid-projection` and
+`data hybrid status`. It reads only append-only runtime receipts: SQLite stays
+the canonical corpus and active fallback, Elasticsearch stays an unactivated
+rebuildable shadow, Redis stays disposable acceleration, and Overwind stays a
+reviewed-Card-only subscriber. Status opens no projection socket and writes no
+state. The implemented Elasticsearch runtime can build and exhaustively verify
+a closed shadow through literal loopback, but no production corpus-streaming
+runner, alias executor, read router, or real-corpus benchmark is claimed.
+
 The independent-evidence boundary now has three additional committed metadata
 locks: six dated `20260701` Wiktionary members, the exact 33-member Tatoeba
 weekly `2026-07-11` cohort, and pinned Wiktextract/Wikitextprocessor source
@@ -234,6 +244,7 @@ paths. Use dry-run first for acquisition, opportunity mutations, and backups.
 - [Current refresh route](WIKIDICT_CURRENT_REFRESH_BUILDER.md)
 - [Independent lexical source and extractor locks](INDEPENDENT_SOURCE_LOCKS.md)
 - [Corpus query core](CORPUS_QUERY_CORE.md)
+- [Hybrid storage boundary](HYBRID_STORAGE.md)
 - [Additional-language expansion](WIKIDICT_ETC_EXPANSION.md)
 - [Opportunity discovery](OPPORTUNITY_DISCOVERY_PIPELINE.md)
 - [Evaluation, value, ranking, and triage](OPPORTUNITY_EVALUATION_AND_REGISTRY.md)

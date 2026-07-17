@@ -90,6 +90,7 @@ upload, or arbitrary backup path.
 
 ```sh
 hapa-language --state-root ~/.hapa-language data status
+hapa-language --state-root ~/.hapa-language data hybrid status
 hapa-language --state-root ~/.hapa-language data current status
 hapa-language data source-locks status
 hapa-language --state-root ~/.hapa-language data current jobs --limit 25
@@ -131,6 +132,13 @@ optional macOS important-usage/reclaimable capacity, build peak, untouched
 reserve, measurement time, and five-minute expiry. An unavailable optional
 provider is explicit and uses the conservative immediately-free fallback. The
 command does not download, import, activate, back up, or delete anything.
+
+`data hybrid status` dispatches before writable application stores are
+initialized. It reads only verified append-only Elasticsearch shadow receipts,
+uses no network, creates no state root, and performs no alias activation. It
+also reports the fixed authority boundary: canonical SQLite, disposable Redis,
+and reviewed-Card-only Overwind. `not_built` means no verified runtime receipt
+exists; it is not inferred service failure or permission to route reads.
 
 `data current status` calls the pure read-only current-refresh projection. It
 does **not** perform that fresh measurement or append a capacity receipt. It

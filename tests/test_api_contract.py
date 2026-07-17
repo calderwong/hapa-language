@@ -46,6 +46,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(("GET", "/v1/sync/status"), paths)
         self.assertIn(("GET", "/v1/sync/doctor"), paths)
         self.assertIn(("GET", "/v1/data-foundation/source-locks"), paths)
+        self.assertIn(("GET", "/v1/data-foundation/hybrid-projection"), paths)
         for action in ("init", "select", "append", "verify", "inspect", "push", "pull"):
             self.assertIn(("POST", "/v1/sync/%s" % action), paths)
         source_locks = self.request("GET", "/v1/data-foundation/source-locks")
@@ -55,6 +56,20 @@ class ApiContractTests(unittest.TestCase):
         self.assertFalse(source_locks[1]["state_mutated"])
         self.assertFalse(source_locks[1]["source_bytes_acquired"])
         self.assertFalse(source_locks[1]["human_authority_claimed"])
+        hybrid = self.request("GET", "/v1/data-foundation/hybrid-projection")
+        self.assertEqual(hybrid[0], 200)
+        self.assertEqual(
+            hybrid[1]["schema_version"],
+            "hapa.language.hybrid-projection-status.v1",
+        )
+        self.assertEqual(
+            hybrid[1]["authority"]["canonical_store"],
+            "hapa_language_sqlite",
+        )
+        self.assertEqual(hybrid[1]["elasticsearch"]["status"], "not_built")
+        self.assertFalse(hybrid[1]["network_used"])
+        self.assertFalse(hybrid[1]["state_mutated"])
+        self.assertFalse(hybrid[1]["alias_activation_performed"])
         self.assertEqual(self.request("GET", "/v1/sources")[1]["count"], 23)
         graph = self.request("GET", "/v1/graph/C01")[1]
         self.assertEqual(graph["candidate_code"], "C01")

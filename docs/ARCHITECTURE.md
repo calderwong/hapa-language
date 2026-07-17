@@ -66,6 +66,18 @@ ledgers. Raw snapshot bytes remain in `STATE_ROOT/artifacts`; corpus file rows
 bind those artifact digests without duplicating content. See
 [Local corpus store](CORPUS_STORE.md).
 
+The canonical corpus can feed two disposable serving tiers without
+transferring authority: Elasticsearch 8 for multilingual retrieval and Redis
+for bounded hot results. Elasticsearch shadows are content-addressed,
+create-only, and exhaustively verified before they can receive a separate
+operator review; the implemented runtime has no alias executor or read router.
+Redis loss is a cold cache start and always falls back to SQLite. Reviewed Card
+events form a different boundary: only explicit reviewed actions and lineage
+may later be delivered to Overwind Postgres, never corpus rows or unreviewed
+candidates. The current read-only hybrid projection exposes these states across
+UI, API, and CLI without opening a service socket. See
+[Hybrid storage](HYBRID_STORAGE.md).
+
 Retained peer snapshots occupy a third, isolated boundary below
 `STATE_ROOT/peer-snapshots`. `PeerSnapshotStore` owns their immutable canonical
 objects and append-only local recovery workflow; `RecoveryCenter` receives

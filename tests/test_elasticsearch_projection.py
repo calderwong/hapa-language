@@ -160,7 +160,7 @@ class ElasticsearchProjectionTests(unittest.TestCase):
             "content_manifest_sha256": content_sha256,
             "indexed_document_count": document_count,
             "failed_document_count": 0,
-            "alias_target": "hapa-language-search-v1-old",
+            "alias_target": plan["expected_current_index_name"],
         }
 
     def full_corpus_fixture(self):
@@ -688,6 +688,17 @@ class ElasticsearchProjectionTests(unittest.TestCase):
         self.assertEqual(activated_receipt["state"], "incompatible")
         self.assertTrue(activated_receipt["planned_index_serving"])
         self.assertFalse(activated_receipt["serving_activation_performed"])
+
+        unexpected_alias = copy.deepcopy(exact)
+        unexpected_alias["alias_target"] = "hapa-language-search-v1-unexpected"
+        self.assertEqual(
+            assess_projection_state(
+                plan,
+                unexpected_alias,
+                full_corpus_projection=full_corpus,
+            )["state"],
+            "incompatible",
+        )
 
     def test_full_corpus_inventory_and_batch_closure_fail_closed(self):
         documents = sorted(

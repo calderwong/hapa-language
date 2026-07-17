@@ -93,6 +93,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     data_actions = data.add_subparsers(dest="data_action", required=True)
     data_actions.add_parser("status", help="show corpus, custody, and science truth states")
+    data_hybrid = data_actions.add_parser(
+        "hybrid", help="inspect the canonical and disposable storage tiers"
+    )
+    data_hybrid_actions = data_hybrid.add_subparsers(
+        dest="data_hybrid_action", required=True
+    )
+    data_hybrid_actions.add_parser(
+        "status", help="show append-only shadow receipts without network or writes"
+    )
     data_current = data_actions.add_parser(
         "current", help="inspect the locked WikiDict current-refresh state"
     )
@@ -1124,6 +1133,22 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             return source_lock_status(data_root=data_root)
         except SourceLockError as exc:
             raise CliError(exc.code, "source-lock status could not be verified", 503) from exc
+
+    if command == "data" and args.data_action == "hybrid":
+        from .constants import state_root as default_state_root
+        from .elasticsearch_runtime import (
+            ElasticsearchRuntimeError,
+            project_hybrid_runtime_status,
+        )
+
+        try:
+            return project_hybrid_runtime_status(args.state_root or default_state_root())
+        except ElasticsearchRuntimeError as exc:
+            raise CliError(
+                exc.code,
+                "hybrid projection status could not be verified",
+                503,
+            ) from exc
 
     service = _service(args)
     if command == "status":

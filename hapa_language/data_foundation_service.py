@@ -446,6 +446,7 @@ class DataFoundationService:
             for item in discovery_readiness["directions"]
         )
         backup_status = self._backup_status(backups)
+        hybrid_projection = self.hybrid_projection_status()
         truth_status = (
             "historical_partial" if counts["physical_rows"] else "resource_debt"
         )
@@ -530,6 +531,7 @@ class DataFoundationService:
                 "fixture_promotion_allowed": False,
                 "accepted_for_teaching": False,
             },
+            "hybrid_projection": hybrid_projection,
             "jobs": jobs["items"][:5],
             "job_summary": {"count": jobs["count"], "latest": jobs["items"][:5]},
             "full_data_backups": {
@@ -542,6 +544,23 @@ class DataFoundationService:
         }
         result["status_sha256"] = _digest(result)
         return result
+
+    def hybrid_projection_status(self) -> Dict[str, Any]:
+        """Project append-only hybrid receipts without sockets or state writes."""
+
+        from .elasticsearch_runtime import (
+            ElasticsearchRuntimeError,
+            project_hybrid_runtime_status,
+        )
+
+        try:
+            return project_hybrid_runtime_status(self.state_root)
+        except ElasticsearchRuntimeError as exc:
+            raise DataFoundationError(
+                exc.code,
+                "hybrid projection status could not be verified",
+                503,
+            ) from exc
 
     def current_refresh_status(self) -> Dict[str, Any]:
         """Inspect current-refresh custody without measuring or mutating state."""

@@ -35,6 +35,11 @@ class DataFoundationUiTests(unittest.TestCase):
             'id="current-refresh-state" data-state="unavailable" role="status" aria-live="polite"',
             'id="current-refresh-refresh" type="button" disabled',
             'id="current-refresh-progress" max="1" value="0"',
+            'id="hybrid-projection-state" data-state="unavailable" role="status" aria-live="polite"',
+            'id="hybrid-canonical-store">Unavailable</strong>',
+            'id="hybrid-elasticsearch-state">Unavailable</strong>',
+            'id="hybrid-redis-state">Unavailable</strong>',
+            'id="hybrid-overwind-state">Unavailable</strong>',
             'id="opportunity-list" role="listbox" tabindex="0"',
             'id="opportunity-detail" tabindex="-1"',
             'id="opportunity-action-state" role="status" aria-live="polite"',
@@ -59,6 +64,8 @@ class DataFoundationUiTests(unittest.TestCase):
             "important-use/reclaimable unavailable", "build peak", "expires",
             "capacity is a short-lived observation",
             "read-only projection", "acquisition closure", "lineage pointer",
+            "disposable serving", "sqlite canonical", "no socket", "alias activation",
+            "reviewed card actions and lineage only", "never corpus authority",
         ):
             self.assertIn(phrase, combined)
         self.assertIn('id="data-foundation-physical-rows">—</strong>', HTML)
@@ -92,6 +99,7 @@ class DataFoundationUiTests(unittest.TestCase):
         for route in (
             "/v1/data-foundation/status", "/v1/opportunities",
             "/v1/data-foundation/current-refresh",
+            "/v1/data-foundation/hybrid-projection",
             "/v1/opportunities/{opportunity_id}",
             "/v1/opportunities/{opportunity_id}/triage",
             "/v1/opportunities/{opportunity_id}/mark",
@@ -161,6 +169,7 @@ const status = HapaDataFoundation.status({
   backup:{status:"verified",verified:true,storage_truth:"same_device_not_device_loss_protection",path:"/safe/backup"},
   jobs:[{job_id:"job:one",name:"Verify",state:"complete",progress_basis_points:10000,private_note:"DROP"}],
   opportunity_science:{status:"resource_debt",candidate_count:0,resource_gap_count:30,calibration_status:"pair_uncalibrated"},
+  hybrid_projection:{ok:true,schema_version:"hapa.language.hybrid-projection-status.v1",truth_status:"ready_unactivated",authority:{canonical_store:"hapa_language_sqlite",active_read_fallback:"hapa_language_sqlite"},elasticsearch:{status:"ready_unactivated",reason:"all_documents_verified_alias_unchanged",expected_document_count:6,observed_document_count:6,invalid_receipt_count:0},redis:{status:"bounded_contract_only_socket_transport_not_wired"},overwind:{status:"reviewed_card_events_only_live_delivery_not_wired"},read_only:true,network_used:false,state_mutated:false,alias_activation_performed:false,sqlite_remains_canonical:true,accepted_for_teaching:false,private_endpoint:"DROP"},
   candidate_only:true,accepted_for_teaching:false,raw_attempt:"DROP"
 });
 const currentRefreshPayload = {
@@ -204,6 +213,10 @@ process.stdout.write(JSON.stringify({status,currentRefresh,invalidCurrentRefresh
         self.assertEqual(value["status"]["disk"]["buildPeakBytes"], 120)
         self.assertEqual(value["status"]["disk"]["untouchedReserveBytes"], 80)
         self.assertEqual(value["status"]["disk"]["receiptDigest"], "a" * 64)
+        self.assertEqual(value["status"]["hybrid"]["canonicalStore"], "hapa_language_sqlite")
+        self.assertEqual(value["status"]["hybrid"]["elasticsearchStatus"], "ready_unactivated")
+        self.assertFalse(value["status"]["hybrid"]["aliasActivationPerformed"])
+        self.assertFalse(value["status"]["hybrid"]["acceptedForTeaching"])
         self.assertEqual(value["currentRefresh"]["acquisition"]["verifiedRecords"], 7)
         self.assertEqual(value["currentRefresh"]["capacity"]["receiptState"], "live")
         self.assertEqual(value["currentRefresh"]["snapshots"]["productionCount"], 1)

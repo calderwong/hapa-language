@@ -143,6 +143,14 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         self.assertLess(disk["measured_at"], disk["expires_at"])
         self.assertNotIn("receipt_path", json.dumps(status))
         self.assertFalse(status["accepted_for_teaching"])
+        hybrid = status["hybrid_projection"]
+        self.assertEqual(
+            hybrid["authority"]["canonical_store"], "hapa_language_sqlite"
+        )
+        self.assertEqual(hybrid["elasticsearch"]["status"], "not_built")
+        self.assertFalse(hybrid["network_used"])
+        self.assertFalse(hybrid["state_mutated"])
+        self.assertFalse(hybrid["alias_activation_performed"])
         catalog = self.service.data_foundation_catalog()
         self.assertEqual(catalog["wikidict"]["coverage"]["ordered_direction_count"], 30)
         self.assertFalse(
@@ -151,6 +159,7 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         routes = {(item["method"], item["path"]): item for item in self.service.routes()["routes"]}
         for route in (
             ("GET", "/v1/data-foundation/status"),
+            ("GET", "/v1/data-foundation/hybrid-projection"),
             ("GET", "/v1/data-foundation/current-refresh"),
             ("GET", "/v1/lexicon/search"),
             ("GET", "/v1/opportunities"),
@@ -377,6 +386,14 @@ class DataFoundationSurfaceTests(unittest.TestCase):
             )
 
     def test_cli_core_parity_and_stable_limits(self):
+        code, hybrid = self.invoke("data", "hybrid", "status")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            hybrid, self.service.data_foundation_hybrid_projection()
+        )
+        self.assertTrue(hybrid["read_only"])
+        self.assertFalse(hybrid["network_used"])
+        self.assertFalse(hybrid["state_mutated"])
         code, cli_status = self.invoke("data", "status")
         self.assertEqual(code, 0)
         service_status = self.service.data_foundation_status()
@@ -423,6 +440,22 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         code, error = self.invoke("data", "search", "a", "--language", "en", "--limit", "101")
         self.assertEqual(code, 1)
         self.assertEqual(error["error"]["code"], "invalid_limit")
+
+    def test_hybrid_status_on_absent_state_is_a_pure_not_built_projection(self):
+        absent = self.root / "absent-hybrid-state"
+        stdout = io.StringIO()
+        code = main(
+            ["--state-root", str(absent), "data", "hybrid", "status"],
+            stdin=io.StringIO(""),
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        value = json.loads(stdout.getvalue())
+        self.assertEqual(value["elasticsearch"]["status"], "not_built")
+        self.assertFalse(value["network_used"])
+        self.assertFalse(value["state_mutated"])
+        self.assertFalse(absent.exists())
 
     def test_handler_query_parser_rejects_duplicates_and_unknown_fields(self):
         handler = object.__new__(HapaLanguageRequestHandler)

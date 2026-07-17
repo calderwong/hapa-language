@@ -297,6 +297,7 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/verify", "protected", False, "available"),
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
     ("GET", "/v1/data-foundation/status", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/hybrid-projection", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh", "protected", False, "available"),
     ("GET", "/v1/data-foundation/wiktionary-acquisition", "protected", False, "available"),
     ("GET", "/v1/data-foundation/source-locks", "protected", False, "available"),
@@ -931,6 +932,16 @@ class HapaLanguageService:
                         "extraction_performed": False,
                         "queryable": False,
                         "backup_verified": False,
+                        "accepted_for_teaching": False,
+                    },
+                    "hybrid_projection": {
+                        "status": "available_read_only_shadow_receipts",
+                        "canonical_store": "hapa_language_sqlite",
+                        "elasticsearch": "shadow_build_and_exhaustive_verification_available_alias_activation_absent",
+                        "redis": "bounded_contract_only_socket_transport_absent",
+                        "overwind": "reviewed_card_events_only_live_delivery_absent",
+                        "network_used_by_status": False,
+                        "state_mutated_by_status": False,
                         "accepted_for_teaching": False,
                     },
                     "surfaces": {
@@ -7186,6 +7197,12 @@ class HapaLanguageService:
     def data_foundation_status(self) -> Dict[str, Any]:
         try:
             return self._data_foundation().status()
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def data_foundation_hybrid_projection(self) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().hybrid_projection_status()
         except Exception as exc:
             self._raise_data_foundation_error(exc)
 
