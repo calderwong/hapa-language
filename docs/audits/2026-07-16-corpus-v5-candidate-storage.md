@@ -4,7 +4,7 @@ Recorded: 2026-07-17T00:58:52.669Z
 Status: verified read-only candidate page accounting; not activated
 
 The retained 44,611,334,144-byte v5 candidate was opened query-only and its
-complete SQLite page map was aggregated with `dbstat`. The 109.013321-second
+SQLite object-page map was aggregated with `dbstat`. The 109.013321-second
 measurement left its device, inode, length, allocated blocks, mode, link count,
 mtime, and ctime unchanged. WAL, SHM, and rollback-journal sidecars were absent
 before and after. The private locator is not published.
@@ -26,7 +26,7 @@ The candidate is 9.05% smaller by logical file length. The reduction is wholly
 in the index plane: table-page bytes are unchanged, while the index map lost
 4,439,842,816 bytes. One additional 4,096-byte internal page reconciles that
 index delta to the exact file delta. As in the baseline, `dbstat` accounts for
-all but SQLite's one 4,096-byte database-header page.
+all pages except SQLite's reserved 4,096-byte lock-byte page.
 
 The candidate has 77 index objects using 24,543,375,360 bytes, with
 23,303,675,426 payload bytes and 637,409,489 unused bytes. Its 23 table objects

@@ -234,7 +234,7 @@ the run did not restore the full application-state bundle. It also received no
 production locator, checked no activation state, and made no production write.
 
 The [candidate storage accounting audit](audits/2026-07-16-corpus-v5-candidate-storage.md)
-then walked the full v5 page map read-only. The candidate has 77 index objects
+then walked the v5 `dbstat` object-page map read-only. The candidate has 77 index objects
 using 24,543,375,360 bytes, down 4,439,842,816 index-page bytes from v4, while
 its 4,899,386 table pages and 20,067,885,056 table-page bytes are unchanged.
 One additional 4,096-byte internal page reconciles the index delta to the exact
