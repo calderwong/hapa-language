@@ -62,7 +62,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "55d096162d4c45d221445ed21fab7449591b60d5f7b0db7640a7fd1c2adc66da"
+        "d005ed499ad193307badb48e7e89a7f140d554f81abc9e805286a28a9cdc51b9"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -806,9 +806,9 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "240c1174a0d85ca566ae5854dac774ca8a91c853cba27aee82d51e5374291a7b"
+        == "38020c1cfa4403e7fb2a661b7db19c9f87748a2938804402f67647db6304ed40"
         and inventory["inventory_sha256"]
-        == "a1189e0b7280069073e7da825558c73c8392360458e00d0e03ec877a337c355e"
+        == "53e5963bf5ca0c14ad30d1ef8fb10c87587307a5f8ad0c2390538a84887a09cf"
         and inventory["artifact_count"] == 184
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
@@ -941,10 +941,23 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         == "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map"
         and execution.get("sandbox_profile")
         == "(version 1)(allow default)(deny network*)(deny process-fork)"
+        and execution.get("trusted_launcher")
+        == "hapa_language.wiktextract_launcher"
+        and execution.get("launcher_release_manifest_bound") is True
+        and execution.get("direct_harness_execution_allowed") is False
+        and execution.get("descriptor_staged_inputs_and_code") is True
+        and execution.get("sealed_runtime_environment_reconstructed") is True
+        and execution.get("sealed_runtime_environment_file_count") == 4798
+        and execution.get("sealed_runtime_environment_file_inventory_sha256")
+        == "92352f482f7335d825324ac2738ca0d867612925c667b349b3e2a90113a95d4c"
+        and execution.get("sealed_distribution_inventory_sha256")
+        == "ee001d46d0a2ca2a8f9a07a88df729c70b7e23d016b9cac4b48c8252a4db43d5"
+        and execution.get("stage_cleanup_gates_durable_receipt") is True
         and execution.get("network_during_install") is False
         and execution.get("network_during_extraction") is False
         and execution.get("package_index_during_install") is False
-        and "harness/run_fixture.py" in execution.get("command_template", "")
+        and "hapa_language.wiktextract_launcher"
+        in execution.get("command_template", "")
         and execution.get("input_and_output_cap_bytes") == 67108864
         and execution.get("aggregate_output_limit_bytes") == 67108864
         and execution.get("cpu_soft_limit_seconds") == 300
@@ -962,7 +975,8 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and execution.get("japanese_entry_language_postfilter_required") is True
         and execution.get("environment")
         == {
-            "PATH": "<retained-venv-bin-only>",
+            "PATH": "<staged-runtime-bin-only>",
+            "PYTHONPATH": "<staged-site-packages-only>",
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "PYTHONHASHSEED": "0",

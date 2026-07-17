@@ -76,6 +76,9 @@ class CleanWheelTests(unittest.TestCase):
                 release_digest = archive.read(
                     "hapa_language/_assets/release/manifest.sha256"
                 ).decode("ascii").split()[0]
+                wiktextract_launcher = archive.read(
+                    "hapa_language/wiktextract_launcher.py"
+                )
             self.assertIn("Name: hapa-language", metadata)
             self.assertIn("Version: 0.1.0", metadata)
             self.assertIn("hapa-language = hapa_language.cli:main", entry_points)
@@ -88,6 +91,20 @@ class CleanWheelTests(unittest.TestCase):
             self.assertEqual(
                 release_manifest["verification"]["final_full_suite"]["status"],
                 "passed",
+            )
+            launcher_rows = [
+                row
+                for row in release_manifest["artifacts"]
+                if row.get("evidence_class") == "trusted_wiktextract_launcher"
+            ]
+            self.assertEqual(len(launcher_rows), 1)
+            self.assertEqual(
+                launcher_rows[0]["path"],
+                "hapa_language/wiktextract_launcher.py",
+            )
+            self.assertEqual(
+                launcher_rows[0]["sha256"],
+                hashlib.sha256(wiktextract_launcher).hexdigest(),
             )
             manifest_rows = (ROOT / "package-assets.txt").read_text(
                 encoding="utf-8"
