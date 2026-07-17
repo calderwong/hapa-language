@@ -316,9 +316,10 @@ class RedisRuntimeTests(unittest.TestCase):
         result = runtime.adapter().store_entry(entry)
         self.assertEqual(result["state"], "stored")
         eval_command = [item for item in factory.commands if item[0] == "EVAL"][0]
-        self.assertEqual(eval_command[-1], canonical_json(entry))
-        self.assertIn('"identity_ids":[]', eval_command[-1])
-        self.assertNotIn('"identity_ids"', eval_command[-2])
+        self.assertEqual(eval_command[11], canonical_json(entry))
+        self.assertIn('"identity_ids":[]', eval_command[11])
+        self.assertNotIn('"identity_ids"', eval_command[10])
+        self.assertEqual(eval_command[12:], (4096, 86400, 3600, 5))
 
     def test_preflight_is_mandatory_short_lived_and_never_auto_refreshed(self):
         clock = [NOW]

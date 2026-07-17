@@ -1051,6 +1051,9 @@ local function trim_tombstones(max_entries, max_age_seconds)
   if count > max_entries then
     redis.call('ZREMRANGEBYRANK', tombstones, 0, count - max_entries - 1)
   end
+  if redis.call('ZCARD', tombstones) > 0 then
+    redis.call('EXPIRE', tombstones, max_age_seconds)
+  end
 end
 
 local function stream_event(key, max_entries, max_age_seconds, fields)
@@ -1063,6 +1066,7 @@ end
 
 cleanup_entries()
 cleanup_locks()
+trim_tombstones(tonumber(ARGV[3]), tonumber(ARGV[4]))
 
 if action == 'get' then
   local key = payload['cache_key']
@@ -1120,6 +1124,9 @@ if action == 'put' then
   redis.call('HSET', members, key, member)
   redis.call('ZADD', registry, 0, member)
   redis.call('ZADD', expiries, now_ms + payload['ttl_seconds'] * 1000, key)
+  redis.call('EXPIRE', registry, tonumber(ARGV[5]))
+  redis.call('EXPIRE', members, tonumber(ARGV[5]))
+  redis.call('EXPIRE', expiries, tonumber(ARGV[5]))
   redis.call('ZREM', tombstones, key)
   trim_tombstones(payload['stream_max_entries'], payload['stream_max_age_seconds'])
   local state = evicted and 'evicted' or 'stored'
@@ -1166,6 +1173,7 @@ if action == 'acquire_lock' then
     return {'lock_contended', redis.call('ZCARD', registry), current_run_id(), false, false}
   end
   redis.call('ZADD', lock_expiries, now_ms + payload['ttl_seconds'] * 1000, key)
+  redis.call('EXPIRE', lock_expiries, tonumber(ARGV[6]))
   return {'lock_acquired', redis.call('ZCARD', registry), current_run_id(), false, false}
 end
 
@@ -1353,6 +1361,10 @@ class DedicatedRedisRuntime:
                     *keys,
                     canonical_json(lua_request),
                     entry_json,
+                    self._policy["streams"]["max_entries_each"],
+                    self._policy["streams"]["max_age_seconds"],
+                    self._policy["values"]["max_ttl_seconds"],
+                    self._policy["stampede"]["lock_ttl_seconds"],
                 )
         except RedisRespServerError as error:
             if error.code != "redis_oom":
