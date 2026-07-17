@@ -216,7 +216,12 @@ not a fresh content hash: `verified_members`, `verified_relations`, and
 closure and explicit `verify` completion instead return a hash-bound
 `deep_verification` object with the 18/6 counts, cohort/inventory/relation
 receipt digests, current-byte/semantic checks, publication revalidation, and
-its own evidence digest. `plan`, `acquire`, and `verify` queue the durable
+its own evidence digest. It additionally binds the canonical production lock
+ID/schema/digest, `synthetic: false`, the four production receipt schemas, the
+exact production byte totals, and the production vault identity. A fixture or
+tampered identity fails instead of completing; an invalid public bundle is
+atomically downgraded without deep truth, verified counts, or custody digests.
+`plan`, `acquire`, and `verify` queue the durable
 job of the same name; `jobs`, `show`, `cancel`, `resume`, `recover`, and
 `worker --once` share the current-job state/version and idempotency mechanics.
 Only `acquire` accepts

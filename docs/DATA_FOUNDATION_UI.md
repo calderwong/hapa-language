@@ -185,7 +185,10 @@ lower bound versus the locked 2,161,846,753 bytes, cohort receipt presence, and
 the server-returned production readiness blockers. Status explicitly says that
 current deep integrity is not recomputed. The final `acquire` phase and the
 explicit `verify` worker rehash and reparse the cohort and record separate
-hash-bound deep evidence in their durable job results. The browser validates all
+atomic hash-bound deep evidence in their durable job results. Completion
+requires canonical production lock/receipt/vault identity and exact 18/6 byte
+closure; fixture identity or any tampered evidence fails closed without a
+remaining `complete`/deep/count/digest subset. The browser validates all
 six ordered groups and all three ordered artifact roles per group and drops
 any response that overclaims query, extraction, backup, promotion, or teaching
 authority. Rights copy keeps attribution, contributor-history, and ShareAlike

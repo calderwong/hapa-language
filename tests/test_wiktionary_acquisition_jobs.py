@@ -19,12 +19,22 @@ from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
 from hapa_language.wiktionary_acquisition import (
     CAPACITY_SCHEMA,
+    EXPECTED_MEMBER_COUNT,
+    EXPECTED_METADATA_TOTAL_BYTES,
+    EXPECTED_TOTAL_BYTES,
+    EXPECTED_XML_TOTAL_BYTES,
+    FIXTURE_COHORT_RECEIPT_SCHEMA,
     LOCK_SHA256,
+    SOURCE_LOCK_ID,
+    SOURCE_LOCK_SCHEMA,
     WiktionaryAcquirer,
     WiktionaryAcquisitionError,
     WiktionaryStreamingVault,
 )
 from hapa_language.wiktionary_acquisition_jobs import (
+    DEEP_EVIDENCE_REJECTED_STATUS,
+    DEEP_EVIDENCE_REJECTED_TRUTH,
+    DEEP_TRUTH_STATE,
     DEEP_VERIFICATION_METHOD,
     DEEP_VERIFICATION_SCHEMA,
     NETWORK_EXACT_WIKIMEDIA,
@@ -32,6 +42,8 @@ from hapa_language.wiktionary_acquisition_jobs import (
     WiktionaryAcquisitionJobBackend,
     WiktionaryAcquisitionJobError,
     WiktionaryAcquisitionJobManager,
+    _digest,
+    _production_vault_identity,
     _safe_result,
 )
 from tests.test_wiktionary_acquisition import FixtureTransport, fixture_specs
@@ -115,8 +127,8 @@ class BlockingBackend(FakeBackend):
         )
 
 
-class WiktionaryRealBackendClosureTests(unittest.TestCase):
-    """Exercise the production executor over the real streaming-vault code."""
+class WiktionaryFixtureBackendBoundaryTests(unittest.TestCase):
+    """Exercise real vault mechanics without presenting fixtures as production."""
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -183,40 +195,28 @@ class WiktionaryRealBackendClosureTests(unittest.TestCase):
             os.fsync(stream.fileno())
         self.assertEqual(path.stat().st_size, before)
 
-    def test_real_backend_completes_from_returned_deep_seal_evidence(self):
+    def test_fixture_cohort_is_explicit_and_production_backend_refuses_completion(self):
         self._acquire_members()
-        closure = self._closure_step()
-        self.assertTrue(closure.done)
-        result = dict(closure.result)
-        self.assertEqual(result["status"], "complete")
-        self.assertTrue(result["cohort_sealed"])
-        self.assertTrue(result["deep_verification_performed"])
-        self.assertEqual(result["verified_members"], 18)
-        self.assertEqual(result["verified_relations"], 6)
-        evidence = result["deep_verification"]
-        self.assertEqual(evidence["schema"], DEEP_VERIFICATION_SCHEMA)
-        self.assertEqual(evidence["verification_method"], DEEP_VERIFICATION_METHOD)
-        self.assertTrue(evidence["current_content_rehashed"])
-        self.assertTrue(evidence["publisher_metadata_revalidated"])
-        self.assertTrue(evidence["xml_streams_reparsed"])
-        self.assertTrue(evidence["publication_receipt_revalidated"])
-        self.assertEqual(_safe_result(result), result)
+        with self.assertRaises(WiktionaryAcquisitionError) as rejected:
+            self._closure_step()
+        self.assertEqual(rejected.exception.code, "deep_verification_evidence_invalid")
+
+        fixture_receipt = self.vault.verified_cohort(deep=True)
+        self.assertIsNotNone(fixture_receipt)
+        self.assertEqual(fixture_receipt["schema"], FIXTURE_COHORT_RECEIPT_SCHEMA)
+        self.assertTrue(fixture_receipt["synthetic"])
+        self.assertNotEqual(fixture_receipt["source_lock_sha256"], LOCK_SHA256)
 
         ordinary = self.acquirer.status()
         self.assertTrue(ordinary["cohort_receipt_present"])
         self.assertFalse(ordinary["cohort_sealed"])
-        verified = self.backend.execute(
-            "verify", network_authority="none", checkpoint={}
-        )
-        self.assertTrue(verified.done)
-        self.assertTrue(verified.result["deep_verification_performed"])
+        with self.assertRaises(WiktionaryAcquisitionError) as verify_rejected:
+            self.backend.execute("verify", network_authority="none", checkpoint={})
         self.assertEqual(
-            verified.result["deep_verification"]["evidence_sha256"],
-            evidence["evidence_sha256"],
+            verify_rejected.exception.code, "deep_verification_evidence_invalid"
         )
-        self.assertEqual(_safe_result(verified.result), verified.result)
 
-    def test_real_backend_rejects_pre_inventory_same_length_tamper(self):
+    def test_fixture_execution_rejects_pre_inventory_same_length_tamper(self):
         self._acquire_members()
         target = self._xml_object()
         original = self.vault._seal_inventory_unlocked
@@ -232,7 +232,7 @@ class WiktionaryRealBackendClosureTests(unittest.TestCase):
         self.assertFalse(self.vault.inventory_path().exists())
         self.assertFalse(self.vault.cohort_receipt_path().exists())
 
-    def test_real_backend_rolls_back_publication_boundary_tamper(self):
+    def test_fixture_execution_rolls_back_publication_boundary_tamper(self):
         self._acquire_members()
         target = self._xml_object()
         cohort_path = self.vault.cohort_receipt_path()
@@ -253,6 +253,160 @@ class WiktionaryRealBackendClosureTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "object_integrity_failed")
         self.assertTrue(self.vault.inventory_path().is_file())
         self.assertFalse(cohort_path.exists())
+
+
+class WiktionaryDeepEvidenceBoundaryTests(unittest.TestCase):
+    """The result fixture below is only an untrusted contract-shaped input."""
+
+    @staticmethod
+    def _untrusted_contract_shape():
+        identity = _production_vault_identity()
+        blockers = ["production_fixture_contract_shape_not_runtime_evidence"]
+        evidence = {
+            "schema": DEEP_VERIFICATION_SCHEMA,
+            "verification_method": DEEP_VERIFICATION_METHOD,
+            "evidence_class": "production_custody",
+            **{
+                key: identity[key]
+                for key in (
+                    "source_lock_id",
+                    "source_lock_schema",
+                    "source_lock_sha256",
+                    "synthetic",
+                    "member_receipt_schema",
+                    "relation_receipt_schema",
+                    "inventory_schema",
+                    "cohort_receipt_schema",
+                    "vault_namespace",
+                    "snapshot_date",
+                    "expected_members",
+                    "expected_relations",
+                    "expected_metadata_bytes",
+                    "expected_xml_bytes",
+                    "expected_total_bytes",
+                )
+            },
+            "vault_identity_sha256": _digest(identity),
+            "cohort_member_count": EXPECTED_MEMBER_COUNT,
+            "cohort_relation_count": 6,
+            "cohort_expected_total_bytes": EXPECTED_TOTAL_BYTES,
+            "cohort_observed_total_bytes": EXPECTED_TOTAL_BYTES,
+            "cohort_receipt_sha256": "1" * 64,
+            "inventory_sha256": "2" * 64,
+            "relation_receipt_sha256s": [str(index) * 64 for index in range(3, 9)],
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": 6,
+            "readiness_sha256": "9" * 64,
+            "readiness_blockers": blockers,
+            "current_content_rehashed": True,
+            "publisher_metadata_revalidated": True,
+            "xml_streams_reparsed": True,
+            "publication_receipt_revalidated": True,
+        }
+        evidence["evidence_sha256"] = _digest(evidence)
+        return {
+            "operation": "verify",
+            "status": "complete",
+            "snapshot_date": "20260701",
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_schema": SOURCE_LOCK_SCHEMA,
+            "source_lock_sha256": LOCK_SHA256,
+            "synthetic": False,
+            "expected_members": EXPECTED_MEMBER_COUNT,
+            "expected_relations": 6,
+            "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
+            "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
+            "expected_total_bytes": EXPECTED_TOTAL_BYTES,
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": 6,
+            "partial_members": 0,
+            "quarantined_members": 0,
+            "missing_members": 0,
+            "downloaded_bytes_lower_bound": EXPECTED_TOTAL_BYTES,
+            "cohort_sealed": True,
+            "cohort_receipt_sha256": evidence["cohort_receipt_sha256"],
+            "inventory_sha256": evidence["inventory_sha256"],
+            "readiness_sha256": evidence["readiness_sha256"],
+            "readiness_blockers": blockers,
+            "deep_verification_performed": True,
+            "deep_verification": evidence,
+            "truth_state": DEEP_TRUTH_STATE,
+            "network_used": False,
+            "activation_performed": False,
+            "queryable": False,
+            "extraction_performed": False,
+            "backup_verified": False,
+            "promotion_allowed": False,
+            "accepted_for_teaching": False,
+        }
+
+    def assert_atomic_downgrade(self, candidate):
+        selected = _safe_result(candidate)
+        self.assertEqual(selected["status"], DEEP_EVIDENCE_REJECTED_STATUS)
+        self.assertEqual(selected["truth_state"], DEEP_EVIDENCE_REJECTED_TRUTH)
+        self.assertEqual(selected["verified_members"], 0)
+        self.assertEqual(selected["verified_relations"], 0)
+        self.assertFalse(selected["cohort_sealed"])
+        for key in (
+            "deep_verification_performed",
+            "deep_verification",
+            "cohort_receipt_sha256",
+            "inventory_sha256",
+            "readiness_sha256",
+            "readiness_blockers",
+            "partial_members",
+            "quarantined_members",
+            "missing_members",
+            "downloaded_bytes_lower_bound",
+        ):
+            self.assertNotIn(key, selected)
+
+    def test_fixture_identity_cannot_enter_production_deep_bundle(self):
+        candidate = self._untrusted_contract_shape()
+        evidence = candidate["deep_verification"]
+        evidence["source_lock_id"] = "fixture-lock:wiktionary:core-six:synthetic-v1"
+        evidence["synthetic"] = True
+        evidence["cohort_receipt_schema"] = FIXTURE_COHORT_RECEIPT_SCHEMA
+        evidence["evidence_sha256"] = _digest(
+            {key: value for key, value in evidence.items() if key != "evidence_sha256"}
+        )
+        self.assert_atomic_downgrade(candidate)
+
+    def test_every_tampered_deep_field_downgrades_the_whole_bundle(self):
+        mutations = {
+            "source_lock_sha256": "a" * 64,
+            "source_lock_schema": "fixture.source-lock.v1",
+            "synthetic": True,
+            "cohort_receipt_schema": FIXTURE_COHORT_RECEIPT_SCHEMA,
+            "cohort_member_count": 17,
+            "cohort_relation_count": 5,
+            "cohort_expected_total_bytes": EXPECTED_TOTAL_BYTES - 1,
+            "vault_identity_sha256": "b" * 64,
+            "cohort_receipt_sha256": "c" * 64,
+            "inventory_sha256": "d" * 64,
+            "readiness_sha256": "e" * 64,
+        }
+        for field, replacement in mutations.items():
+            with self.subTest(field=field):
+                candidate = self._untrusted_contract_shape()
+                evidence = candidate["deep_verification"]
+                evidence[field] = replacement
+                evidence["evidence_sha256"] = _digest(
+                    {
+                        key: value
+                        for key, value in evidence.items()
+                        if key != "evidence_sha256"
+                    }
+                )
+                self.assert_atomic_downgrade(candidate)
+
+        candidate = self._untrusted_contract_shape()
+        candidate["deep_verification"]["evidence_sha256"] = "f" * 64
+        self.assert_atomic_downgrade(candidate)
+
+        candidate = self._untrusted_contract_shape()
+        candidate["cohort_receipt_sha256"] = "0" * 64
+        self.assert_atomic_downgrade(candidate)
 
 
 class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
@@ -276,7 +430,7 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
             ),
         }
 
-    def test_append_only_idempotency_partial_resume_and_tamper_denial(self):
+    def test_append_only_partial_resume_rejects_unproven_completion_and_tamper(self):
         backend = FakeBackend(self.clock, done=False)
         manager = WiktionaryAcquisitionJobManager(
             self.state, backend=backend, clock=self.clock
@@ -307,8 +461,11 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         self.assertFalse(partial["queryable"])
         self.assertFalse(partial["backup_verified"])
         backend.done = True
-        complete = manager.run_once()
-        self.assertEqual(complete["state"], "complete")
+        rejected = manager.run_once()
+        self.assertEqual(rejected["state"], "failed")
+        self.assertEqual(
+            rejected["error"]["code"], "deep_verification_evidence_invalid"
+        )
         self.assertEqual(backend.executions[-1][2]["member_index"], 1)
 
         event_root = (
@@ -319,7 +476,7 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         )
         event = sorted(event_root.glob("*.json"))[-1]
         value = json.loads(event.read_text(encoding="utf-8"))
-        value["state"] = "failed"
+        value["state"] = "complete"
         event.write_text(json.dumps(value), encoding="utf-8")
         with self.assertRaises(WiktionaryAcquisitionJobError) as denied:
             manager.list_jobs()
