@@ -41,6 +41,10 @@ from typing import (
 )
 
 from .events import canonical_json
+from .exclusive_publication import (
+    confirm_recoverable_publication,
+    inspect_recoverable_publication,
+)
 from .source_locks import CORE_LANGUAGES, SourceLockError, load_source_lock_bundle
 from .wikidict_current_refresh import _important_usage_capacity
 
@@ -406,31 +410,65 @@ def _write_json_replace(path: Path, value: Mapping[str, Any]) -> None:
 
 
 def _read_json(path: Path) -> Dict[str, Any]:
-    descriptor = _open_regular(path, os.O_RDONLY)
     try:
-        details = os.fstat(descriptor)
-        if details.st_size > MAX_RECEIPT_BYTES:
-            _fail("receipt_invalid", "managed receipt is oversized", 503)
-        chunks: List[bytes] = []
-        remaining = MAX_RECEIPT_BYTES + 1
-        while remaining > 0:
-            chunk = os.read(descriptor, min(65536, remaining))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            remaining -= len(chunk)
-        raw = b"".join(chunks)
-        if len(raw) > MAX_RECEIPT_BYTES:
-            _fail("receipt_invalid", "managed receipt is oversized", 503)
+        recovery_details = path.lstat()
+    except OSError:
+        recovery_details = None
+    if (
+        recovery_details is not None
+        and stat.S_ISREG(recovery_details.st_mode)
+        and recovery_details.st_nlink == 1
+    ):
+        descriptor = _open_regular(path, os.O_RDONLY)
+        try:
+            details = os.fstat(descriptor)
+            if details.st_size > MAX_RECEIPT_BYTES:
+                _fail("receipt_invalid", "managed receipt is oversized", 503)
+            chunks: List[bytes] = []
+            remaining = MAX_RECEIPT_BYTES + 1
+            while remaining > 0:
+                chunk = os.read(descriptor, min(65536, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw = b"".join(chunks)
+            if len(raw) > MAX_RECEIPT_BYTES:
+                _fail("receipt_invalid", "managed receipt is oversized", 503)
+        finally:
+            os.close(descriptor)
+        publication = None
+    else:
+        def publication_fail(code: str, message: str) -> None:
+            _fail(code, message, 503)
+
+        publication = inspect_recoverable_publication(
+            path,
+            stage_prefix=".receipt-stage-",
+            maximum_bytes=MAX_RECEIPT_BYTES,
+            fail=publication_fail,
+            unsafe_code="unsafe_managed_file",
+            tamper_code="receipt_publication_tampered",
+            oversize_code="receipt_invalid",
+        )
+        raw = publication.raw
+
+    try:
         value = json.loads(raw.decode("utf-8"))
     except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
         raise WiktionaryAcquisitionError(
             "receipt_invalid", "managed receipt does not verify", 503
         ) from exc
-    finally:
-        os.close(descriptor)
     if not isinstance(value, dict) or (canonical_json(value) + "\n").encode("utf-8") != raw:
         _fail("receipt_invalid", "managed receipt is not canonical", 503)
+    if publication is not None:
+        confirm_recoverable_publication(
+            publication,
+            stage_prefix=".receipt-stage-",
+            fail=publication_fail,
+            unsafe_code="unsafe_managed_file",
+            tamper_code="receipt_publication_tampered",
+        )
     return value
 
 

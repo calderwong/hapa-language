@@ -78,6 +78,57 @@ class CapacityReservationTests(unittest.TestCase):
             idempotency_key=key,
         )
 
+    def leave_pending_release(self, *, key):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key=key)
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        prior = ledger.read_bytes()
+        real_write = os.write
+        writes = {"count": 0}
+
+        def short_then_fail(descriptor, value):
+            writes["count"] += 1
+            if writes["count"] == 1:
+                return real_write(descriptor, bytes(value[:11]))
+            raise OSError("fixture torn append")
+
+        with mock.patch(
+            "hapa_language.capacity_reservations.os.write",
+            side_effect=short_then_fail,
+        ), mock.patch(
+            "hapa_language.capacity_reservations.os.ftruncate",
+            side_effect=OSError("fixture rollback failure"),
+        ):
+            with self.assertRaises(CapacityReservationError) as failed:
+                lease.close()
+        self.assertEqual(failed.exception.code, "capacity_ledger_rollback_failed")
+        intent = next(
+            candidate
+            for candidate in ledger.parent.glob(
+                "events.jsonl.append-intent-*.json"
+            )
+            if json.loads(candidate.read_text())["event"]["event_type"]
+            == "released"
+        )
+        self.assertTrue(intent.is_file())
+        return coordinator, lease, ledger, intent, prior
+
+    @staticmethod
+    def intent_stage_alias(intent):
+        identity = (int(intent.stat().st_dev), int(intent.stat().st_ino))
+        matches = []
+        for candidate in intent.parent.glob(".capacity-append-intent-stage-*"):
+            details = candidate.lstat()
+            if (int(details.st_dev), int(details.st_ino)) == identity:
+                matches.append(candidate)
+        if len(matches) != 1:
+            raise AssertionError("fixture intent must have one retained stage alias")
+        return matches[0]
+
     def test_receipt_binds_required_capacity_and_process_fields(self):
         lease = self.acquire(self.coordinator())
         receipt = lease.receipt
@@ -527,7 +578,14 @@ class CapacityReservationTests(unittest.TestCase):
                 )
                 self.assertFalse(lease._closed)
                 self.assertTrue(rollback_failed["value"])
-                intent = ledger.with_name("events.jsonl.append-intent.json")
+                intent = next(
+                    candidate
+                    for candidate in ledger.parent.glob(
+                        "events.jsonl.append-intent-*.json"
+                    )
+                    if json.loads(candidate.read_text())["event"]["event_type"]
+                    == "released"
+                )
                 self.assertTrue(intent.is_file())
                 if rollback_mode == "truncate":
                     self.assertEqual(len(ledger.read_bytes()), len(prior) + 11)
@@ -540,12 +598,87 @@ class CapacityReservationTests(unittest.TestCase):
                 status = coordinator.status(self.target_a)
                 self.assertEqual(status["active_reservation_count"], 1)
                 self.assertEqual(ledger.read_bytes(), prior)
-                self.assertFalse(intent.exists())
+                self.assertTrue(intent.exists())
                 self.assertEqual(lease.close()["status"], "released")
                 self.assertEqual(
                     coordinator.status(self.target_a)["active_reservation_count"],
                     0,
                 )
+
+    def test_append_intent_recovers_exact_hardlink_publication_crash(self):
+        coordinator, lease, ledger, intent, prior = self.leave_pending_release(
+            key="hardlink-publication-recovery"
+        )
+        alias = self.intent_stage_alias(intent)
+        self.assertEqual(intent.stat().st_nlink, 2)
+
+        status = coordinator.status(self.target_a)
+        self.assertEqual(status["active_reservation_count"], 1)
+        self.assertEqual(ledger.read_bytes(), prior)
+        self.assertTrue(alias.is_file())
+        self.assertEqual(alias.stat().st_nlink, 2)
+        self.assertTrue(intent.exists())
+        self.assertEqual(lease.close()["status"], "released")
+        fresh = coordinator.status(self.target_a)
+        self.assertEqual(fresh["active_reservation_count"], 0)
+        retained = list(
+            ledger.parent.glob("events.jsonl.append-intent-*.json")
+        )
+        self.assertEqual(len(retained), 3)
+        self.assertTrue(all(candidate.exists() for candidate in retained))
+
+    def test_append_intent_extra_hardlink_alias_is_tamper(self):
+        coordinator, lease, _ledger, intent, _prior = self.leave_pending_release(
+            key="hardlink-publication-extra-alias"
+        )
+        first = self.intent_stage_alias(intent)
+        second = intent.parent / (
+            ".capacity-append-intent-stage-" + "c" * 32
+        )
+        os.link(str(intent), str(second), follow_symlinks=False)
+
+        with self.assertRaises(CapacityReservationError) as blocked:
+            coordinator.status(self.target_a)
+        self.assertEqual(blocked.exception.code, "capacity_ledger_tampered")
+        self.assertTrue(intent.exists())
+        self.assertTrue(first.exists())
+        self.assertTrue(second.exists())
+        lease._closed = True
+
+    def test_append_intent_mismatched_hardlink_alias_is_tamper(self):
+        coordinator, lease, _ledger, intent, _prior = self.leave_pending_release(
+            key="hardlink-publication-mismatched-alias"
+        )
+        original_alias = self.intent_stage_alias(intent)
+        alias = intent.parent / ".capacity-append-intent-stage-not-operation-owned"
+        os.replace(str(original_alias), str(alias))
+
+        with self.assertRaises(CapacityReservationError) as blocked:
+            coordinator.status(self.target_a)
+        self.assertEqual(blocked.exception.code, "capacity_ledger_tampered")
+        self.assertTrue(intent.exists())
+        self.assertTrue(alias.exists())
+        lease._closed = True
+
+    def test_append_intent_canonical_replacement_is_never_retired(self):
+        coordinator, lease, ledger, intent, _prior = self.leave_pending_release(
+            key="canonical-intent-final-transition-replacement"
+        )
+        original = intent.read_bytes()
+        survivor = intent.with_name(intent.name + ".attempt-owned")
+        os.replace(str(intent), str(survivor))
+        intent.write_bytes(b"unrelated canonical-name replacement\n")
+        os.chmod(intent, 0o600)
+
+        with self.assertRaises(CapacityReservationError) as blocked:
+            coordinator.status(self.target_a)
+        self.assertEqual(blocked.exception.code, "capacity_ledger_tampered")
+        self.assertEqual(
+            intent.read_bytes(), b"unrelated canonical-name replacement\n"
+        )
+        self.assertEqual(survivor.read_bytes(), original)
+        self.assertTrue(ledger.is_file())
+        lease._closed = True
 
     def test_invalid_measurement_never_poisoned_durable_event_chain(self):
         invalid_probe = capacity()
@@ -602,32 +735,21 @@ class CapacityReservationTests(unittest.TestCase):
         self.assertEqual(tampered.exception.code, "capacity_ledger_tampered")
         self.assertEqual(ledger.read_bytes(), torn)
         self.assertTrue(
-            ledger.with_name("events.jsonl.append-intent.json").is_file()
+            any(
+                json.loads(candidate.read_text())["event"]["event_type"]
+                == "released"
+                for candidate in ledger.parent.glob(
+                    "events.jsonl.append-intent-*.json"
+                )
+            )
         )
         lease._closed = True
 
-    def test_durable_event_with_uncleared_intent_retries_as_already_closed(self):
+    def test_durable_event_retains_intent_and_retries_as_already_closed(self):
         coordinator = self.coordinator()
         lease = self.acquire(coordinator, key="committed-intent-retry")
-        real_clear = coordinator._clear_append_intent
-        calls = {"count": 0}
-
-        def fail_once(path, identity):
-            calls["count"] += 1
-            if calls["count"] == 1:
-                raise OSError("fixture intent cleanup failure")
-            return real_clear(path, identity)
-
-        with mock.patch.object(
-            coordinator, "_clear_append_intent", side_effect=fail_once
-        ):
-            with self.assertRaises(CapacityReservationError) as pending:
-                lease.close()
-            self.assertEqual(
-                pending.exception.code, "capacity_ledger_recovery_required"
-            )
-            self.assertFalse(lease._closed)
-            self.assertEqual(lease.close()["status"], "already_closed")
+        self.assertEqual(lease.close()["status"], "released")
+        self.assertEqual(lease.close()["status"], "already_closed")
         ledger = next(
             (self.root / "capacity-reservations" / "devices").glob(
                 "*/events.jsonl"
@@ -636,6 +758,13 @@ class CapacityReservationTests(unittest.TestCase):
         events = [json.loads(line) for line in ledger.read_text().splitlines()]
         self.assertEqual(
             sum(event["event_type"] == "released" for event in events), 1
+        )
+        retained = list(
+            ledger.parent.glob("events.jsonl.append-intent-*.json")
+        )
+        self.assertEqual(len(retained), 2)
+        self.assertTrue(
+            all(candidate.stat().st_nlink == 2 for candidate in retained)
         )
 
     def test_candidate_projection_precedes_durable_append(self):

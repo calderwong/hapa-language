@@ -42,6 +42,10 @@ from .capacity_reservations import (
 )
 from .constants import asset_root
 from .events import canonical_json, utc_now
+from .exclusive_publication import (
+    confirm_recoverable_publication,
+    inspect_recoverable_publication,
+)
 
 
 DECISION_SCHEMA = "hapa.wikidict-refresh-decision.v1"
@@ -308,7 +312,60 @@ def _capacity_receipt_digest(value: Mapping[str, Any]) -> str:
     )
 
 
-def _read_json(path: Path, maximum: int = MAX_RECEIPT_BYTES) -> Dict[str, Any]:
+def _read_json(
+    path: Path,
+    maximum: int = MAX_RECEIPT_BYTES,
+    *,
+    recover_publication_alias: bool = False,
+) -> Dict[str, Any]:
+    if recover_publication_alias:
+        try:
+            recovery_details = path.lstat()
+        except FileNotFoundError:
+            raise CurrentRefreshError(
+                "resource_missing", "required resource is missing: %s" % path
+            )
+        if stat.S_ISREG(recovery_details.st_mode) and recovery_details.st_nlink == 1:
+            recover_publication_alias = False
+
+    if recover_publication_alias:
+        def fail(code: str, message: str) -> None:
+            raise CurrentRefreshError(code, message)
+
+        publication = inspect_recoverable_publication(
+            path,
+            stage_prefix=".receipt-stage-",
+            maximum_bytes=maximum,
+            fail=fail,
+            unsafe_code="unsafe_resource",
+            tamper_code="receipt_publication_tampered",
+            oversize_code="resource_oversize",
+        )
+        raw = publication.raw
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CurrentRefreshError(
+                "resource_invalid", "resource is not strict UTF-8 JSON"
+            ) from exc
+        if not isinstance(value, dict):
+            raise CurrentRefreshError(
+                "resource_invalid", "resource root must be an object"
+            )
+        if raw != (canonical_json(value) + "\n").encode("utf-8"):
+            raise CurrentRefreshError(
+                "receipt_publication_tampered",
+                "recoverable receipt publication is not canonical",
+            )
+        confirm_recoverable_publication(
+            publication,
+            stage_prefix=".receipt-stage-",
+            fail=fail,
+            unsafe_code="unsafe_resource",
+            tamper_code="receipt_publication_tampered",
+        )
+        return value
+
     try:
         details = path.lstat()
     except FileNotFoundError as exc:
@@ -667,7 +724,7 @@ def _persist_capacity_receipt(root: Path, receipt: Mapping[str, Any]) -> Path:
     try:
         _write_json_exclusive(path, receipt)
     except FileExistsError:
-        if _read_json(path) != dict(receipt):
+        if _read_json(path, recover_publication_alias=True) != dict(receipt):
             raise CurrentRefreshError(
                 "capacity_receipt_conflict", "immutable capacity receipt conflicts"
             )
@@ -1192,7 +1249,7 @@ class ResumableArtifactVault:
         path = self.receipt_path(spec)
         if not path.exists():
             return None
-        value = _read_json(path)
+        value = _read_json(path, recover_publication_alias=True)
         expected_fields = {
             "schema",
             "spec",
@@ -3739,7 +3796,9 @@ class CurrentSnapshotQuery:
         self.root = Path(snapshot_directory)
         if self.root.is_symlink() or not self.root.is_dir():
             raise CurrentRefreshError("snapshot_unsafe", "snapshot root must be a real directory")
-        self.receipt = _read_json(self.root / "receipt.json")
+        self.receipt = _read_json(
+            self.root / "receipt.json", recover_publication_alias=True
+        )
         _validate_snapshot_receipt_contract(self.receipt)
         database = self.root / "graph.sqlite3"
         observed_bytes, observed_digest = _file_sha256(database)

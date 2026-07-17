@@ -91,7 +91,12 @@ Each edition moves through this sequence:
    transient interruption; publisher metadata is never resumed.
 
 The vault chooses every path below the application state root. Managed paths
-must be real, owner-held, non-symlink, single-link files and directories.
+must be real, owner-held, and non-symlink files and directories. Files are
+single-link except for one recognized receipt-publication crash state: the
+canonical mode-`0600` receipt may have exactly one same-parent, same-inode,
+owner-held `.receipt-stage-<32 lowercase hex>` alias with canonical bytes.
+Readers accept and preserve that inert alias; extra, mismatched, replaced, or
+noncanonical aliases fail closed as tamper.
 Status, API, CLI, and browser projections never disclose object paths or URLs.
 
 No inventory or cohort receipt exists until all 18 artifacts and all six
