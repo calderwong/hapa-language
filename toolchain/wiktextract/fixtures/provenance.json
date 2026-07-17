@@ -11,6 +11,26 @@
     "modification_disclosure_required": true,
     "non_text_media_bytes_included": false
   },
+  "synthetic_members": [
+    {
+      "purpose": "tiny_no_fork_full_dump_execution_path",
+      "source_path": "fixtures/adversarial/full-path-en.xml",
+      "source_bytes": 1224,
+      "source_sha256": "d8b767054cb5f44fdec708be88d6e73636effd47e3f08fc4d89ce55af438a8d8",
+      "compressed_path": "fixtures/adversarial/full-path-en.xml.bz2",
+      "compressed_bytes": 591,
+      "compressed_sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730",
+      "rights": "project-authored-test-fixture",
+      "production_equivalence": false
+    },
+    {
+      "purpose": "english_vocabulary_classification_differential",
+      "source_path": "fixtures/adversarial/english-vocabulary-probes.json",
+      "source_sha256": "2b9539273351a1ba812d00da2d43c46fbecc20e0e533036903a19931b193f1c7",
+      "rights": "project-authored-test-fixture",
+      "production_equivalence": false
+    }
+  ],
   "members": [
     {
       "edition": "en",

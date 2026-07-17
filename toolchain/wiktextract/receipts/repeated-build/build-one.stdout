@@ -1,16 +1,25 @@
-Processing /tmp/hapa-wiktextract-toolchain.Z3Usp5/build-final/one/wikitextprocessor
+Looking in links: /private/tmp/hapa-wiktextract-seal/wheelhouse, /private/tmp/hapa-wiktextract-seal/wheelhouse
+Processing /private/tmp/hapa-wiktextract-seal/one/sources/wikitextprocessor-e7887d54f58ea8a33318dbecb8317bba5e62b933
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
   Preparing metadata (pyproject.toml): started
   Preparing metadata (pyproject.toml): finished with status 'done'
-Processing /tmp/hapa-wiktextract-toolchain.Z3Usp5/build-final/one/wiktextract
+Processing /private/tmp/hapa-wiktextract-seal/one/sources/wiktextract-e62056b1f7954ce7b17730606bfa7707b63af3cd
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Getting requirements to build wheel: started
+  Getting requirements to build wheel: finished with status 'done'
   Preparing metadata (pyproject.toml): started
   Preparing metadata (pyproject.toml): finished with status 'done'
 Building wheels for collected packages: wikitextprocessor, wiktextract
   Building wheel for wikitextprocessor (pyproject.toml): started
   Building wheel for wikitextprocessor (pyproject.toml): finished with status 'done'
-  Created wheel for wikitextprocessor: filename=wikitextprocessor-0.4.96-py3-none-any.whl size=550495 sha256=e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761
-  Stored in directory: /private/tmp/pip-ephem-wheel-cache-06wfjdho/wheels/34/8b/4f/44e7be69b9e89eb13180b2d902796a4d29fe3370c51c4fe2d8
+  Created wheel for wikitextprocessor: filename=wikitextprocessor-0.4.96-py3-none-any.whl size=550772 sha256=29fac0909fa05577a299755fa26ab3b60b61c461dc683cd744e34e2435599d09
+  Stored in directory: /private/tmp/hapa-wiktextract-seal/one/home/Library/Caches/pip/wheels/b1/4d/0e/5d3907b01148b429e108885f09a9320ecef8ec7ce05cc528f4
   Building wheel for wiktextract (pyproject.toml): started
   Building wheel for wiktextract (pyproject.toml): finished with status 'done'
-  Created wheel for wiktextract: filename=wiktextract-1.99.7-py3-none-any.whl size=6056148 sha256=16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5
-  Stored in directory: /private/tmp/pip-ephem-wheel-cache-06wfjdho/wheels/0f/93/a2/be42758f5cffeffa79c25b44178bc0800543532215589c20b2
+  Created wheel for wiktextract: filename=wiktextract-1.99.7-py3-none-any.whl size=6056277 sha256=223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb
+  Stored in directory: /private/tmp/hapa-wiktextract-seal/one/home/Library/Caches/pip/wheels/35/af/e3/b0d714313433868281101e712f2dfbe8bebf8445213d976ec2
 Successfully built wikitextprocessor wiktextract

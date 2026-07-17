@@ -11,12 +11,12 @@
   },
   "runtime": {
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
-    "harness_sha256": "24d8d0e8407fadcd93fad577ea031ee6e2bf1df617b4dafe1ba82d8113c6b940",
-    "supervisor_sha256": "d9bb2632d3c7bb358cf2802ca1cd9b5c370fa1eaa316ad85eb0afb17386ec855",
+    "harness_sha256": "d0d5dff2f1cf78dbab61ff5e494bf18d68fa5a7507ef96c211ac6c858d8c3fea",
+    "supervisor_sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
     "environment_sha256": "1a32432a89cd7d9acc0cb8fce75ad6c1899b34dd444db09ad88d6ccc06ef1a65",
-    "command_contract_sha256": "9897d9d995f5843f03b214a119f8500b46073468e833495b340e5b9d1c490f71"
+    "command_contract_sha256": "6650e61520c77683e996fc0a09b783fd437c59053690cbd8d63181af0cd1fcec"
   },
   "limits": {
     "process_tree_rss_bytes": 1073741824,
@@ -28,11 +28,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 55115776,
+    "peak_process_tree_rss_bytes": 55427072,
     "peak_process_count": 1,
     "peak_output_bytes": 106888,
-    "sample_count": 17,
-    "elapsed_ms": 937,
+    "sample_count": 12,
+    "elapsed_ms": 715,
     "extractor_returncode": 0
   },
   "termination": {

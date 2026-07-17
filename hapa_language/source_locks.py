@@ -58,7 +58,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "8485451f3deb69d7543878a276746fd046c5aab31ad44f16cf13362db38a1628"
+        "d549cf17476453785f1e1ad76d3937632d1cad8683d02a1ec9407b7150e40532"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -802,10 +802,10 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "40c7ec9be44ecdfc49c01c600ee23e765b8630a153dae7c84ee4a44b8d8d585c"
+        == "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac"
         and inventory["inventory_sha256"]
-        == "0492711500eb8b8351967c7ab5397bb00082f05f9cf990afe2e30b77b380309d"
-        and inventory["artifact_count"] == 174
+        == "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd"
+        and inventory["artifact_count"] == 184
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
         "toolchain_lock_inventory",
@@ -898,7 +898,7 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and wheels.get("wheelhouse_artifact_count") == 31
         and wheels.get("retained_license_notice_count") == 68
         and wheels.get("runtime_lock_sha256")
-        == "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d"
+        == "99dfdc17e245efd41d442a8a3cf637dabd9551583d4128e9820b904000ba7b56"
         and wheels.get("build_lock_sha256")
         == "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
         and wheels.get("all_transitive_hashes_and_notices_closed_by_artifact_inventory")
@@ -909,11 +909,11 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         == [
             {
                 "filename": "wikitextprocessor-0.4.96-py3-none-any.whl",
-                "sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761",
+                "sha256": "29fac0909fa05577a299755fa26ab3b60b61c461dc683cd744e34e2435599d09",
             },
             {
                 "filename": "wiktextract-1.99.7-py3-none-any.whl",
-                "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5",
+                "sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb",
             },
         ],
         "toolchain_lock_wheels",
@@ -922,11 +922,19 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     execution = top["execution_profile"]
     _require(
         execution.get("fixture_status")
-        == "verified_twice_reverified_and_supervised_with_recursive_rss"
+        == "verified_twice_with_differential_vocabulary_and_tiny_full_dump"
         and execution.get("production_status") == "blocked"
         and execution.get("controller_process_count") == 1
         and execution.get("worker_process_count") == 0
         and execution.get("page_mode_bypasses_worker_pool") is True
+        and execution.get("full_dump_num_processes_one_is_inline") is True
+        and execution.get("thesaurus_num_processes_one_is_inline") is True
+        and execution.get("offline_bzip2_backend") == "python_bz2_open_forced"
+        and execution.get("offline_interwiki_behavior")
+        == "typed_warning_requires_siteinfo_companion"
+        and execution.get("offline_wikidata_behavior") == "OfflineDependencyError"
+        and execution.get("offline_commons_redirect_behavior")
+        == "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map"
         and execution.get("sandbox_profile")
         == "(version 1)(allow default)(deny network*)(deny process-fork)"
         and execution.get("network_during_install") is False
@@ -950,6 +958,7 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and execution.get("japanese_entry_language_postfilter_required") is True
         and execution.get("environment")
         == {
+            "PATH": "<retained-venv-bin-only>",
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "PYTHONHASHSEED": "0",
@@ -981,16 +990,18 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         debt_codes
         == {
-            "nltk_brown_noncommercial_release_decision_required",
-            "locked_dump_template_module_dependency_closure_not_acquired",
+            "locked_dump_template_module_dependency_fixed_point_not_acquired",
+            "locked_namespacesv2_siteinfo_companion_not_acquired",
+            "locked_commons_sound_redirect_map_not_acquired",
             "production_scale_extraction_and_memory_envelope_not_proven",
+            "production_streaming_sharded_checkpointed_canonicalization_not_proven",
         }
         and {row.get("authority") for row in top["debts"]}
-        == {"Human", "verified_source_acquisition", "bounded_acceptance_run"}
+        == {"verified_source_acquisition", "bounded_acceptance_run"}
         and top["rights"].get("toolchain_license_plane")
         == "mixed_MIT_GPL-2.0-or-later_and_named_MIT_exceptions"
-        and top["rights"].get("nltk_brown_policy")
-        == "noncommercial_use_only_until_human_release_review"
+        and top["rights"].get("nltk_words_policy")
+        == "public_domain_exact_words_zip_en_fileid"
         and top["rights"].get("license_notices_retained") is True,
         "toolchain_lock_debt",
         "toolchain debt closure is invalid",

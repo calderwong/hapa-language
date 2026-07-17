@@ -353,13 +353,16 @@ def supervise(
         try:
             sample = observer.sample(process.pid)
         except SupervisionError:
-            # Re-check the process to distinguish a normal exit race from an
-            # actual loss of enforcement.
-            returncode = process.poll()
-            if returncode is not None:
+            # Native observation can lose a process between enumeration and
+            # inspection.  Give that already-running process one bounded poll
+            # interval to finish before treating observation loss as a breach.
+            try:
+                returncode = process.wait(timeout=poll_interval_seconds)
+            except subprocess.TimeoutExpired:
+                failure_code = "process_tree_observation_unavailable"
                 break
-            failure_code = "process_tree_observation_unavailable"
-            break
+            else:
+                break
         samples += 1
         observed_pids.update(sample.pids)
         peak_rss = max(peak_rss, sample.resident_bytes)

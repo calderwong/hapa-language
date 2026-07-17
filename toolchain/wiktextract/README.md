@@ -7,7 +7,10 @@ not application package data and not a production Wiktionary corpus.
 `manifest.json` closes every retained byte. `sources/` holds the two pinned
 projects and Wikitextprocessor's exact Scribunto gitlink target. `patches/`
 adds a locked clock, explicit offline mode, the pinned Wikitextprocessor
-dependency, and removes the English extractor's implicit NLTK download.
+dependency, forces Python's in-process BZip2 reader, provides inline
+single-controller phase-two and thesaurus paths for `--num-processes 1`, and
+removes the English extractor's implicit NLTK download. The exact public-domain
+NLTK `words.zip` artifact and its `en` fileid provide the vocabulary.
 `wheelhouse/` and `locks/` support a clean `pip --no-index --require-hashes`
 install. `licenses/` retains notices independently of wheel installation.
 
@@ -45,8 +48,11 @@ for `en`, `it`, `ja`, `zh`, `vi`, or `ko`. `--home`, `--tmp`, and the common
 parent of `--db-path`, `--out`, `--errors`, and `--receipt` must be three
 distinct, canonical, empty directories. It builds the exact
 `python -m wiktextract.wiktwords --page ...` command, replaces the environment
-with the locked allowlist, and sets CPU, per-file, and descriptor limits. The
-`--page` path executes in the controller rather than the worker pool.
+with the locked allowlist and retained-venv-only `PATH`, and sets CPU, per-file,
+and descriptor limits. The `--page` path executes in the controller rather
+than the worker pool. A governed `--full-dump` mode accepts only the tiny
+synthetic English `.xml.bz2` fixture; the exact sandbox denies process forks,
+while phase two and thesaurus parsing remain in the one controller.
 
 macOS does not enforce `RLIMIT_AS`. The outer supervisor instead uses native
 `proc_listchildpids` and `proc_pidinfo` calls every 50 ms to sum the RSS of the
@@ -54,10 +60,21 @@ entire process tree. Fixture runs have a 1 GiB tree-RSS limit, 64 MiB aggregate
 output limit, and 300-second wall deadline. The extractor runs in a new process
 group; a breach freezes and terminates the group plus every recursively
 observed descendant. Failed runs remove partial output and retain only a typed,
-owner-private receipt. The six retained successful receipts reproduce the raw
-golden hashes; the largest observed tree peak was 212,434,944 bytes. Adversarial
-tests prove recursive-child RSS, output, and deadline breaches plus unsafe
-output-tree rejection.
+owner-private receipt. Two clean six-edition runs reproduce the raw and error
+goldens, including byte-identical non-English output. Two clean full-path runs
+also produced byte-identical output with a peak process count of one.
+Adversarial tests prove recursive-child RSS, output, and deadline breaches,
+unsafe output-tree rejection, and twenty immediate-success runs that close the
+native observer's short-process exit race. A separate retained 100-run stress
+receipt records the same immediate-exit path without adding that cost to every
+ordinary test-suite run.
+
+The English vocabulary probe closes the exact 377,223-word effective set and
+its classification deltas. It retains stable cases, newly recognized words,
+and reviewed changes such as `children`, `bandwidth`, and `backpack` moving
+from `english` to `romanization`. Missing, modified, extra, or symlinked NLTK
+runtime data fails before extraction; automatic download remains absent and
+the sandbox independently denies network access.
 
 Every successful raw output must then pass
 `canonicalize_wiktextract_jsonl`, which enforces the 64 MiB input cap and the
@@ -71,10 +88,22 @@ an empty template database; they do not prove production dump equivalence.
 
 Fixture acceptance is verified. Production execution remains blocked because:
 
-- a real dated dump's required template/module closure has not been acquired;
+- a complete same-XML dependency fixed point for templates, modules, Data,
+  MediaWiki messages, localized namespaces, documentation, and testcases has
+  not been acquired or proven;
+- each edition's exact dated `namespacesv2` siteinfo companion is not acquired;
+- an exact Commons sound-file redirect map is not acquired or explicitly excluded;
 - production-scale extraction and its memory envelope have not been proven;
-- the retained NLTK Brown corpus is publisher-marked non-commercial, requiring
-  an authentic Human release decision before commercial or unrestricted use.
+- streaming, sharded, checkpointed production canonicalization is not proven.
+
+Offline interwiki absence is a typed warning requiring the siteinfo companion;
+an uncached offline Wikidata dependency raises `OfflineDependencyError` instead
+of silently returning fabricated empty evidence. The pinned extractor performs
+no Commons network lookup: it synthesizes URL strings locally and can only read
+sound redirects from an explicitly supplied local JSON file. The retained
+fixtures contain no audio records, so that optional map is inapplicable to this
+fixture proof; production remains blocked until an exact Commons redirect map
+is acquired and bound, or governed production explicitly excludes that output.
 
 No production corpus byte, application state, board, or backup is mutated by
 this lock.

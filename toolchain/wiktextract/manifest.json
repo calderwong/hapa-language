@@ -1,18 +1,36 @@
 {
   "schema_version": "hapa.language.wiktextract-artifact-inventory.v1",
-  "sealed_at": "2026-07-17T06:13:11Z",
+  "sealed_at": "2026-07-17T06:52:40Z",
   "entries": [
     {
       "path": "README.md",
       "role": "custody_documentation",
-      "bytes": 4177,
-      "sha256": "047d3da39fb54200f4987a94a461292ad31b23b0ef3ac9aa589bc81723664b94"
+      "bytes": 6189,
+      "sha256": "9ba8ccdf6ac3d15f767f2b8329b1984932f99ae6bad22141c25a3d437a460570"
+    },
+    {
+      "path": "fixtures/adversarial/english-vocabulary-probes.json",
+      "role": "adversarial_fixture",
+      "bytes": 2243,
+      "sha256": "2b9539273351a1ba812d00da2d43c46fbecc20e0e533036903a19931b193f1c7"
     },
     {
       "path": "fixtures/adversarial/fixed-clock.wikitext",
       "role": "adversarial_fixture",
       "bytes": 113,
       "sha256": "9d0bcce32115c64af2e63b7be836f76e6f33d0541bfded42cc604170b7b12870"
+    },
+    {
+      "path": "fixtures/adversarial/full-path-en.xml",
+      "role": "adversarial_fixture",
+      "bytes": 1224,
+      "sha256": "d8b767054cb5f44fdec708be88d6e73636effd47e3f08fc4d89ce55af438a8d8"
+    },
+    {
+      "path": "fixtures/adversarial/full-path-en.xml.bz2",
+      "role": "adversarial_fixture",
+      "bytes": 591,
+      "sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730"
     },
     {
       "path": "fixtures/adversarial/ja-mixed-entry-languages.wikitext",
@@ -83,8 +101,8 @@
     {
       "path": "fixtures/provenance.json",
       "role": "fixture_provenance",
-      "bytes": 5847,
-      "sha256": "7208a4a61e7fa093656c0b0b678116f7ebbcb19a88027442da8b50cb82c5fdcd"
+      "bytes": 6745,
+      "sha256": "71ae2ffb31f56a468bc5c04c0da7518643870bd8e69e5c4c84a3b2031b0d6fe1"
     },
     {
       "path": "fixtures/real/en.json",
@@ -195,6 +213,24 @@
       "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
     },
     {
+      "path": "golden/full-dump/en-errors.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/full-dump/en-stdout.txt",
+      "role": "golden_output",
+      "bytes": 125,
+      "sha256": "cf1948f4300c865d7ff41910c56ee002237ac1aaba042990bf36f2fa1c5da338"
+    },
+    {
+      "path": "golden/full-dump/en.jsonl",
+      "role": "golden_output",
+      "bytes": 140,
+      "sha256": "16cccf61427e7560a85427b3451c34c50ae42b7ae13dedbc79ea201d31d8a39a"
+    },
+    {
       "path": "golden/raw/en.jsonl",
       "role": "golden_output",
       "bytes": 531,
@@ -231,16 +267,22 @@
       "sha256": "8cac4227b5586fccf63de33d6032fc5fb136c254d8c34184258635b53ec2b925"
     },
     {
+      "path": "harness/probe_english_vocabulary.py",
+      "role": "execution_harness",
+      "bytes": 2062,
+      "sha256": "19b3f35879fa0707a3598b2da541c324dc43843c6a1a5449ccc77eefd1c91175"
+    },
+    {
       "path": "harness/run_fixture.py",
       "role": "execution_harness",
-      "bytes": 14658,
-      "sha256": "24d8d0e8407fadcd93fad577ea031ee6e2bf1df617b4dafe1ba82d8113c6b940"
+      "bytes": 16015,
+      "sha256": "d0d5dff2f1cf78dbab61ff5e494bf18d68fa5a7507ef96c211ac6c858d8c3fea"
     },
     {
       "path": "harness/supervisor.py",
       "role": "execution_harness",
-      "bytes": 13862,
-      "sha256": "d9bb2632d3c7bb358cf2802ca1cd9b5c370fa1eaa316ad85eb0afb17386ec855"
+      "bytes": 14059,
+      "sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630"
     },
     {
       "path": "licenses/runtime/CPython-3.12.11-LICENSE.txt",
@@ -255,10 +297,10 @@
       "sha256": "634300a669d49aeae65b12c6c48c924c51a4cdf3d1ff086dc3456dc8bcaa2104"
     },
     {
-      "path": "licenses/sources/nltk-brown-README.txt",
+      "path": "licenses/sources/nltk-words-README.txt",
       "role": "license_notice",
-      "bytes": 387,
-      "sha256": "2c00449b1372f54448b9291036e6e919f6488382837c258fb006f7332a429125"
+      "bytes": 141,
+      "sha256": "17aac8d391976ffa27a0cdc125b59ca114d9339e2fd97de6dd8f53454ab50c71"
     },
     {
       "path": "licenses/sources/scribunto-GPL-2.0-or-later-and-MIT.txt",
@@ -660,43 +702,49 @@
       "path": "locks/runtime-requirements.lock",
       "role": "requirement_lock",
       "bytes": 2815,
-      "sha256": "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d"
+      "sha256": "99dfdc17e245efd41d442a8a3cf637dabd9551583d4128e9820b904000ba7b56"
     },
     {
-      "path": "nltk-data/corpora/brown.zip",
+      "path": "nltk-data/corpora/words.zip",
       "role": "runtime_data",
-      "bytes": 3314357,
-      "sha256": "9b275f9b3b95d7bd66ccfb7cd259f445a13bbe5d1f4107aba09fd3e8364bafa6"
+      "bytes": 757777,
+      "sha256": "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
     },
     {
       "path": "patches/wikitextprocessor-offline-clock.patch",
       "role": "source_patch",
-      "bytes": 10987,
-      "sha256": "def1e2834051851d960edadf0af4ae1a0aed1c7161c1bcb01206e0996f559255"
+      "bytes": 11932,
+      "sha256": "ee04518b6f0f143629f0b051103474a5dfe10d4911d4f80852ea02360f2976a9"
     },
     {
       "path": "patches/wiktextract-pinned-offline.patch",
       "role": "source_patch",
-      "bytes": 1283,
-      "sha256": "ce28dea736a938b593d38c5bad5bf4d91deb1f373d44b66f671b9d2ce1daf79c"
+      "bytes": 6865,
+      "sha256": "940e6916fccabc9e81285445aa469d792a305fd207cc5ca1c612674dc4b71909"
     },
     {
       "path": "receipts/acceptance.json",
       "role": "acceptance_receipt",
-      "bytes": 7188,
-      "sha256": "d3816eb16e76ba5be7344f924b64092ff944e662fd7162ba83336218689c02a1"
+      "bytes": 9784,
+      "sha256": "d7e8527f8549e6683b2f6028033665d3afb731c09200ac2c9e84d7ab9f0438a9"
     },
     {
-      "path": "receipts/nltk-brown.json",
+      "path": "receipts/english-vocabulary-current.json",
       "role": "acceptance_receipt",
-      "bytes": 1364,
-      "sha256": "0c46b55bce0ba538012d5d3bda08314dbcf8691db525eca35396d188d21dbd9d"
+      "bytes": 706,
+      "sha256": "4c8814dc6855de8a6f1da2280319fddb2202bd25f612d33b0d537292fdba8cdf"
     },
     {
       "path": "receipts/nltk-data-index.xml",
       "role": "acceptance_receipt",
       "bytes": 78939,
       "sha256": "97dce5e72320cd9850b7c20130196006710c18f9c03134c822a37da330198bf6"
+    },
+    {
+      "path": "receipts/nltk-words.json",
+      "role": "acceptance_receipt",
+      "bytes": 1173,
+      "sha256": "caed97fb3eaa784145f201c8bae106b70844af660b7119831ddaef5742147cc9"
     },
     {
       "path": "receipts/offline-install/install.stderr",
@@ -707,8 +755,8 @@
     {
       "path": "receipts/offline-install/install.stdout",
       "role": "acceptance_receipt",
-      "bytes": 6617,
-      "sha256": "d13661ead634625acd8017c6b8413172d5910edd72c561c8e79ffec79e7be88a"
+      "bytes": 6081,
+      "sha256": "f22b2b50dc899b9557b6dc2cbcc4a0c4fadd209db336d64d1f14447dd7f34557"
     },
     {
       "path": "receipts/offline-install/network-negative-control.stderr",
@@ -767,8 +815,8 @@
     {
       "path": "receipts/repeated-build/build-one.stdout",
       "role": "acceptance_receipt",
-      "bytes": 1403,
-      "sha256": "81de73ab95650afc71821c7ed2dcc788b479c368648407e6e9497feeae1e55cc"
+      "bytes": 2050,
+      "sha256": "8c5cccfa6c9d6c0aeab7496a852dafab99106fe38053170eeedeba02b420afdc"
     },
     {
       "path": "receipts/repeated-build/build-two.stderr",
@@ -779,8 +827,8 @@
     {
       "path": "receipts/repeated-build/build-two.stdout",
       "role": "acceptance_receipt",
-      "bytes": 1403,
-      "sha256": "8b5103a977a1bee21c75865e441d40e8336f72a4f380b9012e1ba7f45adb26fe"
+      "bytes": 2050,
+      "sha256": "b81192be3c9673cc9b74ae2938847ba627b4483924dcf097cebab39e2570cb72"
     },
     {
       "path": "receipts/scribunto-commit-api.json",
@@ -792,37 +840,49 @@
       "path": "receipts/supervised-fixtures/en.json",
       "role": "acceptance_receipt",
       "bytes": 2385,
-      "sha256": "1d77b31c64d00d9b5f1609cf5c7bc3132097368e392087573dacb7123686d9a2"
+      "sha256": "23da3bf675e716214726c4d096880600dc3115781635d4338dd6d8de123e67b7"
+    },
+    {
+      "path": "receipts/supervised-fixtures/full-dump-en.json",
+      "role": "acceptance_receipt",
+      "bytes": 2390,
+      "sha256": "47cc9c45f5dbdebbacf2148edbf98b75f1bb7fe07bf4a93b2c57045a5d43a231"
     },
     {
       "path": "receipts/supervised-fixtures/it.json",
       "role": "acceptance_receipt",
       "bytes": 2383,
-      "sha256": "5f4936737692656f075a8b676e490e16b1eea77313593e3a92f8a8dc14b23556"
+      "sha256": "ea6faaf6302d7db04eba2dce054a774bcdf5b76db2ca2ca566ae87f3600b04b2"
     },
     {
       "path": "receipts/supervised-fixtures/ja.json",
       "role": "acceptance_receipt",
-      "bytes": 2382,
-      "sha256": "f13a58a481872e7849bbe4153606c812f544ec03d1dc495dc08dcba6f13e353c"
+      "bytes": 2381,
+      "sha256": "79bd1fb6832bdca806ac497dd4c37a3fb8d806e23bb22f1ff7fefe9e8bba0f93"
     },
     {
       "path": "receipts/supervised-fixtures/ko.json",
       "role": "acceptance_receipt",
-      "bytes": 2382,
-      "sha256": "4699f4a72d9184819047153cf2a55d8f71e2136cd9d257b9fd781f7fbaa68415"
+      "bytes": 2381,
+      "sha256": "d45f0a28ae1d68f90b488ca8024872fe1e9096245d343efa137d5cd9cf9bf59d"
     },
     {
       "path": "receipts/supervised-fixtures/vi.json",
       "role": "acceptance_receipt",
-      "bytes": 2382,
-      "sha256": "521e7ac6e27a4e556157e2fff6c42373fe87dc0510819144a6c7e42610ef9e34"
+      "bytes": 2381,
+      "sha256": "e7780ece78e8ac485cb20914e65a38b180ba51fda58a574a802f970be05b0ac6"
     },
     {
       "path": "receipts/supervised-fixtures/zh.json",
       "role": "acceptance_receipt",
-      "bytes": 2383,
-      "sha256": "70eef99cf55d3c1a0100f4f1f3ff41ccb81cb0320cc0fbaddb0dee3964feabd4"
+      "bytes": 2382,
+      "sha256": "94bcbe64dc08fb867ff37b3965ccaad257236f09563dd8605612ff6ce3044bc3"
+    },
+    {
+      "path": "receipts/supervisor-immediate-exit-stress.json",
+      "role": "acceptance_receipt",
+      "bytes": 751,
+      "sha256": "3401e509abd02fa6e593c3e00908a223cdd8b27a3c3057fe74809874be735f51"
     },
     {
       "path": "receipts/wikitextprocessor-commit-api.json",
@@ -1037,15 +1097,15 @@
     {
       "path": "wheelhouse/wikitextprocessor-0.4.96-py3-none-any.whl",
       "role": "wheel",
-      "bytes": 550495,
-      "sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761"
+      "bytes": 550772,
+      "sha256": "29fac0909fa05577a299755fa26ab3b60b61c461dc683cd744e34e2435599d09"
     },
     {
       "path": "wheelhouse/wiktextract-1.99.7-py3-none-any.whl",
       "role": "wheel",
-      "bytes": 6056148,
-      "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5"
+      "bytes": 6056277,
+      "sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb"
     }
   ],
-  "inventory_sha256": "0492711500eb8b8351967c7ab5397bb00082f05f9cf990afe2e30b77b380309d"
+  "inventory_sha256": "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd"
 }
