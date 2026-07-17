@@ -85,11 +85,18 @@ Reservation is an admission promise, not permission to trust a stale estimate.
   files without attributing unrelated allocations from other processes. It
   fails before its operation-owned stage or allocated blocks exceed the locked
   peak, and separately fails before the immediate reserve is crossed.
-- Query parity treats caller peaks only as floors. It derives a conservative
-  peak of three source-database copies plus 1 GiB, covering SQLite's primary
-  index, `VACUUM` transient copy, and restored-provider copy. A SQLite progress
-  callback measures workspace blocks during inserts and `VACUUM`; the restore
-  byte copy checks after every bounded chunk.
+- Query parity treats caller peaks only as floors. The historical default
+  derives three source-database copies plus 1 GiB, covering SQLite's primary
+  index, `VACUUM` transient copy, and restored-provider copy. The explicitly
+  selected `bulk-load-indexes-v1` strategy derives two copies plus 1 GiB,
+  bulk-loads tables, builds the six canonical indexes sequentially, and never
+  creates a full-database `VACUUM` copy. A SQLite progress callback measures
+  visible workspace blocks and new writable process descriptors—including
+  each unlinked sorter or `VACUUM` temporary—and the restore byte copy checks
+  after every bounded chunk. The two-copy value is only a source-database-size
+  proxy; it does not bound query-index expansion, the largest index sorter, or
+  the restored copy. Strategy-specific estimates remain floors, callers may
+  only raise them, and the operation-owned overrun guard is authoritative.
 - Full-data v3 backup reserves its logical byte-copy worst case even when an
   APFS clone is eligible, so a clone fallback cannot escape aggregate
   admission. Backup byte copies, large hashes, and every SQLite online backup

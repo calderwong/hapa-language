@@ -995,7 +995,24 @@ def _legacy_query_provider_relative(registration: Mapping[str, Any]) -> str:
         and _DIGEST_RE.fullmatch(parts[10]) is not None
         and parts[9] == parts[10][:2]
     )
-    if not (v1 or v2):
+    low_peak = (
+        len(parts) == 12
+        and parts[:6]
+        == (
+            "wikidict-query-core",
+            "indexes",
+            "low-peak",
+            "v1",
+            "strategies",
+            "sha256",
+        )
+        and _DIGEST_RE.fullmatch(parts[7]) is not None
+        and parts[6] == parts[7][:2]
+        and parts[8:10] == ("snapshots", "sha256")
+        and _DIGEST_RE.fullmatch(parts[11]) is not None
+        and parts[10] == parts[11][:2]
+    )
+    if not (v1 or v2 or low_peak):
         raise FullDataBackupError(
             "legacy_query_provider_path_invalid",
             "registered legacy provider is outside the immutable query address space",
