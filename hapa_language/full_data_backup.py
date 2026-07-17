@@ -281,6 +281,81 @@ def _strict_remove_tree(
         raise FullDataBackupError(code, "managed cleanup failed") from cleanup
 
 
+def _retained_tree_storage_receipt(
+    path: Path,
+    *,
+    expected_identity: Tuple[int, int],
+) -> Dict[str, Any]:
+    """Measure an identity-bound tree without following or removing names."""
+
+    root = path.lstat()
+    if (
+        stat.S_ISLNK(root.st_mode)
+        or not stat.S_ISDIR(root.st_mode)
+        or (int(root.st_dev), int(root.st_ino)) != expected_identity
+    ):
+        raise FullDataBackupError(
+            "restore_cleanup_debt_identity_drift",
+            "retained restore tree identity differs from its durable marker",
+        )
+    root_device = int(root.st_dev)
+    apparent_bytes = int(root.st_size)
+    allocated_bytes = _allocated_bytes(root)
+    entry_count = 1
+
+    def visit(directory: Path) -> None:
+        nonlocal apparent_bytes, allocated_bytes, entry_count
+        try:
+            entries = list(os.scandir(directory))
+        except OSError as exc:
+            raise FullDataBackupError(
+                "restore_retained_tree_measurement_failed",
+                "retained restore tree could not be measured exactly",
+            ) from exc
+        for entry in entries:
+            try:
+                details = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise FullDataBackupError(
+                    "restore_retained_tree_measurement_failed",
+                    "retained restore entry changed during measurement",
+                ) from exc
+            if int(details.st_dev) != root_device:
+                raise FullDataBackupError(
+                    "restore_retained_tree_cross_device",
+                    "retained restore tree crosses a device boundary",
+                )
+            entry_count += 1
+            apparent_bytes += int(details.st_size)
+            allocated_bytes += _allocated_bytes(details)
+            if stat.S_ISDIR(details.st_mode) and not stat.S_ISLNK(details.st_mode):
+                visit(Path(entry.path))
+
+    visit(path)
+    _require_path_identity(
+        path,
+        expected_identity,
+        kind="directory",
+        code="restore_cleanup_debt_identity_drift",
+    )
+    return {
+        "path": str(path),
+        "device": expected_identity[0],
+        "inode": expected_identity[1],
+        "entry_count": entry_count,
+        "apparent_bytes": apparent_bytes,
+        "allocated_bytes": allocated_bytes,
+        "measurement": "lstat_recursive_no_symlink_follow",
+        "automatic_deletion": False,
+        "manual_operator_action_required": True,
+        "capacity_accounting": (
+            "preexisting_target_bytes_were_present_in_admission_measurement;"
+            "new_restore_closure_was_the_reserved_increment;retention_adds_no_"
+            "unreserved_peak"
+        ),
+    }
+
+
 def _reject_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     result: Dict[str, Any] = {}
     for key, value in pairs:
@@ -4690,7 +4765,21 @@ class FullDataBackupManager:
 
         def cleanup_state(
             error: Optional[BaseException] = None,
+            *,
+            retained: Optional[Mapping[str, Any]] = None,
         ) -> Dict[str, Any]:
+            if retained is not None:
+                return {
+                    "status": "committed_with_retained_rollback",
+                    "code": "restore_displaced_retained_manual_cleanup_required",
+                    "cause_code": None,
+                    "path": str(displaced),
+                    "marker_path": str(debt_marker),
+                    "identity_bound": True,
+                    "retry_safe": True,
+                    "automatic_retry_deletes": False,
+                    "retained_tree": dict(retained),
+                }
             return {
                 "status": (
                     "complete" if error is None else "committed_with_cleanup_debt"
@@ -4703,6 +4792,8 @@ class FullDataBackupManager:
                 "marker_path": None if error is None else str(debt_marker),
                 "identity_bound": error is not None,
                 "retry_safe": True,
+                "automatic_retry_deletes": False if error is not None else None,
+                "retained_tree": None,
             }
 
         def committed_result(
@@ -5121,17 +5212,16 @@ class FullDataBackupManager:
                     "committed target differs from this backup closure",
                 )
             debt_error: Optional[BaseException] = None
+            retained_cleanup: Optional[Dict[str, Any]] = None
             if displaced_present_at_start:
                 try:
-                    _strict_remove_tree(
+                    retained_cleanup = _retained_tree_storage_receipt(
                         displaced,
-                        code="restore_displaced_cleanup_failed",
                         expected_identity=expected_displaced_identity,
                     )
-                    _fsync_directory(parent)
                 except BaseException as cleanup:
                     debt_error = cleanup
-            if debt_error is None:
+            if debt_error is None and retained_cleanup is None:
                 try:
                     _unlink_owned_file(
                         debt_marker,
@@ -5147,7 +5237,7 @@ class FullDataBackupManager:
                 jobs=verification["data_foundation_job_audit"],
                 current_refresh=verification["current_refresh_audit"],
                 legacy_query=verification["legacy_query_audit"],
-                cleanup=cleanup_state(debt_error),
+                cleanup=cleanup_state(debt_error, retained=retained_cleanup),
                 idempotent=True,
             )
         if (
@@ -5488,6 +5578,7 @@ class FullDataBackupManager:
                     raise
             restore_completed = True
             displaced_cleanup_error: Optional[BaseException] = None
+            retained_cleanup: Optional[Dict[str, Any]] = None
             if displaced_present:
                 try:
                     assert displaced_identity is not None
@@ -5498,23 +5589,14 @@ class FullDataBackupManager:
                         kind="directory",
                         code="restore_displaced_identity_drift",
                     )
-                    _strict_remove_tree(
+                    retained_cleanup = _retained_tree_storage_receipt(
                         displaced,
-                        code="restore_displaced_cleanup_failed",
                         expected_identity=displaced_identity,
                     )
-                    displaced_present = False
-                    _fsync_directory(parent)
-                    _unlink_owned_file(
-                        debt_marker,
-                        debt_marker_identity,
-                        code="restore_cleanup_debt_marker_identity_drift",
-                    )
-                    debt_marker_identity = None
                 except BaseException as cleanup:
                     # Installation, exact audits, and reservation release have
-                    # already committed.  Destructive cleanup of the hidden old
-                    # target is post-commit debt, never a false restore failure.
+                    # already committed.  The old target and any uncertain
+                    # replacement remain untouched as explicit cleanup debt.
                     displaced_cleanup_error = cleanup
             return committed_result(
                 claims=final_claims,
@@ -5523,7 +5605,9 @@ class FullDataBackupManager:
                 jobs=final_job_audit,
                 current_refresh=final_current_refresh_audit,
                 legacy_query=final_legacy_query_audit,
-                cleanup=cleanup_state(displaced_cleanup_error),
+                cleanup=cleanup_state(
+                    displaced_cleanup_error, retained=retained_cleanup
+                ),
                 idempotent=False,
             )
         finally:

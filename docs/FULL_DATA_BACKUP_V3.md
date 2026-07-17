@@ -291,19 +291,31 @@ After the final installed audit, restore performs a forced capacity check and
 durably closes its reservation while the displaced old tree is still retained.
 It then publishes and parent-fsyncs the `committed` marker before acknowledging
 in-memory completion. A commit-marker failure returns the marker to `installed`
-and rolls the installation back to the exact displaced target. Only a durable
-`committed` state may delete the old tree. `prepared` with the exact original
-target recovers without displacement; `displaced` with the exact old tree and
-an absent target restores it; and `installed` without durable commit quarantines
-and removes only the identity-bound new closure after the old target is back.
-Each recovery reports an explicit retry boundary.
+and rolls the installation back to the exact displaced target. `prepared` with
+the exact original target recovers without displacement; `displaced` with the
+exact old tree and an absent target restores it; and `installed` without durable
+commit quarantines and removes only the identity-bound new closure after the old
+target is back. Each recovery reports an explicit retry boundary.
 
-Post-commit deletion failure is reported as cleanup debt rather than a false
-restore failure. Its durable marker binds the target and bundle hashes and the
-exact device/inode identities of the displaced and installed directories.
-Retry deletion requires every binding to reverify; unmarked deterministic-name
-collisions, marker tamper, and concurrent replacements are preserved and fail
-closed for operator triage.
+macOS/POSIX provides no atomic compare-and-recursively-delete operation. A
+committed restore therefore never automatically deletes the displaced old tree:
+it revalidates and measures the exact device/inode-bound tree without following
+symlinks, keeps both that tree and the durable marker, and returns
+`committed_with_retained_rollback` with
+`restore_displaced_retained_manual_cleanup_required`. The receipt exposes the
+retained path, device/inode, entry count, apparent and allocated bytes, and
+states that manual operator action is required. The old target existed in the
+admission measurement; the new verified restore closure is the reserved
+increment, so retention is visible rather than a hidden peak claim. A name or
+identity change during measurement is preserved and reported as typed cleanup
+debt; it never triggers recursive deletion of the replacement.
+
+Restore control markers are owner-private, single-link append-only journals.
+Initial creation is atomic no-replace; every state transition is a digest-linked
+record appended through the already-validated descriptor under an exclusive
+lock. The canonical name is checked again after durability. If another writer
+replaces it, the replacement is left untouched and the operation reports
+`operation_marker_identity_drift` for explicit retry.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup

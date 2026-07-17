@@ -2039,62 +2039,48 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertFalse(rollback.exists())
         self.assertTrue(marker.exists())
 
-    def test_restore_displaced_cleanup_failure_is_committed_debt_and_retry_safe(self):
+    def test_restore_retains_displaced_tree_with_visible_capacity_debt(self):
         created = self.fixture.create("restore-cleanup-debt-source")
         parent = Path(self.temporary.name)
         target = parent / "restore-cleanup-debt-target"
         target.mkdir()
         marker = target / "owner-marker"
-        marker.write_bytes(b"old target retained only as cleanup debt")
-        from hapa_language import full_data_backup as backup_module
-
-        real_remove = backup_module._strict_remove_tree
-        calls = {"count": 0}
-
-        def fail_displaced(
-            path,
-            *,
-            original=None,
-            code="backup_cleanup_failed",
-            expected_identity=None,
-        ):
-            if code == "restore_displaced_cleanup_failed":
-                calls["count"] += 1
-                raise FullDataBackupError(
-                    "restore_displaced_cleanup_failed",
-                    "fixture displaced cleanup failure",
-                )
-            return real_remove(
-                path,
-                original=original,
-                code=code,
-                expected_identity=expected_identity,
-            )
-
-        with mock.patch(
-            "hapa_language.full_data_backup._strict_remove_tree",
-            side_effect=fail_displaced,
-        ):
-            committed = self.fixture.manager.restore(
-                created["path"], target, offline=True, replace=True
-            )
+        marker_bytes = b"old target retained only as cleanup debt"
+        marker.write_bytes(marker_bytes)
+        verification = self.fixture.manager.verify(created["path"])
+        committed = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
         self.assertTrue(committed["ok"])
         self.assertTrue(committed["committed"])
         self.assertFalse(committed["idempotent"])
         self.assertEqual(
-            committed["cleanup"]["status"], "committed_with_cleanup_debt"
+            committed["cleanup"]["status"],
+            "committed_with_retained_rollback",
         )
         self.assertEqual(
-            committed["cleanup"]["code"], "restore_displaced_cleanup_failed"
+            committed["cleanup"]["code"],
+            "restore_displaced_retained_manual_cleanup_required",
         )
         debt_path = Path(committed["cleanup"]["path"])
         self.assertTrue(debt_path.is_dir())
         self.assertEqual(
             (debt_path / "owner-marker").read_bytes(),
-            b"old target retained only as cleanup debt",
+            marker_bytes,
         )
         self.assertFalse(marker.exists())
-        self.assertEqual(calls["count"], 1)
+        retained = committed["cleanup"]["retained_tree"]
+        self.assertEqual(retained["path"], str(debt_path))
+        self.assertGreaterEqual(retained["apparent_bytes"], len(marker_bytes))
+        self.assertGreater(retained["allocated_bytes"], 0)
+        self.assertFalse(retained["automatic_deletion"])
+        self.assertTrue(retained["manual_operator_action_required"])
+        self.assertIn("admission_measurement", retained["capacity_accounting"])
+        self.assertTrue(
+            self.fixture.manager._restored_target_matches(
+                target, verification["manifest"]["members"]
+            )
+        )
         self.assertEqual(
             len(list(parent.glob(".full-data-restore-displaced-*"))), 1
         )
@@ -2109,10 +2095,14 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertTrue(retried["ok"])
         self.assertTrue(retried["committed"])
         self.assertTrue(retried["idempotent"])
-        self.assertEqual(retried["cleanup"]["status"], "complete")
-        self.assertFalse(debt_path.exists())
         self.assertEqual(
-            list(parent.glob(".full-data-restore-displaced-*")), []
+            retried["cleanup"]["status"],
+            "committed_with_retained_rollback",
+        )
+        self.assertTrue(debt_path.is_dir())
+        self.assertEqual(
+            retried["cleanup"]["retained_tree"]["allocated_bytes"],
+            retained["allocated_bytes"],
         )
         self.assertEqual(
             list(parent.glob(".full-data-restore-stage-*")), []
@@ -2200,6 +2190,60 @@ class FullDataBackupTests(unittest.TestCase):
             sentinel.read_bytes(), b"preserve debt replacement"
         )
         self.assertTrue(survivor.is_dir())
+
+    def test_restore_cleanup_validation_race_retains_both_trees(self):
+        created = self.fixture.create("restore-cleanup-validation-race-source")
+        verification = self.fixture.manager.verify(created["path"])
+        parent = Path(self.temporary.name)
+        target = parent / "restore-cleanup-validation-race-target"
+        target.mkdir()
+        original = target / "old"
+        original.write_bytes(b"operation-owned displaced tree")
+        from hapa_language import full_data_backup as backup_module
+
+        survivor = parent / "attempt-owned-displaced-survivor"
+        replacement_bytes = b"unrelated concurrent replacement"
+        real_receipt = backup_module._retained_tree_storage_receipt
+        raced = {"value": False}
+
+        def replace_after_validation(path, *, expected_identity):
+            if not raced["value"]:
+                raced["value"] = True
+                os.replace(str(path), str(survivor))
+                path.mkdir()
+                (path / "unrelated").write_bytes(replacement_bytes)
+            return real_receipt(path, expected_identity=expected_identity)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._retained_tree_storage_receipt",
+            side_effect=replace_after_validation,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertTrue(committed["ok"])
+        self.assertTrue(committed["committed"])
+        self.assertEqual(
+            committed["cleanup"]["status"], "committed_with_cleanup_debt"
+        )
+        self.assertEqual(
+            committed["cleanup"]["cause_code"],
+            "restore_cleanup_debt_identity_drift",
+        )
+        self.assertEqual(
+            (Path(committed["cleanup"]["path"]) / "unrelated").read_bytes(),
+            replacement_bytes,
+        )
+        self.assertEqual(
+            (survivor / "old").read_bytes(),
+            b"operation-owned displaced tree",
+        )
+        self.assertTrue(
+            self.fixture.manager._restored_target_matches(
+                target, verification["manifest"]["members"]
+            )
+        )
 
     def test_restore_capacity_denial_and_runtime_abort_never_install(self):
         created = self.fixture.create("restore-capacity-source")

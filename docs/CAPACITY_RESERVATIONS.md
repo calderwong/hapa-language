@@ -147,6 +147,15 @@ until the reservation close is durable; late close failure restores or removes
 only names created by that operation. Staging cleanup is strict and any failed
 rollback reports the original error together with typed cleanup evidence.
 
+Restore replacement has one stricter exception: after a restore is durably
+committed, the displaced pre-existing target is retained as identity-bound
+manual cleanup debt rather than recursively deleted. This prevents a
+last-transition name replacement from being removed on filesystems without an
+atomic compare-and-delete primitive. Its measured allocated bytes, device/inode
+and manual-action requirement are returned in the restore receipt; those old
+bytes were already present in admission accounting, while the newly materialized
+closure remains the reserved increment.
+
 The control root must be mutually disjoint from immutable sources, application
 state, mutable output, external databases, catalogs/registries, acquisition
 receipts, seal authorities, private annotation roots, backup destinations,
