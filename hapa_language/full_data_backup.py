@@ -13,6 +13,7 @@ bundle is an exact manifest closure.
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -72,6 +73,7 @@ from .corpus_query import CorpusQueryCore, CorpusQueryError, LegacySnapshotIndex
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
 RESTORE_DEBT_SCHEMA = "hapa.language.full-data-restore-debt.v1"
+RESTORE_CONTROL_RECORD_SCHEMA = "hapa.language.full-data-restore-control-record.v1"
 EMBEDDED_CAPACITY_AUTHORITY_SCOPE = (
     "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority"
 )
@@ -467,44 +469,198 @@ def _read_json(path: Path) -> Dict[str, Any]:
     return value
 
 
+def _decode_json_object(raw: bytes, *, code: str, message: str) -> Dict[str, Any]:
+    try:
+        value = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_nonfinite,
+        )
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise FullDataBackupError(code, message) from exc
+    if not isinstance(value, dict):
+        raise FullDataBackupError(code, message)
+    return value
+
+
+def _control_record(
+    value: Mapping[str, Any],
+    *,
+    sequence: int,
+    previous_record_sha256: Optional[str],
+) -> Dict[str, Any]:
+    basis = {
+        "schema": RESTORE_CONTROL_RECORD_SCHEMA,
+        "sequence": sequence,
+        "previous_record_sha256": previous_record_sha256,
+        "value": dict(value),
+    }
+    return {**basis, "record_sha256": _sha256_json(basis)}
+
+
+def _read_control_records(raw: bytes) -> List[Dict[str, Any]]:
+    if not raw or not raw.endswith(b"\n"):
+        raise FullDataBackupError(
+            "operation_marker_incomplete",
+            "operation marker journal has an incomplete durable record",
+        )
+    records: List[Dict[str, Any]] = []
+    previous_digest: Optional[str] = None
+    for sequence, line in enumerate(raw.splitlines(keepends=True), start=1):
+        value = _decode_json_object(
+            line,
+            code="operation_marker_invalid",
+            message="operation marker journal is invalid",
+        )
+        required = {
+            "schema",
+            "sequence",
+            "previous_record_sha256",
+            "value",
+            "record_sha256",
+        }
+        basis = {key: item for key, item in value.items() if key != "record_sha256"}
+        if (
+            set(value) != required
+            or value.get("schema") != RESTORE_CONTROL_RECORD_SCHEMA
+            or value.get("sequence") != sequence
+            or value.get("previous_record_sha256") != previous_digest
+            or not isinstance(value.get("value"), dict)
+            or value.get("record_sha256") != _sha256_json(basis)
+            or line != _json_bytes(value)
+        ):
+            raise FullDataBackupError(
+                "operation_marker_invalid",
+                "operation marker journal chain does not verify",
+            )
+        records.append(value)
+        previous_digest = str(value["record_sha256"])
+    return records
+
+
+def _read_json_control(path: Path) -> Tuple[Dict[str, Any], Tuple[int, int]]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        descriptor = os.open(str(path), flags)
+    except OSError as exc:
+        raise FullDataBackupError(
+            "operation_marker_unsafe", "operation marker is unsafe or unavailable"
+        ) from exc
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_SH)
+        details = os.fstat(descriptor)
+        identity = (int(details.st_dev), int(details.st_ino))
+        if (
+            not stat.S_ISREG(details.st_mode)
+            or stat.S_IMODE(details.st_mode) != 0o600
+            or details.st_nlink != 1
+            or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+        ):
+            raise FullDataBackupError(
+                "operation_marker_unsafe",
+                "operation marker must be owner-private single-link custody",
+            )
+        _require_path_identity(
+            path,
+            identity,
+            kind="file",
+            code="operation_marker_identity_drift",
+        )
+        raw = bytearray()
+        while True:
+            chunk = os.read(descriptor, CHUNK_BYTES)
+            if not chunk:
+                break
+            raw.extend(chunk)
+            if len(raw) > 1024 * 1024:
+                raise FullDataBackupError(
+                    "operation_marker_oversize",
+                    "operation marker exceeds its byte ceiling",
+                )
+        records = _read_control_records(bytes(raw))
+        _require_path_identity(
+            path,
+            identity,
+            kind="file",
+            code="operation_marker_identity_drift",
+        )
+        return dict(records[-1]["value"]), identity
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
 def _write_json_control(
     path: Path,
     value: Mapping[str, Any],
     *,
     replace_identity: Optional[Tuple[int, int]] = None,
 ) -> Tuple[int, int]:
-    """Durably publish one owner-private operation marker."""
+    """Create or append to one owner-private operation journal.
 
-    raw = _json_bytes(value)
-    if len(raw) > 1024 * 1024:
-        raise FullDataBackupError(
-            "operation_marker_oversize", "operation marker exceeds its byte ceiling"
-        )
-    temporary = path.parent / (
-        ".full-data-operation-marker-stage-" + uuid.uuid4().hex
-    )
-    flags = (
-        os.O_WRONLY
-        | os.O_CREAT
-        | os.O_EXCL
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_CLOEXEC", 0)
-    )
+    Creation is atomic no-replace.  State advancement writes through an open
+    descriptor for the identity already owned by the operation.  A concurrent
+    replacement of the canonical name is therefore never overwritten; the
+    owned descriptor receives the append and final identity validation reports
+    retry-required custody drift.
+    """
+
+    flags = os.O_RDWR | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    if replace_identity is None:
+        flags |= os.O_CREAT | os.O_EXCL
     descriptor = -1
-    stage_identity: Optional[Tuple[int, int]] = None
-    published = False
     try:
-        descriptor = os.open(str(temporary), flags, 0o600)
+        descriptor = os.open(str(path), flags, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
         details = os.fstat(descriptor)
         if (
             not stat.S_ISREG(details.st_mode)
+            or stat.S_IMODE(details.st_mode) != 0o600
             or details.st_nlink != 1
             or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
         ):
             raise FullDataBackupError(
                 "operation_marker_unsafe", "operation marker stage is unsafe"
             )
-        stage_identity = (int(details.st_dev), int(details.st_ino))
+        identity = (int(details.st_dev), int(details.st_ino))
+        if replace_identity is not None and identity != replace_identity:
+            raise FullDataBackupError(
+                "operation_marker_identity_drift",
+                "operation marker identity differs from this operation",
+            )
+        _require_path_identity(
+            path,
+            identity,
+            kind="file",
+            code="operation_marker_identity_drift",
+        )
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        prior = bytearray()
+        while True:
+            chunk = os.read(descriptor, CHUNK_BYTES)
+            if not chunk:
+                break
+            prior.extend(chunk)
+            if len(prior) > 1024 * 1024:
+                raise FullDataBackupError(
+                    "operation_marker_oversize",
+                    "operation marker exceeds its byte ceiling",
+                )
+        records = [] if not prior else _read_control_records(bytes(prior))
+        previous = None if not records else str(records[-1]["record_sha256"])
+        record = _control_record(
+            value,
+            sequence=len(records) + 1,
+            previous_record_sha256=previous,
+        )
+        raw = _json_bytes(record)
+        if len(prior) + len(raw) > 1024 * 1024:
+            raise FullDataBackupError(
+                "operation_marker_oversize", "operation marker exceeds its byte ceiling"
+            )
+        os.lseek(descriptor, 0, os.SEEK_END)
         view = memoryview(raw)
         while view:
             written = os.write(descriptor, view)
@@ -515,47 +671,25 @@ def _write_json_control(
                 )
             view = view[written:]
         os.fsync(descriptor)
-        os.close(descriptor)
-        descriptor = -1
-        if replace_identity is None:
-            if path.exists() or path.is_symlink():
-                raise FullDataBackupError(
-                    "operation_marker_conflict",
-                    "operation marker already exists",
-                )
-        else:
-            _require_path_identity(
-                path,
-                replace_identity,
-                kind="file",
-                code="operation_marker_identity_drift",
-            )
-        os.replace(str(temporary), str(path))
-        published = True
-        identity = _path_identity(path, kind="file")
-        if identity != stage_identity:
-            raise FullDataBackupError(
-                "operation_marker_identity_drift",
-                "published operation marker identity drifted",
-            )
+        _require_path_identity(
+            path,
+            identity,
+            kind="file",
+            code="operation_marker_identity_drift",
+        )
         _fsync_directory(path.parent)
         return identity
     except BaseException:
-        if descriptor >= 0:
-            os.close(descriptor)
-        if not published and stage_identity is not None:
-            try:
-                _require_path_identity(
-                    temporary,
-                    stage_identity,
-                    kind="file",
-                    code="operation_marker_cleanup_identity_drift",
-                )
-                temporary.unlink()
-                _fsync_directory(path.parent)
-            except FileNotFoundError:
-                pass
+        # A partial or name-detached operation journal is retained as custody
+        # evidence.  Conditional unlink after a separate identity check would
+        # be able to delete an unrelated same-user replacement.
         raise
+    finally:
+        if descriptor >= 0:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            finally:
+                os.close(descriptor)
 
 
 def _unlink_owned_file(path: Path, identity: Tuple[int, int], *, code: str) -> None:
@@ -4639,8 +4773,19 @@ class FullDataBackupManager:
             return {**basis, "marker_sha256": _sha256_json(basis)}
 
         def read_marker() -> Tuple[Dict[str, Any], Tuple[int, int]]:
-            marker_identity = _path_identity(debt_marker, kind="file")
-            marker = _read_json(debt_marker)
+            try:
+                marker, marker_identity = _read_json_control(debt_marker)
+            except FullDataBackupError as exc:
+                if exc.code in {
+                    "operation_marker_incomplete",
+                    "operation_marker_invalid",
+                    "operation_marker_oversize",
+                }:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_marker_invalid",
+                        "restore cleanup debt marker journal does not verify",
+                    ) from exc
+                raise
             required = {
                 "schema",
                 "state",
