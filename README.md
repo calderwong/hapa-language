@@ -35,6 +35,13 @@ repair, or mutate state. Shallow snapshot inventory never becomes a current-
 coverage or lifecycle-integrity claim.
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
+The independent lexical evidence boundary now pins exact Wiktionary and
+Tatoeba source cohorts plus the Wiktextract source revisions without acquiring
+their bytes. CLI and authenticated API status are read-only; mutable-cohort
+expiry, absent publisher checksums, Mandarin scope, and unavailable offline
+wheel hashes remain explicit blockers. See
+[Independent lexical source and extractor locks](docs/INDEPENDENT_SOURCE_LOCKS.md).
+
 The Today screen now obtains its mission from a deterministic, non-storing
 recommendation preview. Review, misconception, and evidence-gap obligations
 always precede the twelve adjustable growth factors; the browser displays the

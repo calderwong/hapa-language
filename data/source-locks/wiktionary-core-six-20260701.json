@@ -1,0 +1,226 @@
+{
+  "schema_version": "hapa.language.source-lock.v1",
+  "lock_id": "source-lock:wiktionary:core-six:20260701",
+  "source_family": "wikimedia_wiktionary_xml",
+  "truth_status": "metadata_locked_no_source_bytes_acquired",
+  "selected_at": "2026-07-17T04:19:00Z",
+  "cohort": {
+    "kind": "immutable_dated_dump",
+    "value": "20260701",
+    "mutable": false,
+    "expires_at": null,
+    "drift_policy": "any_missing_member_mixed_date_job_regression_or_publisher_checksum_conflict_invalidates_the_lock"
+  },
+  "authority": {
+    "dump_index_url": "https://dumps.wikimedia.org/backup-index.html",
+    "rights_url": "https://dumps.wikimedia.org/legal.html",
+    "selection_method": "official_dated_dumpstatus_and_sha1_manifest"
+  },
+  "languages": [
+    {
+      "hapa_language": "en",
+      "source_edition": "enwiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    },
+    {
+      "hapa_language": "it",
+      "source_edition": "itwiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    },
+    {
+      "hapa_language": "ja",
+      "source_edition": "jawiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    },
+    {
+      "hapa_language": "zh",
+      "source_edition": "zhwiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    },
+    {
+      "hapa_language": "vi",
+      "source_edition": "viwiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    },
+    {
+      "hapa_language": "ko",
+      "source_edition": "kowiktionary",
+      "scope": "edition_corpus_not_entry_language",
+      "coverage_claim": "unmeasured"
+    }
+  ],
+  "publisher_digest": {
+    "status": "published_per_edition",
+    "algorithm": "sha1",
+    "cryptographic_role": "publisher_transport_integrity_not_linguistic_truth"
+  },
+  "rights": {
+    "license_plane": "wikimedia_wiktionary_text_sharealike",
+    "expressions": [
+      "CC-BY-SA-4.0",
+      "GFDL-1.3-or-later",
+      "per_page_and_imported_text_exceptions"
+    ],
+    "attribution_required": true,
+    "share_alike": true,
+    "contributor_history_required": true,
+    "additional_attribution_required": true,
+    "non_text_media_included": false,
+    "export_policy": "conditional_per_record_with_attribution_and_share_alike",
+    "backup_policy": "eligible_with_exact_rights_and_attribution_custody",
+    "takedown_policy": "retain_minimum_non_prohibited_custody_receipt_and_exclude_removed_payload",
+    "separate_from_license_planes": [
+      "cc0_wikidict_alignment_seed",
+      "tatoeba_sentence_per_record_attribution"
+    ]
+  },
+  "capacity": {
+    "protocol": "hapa.language.macos-capacity-receipt.v2",
+    "receipt_max_age_seconds": 300,
+    "required_live_fields": [
+      "volume_total_bytes",
+      "immediately_free_bytes",
+      "important_usage_available_bytes",
+      "estimated_reclaimable_bytes",
+      "build_peak_bytes",
+      "untouched_reserve_bytes",
+      "measured_at",
+      "expires_at"
+    ],
+    "planning_caps_not_measurements": true,
+    "caps_bytes": {
+      "compressed_source": 2161677694,
+      "extraction_output": 68719476736,
+      "normalized_index": 51539607552,
+      "rebuild_workspace": 68719476736,
+      "quarantine": 8589934592,
+      "build_peak": 137438953472,
+      "backup_destination_minimum": 137438953472,
+      "untouched_reserve": 68719476736
+    },
+    "start_gate": "fresh_receipt_must_cover_each_phase_peak_and_preserve_the_untouched_reserve",
+    "independent_backup_required": true
+  },
+  "members": [
+    {
+      "member_id": "wiktionary:en:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "en",
+      "source_edition": "enwiktionary",
+      "filename": "enwiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/enwiktionary/20260701/enwiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 1609343112,
+      "publisher_sha1": "f56738128294cfba71d6919899df00b328f3a3d8",
+      "dumpstatus_url": "https://dumps.wikimedia.org/enwiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/enwiktionary/20260701/enwiktionary-20260701-sha1sums.txt"
+    },
+    {
+      "member_id": "wiktionary:it:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "it",
+      "source_edition": "itwiktionary",
+      "filename": "itwiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/itwiktionary/20260701/itwiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 70997844,
+      "publisher_sha1": "2bdd444236f7dcd26fee3652dbd641c31d0d9651",
+      "dumpstatus_url": "https://dumps.wikimedia.org/itwiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/itwiktionary/20260701/itwiktionary-20260701-sha1sums.txt"
+    },
+    {
+      "member_id": "wiktionary:ja:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "ja",
+      "source_edition": "jawiktionary",
+      "filename": "jawiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/jawiktionary/20260701/jawiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 91625578,
+      "publisher_sha1": "a988779d16515d20f9a1e0d322483f744e15cbb8",
+      "dumpstatus_url": "https://dumps.wikimedia.org/jawiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/jawiktionary/20260701/jawiktionary-20260701-sha1sums.txt"
+    },
+    {
+      "member_id": "wiktionary:zh:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "zh",
+      "source_edition": "zhwiktionary",
+      "filename": "zhwiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/zhwiktionary/20260701/zhwiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 280761920,
+      "publisher_sha1": "2c866dafae0a95da3850d8e269f0366d1338d418",
+      "dumpstatus_url": "https://dumps.wikimedia.org/zhwiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/zhwiktionary/20260701/zhwiktionary-20260701-sha1sums.txt"
+    },
+    {
+      "member_id": "wiktionary:vi:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "vi",
+      "source_edition": "viwiktionary",
+      "filename": "viwiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/viwiktionary/20260701/viwiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 61628424,
+      "publisher_sha1": "266f2e3a1f2fea2ce20dd099bf31626990560b07",
+      "dumpstatus_url": "https://dumps.wikimedia.org/viwiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/viwiktionary/20260701/viwiktionary-20260701-sha1sums.txt"
+    },
+    {
+      "member_id": "wiktionary:ko:20260701:pages-articles",
+      "role": "pages_articles_xml_bz2",
+      "hapa_language": "ko",
+      "source_edition": "kowiktionary",
+      "filename": "kowiktionary-20260701-pages-articles.xml.bz2",
+      "url": "https://dumps.wikimedia.org/kowiktionary/20260701/kowiktionary-20260701-pages-articles.xml.bz2",
+      "expected_bytes": 47320816,
+      "publisher_sha1": "76c74a2ef8c37847116b61d8754a23f0a95bf591",
+      "dumpstatus_url": "https://dumps.wikimedia.org/kowiktionary/20260701/dumpstatus.json",
+      "dumpstatus_job": "articlesdump",
+      "dumpstatus_expected": "done",
+      "publisher_digest_url": "https://dumps.wikimedia.org/kowiktionary/20260701/kowiktionary-20260701-sha1sums.txt"
+    }
+  ],
+  "expected_total_bytes": 2161677694,
+  "debts": [
+    {
+      "code": "wiktionary_edition_is_not_entry_language",
+      "status": "open_guardrail",
+      "authority_required": "measurement_and_parser_evidence"
+    },
+    {
+      "code": "non_english_extractor_coverage_unequal",
+      "status": "open_guardrail",
+      "authority_required": "per_edition_golden_and_production_metrics"
+    },
+    {
+      "code": "xml_dump_adapter_upstream_deprecated",
+      "status": "open_technical_debt",
+      "authority_required": "future_adapter_decision"
+    },
+    {
+      "code": "source_availability_is_not_lexical_coverage_or_absence",
+      "status": "permanent_truth_boundary",
+      "authority_required": "independent_evidence"
+    }
+  ],
+  "acquisition": {
+    "source_bytes_acquired": false,
+    "local_sha256": null,
+    "queryable": false,
+    "promotion_allowed": false,
+    "next_gate": "capacity_gated_streaming_acquisition"
+  },
+  "manifest_sha256": "586087d73df7404df4a79408380b6e918cea089abcb9fb7e3ddb57beb744b647"
+}

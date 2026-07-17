@@ -45,8 +45,16 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(("POST", "/v1/lessons/start"), paths)
         self.assertIn(("GET", "/v1/sync/status"), paths)
         self.assertIn(("GET", "/v1/sync/doctor"), paths)
+        self.assertIn(("GET", "/v1/data-foundation/source-locks"), paths)
         for action in ("init", "select", "append", "verify", "inspect", "push", "pull"):
             self.assertIn(("POST", "/v1/sync/%s" % action), paths)
+        source_locks = self.request("GET", "/v1/data-foundation/source-locks")
+        self.assertEqual(source_locks[0], 200)
+        self.assertTrue(source_locks[1]["read_only"])
+        self.assertFalse(source_locks[1]["network_used"])
+        self.assertFalse(source_locks[1]["state_mutated"])
+        self.assertFalse(source_locks[1]["source_bytes_acquired"])
+        self.assertFalse(source_locks[1]["human_authority_claimed"])
         self.assertEqual(self.request("GET", "/v1/sources")[1]["count"], 23)
         graph = self.request("GET", "/v1/graph/C01")[1]
         self.assertEqual(graph["candidate_code"], "C01")

@@ -102,6 +102,15 @@ def _parser() -> argparse.ArgumentParser:
     data_current_actions.add_parser(
         "status", help="show read-only capacity, acquisition, snapshot, and lineage truth"
     )
+    data_source_locks = data_actions.add_parser(
+        "source-locks", help="inspect committed independent-evidence source locks"
+    )
+    data_source_lock_actions = data_source_locks.add_subparsers(
+        dest="data_source_lock_action", required=True
+    )
+    data_source_lock_actions.add_parser(
+        "status", help="show pure source, rights, expiry, scope, and toolchain debt"
+    )
     data_actions.add_parser("catalog", help="show validated local source catalog summaries")
     data_jobs = data_actions.add_parser("jobs", help="list redacted managed job summaries")
     data_jobs.add_argument("--limit", type=int, default=50)
@@ -1026,6 +1035,15 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
                 "current-refresh projection could not be verified",
                 503,
             ) from exc
+
+    if command == "data" and args.data_action == "source-locks":
+        from .source_locks import SourceLockError, source_lock_status
+
+        try:
+            data_root = Path(args.data_root).expanduser() if args.data_root else asset_root("data")
+            return source_lock_status(data_root=data_root)
+        except SourceLockError as exc:
+            raise CliError(exc.code, "source-lock status could not be verified", 503) from exc
 
     service = _service(args)
     if command == "status":

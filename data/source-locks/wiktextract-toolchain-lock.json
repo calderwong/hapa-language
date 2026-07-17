@@ -1,0 +1,126 @@
+{
+  "schema_version": "hapa.language.wiktextract-toolchain-lock.v1",
+  "lock_id": "toolchain-lock:wiktextract:core-six:e62056b1",
+  "truth_status": "pinned_source_plan_blocked_on_offline_wheelhouse",
+  "source_lock_id": "source-lock:wiktionary:core-six:20260701",
+  "sources": [
+    {
+      "name": "wiktextract",
+      "version": "1.99.7",
+      "repository_url": "https://github.com/tatuylonen/wiktextract",
+      "commit_oid": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "pinned_tree_url": "https://github.com/tatuylonen/wiktextract/tree/e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "source_archive_sha256": null,
+      "source_archive_digest_status": "not_acquired_required_before_execution",
+      "license_expression": "MIT",
+      "license_url": "https://github.com/tatuylonen/wiktextract/blob/e62056b1f7954ce7b17730606bfa7707b63af3cd/LICENSE"
+    },
+    {
+      "name": "wikitextprocessor",
+      "version": null,
+      "repository_url": "https://github.com/tatuylonen/wikitextprocessor",
+      "commit_oid": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "pinned_tree_url": "https://github.com/tatuylonen/wikitextprocessor/tree/e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "source_archive_sha256": null,
+      "source_archive_digest_status": "not_acquired_required_before_execution",
+      "license_expression": "MIT",
+      "license_url": "https://github.com/tatuylonen/wikitextprocessor/blob/e7887d54f58ea8a33318dbecb8317bba5e62b933/LICENSE"
+    }
+  ],
+  "runtime": {
+    "isolation": "separate_from_application_python",
+    "required_python_series": "3.12",
+    "target_platform": "macos-arm64",
+    "runtime_artifact_sha256": null,
+    "runtime_digest_status": "unselected_required_before_execution",
+    "application_python_is_execution_authority": false
+  },
+  "wheel_lock": {
+    "status": "unmaterialized_typed_debt",
+    "offline_install_required": true,
+    "package_index_allowed_during_install": false,
+    "require_hashes": true,
+    "transitive_wheels": [],
+    "lock_sha256": null,
+    "debt_code": "transitive_wheel_hashes_unavailable_not_acquired"
+  },
+  "execution_profile": {
+    "status": "planned_not_executed",
+    "process_count": 1,
+    "environment": {
+      "LANG": "C.UTF-8",
+      "LC_ALL": "C.UTF-8",
+      "PYTHONHASHSEED": "0",
+      "TZ": "UTC"
+    },
+    "network_during_install": false,
+    "network_during_extraction": false,
+    "package_index_during_install": false,
+    "command_template": null,
+    "command_status": "blocked_until_pinned_help_and_golden_fixtures_are_retained",
+    "input_contract": "one_exact_verified_wiktionary_member_per_execution",
+    "output_contract": "canonical_json_lines_plus_typed_parser_error_receipt"
+  },
+  "language_support": [
+    {
+      "edition": "en",
+      "status": "pinned_source_declared_golden_fixture_required"
+    },
+    {
+      "edition": "it",
+      "status": "pinned_source_declared_golden_fixture_required"
+    },
+    {
+      "edition": "ja",
+      "status": "pinned_source_declared_golden_fixture_required"
+    },
+    {
+      "edition": "zh",
+      "status": "pinned_source_declared_golden_fixture_required"
+    },
+    {
+      "edition": "vi",
+      "status": "pinned_source_declared_golden_fixture_required"
+    },
+    {
+      "edition": "ko",
+      "status": "pinned_source_declared_golden_fixture_required"
+    }
+  ],
+  "rights": {
+    "toolchain_license_plane": "mit_extractor_sources_and_wheels",
+    "source_data_license_plane": "wikimedia_wiktionary_text_sharealike",
+    "planes_must_not_merge": true,
+    "license_notices_required_in_wheelhouse": true
+  },
+  "debts": [
+    {
+      "code": "source_archive_hashes_unavailable_not_acquired",
+      "status": "blocks_execution",
+      "resolution": "retain_commit_archives_and_compute_exact_sha256"
+    },
+    {
+      "code": "python_3_12_runtime_hash_unavailable",
+      "status": "blocks_execution",
+      "resolution": "select_and_hash_exact_runtime_for_the_target_platform"
+    },
+    {
+      "code": "transitive_wheel_hashes_unavailable_not_acquired",
+      "status": "blocks_execution",
+      "resolution": "build_or_retain_every_wheel_then_generate_a_require_hashes_lock"
+    },
+    {
+      "code": "exact_command_and_six_edition_golden_outputs_unverified",
+      "status": "blocks_execution",
+      "resolution": "retain_pinned_help_output_real_licensed_fixtures_and_canonical_output_digests"
+    },
+    {
+      "code": "offline_clean_install_not_proven",
+      "status": "blocks_execution",
+      "resolution": "install_with_package_indexes_disabled_and_network_denied_then_extract_twice"
+    }
+  ],
+  "execution_eligible": false,
+  "source_bytes_acquired": false,
+  "manifest_sha256": "3e0b67695de42c0fdf39ef56e948b2e8e4ee5239951cbd0771a1d77f13249f94"
+}

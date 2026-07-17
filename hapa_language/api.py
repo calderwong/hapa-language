@@ -598,6 +598,10 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(
                 200, self.app_server.service.data_foundation_current_refresh()
             )
+        elif path == "/v1/data-foundation/source-locks":
+            self._write_json(
+                200, self.app_server.service.data_foundation_source_locks()
+            )
         elif path == "/v1/data-foundation/catalog":
             self._write_json(200, self.app_server.service.data_foundation_catalog())
         elif path == "/v1/data-foundation/jobs":

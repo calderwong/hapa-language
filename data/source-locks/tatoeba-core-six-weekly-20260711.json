@@ -1,0 +1,513 @@
+{
+  "schema_version": "hapa.language.source-lock.v1",
+  "lock_id": "source-lock:tatoeba:core-six:weekly-20260711",
+  "source_family": "tatoeba_per_language_weekly_exports",
+  "truth_status": "mutable_metadata_locked_human_authority_required_no_source_bytes_acquired",
+  "selected_at": "2026-07-17T04:19:05Z",
+  "cohort": {
+    "kind": "mutable_weekly_transport_cohort",
+    "value": "2026-07-11",
+    "mutable": true,
+    "observed_at": "2026-07-17T04:19:05Z",
+    "expires_at": "2026-07-18T06:00:00Z",
+    "drift_policy": "expiry_or_any_url_length_last_modified_etag_missing_extra_or_mixed_member_requires_a_new_lock_and_human_review"
+  },
+  "authority": {
+    "downloads_url": "https://tatoeba.org/en/downloads",
+    "export_root_url": "https://downloads.tatoeba.org/exports/per_language/",
+    "rights_url": "https://tatoeba.org/en/terms_of_use",
+    "selection_method": "official_per_language_weekly_index_and_head_transport_metadata"
+  },
+  "languages": [
+    {
+      "hapa_language": "en",
+      "source_language": "eng",
+      "scope": "English",
+      "scope_status": "bounded_source_code_mapping"
+    },
+    {
+      "hapa_language": "it",
+      "source_language": "ita",
+      "scope": "Italian",
+      "scope_status": "bounded_source_code_mapping"
+    },
+    {
+      "hapa_language": "ja",
+      "source_language": "jpn",
+      "scope": "Japanese",
+      "scope_status": "bounded_source_code_mapping"
+    },
+    {
+      "hapa_language": "zh",
+      "source_language": "cmn",
+      "scope": "Mandarin_only_not_all_Chinese",
+      "scope_status": "human_product_authority_required"
+    },
+    {
+      "hapa_language": "vi",
+      "source_language": "vie",
+      "scope": "Vietnamese",
+      "scope_status": "bounded_source_code_mapping"
+    },
+    {
+      "hapa_language": "ko",
+      "source_language": "kor",
+      "scope": "Korean",
+      "scope_status": "bounded_source_code_mapping"
+    }
+  ],
+  "publisher_digest": {
+    "status": "not_published",
+    "algorithm": null,
+    "value": null,
+    "transport_validators_are_cryptographic_digests": false,
+    "agent_waiver_allowed": false,
+    "authority_gate": "explicit_human_protocol_decision_required_before_acquisition"
+  },
+  "rights": {
+    "license_plane": "tatoeba_sentence_per_record_attribution",
+    "default_expression": "CC-BY-2.0-FR",
+    "conservative_default_applied": true,
+    "sentence_id_required": true,
+    "username_required": true,
+    "source_url_required": true,
+    "created_and_modified_dates_required": true,
+    "exact_license_and_modification_state_required": true,
+    "translation_link_direction_required": true,
+    "audio_included": false,
+    "experimental_user_review_export_included": false,
+    "export_policy": "conditional_per_record_with_attribution",
+    "backup_policy": "eligible_only_with_author_license_and_link_lineage",
+    "takedown_policy": "remove_prohibited_payload_and_retain_minimum_non_prohibited_custody_receipt",
+    "frequency_comparability_claimed": false
+  },
+  "capacity": {
+    "protocol": "hapa.language.macos-capacity-receipt.v2",
+    "receipt_max_age_seconds": 300,
+    "required_live_fields": [
+      "volume_total_bytes",
+      "immediately_free_bytes",
+      "important_usage_available_bytes",
+      "estimated_reclaimable_bytes",
+      "build_peak_bytes",
+      "untouched_reserve_bytes",
+      "measured_at",
+      "expires_at"
+    ],
+    "planning_caps_not_measurements": true,
+    "caps_bytes": {
+      "compressed_source": 79226214,
+      "extraction_output": 2147483648,
+      "normalized_index": 4294967296,
+      "rebuild_workspace": 4294967296,
+      "quarantine": 1073741824,
+      "build_peak": 12884901888,
+      "backup_destination_minimum": 17179869184,
+      "untouched_reserve": 68719476736
+    },
+    "start_gate": "fresh_receipt_must_cover_each_phase_peak_and_preserve_the_untouched_reserve",
+    "independent_backup_required": true
+  },
+  "members": [
+    {
+      "member_id": "tatoeba:cmn:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["zh"],
+      "source_languages": ["cmn"],
+      "filename": "cmn_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2",
+      "expected_bytes": 1699711,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-19ef7f\""
+    },
+    {
+      "member_id": "tatoeba:cmn:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["zh"],
+      "source_languages": ["cmn"],
+      "filename": "cmn_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_base.tsv.bz2",
+      "expected_bytes": 511609,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-7ce79\""
+    },
+    {
+      "member_id": "tatoeba:cmn:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["zh"],
+      "source_languages": ["cmn"],
+      "filename": "cmn_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_tags.tsv.bz2",
+      "expected_bytes": 9789,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-263d\""
+    },
+    {
+      "member_id": "tatoeba:eng:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["en"],
+      "source_languages": ["eng"],
+      "filename": "eng_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2",
+      "expected_bytes": 34753416,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-2124b88\""
+    },
+    {
+      "member_id": "tatoeba:eng:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["en"],
+      "source_languages": ["eng"],
+      "filename": "eng_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_base.tsv.bz2",
+      "expected_bytes": 6743592,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-66e628\""
+    },
+    {
+      "member_id": "tatoeba:eng:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["en"],
+      "source_languages": ["eng"],
+      "filename": "eng_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_tags.tsv.bz2",
+      "expected_bytes": 2337899,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-23ac6b\""
+    },
+    {
+      "member_id": "tatoeba:ita:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["it"],
+      "source_languages": ["ita"],
+      "filename": "ita_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita_sentences_detailed.tsv.bz2",
+      "expected_bytes": 14718087,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-e09487\""
+    },
+    {
+      "member_id": "tatoeba:ita:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["it"],
+      "source_languages": ["ita"],
+      "filename": "ita_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita_sentences_base.tsv.bz2",
+      "expected_bytes": 4583369,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-45efc9\""
+    },
+    {
+      "member_id": "tatoeba:ita:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["it"],
+      "source_languages": ["ita"],
+      "filename": "ita_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita_tags.tsv.bz2",
+      "expected_bytes": 1044087,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-fee77\""
+    },
+    {
+      "member_id": "tatoeba:jpn:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["ja"],
+      "source_languages": ["jpn"],
+      "filename": "jpn_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2",
+      "expected_bytes": 4459607,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-440c57\""
+    },
+    {
+      "member_id": "tatoeba:jpn:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["ja"],
+      "source_languages": ["jpn"],
+      "filename": "jpn_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_base.tsv.bz2",
+      "expected_bytes": 785715,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-bfd33\""
+    },
+    {
+      "member_id": "tatoeba:jpn:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["ja"],
+      "source_languages": ["jpn"],
+      "filename": "jpn_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_tags.tsv.bz2",
+      "expected_bytes": 249752,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-3cf98\""
+    },
+    {
+      "member_id": "tatoeba:kor:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["ko"],
+      "source_languages": ["kor"],
+      "filename": "kor_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/kor/kor_sentences_detailed.tsv.bz2",
+      "expected_bytes": 303300,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-4a0c4\""
+    },
+    {
+      "member_id": "tatoeba:kor:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["ko"],
+      "source_languages": ["kor"],
+      "filename": "kor_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/kor/kor_sentences_base.tsv.bz2",
+      "expected_bytes": 93534,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-16d5e\""
+    },
+    {
+      "member_id": "tatoeba:kor:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["ko"],
+      "source_languages": ["kor"],
+      "filename": "kor_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/kor/kor_tags.tsv.bz2",
+      "expected_bytes": 967,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-3c7\""
+    },
+    {
+      "member_id": "tatoeba:vie:sentences-detailed:20260711",
+      "role": "sentences_detailed",
+      "hapa_languages": ["vi"],
+      "source_languages": ["vie"],
+      "filename": "vie_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/vie/vie_sentences_detailed.tsv.bz2",
+      "expected_bytes": 623119,
+      "last_modified": "Sat, 11 Jul 2026 06:27:14 GMT",
+      "etag": "\"6a51e242-9820f\""
+    },
+    {
+      "member_id": "tatoeba:vie:sentences-base:20260711",
+      "role": "sentence_base_lineage",
+      "hapa_languages": ["vi"],
+      "source_languages": ["vie"],
+      "filename": "vie_sentences_base.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/vie/vie_sentences_base.tsv.bz2",
+      "expected_bytes": 192681,
+      "last_modified": "Sat, 11 Jul 2026 06:43:21 GMT",
+      "etag": "\"6a51e609-2f0a9\""
+    },
+    {
+      "member_id": "tatoeba:vie:tags:20260711",
+      "role": "sentence_tags",
+      "hapa_languages": ["vi"],
+      "source_languages": ["vie"],
+      "filename": "vie_tags.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/vie/vie_tags.tsv.bz2",
+      "expected_bytes": 4237,
+      "last_modified": "Sat, 11 Jul 2026 06:38:40 GMT",
+      "etag": "\"6a51e4f0-108d\""
+    },
+    {
+      "member_id": "tatoeba:cmn-eng:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["zh", "en"],
+      "source_languages": ["cmn", "eng"],
+      "filename": "cmn-eng_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn-eng_links.tsv.bz2",
+      "expected_bytes": 477115,
+      "last_modified": "Sat, 11 Jul 2026 06:37:34 GMT",
+      "etag": "\"6a51e4ae-747bb\""
+    },
+    {
+      "member_id": "tatoeba:cmn-ita:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["zh", "it"],
+      "source_languages": ["cmn", "ita"],
+      "filename": "cmn-ita_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn-ita_links.tsv.bz2",
+      "expected_bytes": 28066,
+      "last_modified": "Sat, 11 Jul 2026 06:37:34 GMT",
+      "etag": "\"6a51e4ae-6da2\""
+    },
+    {
+      "member_id": "tatoeba:cmn-jpn:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["zh", "ja"],
+      "source_languages": ["cmn", "jpn"],
+      "filename": "cmn-jpn_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn-jpn_links.tsv.bz2",
+      "expected_bytes": 98833,
+      "last_modified": "Sat, 11 Jul 2026 06:37:34 GMT",
+      "etag": "\"6a51e4ae-18211\""
+    },
+    {
+      "member_id": "tatoeba:cmn-kor:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["zh", "ko"],
+      "source_languages": ["cmn", "kor"],
+      "filename": "cmn-kor_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn-kor_links.tsv.bz2",
+      "expected_bytes": 16747,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-416b\""
+    },
+    {
+      "member_id": "tatoeba:cmn-vie:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["zh", "vi"],
+      "source_languages": ["cmn", "vie"],
+      "filename": "cmn-vie_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn-vie_links.tsv.bz2",
+      "expected_bytes": 4391,
+      "last_modified": "Sat, 11 Jul 2026 06:37:28 GMT",
+      "etag": "\"6a51e4a8-1127\""
+    },
+    {
+      "member_id": "tatoeba:eng-ita:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["en", "it"],
+      "source_languages": ["eng", "ita"],
+      "filename": "eng-ita_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng-ita_links.tsv.bz2",
+      "expected_bytes": 3743906,
+      "last_modified": "Sat, 11 Jul 2026 06:37:34 GMT",
+      "etag": "\"6a51e4ae-3920a2\""
+    },
+    {
+      "member_id": "tatoeba:eng-jpn:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["en", "ja"],
+      "source_languages": ["eng", "jpn"],
+      "filename": "eng-jpn_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng-jpn_links.tsv.bz2",
+      "expected_bytes": 1434835,
+      "last_modified": "Sat, 11 Jul 2026 06:37:34 GMT",
+      "etag": "\"6a51e4ae-15e4d3\""
+    },
+    {
+      "member_id": "tatoeba:eng-kor:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["en", "ko"],
+      "source_languages": ["eng", "kor"],
+      "filename": "eng-kor_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng-kor_links.tsv.bz2",
+      "expected_bytes": 68362,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-10b0a\""
+    },
+    {
+      "member_id": "tatoeba:eng-vie:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["en", "vi"],
+      "source_languages": ["eng", "vie"],
+      "filename": "eng-vie_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng-vie_links.tsv.bz2",
+      "expected_bytes": 135099,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-20fbb\""
+    },
+    {
+      "member_id": "tatoeba:ita-jpn:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["it", "ja"],
+      "source_languages": ["ita", "jpn"],
+      "filename": "ita-jpn_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita-jpn_links.tsv.bz2",
+      "expected_bytes": 39580,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-9a9c\""
+    },
+    {
+      "member_id": "tatoeba:ita-kor:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["it", "ko"],
+      "source_languages": ["ita", "kor"],
+      "filename": "ita-kor_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita-kor_links.tsv.bz2",
+      "expected_bytes": 1435,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-59b\""
+    },
+    {
+      "member_id": "tatoeba:ita-vie:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["it", "vi"],
+      "source_languages": ["ita", "vie"],
+      "filename": "ita-vie_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/ita/ita-vie_links.tsv.bz2",
+      "expected_bytes": 1452,
+      "last_modified": "Sat, 11 Jul 2026 06:37:11 GMT",
+      "etag": "\"6a51e497-5ac\""
+    },
+    {
+      "member_id": "tatoeba:jpn-kor:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["ja", "ko"],
+      "source_languages": ["jpn", "kor"],
+      "filename": "jpn-kor_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn-kor_links.tsv.bz2",
+      "expected_bytes": 14026,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-36ca\""
+    },
+    {
+      "member_id": "tatoeba:jpn-vie:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["ja", "vi"],
+      "source_languages": ["jpn", "vie"],
+      "filename": "jpn-vie_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn-vie_links.tsv.bz2",
+      "expected_bytes": 47631,
+      "last_modified": "Sat, 11 Jul 2026 06:37:33 GMT",
+      "etag": "\"6a51e4ad-ba0f\""
+    },
+    {
+      "member_id": "tatoeba:kor-vie:links:20260711",
+      "role": "direct_pair_links",
+      "hapa_languages": ["ko", "vi"],
+      "source_languages": ["kor", "vie"],
+      "filename": "kor-vie_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/kor/kor-vie_links.tsv.bz2",
+      "expected_bytes": 265,
+      "last_modified": "Sat, 11 Jul 2026 06:37:02 GMT",
+      "etag": "\"6a51e48e-109\""
+    }
+  ],
+  "expected_total_bytes": 79226214,
+  "debts": [
+    {
+      "code": "publisher_checksum_not_published",
+      "status": "human_protocol_decision_required",
+      "authority_required": "Human",
+      "automatic_waiver_allowed": false
+    },
+    {
+      "code": "hapa_zh_maps_to_cmn_mandarin_only",
+      "status": "human_product_scope_decision_required",
+      "authority_required": "Human",
+      "automatic_waiver_allowed": false
+    },
+    {
+      "code": "weekly_urls_are_mutable",
+      "status": "relock_on_expiry_or_drift",
+      "authority_required": "fresh_source_research",
+      "automatic_waiver_allowed": false
+    },
+    {
+      "code": "sparse_pairs_are_not_absence_or_frequency_evidence",
+      "status": "permanent_truth_boundary",
+      "authority_required": "independent_usage_and_review_evidence",
+      "automatic_waiver_allowed": false
+    }
+  ],
+  "acquisition": {
+    "source_bytes_acquired": false,
+    "local_sha256": null,
+    "queryable": false,
+    "promotion_allowed": false,
+    "human_checksum_authority_recorded": false,
+    "human_mandarin_scope_authority_recorded": false,
+    "next_gate": "authentic_human_checksum_and_scope_decisions_then_atomic_capacity_gated_acquisition"
+  },
+  "manifest_sha256": "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
+}

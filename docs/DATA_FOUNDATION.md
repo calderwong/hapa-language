@@ -75,6 +75,20 @@ never claims production-current coverage or satisfies an integrity-dependent
 build, activation, or rollback gate. The browser gives this projection its own
 read-only refresh control, separate from the measuring Data Foundation status.
 
+The independent-evidence boundary now has three additional committed metadata
+locks: six dated `20260701` Wiktionary members, the exact 33-member Tatoeba
+weekly `2026-07-11` cohort, and pinned Wiktextract/Wikitextprocessor source
+commits. `GET /v1/data-foundation/source-locks` and
+`data source-locks status` validate and project those locks without network or
+state writes. They do not download source bytes or claim Human authority.
+Tatoeba expiry or any URL, length, `Last-Modified`, `ETag`, missing, extra, or
+duplicate-member drift requires a new lock. Its absent publisher checksum and
+the `cmn`-means-Mandarin product scope remain non-waivable Human decisions.
+Wiktextract execution remains blocked until exact source archives, Python 3.12
+runtime, transitive wheels, offline hash lock, command, and six-edition golden
+outputs are retained and verified. See the
+[independent source-lock contract](INDEPENDENT_SOURCE_LOCKS.md).
+
 ## Why the Opportunity Lab currently shows no production candidates
 
 WikiDict supplies historical interwiki-title alignment and monolingual title
@@ -174,6 +188,7 @@ python3 -m hapa_language doctor
 python3 -m hapa_language init
 python3 -m hapa_language data status
 python3 -m hapa_language data current status
+python3 -m hapa_language data source-locks status
 python3 -m hapa_language data catalog
 python3 -m hapa_language opportunities list
 python3 -m hapa_language launch --open
@@ -191,6 +206,7 @@ paths. Use dry-run first for acquisition, opportunity mutations, and backups.
 - [Namespace and anomaly QA](WIKIDICT_NAMESPACE_QA.md)
 - [Six-language slice seal](WIKIDICT_LANGUAGE_SLICES.md)
 - [Current refresh route](WIKIDICT_CURRENT_REFRESH_BUILDER.md)
+- [Independent lexical source and extractor locks](INDEPENDENT_SOURCE_LOCKS.md)
 - [Corpus query core](CORPUS_QUERY_CORE.md)
 - [Additional-language expansion](WIKIDICT_ETC_EXPANSION.md)
 - [Opportunity discovery](OPPORTUNITY_DISCOVERY_PIPELINE.md)

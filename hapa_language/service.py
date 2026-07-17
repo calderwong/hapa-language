@@ -298,6 +298,7 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
     ("GET", "/v1/data-foundation/status", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/source-locks", "protected", False, "available"),
     ("GET", "/v1/data-foundation/catalog", "protected", False, "available"),
     ("GET", "/v1/data-foundation/jobs", "protected", False, "available"),
     ("GET", "/v1/lexicon/search", "protected", False, "available"),
@@ -7157,6 +7158,12 @@ class HapaLanguageService:
     def data_foundation_current_refresh(self) -> Dict[str, Any]:
         try:
             return self._data_foundation().current_refresh_status()
+        except Exception as exc:
+            self._raise_data_foundation_error(exc)
+
+    def data_foundation_source_locks(self) -> Dict[str, Any]:
+        try:
+            return self._data_foundation().source_locks_status()
         except Exception as exc:
             self._raise_data_foundation_error(exc)
 

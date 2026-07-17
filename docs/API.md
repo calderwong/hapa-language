@@ -144,6 +144,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
 | GET | `/v1/data-foundation/status` | bearer or session | no | available; local corpus/custody/science truth |
 | GET | `/v1/data-foundation/current-refresh` | bearer or session | no | available; pure read-only current-refresh custody and gate projection |
+| GET | `/v1/data-foundation/source-locks` | bearer or session | no | available; pure source, rights, expiry, scope, and extractor-debt projection |
 | GET | `/v1/data-foundation/catalog` | bearer or session | no | available; validated, minimized source metadata |
 | GET | `/v1/data-foundation/jobs?limit=…` | bearer or session | no | available; bounded redacted summaries |
 | GET | `/v1/lexicon/search?q=…&language=…` | bearer or session | no | available; bounded local exact/prefix query |
@@ -207,6 +208,16 @@ Unsafe paths, malformed or conflicting receipts, object drift, and invalid
 lineage proofs fail closed. This GET route exposes no mutation control and does
 not claim lexical equivalence, current production coverage without a bound
 active pointer, or teaching acceptance.
+
+`GET /v1/data-foundation/source-locks` validates the exact committed six-member
+Wiktionary lock, 33-member mutable Tatoeba lock, and Wiktextract toolchain plan.
+It is network-free and read-only. The response exposes exact lock digests,
+member and byte totals, rights planes, typed debts, Tatoeba expiry state, and
+the pinned extractor commits. It never acquires source bytes, records Human
+authority, renews a mutable cohort, or makes the extractor executable. Tatoeba
+expiry and transport-metadata drift fail closed, and unavailable publisher,
+runtime, source-archive, and wheel hashes remain typed debt rather than
+placeholder values. See [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
 
 `GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
 `target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-

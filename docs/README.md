@@ -40,6 +40,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [WikiDict six-language slice seal](WIKIDICT_LANGUAGE_SLICES.md)
 - [Expression-opportunity taxonomy](EXPRESSION_OPPORTUNITY_TAXONOMY.md)
 - [Lexical and corpus evidence source catalog](LEXICAL_EVIDENCE_SOURCE_CATALOG.md)
+- [Independent lexical source and extractor locks](INDEPENDENT_SOURCE_LOCKS.md)
 - [Bounded corpus query core](CORPUS_QUERY_CORE.md)
 - [WikiDict snapshot lineage and diff](WIKIDICT_SNAPSHOT_LINEAGE.md)
 - [Catalog-driven additional-language expansion](WIKIDICT_ETC_EXPANSION.md)

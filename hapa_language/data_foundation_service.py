@@ -542,6 +542,18 @@ class DataFoundationService:
 
         return project_current_refresh(self.state_root)
 
+    def source_locks_status(self) -> Dict[str, Any]:
+        """Inspect committed source-lock metadata without network or state writes."""
+
+        from .source_locks import SourceLockError, source_lock_status
+
+        try:
+            return source_lock_status(data_root=self.data_root)
+        except SourceLockError as exc:
+            raise DataFoundationError(
+                exc.code, "source-lock status could not be verified", 503
+            ) from exc
+
     def catalog(self) -> Dict[str, Any]:
         wiki, evidence = self._catalogs()
         readiness = build_production_readiness_report(evidence)

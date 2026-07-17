@@ -91,6 +91,7 @@ upload, or arbitrary backup path.
 ```sh
 hapa-language --state-root ~/.hapa-language data status
 hapa-language --state-root ~/.hapa-language data current status
+hapa-language data source-locks status
 hapa-language --state-root ~/.hapa-language data catalog
 hapa-language --state-root ~/.hapa-language data jobs --limit 25
 hapa-language --state-root ~/.hapa-language data search casa \
@@ -128,6 +129,15 @@ the staged SQLite inventory is deliberately limited to its receipt, content
 address, and byte size and reports that limitation in JSON. Consequently,
 snapshot-integrity-dependent gates remain blocked until a dedicated deep
 verification action supplies that proof.
+
+`data source-locks status` is a separate pure metadata projection. It validates
+the exact committed Wiktionary, Tatoeba, and Wiktextract locks and evaluates
+the Tatoeba cohort expiry at read time. It dispatches before writable
+application stores are initialized, creates no state root, uses no network,
+and exposes no source-acquisition, Human-authority, relock, or extraction
+action. A stale or drifted mutable cohort fails closed; an intact cohort still
+reports the checksum and Mandarin-scope Human gates and remains acquisition
+ineligible. See [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).

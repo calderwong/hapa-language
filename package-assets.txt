@@ -54,6 +54,9 @@ data/research/cards/C09-it-ja-casino-stress-loan.json
 data/research/cards/C10-it-regional-now.json
 data/research/source-registry.draft.json
 data/source-registry.json
+data/source-locks/tatoeba-core-six-weekly-20260711.json
+data/source-locks/wiktextract-toolchain-lock.json
+data/source-locks/wiktionary-core-six-20260701.json
 data/wikidict/source-catalog.json
 outbox/second-brain/hapa-language-prototype-0.1.json
 outbox/second-brain/hapa-language-data-foundation-2026-07-16.json
@@ -137,6 +140,7 @@ docs/GOVERNANCE.md
 docs/HAPA_CONNECTIVITY.md
 docs/HYBRID_STORAGE.md
 docs/HYPERCORE_ADAPTER.md
+docs/INDEPENDENT_SOURCE_LOCKS.md
 docs/LEARNING_INTELLIGENCE.md
 docs/LANGUAGE_TEXT_ADAPTERS.md
 docs/LEXICAL_EVIDENCE_SOURCE_CATALOG.md
