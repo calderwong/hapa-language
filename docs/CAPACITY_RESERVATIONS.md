@@ -151,17 +151,35 @@ Those artifacts remain as typed manual cleanup evidence. Other protocols retain
 their own strict cleanup contracts, and any failed rollback reports the original
 error together with typed cleanup evidence.
 
-Restore replacement has one stricter rule across every state: recovery artifacts
-are retained as identity-bound manual cleanup debt rather than unlinked or
-recursively deleted after a separate identity check. This prevents a last-
-transition name replacement from being removed on filesystems without an atomic
-compare-and-delete primitive. Stable-rechecked apparent and allocated bytes,
-device/inode, journal identity, target semantics, and the manual-action/retry
-requirement are returned in the restore result or typed failure evidence. A
-displaced old target was already present in admission accounting; a retained
-stage or failed new installation is part of the newly materialized closure that
-was the reserved increment. Retention therefore adds no hidden peak claim, but
-it deliberately leaves allocated cleanup debt visible after the operation.
+Restore replacement has two stricter rules across every state. First, every
+same-parent directory transition uses macOS `renameatx_np(RENAME_EXCL)` through
+one pinned parent descriptor. A destination that appears before the syscall,
+including an empty directory that ordinary POSIX rename could replace, remains
+untouched and produces a route-specific conflict. An unavailable primitive or
+unsupported filesystem fails closed; there is no check-then-rename fallback.
+The source identity is checked immediately before and after the move, without
+claiming an atomic compare-by-inode operation that the platform does not offer.
+
+Second, recovery artifacts are retained as manual cleanup debt rather than
+unlinked or recursively deleted after a separate identity check. Returned tree
+and journal evidence includes the expected device/inode, target semantics,
+`automatic_cleanup=false`, and an explicit retry rule. `path` is actionable only
+while the canonical name still has that identity. If the name is missing or
+replaced, `path` is `null`, the canonical path and observed replacement identity
+are reported separately, and custody is
+`name_detached_or_replaced_location_unknown`. Stable-rechecked apparent and
+allocated bytes are returned when the expected tree can still be measured;
+otherwise byte fields are `null` with a measurement error. A displaced old
+target was already present in admission accounting; a retained stage or failed
+new installation is part of the newly materialized closure that was the
+reserved increment. Retention therefore adds no hidden peak claim, but it
+remains visible cleanup debt. Restore-debt schema v3 makes that retry boundary
+machine-readable: committed verification-only states allow idempotent recheck
+only while their final target identity remains bound; a replacement returns a
+typed no-action manual-reconciliation receipt. Closed failure states likewise
+deny retry until manual reconciliation. Legacy v1 and v2 journals keep their
+original validation semantics. This distinction does not authorize automatic
+deletion of any retained tree or journal.
 
 The control root must be mutually disjoint from immutable sources, application
 state, mutable output, external databases, catalogs/registries, acquisition

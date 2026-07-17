@@ -481,11 +481,277 @@ class FullDataBackupTests(unittest.TestCase):
             "manual_operator_action_required": False,
             "automatic_cleanup": False,
             "retry_permitted": True,
+            "retry_mode": "normal",
             "retained_trees": [],
         }
         value = {**basis, "marker_sha256": sha_json(basis)}
         backup_module._write_json_control(marker, value)
         return displaced, marker, rollback
+
+    def _write_restore_marker_value(
+        self,
+        created,
+        target,
+        *,
+        schema,
+        state,
+        displaced_identity,
+        installed_identity=None,
+        valid_marker_digest=True,
+    ):
+        from hapa_language import full_data_backup as backup_module
+
+        target = Path(target).absolute()
+        verification = self.fixture.manager.verify(created["path"])
+        restore_identity = hashlib.sha256(
+            str(target).encode("utf-8")
+        ).hexdigest()
+        displaced = target.parent / (
+            ".full-data-restore-displaced-" + restore_identity
+        )
+        marker = target.parent / (
+            ".full-data-restore-debt-" + restore_identity + ".json"
+        )
+        rollback = target.parent / (
+            ".full-data-restore-uncommitted-install-" + restore_identity
+        )
+        basis = {
+            "schema": schema,
+            "state": state,
+            "target_sha256": restore_identity,
+            "backup_id": verification["manifest"]["backup_id"],
+            "manifest_digest": verification["manifest_digest"],
+            "displaced_name": displaced.name,
+            "displaced_identity": (
+                None
+                if displaced_identity is None
+                else list(displaced_identity)
+            ),
+            "installed_identity": (
+                None
+                if installed_identity is None
+                else list(installed_identity)
+            ),
+        }
+        if schema != backup_module.RESTORE_DEBT_SCHEMA_V1:
+            basis.update(
+                {
+                    "recovery_code": None,
+                    "target_semantics": "transition_pending",
+                    "manual_operator_action_required": False,
+                    "automatic_cleanup": False,
+                    "retry_permitted": True,
+                    "retained_trees": [],
+                }
+            )
+        if schema == backup_module.RESTORE_DEBT_SCHEMA_V3:
+            basis["retry_mode"] = "normal"
+        value = {
+            **basis,
+            "marker_sha256": (
+                sha_json(basis) if valid_marker_digest else "0" * 64
+            ),
+        }
+        backup_module._write_json_control(marker, value)
+        return displaced, marker, rollback
+
+    def _prepare_installed_recovery_halfway(self, prefix):
+        created = self.fixture.create(prefix + "-source")
+        parent = Path(self.temporary.name)
+        target = parent / (prefix + "-target")
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes((prefix + " old target").encode("utf-8"))
+        old_details = target.lstat()
+        old_identity = (int(old_details.st_dev), int(old_details.st_ino))
+
+        installed_source = parent / (prefix + "-installed")
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_details = installed_source.lstat()
+        installed_identity = (
+            int(installed_details.st_dev),
+            int(installed_details.st_ino),
+        )
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(installed_source), str(rollback))
+        return {
+            "created": created,
+            "target": target,
+            "original": original,
+            "old_identity": old_identity,
+            "installed_identity": installed_identity,
+            "displaced": displaced,
+            "marker": marker,
+            "rollback": rollback,
+        }
+
+    def _native_move_race_adapter(
+        self,
+        parent,
+        matcher,
+        *,
+        injected_failure=None,
+    ):
+        from hapa_language import full_data_backup as backup_module
+
+        real_adapter = backup_module._darwin_renameatx_noreplace
+        captured = []
+
+        def adapter(from_fd, from_name, to_fd, to_name):
+            source_name = os.fsdecode(from_name)
+            destination_name = os.fsdecode(to_name)
+            if (
+                injected_failure is not None
+                and injected_failure(source_name, destination_name)
+            ):
+                raise OSError(backup_module.errno.EIO, "fixture move failure")
+            if matcher(source_name, destination_name):
+                self.assertEqual(captured, [])
+                source_path = Path(parent) / source_name
+                destination_path = Path(parent) / destination_name
+                source_fd = os.open(
+                    from_name,
+                    os.O_RDONLY
+                    | getattr(os, "O_DIRECTORY", 0)
+                    | getattr(os, "O_NOFOLLOW", 0),
+                    dir_fd=from_fd,
+                )
+                destination_fd = -1
+                try:
+                    source_details = os.fstat(source_fd)
+                    source_identity = (
+                        int(source_details.st_dev),
+                        int(source_details.st_ino),
+                    )
+                    source_sentinel = source_path / ".race-source-sentinel"
+                    source_sentinel.write_bytes(b"operation-owned source")
+                    os.mkdir(to_name, 0o700, dir_fd=to_fd)
+                    destination_fd = os.open(
+                        to_name,
+                        os.O_RDONLY
+                        | getattr(os, "O_DIRECTORY", 0)
+                        | getattr(os, "O_NOFOLLOW", 0),
+                        dir_fd=to_fd,
+                    )
+                    destination_details = os.fstat(destination_fd)
+                    destination_identity = (
+                        int(destination_details.st_dev),
+                        int(destination_details.st_ino),
+                    )
+                    self.assertEqual(os.listdir(destination_fd), [])
+                    captured.append(
+                        {
+                            "source": source_path,
+                            "source_identity": source_identity,
+                            "destination": destination_path,
+                            "destination_identity": destination_identity,
+                        }
+                    )
+                    try:
+                        real_adapter(
+                            from_fd, from_name, to_fd, to_name
+                        )
+                    except OSError as conflict:
+                        self.assertIn(
+                            conflict.errno,
+                            {
+                                backup_module.errno.EEXIST,
+                                backup_module.errno.ENOTEMPTY,
+                            },
+                        )
+                        observed = os.stat(
+                            to_name,
+                            dir_fd=to_fd,
+                            follow_symlinks=False,
+                        )
+                        self.assertEqual(
+                            (int(observed.st_dev), int(observed.st_ino)),
+                            destination_identity,
+                        )
+                        sentinel_fd = os.open(
+                            ".race-destination-sentinel",
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                            0o600,
+                            dir_fd=destination_fd,
+                        )
+                        try:
+                            os.write(sentinel_fd, b"concurrent destination")
+                            os.fsync(sentinel_fd)
+                        finally:
+                            os.close(sentinel_fd)
+                        raise
+                    self.fail("native no-replace move replaced an occupied name")
+                finally:
+                    if destination_fd >= 0:
+                        os.close(destination_fd)
+                    os.close(source_fd)
+            return real_adapter(from_fd, from_name, to_fd, to_name)
+
+        return adapter, captured
+
+    def _assert_native_move_race_survived(self, captured):
+        from hapa_language import full_data_backup as backup_module
+
+        self.assertEqual(len(captured), 1)
+        race = captured[0]
+        self.assertEqual(
+            backup_module._path_identity(
+                race["source"], kind="directory"
+            ),
+            race["source_identity"],
+        )
+        self.assertEqual(
+            (race["source"] / ".race-source-sentinel").read_bytes(),
+            b"operation-owned source",
+        )
+        self.assertEqual(
+            backup_module._path_identity(
+                race["destination"], kind="directory"
+            ),
+            race["destination_identity"],
+        )
+        self.assertEqual(
+            (
+                race["destination"] / ".race-destination-sentinel"
+            ).read_bytes(),
+            b"concurrent destination",
+        )
+
+    def _seed_installed_recovery(self, created, target):
+        from hapa_language import full_data_backup as backup_module
+
+        old_identity = backup_module._path_identity(target, kind="directory")
+        installed_source = target.with_name(target.name + "-installed-fixture")
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_identity = backup_module._path_identity(
+            installed_source, kind="directory"
+        )
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(target), str(displaced))
+        os.replace(str(installed_source), str(target))
+        return {
+            "displaced": displaced,
+            "marker": marker,
+            "rollback": rollback,
+            "old_identity": old_identity,
+            "installed_identity": installed_identity,
+        }
 
     def test_capacity_translation_preserves_nested_cleanup_evidence(self):
         source = CapacityReservationError(
@@ -554,6 +820,1127 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(recovered, {"state": "installed", "generation": 2})
         self.assertEqual(recovered_identity, marker_identity)
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_atomic_restore_move_never_replaces_occupied_empty_directory(self):
+        from hapa_language import full_data_backup as backup_module
+
+        root = Path(self.temporary.name) / "atomic-no-replace"
+        root.mkdir()
+        source = root / "source"
+        destination = root / "destination"
+        source.mkdir()
+        (source / "owned").write_bytes(b"operation-owned source")
+        source_details = source.lstat()
+        source_identity = (
+            int(source_details.st_dev),
+            int(source_details.st_ino),
+        )
+        real_adapter = backup_module._darwin_renameatx_noreplace
+        raced_identity = {"value": None}
+
+        def create_destination_then_rename(
+            from_fd, from_name, to_fd, to_name
+        ):
+            os.mkdir(to_name, dir_fd=to_fd)
+            details = os.stat(to_name, dir_fd=to_fd, follow_symlinks=False)
+            raced_identity["value"] = (
+                int(details.st_dev),
+                int(details.st_ino),
+            )
+            return real_adapter(from_fd, from_name, to_fd, to_name)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=create_destination_then_rename,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                backup_module._rename_directory_noreplace(
+                    source,
+                    destination,
+                    expected_identity=source_identity,
+                    conflict_code="fixture_destination_conflict",
+                    failure_code="fixture_move_failed",
+                )
+        self.assertEqual(blocked.exception.code, "fixture_destination_conflict")
+        self.assertEqual(
+            (source / "owned").read_bytes(), b"operation-owned source"
+        )
+        self.assertEqual(
+            backup_module._path_identity(source, kind="directory"),
+            source_identity,
+        )
+        self.assertEqual(
+            backup_module._path_identity(destination, kind="directory"),
+            raced_identity["value"],
+        )
+
+        destination.rmdir()
+        backup_module._rename_directory_noreplace(
+            source,
+            destination,
+            expected_identity=source_identity,
+            conflict_code="fixture_destination_conflict",
+            failure_code="fixture_move_failed",
+        )
+        self.assertFalse(source.exists())
+        self.assertEqual(
+            backup_module._path_identity(destination, kind="directory"),
+            source_identity,
+        )
+        self.assertEqual(
+            (destination / "owned").read_bytes(), b"operation-owned source"
+        )
+
+    def test_atomic_restore_move_fails_closed_when_primitive_is_unavailable(self):
+        from hapa_language import full_data_backup as backup_module
+
+        root = Path(self.temporary.name) / "atomic-no-replace-unavailable"
+        root.mkdir()
+        source = root / "source"
+        destination = root / "destination"
+        source.mkdir()
+        source_identity = backup_module._path_identity(
+            source, kind="directory"
+        )
+        with mock.patch.object(backup_module.sys, "platform", "unsupported"):
+            with mock.patch(
+                "hapa_language.full_data_backup.os.rename"
+            ) as rename_fallback, mock.patch(
+                "hapa_language.full_data_backup.os.replace"
+            ) as replace_fallback:
+                with self.assertRaises(FullDataBackupError) as blocked:
+                    backup_module._rename_directory_noreplace(
+                        source,
+                        destination,
+                        expected_identity=source_identity,
+                        conflict_code="fixture_destination_conflict",
+                        failure_code="fixture_move_failed",
+                    )
+        self.assertEqual(
+            blocked.exception.code, "restore_atomic_noreplace_unavailable"
+        )
+        rename_fallback.assert_not_called()
+        replace_fallback.assert_not_called()
+        self.assertEqual(
+            backup_module._path_identity(source, kind="directory"),
+            source_identity,
+        )
+        self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_atomic_restore_move_fails_closed_when_filesystem_rejects_flag(self):
+        from hapa_language import full_data_backup as backup_module
+
+        root = Path(self.temporary.name) / "atomic-no-replace-unsupported"
+        root.mkdir()
+        source = root / "source"
+        destination = root / "destination"
+        source.mkdir()
+        source_identity = backup_module._path_identity(
+            source, kind="directory"
+        )
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=OSError(backup_module.errno.ENOTSUP, "unsupported"),
+        ), mock.patch(
+            "hapa_language.full_data_backup.os.rename"
+        ) as rename_fallback, mock.patch(
+            "hapa_language.full_data_backup.os.replace"
+        ) as replace_fallback:
+            with self.assertRaises(FullDataBackupError) as blocked:
+                backup_module._rename_directory_noreplace(
+                    source,
+                    destination,
+                    expected_identity=source_identity,
+                    conflict_code="fixture_destination_conflict",
+                    failure_code="fixture_move_failed",
+                )
+        self.assertEqual(
+            blocked.exception.code,
+            "restore_atomic_noreplace_unsupported_filesystem",
+        )
+        rename_fallback.assert_not_called()
+        replace_fallback.assert_not_called()
+        self.assertEqual(
+            backup_module._path_identity(source, kind="directory"),
+            source_identity,
+        )
+        self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_displacement_route_preserves_racing_empty_destination(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-displacement-race-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-displacement-race-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"original target remains")
+        target_identity = backup_module._path_identity(
+            target, kind="directory"
+        )
+        real_adapter = backup_module._darwin_renameatx_noreplace
+        raced = {"path": None, "identity": None}
+
+        def race_displaced_name(from_fd, from_name, to_fd, to_name):
+            destination_name = os.fsdecode(to_name)
+            if destination_name.startswith(".full-data-restore-displaced-"):
+                os.mkdir(to_name, dir_fd=to_fd)
+                details = os.stat(
+                    to_name, dir_fd=to_fd, follow_symlinks=False
+                )
+                raced["path"] = parent / destination_name
+                raced["identity"] = (
+                    int(details.st_dev),
+                    int(details.st_ino),
+                )
+            return real_adapter(from_fd, from_name, to_fd, to_name)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=race_displaced_name,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(blocked.exception.code, "restore_displaced_conflict")
+        self.assertEqual(
+            backup_module._path_identity(target, kind="directory"),
+            target_identity,
+        )
+        self.assertEqual(
+            (target / "old").read_bytes(), b"original target remains"
+        )
+        self.assertEqual(
+            backup_module._path_identity(raced["path"], kind="directory"),
+            raced["identity"],
+        )
+        self.assertEqual(list(raced["path"].iterdir()), [])
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["automatic_cleanup"])
+        self.assertFalse(evidence["retry_permitted"])
+        self.assertEqual(
+            evidence["target_semantics"], "target_not_modified_by_restore"
+        )
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_recovery_routes_preserve_racing_empty_destinations(self):
+        restore_source = inspect.getsource(FullDataBackupManager.restore)
+        self.assertEqual(
+            restore_source.count("_rename_directory_noreplace("), 10
+        )
+        created = self.fixture.create("restore-recovery-race-source")
+        parent = Path(self.temporary.name)
+
+        for state, expected_code in (
+            ("prepared", "restore_prepared_target_conflict"),
+            ("displaced", "restore_recovered_target_conflict"),
+        ):
+            with self.subTest(state=state):
+                target = parent / ("restore-%s-race-target" % state)
+                target.mkdir()
+                (target / "old").write_bytes(
+                    ("old-%s" % state).encode("ascii")
+                )
+                details = target.lstat()
+                displaced, _marker, _rollback = self._write_restore_marker(
+                    created,
+                    target,
+                    state=state,
+                    displaced_identity=(
+                        int(details.st_dev),
+                        int(details.st_ino),
+                    ),
+                )
+                os.replace(str(target), str(displaced))
+                adapter, captured = self._native_move_race_adapter(
+                    parent,
+                    lambda source, destination, displaced=displaced, target=target: (
+                        source == displaced.name and destination == target.name
+                    ),
+                )
+                with mock.patch(
+                    "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+                    side_effect=adapter,
+                ):
+                    with self.assertRaises(FullDataBackupError) as blocked:
+                        self.fixture.manager.restore(
+                            created["path"], target, offline=True, replace=True
+                        )
+                self.assertEqual(blocked.exception.code, expected_code)
+                self._assert_native_move_race_survived(captured)
+                self.assertFalse(
+                    blocked.exception.cleanup_evidence["automatic_cleanup"]
+                )
+                self.assertFalse(
+                    blocked.exception.cleanup_evidence["retry_permitted"]
+                )
+
+        for route in ("quarantine", "return-old-target"):
+            with self.subTest(route=route):
+                target = parent / ("restore-installed-%s-target" % route)
+                target.mkdir()
+                (target / "old").write_bytes(
+                    ("old-%s" % route).encode("ascii")
+                )
+                seeded = self._seed_installed_recovery(created, target)
+                if route == "quarantine":
+                    matcher = lambda source, destination, rollback=seeded[
+                        "rollback"
+                    ]: destination == rollback.name
+                    expected_code = "restore_uncommitted_install_conflict"
+                else:
+                    matcher = lambda source, destination, displaced=seeded[
+                        "displaced"
+                    ], target=target: (
+                        source == displaced.name and destination == target.name
+                    )
+                    expected_code = "restore_recovered_target_conflict"
+                adapter, captured = self._native_move_race_adapter(
+                    parent, matcher
+                )
+                with mock.patch(
+                    "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+                    side_effect=adapter,
+                ):
+                    with self.assertRaises(FullDataBackupError) as blocked:
+                        self.fixture.manager.restore(
+                            created["path"], target, offline=True, replace=True
+                        )
+                self.assertEqual(blocked.exception.code, expected_code)
+                self._assert_native_move_race_survived(captured)
+                evidence = blocked.exception.cleanup_evidence
+                self.assertFalse(evidence["automatic_cleanup"])
+                self.assertFalse(evidence["retry_permitted"])
+                self.assertGreaterEqual(len(evidence["retained_trees"]), 2)
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_install_and_inner_rollback_routes_preserve_races(self):
+        created = self.fixture.create("restore-install-route-race-source")
+        parent = Path(self.temporary.name)
+
+        target = parent / "restore-stage-install-race-target"
+        adapter, captured = self._native_move_race_adapter(
+            parent,
+            lambda source, destination: (
+                source.startswith(".full-data-restore-stage-")
+                and destination == target.name
+            ),
+        )
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=adapter,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True
+                )
+        self.assertEqual(blocked.exception.code, "restore_install_conflict")
+        self._assert_native_move_race_survived(captured)
+        self.assertFalse(blocked.exception.cleanup_evidence["automatic_cleanup"])
+
+        rollback_target = parent / "restore-inner-rollback-race-target"
+        rollback_target.mkdir()
+        (rollback_target / "old").write_bytes(b"old target")
+        restore_identity = hashlib.sha256(
+            str(rollback_target.absolute()).encode("utf-8")
+        ).hexdigest()
+        displaced_name = ".full-data-restore-displaced-" + restore_identity
+        adapter, captured = self._native_move_race_adapter(
+            parent,
+            lambda source, destination: (
+                source == displaced_name
+                and destination == rollback_target.name
+            ),
+            injected_failure=lambda source, destination: (
+                source.startswith(".full-data-restore-stage-")
+                and destination == rollback_target.name
+            ),
+        )
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=adapter,
+        ):
+            with self.assertRaises(FullDataBackupError) as rolled_back:
+                self.fixture.manager.restore(
+                    created["path"],
+                    rollback_target,
+                    offline=True,
+                    replace=True,
+                )
+        self.assertEqual(
+            rolled_back.exception.code, "restore_install_rollback_failed"
+        )
+        self.assertEqual(
+            rolled_back.exception.original_error_code, "restore_install_failed"
+        )
+        self.assertEqual(
+            rolled_back.exception.cleanup_error_code,
+            "restore_install_rollback_conflict",
+        )
+        self._assert_native_move_race_survived(captured)
+        self.assertFalse(
+            rolled_back.exception.cleanup_evidence["automatic_cleanup"]
+        )
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_finalizer_routes_preserve_racing_empty_destinations(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-finalizer-route-race-source")
+        parent = Path(self.temporary.name)
+        real_audit = backup_module._corpus_audit
+
+        for route in ("quarantine", "return-old-target"):
+            with self.subTest(route=route):
+                target = parent / ("restore-finalizer-%s-target" % route)
+                target.mkdir()
+                (target / "old").write_bytes(
+                    ("old-%s" % route).encode("ascii")
+                )
+
+                def fail_final_audit(path, target=target):
+                    if Path(path) == target / "corpus" / "corpus.sqlite3":
+                        raise FullDataBackupError(
+                            "fixture_final_audit_failure",
+                            "fixture final audit failure",
+                        )
+                    return real_audit(path)
+
+                if route == "quarantine":
+                    matcher = lambda source, destination: destination.startswith(
+                        ".full-data-restore-failed-install-"
+                    )
+                    expected_cleanup = "restore_rollback_conflict"
+                else:
+                    restore_identity = hashlib.sha256(
+                        str(target.absolute()).encode("utf-8")
+                    ).hexdigest()
+                    displaced_name = (
+                        ".full-data-restore-displaced-" + restore_identity
+                    )
+                    matcher = lambda source, destination, displaced_name=displaced_name, target=target: (
+                        source == displaced_name
+                        and destination == target.name
+                    )
+                    expected_cleanup = "restore_recovered_target_conflict"
+                adapter, captured = self._native_move_race_adapter(
+                    parent, matcher
+                )
+                with mock.patch(
+                    "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+                    side_effect=adapter,
+                ), mock.patch(
+                    "hapa_language.full_data_backup._corpus_audit",
+                    side_effect=fail_final_audit,
+                ):
+                    with self.assertRaises(FullDataBackupError) as blocked:
+                        self.fixture.manager.restore(
+                            created["path"],
+                            target,
+                            offline=True,
+                            replace=True,
+                        )
+                self.assertEqual(
+                    blocked.exception.code, "restore_failure_cleanup_failed"
+                )
+                self.assertEqual(
+                    blocked.exception.original_error_code,
+                    "fixture_final_audit_failure",
+                )
+                self.assertEqual(
+                    blocked.exception.cleanup_error_code, expected_cleanup
+                )
+                self._assert_native_move_race_survived(captured)
+                evidence = blocked.exception.cleanup_evidence
+                self.assertFalse(evidence["automatic_cleanup"])
+                self.assertFalse(evidence["retry_permitted"])
+                self.assertGreaterEqual(len(evidence["retained_trees"]), 1)
+
+        target = parent / "restore-fallback-return-race-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old fallback target")
+        restore_identity = hashlib.sha256(
+            str(target.absolute()).encode("utf-8")
+        ).hexdigest()
+        displaced_name = ".full-data-restore-displaced-" + restore_identity
+        adapter, captured = self._native_move_race_adapter(
+            parent,
+            lambda source, destination: (
+                source == displaced_name and destination == target.name
+            ),
+        )
+        real_write = backup_module._write_json_control
+
+        def fail_displaced_marker(path, value, *, replace_identity=None):
+            if value.get("state") == "displaced":
+                raise FullDataBackupError(
+                    "fixture_displaced_marker_failure",
+                    "fixture displaced marker failure",
+                )
+            return real_write(
+                path, value, replace_identity=replace_identity
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=adapter,
+        ), mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=fail_displaced_marker,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(
+            blocked.exception.code, "restore_failure_cleanup_failed"
+        )
+        self.assertEqual(
+            blocked.exception.original_error_code,
+            "fixture_displaced_marker_failure",
+        )
+        self.assertEqual(
+            blocked.exception.cleanup_error_code,
+            "restore_recovered_target_conflict",
+        )
+        self._assert_native_move_race_survived(captured)
+        self.assertFalse(blocked.exception.cleanup_evidence["automatic_cleanup"])
+
+    def test_restore_marker_name_swap_returns_detached_truthful_evidence(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-marker-name-swap-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-marker-name-swap-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old target survives marker swap")
+        restore_identity = hashlib.sha256(
+            str(target.absolute()).encode("utf-8")
+        ).hexdigest()
+        marker = parent / (
+            ".full-data-restore-debt-" + restore_identity + ".json"
+        )
+        survivor = parent / "attempt-owned-marker-survivor.json"
+        replacement_bytes = b"unrelated concurrent marker replacement\n"
+        real_write = backup_module._write_json_control
+        swapped = {"value": False}
+
+        def swap_before_displaced_append(
+            path, value, *, replace_identity=None
+        ):
+            if value.get("state") == "displaced" and not swapped["value"]:
+                swapped["value"] = True
+                os.replace(str(marker), str(survivor))
+                marker.write_bytes(replacement_bytes)
+                marker.chmod(0o600)
+            return real_write(
+                path, value, replace_identity=replace_identity
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=swap_before_displaced_append,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertEqual(
+            blocked.exception.code, "restore_failure_cleanup_failed"
+        )
+        self.assertEqual(
+            blocked.exception.original_error_code,
+            "operation_marker_identity_drift",
+        )
+        self.assertEqual(
+            blocked.exception.cleanup_error_code,
+            "operation_marker_identity_drift",
+        )
+        self.assertEqual(marker.read_bytes(), replacement_bytes)
+        self.assertEqual(
+            (target / "old").read_bytes(),
+            b"old target survives marker swap",
+        )
+        _survivor_value, survivor_identity = backup_module._read_json_control(
+            survivor
+        )
+        replacement_details = marker.lstat()
+        replacement_identity = [
+            int(replacement_details.st_dev),
+            int(replacement_details.st_ino),
+        ]
+        evidence = blocked.exception.cleanup_evidence
+        retained_marker = evidence["retained_marker"]
+        self.assertIsNone(evidence["marker_path"])
+        self.assertEqual(evidence["marker_canonical_path"], str(marker))
+        self.assertIsNone(retained_marker["path"])
+        self.assertEqual(retained_marker["canonical_path"], str(marker))
+        self.assertFalse(retained_marker["canonical_binding"])
+        self.assertEqual(
+            retained_marker["custody"],
+            "name_detached_or_replaced_location_unknown",
+        )
+        self.assertEqual(
+            [retained_marker["device"], retained_marker["inode"]],
+            list(survivor_identity),
+        )
+        self.assertEqual(
+            retained_marker["observed_canonical_identity"],
+            replacement_identity,
+        )
+        self.assertIsNone(retained_marker["byte_length"])
+        self.assertFalse(evidence["automatic_cleanup"])
+        self.assertFalse(evidence["retry_permitted"])
+        for retained_tree in evidence["retained_trees"]:
+            if retained_tree["path"] is not None:
+                details = Path(retained_tree["path"]).lstat()
+                self.assertEqual(
+                    [int(details.st_dev), int(details.st_ino)],
+                    retained_tree["identity"],
+                )
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_reconciles_move_when_parent_fsync_fails_after_install(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-post-move-fsync-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-post-move-fsync-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old target restored after fsync failure")
+        real_adapter = backup_module._darwin_renameatx_noreplace
+        real_fsync = os.fsync
+        fail_parent_fsync = {"armed": False, "failed": False}
+
+        def arm_after_stage_install(from_fd, from_name, to_fd, to_name):
+            result = real_adapter(from_fd, from_name, to_fd, to_name)
+            if (
+                os.fsdecode(from_name).startswith(".full-data-restore-stage-")
+                and os.fsdecode(to_name) == target.name
+            ):
+                fail_parent_fsync["armed"] = True
+            return result
+
+        def fail_once_after_native_move(descriptor):
+            if fail_parent_fsync["armed"] and not fail_parent_fsync["failed"]:
+                fail_parent_fsync["failed"] = True
+                fail_parent_fsync["armed"] = False
+                raise OSError(backup_module.errno.EIO, "fixture parent fsync")
+            return real_fsync(descriptor)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=arm_after_stage_install,
+        ), mock.patch(
+            "hapa_language.full_data_backup.os.fsync",
+            side_effect=fail_once_after_native_move,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertTrue(fail_parent_fsync["failed"])
+        self.assertEqual(blocked.exception.code, "restore_install_failed")
+        self.assertEqual(
+            (target / "old").read_bytes(),
+            b"old target restored after fsync failure",
+        )
+        evidence = blocked.exception.cleanup_evidence
+        move = evidence["move_transition"]
+        self.assertTrue(move["destination_identity_bound"])
+        self.assertFalse(move["parent_durability_confirmed"])
+        self.assertEqual(
+            evidence["target_semantics"],
+            "restore_move_completed_expected_identity_durability_uncertain",
+        )
+        self.assertFalse(evidence["automatic_cleanup"])
+        self.assertFalse(evidence["retry_permitted"])
+        roles = {item["role"] for item in evidence["retained_trees"]}
+        self.assertIn("failed_install", roles)
+        with self.assertRaises(FullDataBackupError) as gated:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            gated.exception.code, "restore_failure_rolled_back_retained"
+        )
+
+    def test_committed_cleanup_rechecks_tree_binding_after_marker_publication(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-committed-binding-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-committed-binding-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old retained tree")
+        restore_identity = hashlib.sha256(
+            str(target.absolute()).encode("utf-8")
+        ).hexdigest()
+        displaced = parent / (
+            ".full-data-restore-displaced-" + restore_identity
+        )
+        survivor = parent / "committed-displaced-survivor"
+        real_write = backup_module._write_json_control
+        swapped = {"value": False}
+
+        def swap_after_retained_marker(path, value, *, replace_identity=None):
+            result = real_write(
+                path, value, replace_identity=replace_identity
+            )
+            if value.get("state") == "committed_retained":
+                swapped["value"] = True
+                os.replace(str(displaced), str(survivor))
+                displaced.mkdir()
+                (displaced / "replacement").write_bytes(b"unrelated")
+            return result
+
+        with mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=swap_after_retained_marker,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertTrue(swapped["value"])
+        self.assertEqual(
+            committed["cleanup"]["status"], "committed_with_cleanup_debt"
+        )
+        retained = committed["cleanup"]["retained_tree"]
+        self.assertIsNone(retained["path"])
+        self.assertFalse(retained["canonical_binding"])
+        survivor_details = survivor.lstat()
+        replacement_details = displaced.lstat()
+        self.assertEqual(
+            [retained["device"], retained["inode"]],
+            [int(survivor_details.st_dev), int(survivor_details.st_ino)],
+        )
+        self.assertEqual(
+            retained["observed_canonical_identity"],
+            [
+                int(replacement_details.st_dev),
+                int(replacement_details.st_ino),
+            ],
+        )
+        self.assertIsNone(retained["apparent_bytes"])
+        self.assertFalse(committed["cleanup"]["automatic_cleanup"])
+
+    def test_committed_cleanup_refreshes_measurement_after_marker_publication(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-committed-measurement-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-committed-measurement-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old retained tree")
+        restore_identity = hashlib.sha256(
+            str(target.absolute()).encode("utf-8")
+        ).hexdigest()
+        displaced = parent / (
+            ".full-data-restore-displaced-" + restore_identity
+        )
+        real_write = backup_module._write_json_control
+        changed = {"value": False}
+
+        def add_entry_after_retained_marker(
+            path, value, *, replace_identity=None
+        ):
+            result = real_write(
+                path, value, replace_identity=replace_identity
+            )
+            if value.get("state") == "committed_retained":
+                changed["value"] = True
+                (displaced / "operator-added").write_bytes(b"x" * 8192)
+            return result
+
+        with mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=add_entry_after_retained_marker,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertTrue(changed["value"])
+        details = displaced.lstat()
+        exact = backup_module._retained_tree_storage_receipt(
+            displaced,
+            expected_identity=(int(details.st_dev), int(details.st_ino)),
+        )
+        retained = committed["cleanup"]["retained_tree"]
+        self.assertTrue(retained["canonical_binding"])
+        self.assertEqual(retained["path"], str(displaced))
+        self.assertEqual(retained["entry_count"], exact["entry_count"])
+        self.assertEqual(retained["apparent_bytes"], exact["apparent_bytes"])
+        self.assertEqual(retained["allocated_bytes"], exact["allocated_bytes"])
+
+    def test_committed_cleanup_rechecks_target_after_marker_publication(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-committed-target-binding-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-committed-target-binding-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old retained tree")
+        installed_survivor = parent / "committed-installed-survivor"
+        real_write = backup_module._write_json_control
+        swapped = {"value": False}
+
+        def swap_target_after_retained_marker(
+            path, value, *, replace_identity=None
+        ):
+            result = real_write(
+                path, value, replace_identity=replace_identity
+            )
+            if value.get("state") == "committed_retained":
+                swapped["value"] = True
+                os.replace(str(target), str(installed_survivor))
+                target.mkdir()
+                (target / "replacement").write_bytes(
+                    b"unrelated canonical target"
+                )
+            return result
+
+        with mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=swap_target_after_retained_marker,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertTrue(swapped["value"])
+        self.assertTrue(committed["ok"])
+        self.assertTrue(committed["committed"])
+        self.assertIsNone(committed["path"])
+        cleanup = committed["cleanup"]
+        self.assertEqual(cleanup["status"], "committed_with_cleanup_debt")
+        self.assertEqual(
+            cleanup["code"], "restore_installed_target_identity_drift"
+        )
+        self.assertFalse(cleanup["identity_bound"])
+        self.assertFalse(cleanup["retry_permitted"])
+        target_receipt = cleanup["target"]
+        self.assertIsNone(target_receipt["path"])
+        self.assertFalse(target_receipt["canonical_binding"])
+        survivor_details = installed_survivor.lstat()
+        replacement_details = target.lstat()
+        self.assertEqual(
+            target_receipt["expected_identity"],
+            [int(survivor_details.st_dev), int(survivor_details.st_ino)],
+        )
+        self.assertEqual(
+            target_receipt["observed_identity"],
+            [int(replacement_details.st_dev), int(replacement_details.st_ino)],
+        )
+        self.assertTrue(cleanup["retained_tree"]["canonical_binding"])
+        self.assertTrue(cleanup["retained_marker"]["canonical_binding"])
+        self.assertEqual(
+            (target / "replacement").read_bytes(),
+            b"unrelated canonical target",
+        )
+
+    def test_committed_target_swap_returns_no_action_target_evidence(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-committed-target-drift-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-committed-target-drift-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old")
+        committed = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        installed_survivor = parent / "installed-target-survivor"
+        os.replace(str(target), str(installed_survivor))
+        target.mkdir()
+        (target / "replacement").write_bytes(b"unrelated target")
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertEqual(
+            blocked.exception.code, "restore_installed_identity_drift"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        target_evidence = evidence["target"]
+        self.assertIsNone(target_evidence["path"])
+        self.assertFalse(target_evidence["canonical_binding"])
+        survivor_details = installed_survivor.lstat()
+        replacement_details = target.lstat()
+        self.assertEqual(
+            target_evidence["expected_identity"],
+            [int(survivor_details.st_dev), int(survivor_details.st_ino)],
+        )
+        self.assertEqual(
+            target_evidence["observed_identity"],
+            [
+                int(replacement_details.st_dev),
+                int(replacement_details.st_ino),
+            ],
+        )
+        self.assertIsNotNone(evidence["retained_marker"])
+        self.assertIsNotNone(evidence["retained_trees"])
+        self.assertFalse(evidence["automatic_cleanup"])
+        self.assertFalse(evidence["retry_permitted"])
+        self.assertTrue(committed["cleanup"]["retained_tree"])
+
+    def test_committed_marker_retry_rechecks_target_before_success(self):
+        created = self.fixture.create("restore-committed-retry-race-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-committed-retry-race-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old target remains retained")
+        self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        survivor = parent / "restore-committed-retry-race-survivor"
+        real_matches = self.fixture.manager._restored_target_matches
+        swapped = {"value": False}
+
+        def swap_after_match(path, members):
+            result = real_matches(Path(path), members)
+            if result and Path(path) == target and not swapped["value"]:
+                swapped["value"] = True
+                os.replace(str(target), str(survivor))
+                target.mkdir()
+                (target / "replacement").write_bytes(
+                    b"unrelated replacement target"
+                )
+            return result
+
+        with mock.patch.object(
+            self.fixture.manager,
+            "_restored_target_matches",
+            side_effect=swap_after_match,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertTrue(swapped["value"])
+        self.assertEqual(
+            blocked.exception.code,
+            "restore_idempotent_target_identity_drift",
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertEqual(
+            evidence["target_semantics"],
+            "committed_verified_target_replaced_no_action",
+        )
+        self.assertFalse(evidence["identity_bound"])
+        self.assertFalse(evidence["retry_permitted"])
+        self.assertEqual(
+            evidence["retry_mode"], "manual_reconciliation_required"
+        )
+        self.assertIsNone(evidence["target"]["path"])
+        self.assertFalse(evidence["target"]["canonical_binding"])
+        self.assertTrue(
+            real_matches(
+                survivor,
+                self.fixture.manager.verify(created["path"])["manifest"][
+                    "members"
+                ],
+            )
+        )
+        self.assertEqual(
+            (target / "replacement").read_bytes(),
+            b"unrelated replacement target",
+        )
+
+    def test_terminal_retry_returns_fresh_retained_tree_measurement(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-terminal-measurement-source")
+        target = Path(self.temporary.name) / "restore-terminal-measurement-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old")
+        real_move = backup_module._rename_directory_noreplace
+
+        def fail_install(source, destination, **kwargs):
+            if ".full-data-restore-stage-" in str(source):
+                raise FullDataBackupError(
+                    "fixture_terminal_install_failure", "fixture install"
+                )
+            return real_move(source, destination, **kwargs)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._rename_directory_noreplace",
+            side_effect=fail_install,
+        ):
+            with self.assertRaises(FullDataBackupError) as initial:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        stage = next(
+            Path(self.temporary.name).glob(".full-data-restore-stage-*")
+        )
+        (stage / "operator-added-after-terminal").write_bytes(b"x" * 10000)
+        details = stage.lstat()
+        exact = backup_module._retained_tree_storage_receipt(
+            stage,
+            expected_identity=(int(details.st_dev), int(details.st_ino)),
+        )
+
+        with self.assertRaises(FullDataBackupError) as retried:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertEqual(
+            retried.exception.code,
+            "restore_install_failure_rolled_back_retained",
+        )
+        stage_receipt = next(
+            item
+            for item in retried.exception.cleanup_evidence["retained_trees"]
+            if item["role"] == "staged_restore"
+        )
+        self.assertEqual(stage_receipt["entry_count"], exact["entry_count"])
+        self.assertEqual(
+            stage_receipt["apparent_bytes"], exact["apparent_bytes"]
+        )
+        self.assertEqual(
+            stage_receipt["allocated_bytes"], exact["allocated_bytes"]
+        )
+        self.assertEqual(
+            [stage_receipt["device"], stage_receipt["inode"]],
+            [int(details.st_dev), int(details.st_ino)],
+        )
+        self.assertGreater(
+            stage_receipt["apparent_bytes"],
+            initial.exception.cleanup_evidence["retained_trees"][0][
+                "apparent_bytes"
+            ],
+        )
+
+    def test_terminal_tree_drift_keeps_target_custody_evidence(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-terminal-tree-drift-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-terminal-tree-drift-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old target remains bound")
+        real_move = backup_module._rename_directory_noreplace
+
+        def fail_install(source, destination, **kwargs):
+            if ".full-data-restore-stage-" in str(source):
+                raise FullDataBackupError(
+                    "fixture_terminal_install_failure", "fixture install"
+                )
+            return real_move(source, destination, **kwargs)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._rename_directory_noreplace",
+            side_effect=fail_install,
+        ):
+            with self.assertRaises(FullDataBackupError):
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        stage = next(parent.glob(".full-data-restore-stage-*"))
+        survivor = parent / "terminal-tree-drift-survivor"
+        real_receipt = backup_module._retained_tree_identity_receipt
+        swapped = {"value": False}
+
+        def swap_before_receipt(path, *, expected_identity, role):
+            if Path(path) == stage and not swapped["value"]:
+                swapped["value"] = True
+                os.replace(str(stage), str(survivor))
+                stage.mkdir()
+                (stage / "replacement").write_bytes(b"unrelated stage")
+            return real_receipt(
+                path,
+                expected_identity=expected_identity,
+                role=role,
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._retained_tree_identity_receipt",
+            side_effect=swap_before_receipt,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertTrue(swapped["value"])
+        self.assertEqual(
+            blocked.exception.code, "restore_retained_tree_identity_drift"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertEqual(evidence["target"]["path"], str(target))
+        self.assertTrue(evidence["target"]["canonical_binding"])
+        retained = evidence["retained_trees"][0]
+        self.assertIsNone(retained["path"])
+        self.assertFalse(retained["canonical_binding"])
+        self.assertTrue(evidence["retained_marker"]["canonical_binding"])
+        self.assertEqual(
+            (target / "old").read_bytes(), b"old target remains bound"
+        )
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Darwin renameatx_np")
+    def test_restore_source_name_swap_reports_uncertain_move_semantics(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-source-name-swap-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-source-name-swap-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"expected old target")
+        survivor = parent / "expected-old-target-survivor"
+        real_adapter = backup_module._darwin_renameatx_noreplace
+        swapped = {"value": False}
+
+        def swap_source_before_native(from_fd, from_name, to_fd, to_name):
+            if (
+                os.fsdecode(from_name) == target.name
+                and os.fsdecode(to_name).startswith(
+                    ".full-data-restore-displaced-"
+                )
+            ):
+                swapped["value"] = True
+                os.replace(str(target), str(survivor))
+                target.mkdir()
+                (target / "unrelated").write_bytes(b"source replacement")
+            return real_adapter(from_fd, from_name, to_fd, to_name)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._darwin_renameatx_noreplace",
+            side_effect=swap_source_before_native,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertTrue(swapped["value"])
+        self.assertEqual(blocked.exception.code, "restore_displacement_failed")
+        self.assertEqual(
+            (survivor / "old").read_bytes(), b"expected old target"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertEqual(
+            evidence["target_semantics"],
+            "restore_move_completed_unexpected_identity_state_uncertain",
+        )
+        move = evidence["move_transition"]
+        self.assertFalse(move["destination_identity_bound"])
+        self.assertIsNone(move["destination_path"])
+        self.assertFalse(evidence["automatic_cleanup"])
+        self.assertFalse(evidence["retry_permitted"])
 
     def test_restore_cleanup_route_matrix_never_deletes_name_replacements(self):
         from hapa_language import full_data_backup as backup_module
@@ -1905,15 +3292,18 @@ class FullDataBackupTests(unittest.TestCase):
         target.mkdir()
         marker = target / "owner-marker"
         marker.write_bytes(b"preserve exact prior target")
-        real_replace = os.replace
+        from hapa_language import full_data_backup as backup_module
 
-        def fail_install(source, destination):
+        real_move = backup_module._rename_directory_noreplace
+
+        def fail_install(source, destination, **kwargs):
             if ".full-data-restore-stage-" in str(source):
                 raise OSError("synthetic install failpoint")
-            return real_replace(source, destination)
+            return real_move(source, destination, **kwargs)
 
         with mock.patch(
-            "hapa_language.full_data_backup.os.replace", side_effect=fail_install
+            "hapa_language.full_data_backup._rename_directory_noreplace",
+            side_effect=fail_install,
         ):
             with self.assertRaisesRegex(
                 OSError, "synthetic install failpoint"
@@ -2163,6 +3553,209 @@ class FullDataBackupTests(unittest.TestCase):
             gated.exception.code, "restore_interrupted_install_rolled_back"
         )
 
+    def test_restore_installed_recovery_content_drift_has_custody_evidence(self):
+        created = self.fixture.create("restore-installed-drift-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-installed-drift-target"
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes(b"installed drift old target")
+        old_details = target.lstat()
+        old_identity = (int(old_details.st_dev), int(old_details.st_ino))
+
+        installed_source = parent / "restore-installed-drift-fixture"
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_details = installed_source.lstat()
+        installed_identity = (
+            int(installed_details.st_dev),
+            int(installed_details.st_ino),
+        )
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(target), str(displaced))
+        os.replace(str(installed_source), str(target))
+        real_matches = self.fixture.manager._restored_target_matches
+
+        def drift_quarantine(path, members):
+            candidate = Path(path)
+            if candidate == rollback:
+                (candidate / "post-move-drift").write_bytes(
+                    b"quarantine changed after the first verification"
+                )
+            return real_matches(candidate, members)
+
+        with mock.patch.object(
+            self.fixture.manager,
+            "_restored_target_matches",
+            side_effect=drift_quarantine,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertEqual(
+            blocked.exception.code,
+            "restore_uncommitted_install_content_drift",
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertEqual(
+            evidence["target_semantics"],
+            "original_target_restored_uncommitted_install_content_unverified",
+        )
+        self.assertFalse(evidence["identity_bound"])
+        self.assertTrue(evidence["target"]["canonical_binding"])
+        self.assertEqual(original.read_bytes(), b"installed drift old target")
+        self.assertTrue(marker.exists())
+        self.assertTrue(rollback.exists())
+        retained = evidence["retained_trees"][0]
+        self.assertEqual(retained["path"], str(rollback))
+        self.assertTrue(retained["canonical_binding"])
+        self.assertEqual(
+            retained["transition_cause_code"],
+            "restore_uncommitted_install_content_drift",
+        )
+
+    def test_installed_recovery_target_recheck_drift_has_custody_evidence(self):
+        from hapa_language import full_data_backup as backup_module
+
+        state = self._prepare_installed_recovery_halfway(
+            "installed-target-recheck-drift"
+        )
+        target = state["target"]
+        rollback = state["rollback"]
+        survivor = target.parent / "installed-target-recheck-survivor"
+        real_require = backup_module._require_path_identity
+        raced = {"value": False}
+
+        def swap_on_recheck(path, expected_identity, *, kind, code):
+            if (
+                not raced["value"]
+                and Path(path) == target
+                and code == "restore_recovered_target_identity_drift"
+            ):
+                raced["value"] = True
+                os.replace(str(target), str(survivor))
+                target.mkdir()
+                (target / "unrelated").write_bytes(b"target replacement")
+            return real_require(
+                path,
+                expected_identity,
+                kind=kind,
+                code=code,
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._require_path_identity",
+            side_effect=swap_on_recheck,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    state["created"]["path"],
+                    target,
+                    offline=True,
+                    replace=True,
+                )
+
+        self.assertTrue(raced["value"])
+        self.assertEqual(
+            blocked.exception.code, "restore_recovered_target_identity_drift"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertEqual(
+            evidence["target_semantics"],
+            "original_target_restoration_identity_drift",
+        )
+        self.assertFalse(evidence["identity_bound"])
+        self.assertIsNone(evidence["target"]["path"])
+        self.assertFalse(evidence["target"]["canonical_binding"])
+        self.assertEqual(
+            (survivor / "owner-marker").read_bytes(),
+            b"installed-target-recheck-drift old target",
+        )
+        retained = evidence["retained_trees"][0]
+        self.assertEqual(retained["path"], str(rollback))
+        self.assertTrue(retained["canonical_binding"])
+        self.assertTrue(state["marker"].exists())
+
+    def test_installed_recovery_retained_record_drift_has_custody_evidence(self):
+        from hapa_language import full_data_backup as backup_module
+
+        state = self._prepare_installed_recovery_halfway(
+            "installed-retained-record-drift"
+        )
+        target = state["target"]
+        rollback = state["rollback"]
+        survivor = target.parent / "installed-retained-record-survivor"
+        real_record = backup_module._retained_tree_identity_receipt
+        raced = {"value": False}
+
+        def swap_before_record(path, *, expected_identity, role):
+            if not raced["value"] and Path(path) == rollback:
+                raced["value"] = True
+                os.replace(str(rollback), str(survivor))
+                rollback.mkdir()
+                (rollback / "unrelated").write_bytes(
+                    b"quarantine replacement"
+                )
+            return real_record(
+                path,
+                expected_identity=expected_identity,
+                role=role,
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._retained_tree_identity_receipt",
+            side_effect=swap_before_record,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    state["created"]["path"],
+                    target,
+                    offline=True,
+                    replace=True,
+                )
+
+        self.assertTrue(raced["value"])
+        self.assertEqual(
+            blocked.exception.code, "restore_retained_tree_identity_drift"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertEqual(
+            evidence["target_semantics"],
+            (
+                "original_target_restored_uncommitted_install_"
+                "identity_or_measurement_drift"
+            ),
+        )
+        self.assertFalse(evidence["identity_bound"])
+        self.assertTrue(evidence["target"]["canonical_binding"])
+        retained = evidence["retained_trees"][0]
+        self.assertIsNone(retained["path"])
+        self.assertFalse(retained["canonical_binding"])
+        self.assertEqual(
+            retained["measurement_error"],
+            "restore_cleanup_debt_identity_drift",
+        )
+        self.assertEqual(
+            (rollback / "unrelated").read_bytes(),
+            b"quarantine replacement",
+        )
+        verification = self.fixture.manager.verify(state["created"]["path"])
+        self.assertTrue(
+            self.fixture.manager._restored_target_matches(
+                survivor, verification["manifest"]["members"]
+            )
+        )
+        self.assertTrue(state["marker"].exists())
+
     def test_restore_prepared_marker_preserves_target_replacement(self):
         created = self.fixture.create("restore-prepared-replacement-source")
         parent = Path(self.temporary.name)
@@ -2211,6 +3804,11 @@ class FullDataBackupTests(unittest.TestCase):
         value = json.loads(marker.read_text(encoding="utf-8"))
         value["state"] = "committed"
         marker.write_text(canonical_json(value) + "\n", encoding="utf-8")
+        marker_details = marker.lstat()
+        marker_identity = [
+            int(marker_details.st_dev),
+            int(marker_details.st_ino),
+        ]
 
         with self.assertRaises(FullDataBackupError) as blocked:
             self.fixture.manager.restore(
@@ -2224,6 +3822,552 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertFalse(displaced.exists())
         self.assertFalse(rollback.exists())
+        self.assertTrue(marker.exists())
+        evidence = blocked.exception.cleanup_evidence
+        self.assertEqual(
+            evidence["target_semantics"],
+            "restore_marker_unverified_state_unknown",
+        )
+        self.assertFalse(evidence["identity_bound"])
+        self.assertFalse(evidence["retry_permitted"])
+        self.assertIsNone(evidence["marker_path"])
+        receipt = evidence["retained_marker"]
+        self.assertIsNone(receipt["path"])
+        self.assertEqual(receipt["canonical_path"], str(marker))
+        self.assertFalse(receipt["canonical_binding"])
+        self.assertEqual(
+            [receipt["device"], receipt["inode"]], marker_identity
+        )
+        self.assertEqual(
+            receipt["observed_canonical_identity"], marker_identity
+        )
+        self.assertIsNone(receipt["byte_length"])
+        self.assertGreater(receipt["observed_canonical_byte_length"], 0)
+
+    def test_restore_readable_marker_validation_exit_matrix(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-readable-marker-matrix-source")
+        parent = Path(self.temporary.name)
+        cases = (
+            (
+                "invalid-state-type-v3",
+                backup_module.RESTORE_DEBT_SCHEMA_V3,
+                [],
+                True,
+                True,
+            ),
+            (
+                "invalid-digest-v3",
+                backup_module.RESTORE_DEBT_SCHEMA_V3,
+                "prepared",
+                False,
+                True,
+            ),
+            (
+                "missing-installed-identity-v3",
+                backup_module.RESTORE_DEBT_SCHEMA_V3,
+                "committed",
+                True,
+                False,
+            ),
+            (
+                "missing-installed-identity-v2",
+                backup_module.RESTORE_DEBT_SCHEMA_V2,
+                "committed_no_rollback",
+                True,
+                True,
+            ),
+            (
+                "unsupported-terminal-v1",
+                backup_module.RESTORE_DEBT_SCHEMA_V1,
+                "stage_failure_retained",
+                True,
+                True,
+            ),
+        )
+
+        for label, schema, state, digest_valid, displaced_bound in cases:
+            with self.subTest(label=label):
+                target = parent / ("restore-readable-marker-" + label)
+                target.mkdir()
+                sentinel = target / "sentinel"
+                sentinel.write_bytes(label.encode("utf-8"))
+                details = target.lstat()
+                displaced_identity = (
+                    (int(details.st_dev), int(details.st_ino))
+                    if displaced_bound
+                    else None
+                )
+                _displaced, marker, _rollback = (
+                    self._write_restore_marker_value(
+                        created,
+                        target,
+                        schema=schema,
+                        state=state,
+                        displaced_identity=displaced_identity,
+                        valid_marker_digest=digest_valid,
+                    )
+                )
+
+                with self.assertRaises(FullDataBackupError) as blocked:
+                    self.fixture.manager.restore(
+                        created["path"], target, offline=True, replace=True
+                    )
+
+                self.assertEqual(
+                    blocked.exception.code,
+                    "restore_cleanup_debt_marker_invalid",
+                )
+                evidence = blocked.exception.cleanup_evidence
+                self.assertFalse(evidence["identity_bound"])
+                self.assertFalse(evidence["retry_permitted"])
+                self.assertIsNone(evidence["target"]["path"])
+                self.assertFalse(evidence["target"]["canonical_binding"])
+                self.assertEqual(evidence["target"]["observed_kind"], "directory")
+                self.assertIsNone(evidence["retained_marker"]["path"])
+                self.assertFalse(
+                    evidence["retained_marker"]["canonical_binding"]
+                )
+                self.assertEqual(
+                    evidence["retained_marker"]["canonical_path"],
+                    str(marker),
+                )
+                self.assertEqual(sentinel.read_bytes(), label.encode("utf-8"))
+
+    def test_restore_v1_v2_v3_prepared_recovery_outputs_bind_target(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-prepared-schema-matrix-source")
+        parent = Path(self.temporary.name)
+        for label, schema in (
+            ("v1", backup_module.RESTORE_DEBT_SCHEMA_V1),
+            ("v2", backup_module.RESTORE_DEBT_SCHEMA_V2),
+            ("v3", backup_module.RESTORE_DEBT_SCHEMA_V3),
+        ):
+            with self.subTest(schema=label):
+                target = parent / ("restore-prepared-schema-" + label)
+                target.mkdir()
+                sentinel = target / "sentinel"
+                sentinel.write_bytes((label + " target").encode("utf-8"))
+                details = target.lstat()
+                identity = (int(details.st_dev), int(details.st_ino))
+                _displaced, marker, _rollback = (
+                    self._write_restore_marker_value(
+                        created,
+                        target,
+                        schema=schema,
+                        state="prepared",
+                        displaced_identity=identity,
+                    )
+                )
+
+                with self.assertRaises(FullDataBackupError) as recovered:
+                    self.fixture.manager.restore(
+                        created["path"], target, offline=True, replace=True
+                    )
+
+                self.assertEqual(
+                    recovered.exception.code,
+                    "restore_interrupted_prepared_recovered",
+                )
+                evidence = recovered.exception.cleanup_evidence
+                self.assertTrue(evidence["identity_bound"])
+                self.assertEqual(evidence["target"]["path"], str(target))
+                self.assertTrue(evidence["target"]["canonical_binding"])
+                self.assertTrue(
+                    evidence["retained_marker"]["canonical_binding"]
+                )
+                self.assertEqual(
+                    sentinel.read_bytes(), (label + " target").encode("utf-8")
+                )
+                latest, _identity = backup_module._read_json_control(marker)
+                self.assertEqual(
+                    latest["state"], "prepared_recovered_retained"
+                )
+
+    def test_restore_replace_false_with_marker_returns_bound_no_action_receipt(self):
+        created = self.fixture.create("restore-replace-false-marker-source")
+        target = Path(self.temporary.name) / "restore-replace-false-marker-target"
+        target.mkdir()
+        sentinel = target / "sentinel"
+        sentinel.write_bytes(b"target stays unchanged")
+        details = target.lstat()
+        identity = (int(details.st_dev), int(details.st_ino))
+        _displaced, marker, _rollback = self._write_restore_marker(
+            created,
+            target,
+            state="prepared",
+            displaced_identity=identity,
+        )
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=False
+            )
+
+        self.assertEqual(blocked.exception.code, "restore_target_exists")
+        evidence = blocked.exception.cleanup_evidence
+        self.assertTrue(evidence["identity_bound"])
+        self.assertEqual(evidence["target"]["path"], str(target))
+        self.assertTrue(evidence["target"]["canonical_binding"])
+        self.assertEqual(evidence["retained_trees"], [])
+        self.assertEqual(evidence["retained_marker"]["path"], str(marker))
+        self.assertEqual(sentinel.read_bytes(), b"target stays unchanged")
+
+    def test_restore_visible_marker_without_returned_identity_is_untrusted(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-visible-marker-source")
+        target = Path(self.temporary.name) / "restore-visible-marker-target"
+        real_write = backup_module._write_json_control
+
+        def fail_stage_copy(*_args, **_kwargs):
+            raise FullDataBackupError("fixture_stage_failure", "fixture stage")
+
+        def publish_then_fail(path, value, *, replace_identity=None):
+            identity = real_write(
+                path, value, replace_identity=replace_identity
+            )
+            if value.get("state") == "stage_failure_retained":
+                raise FullDataBackupError(
+                    "fixture_marker_return_failure", "fixture marker return"
+                )
+            return identity
+
+        with mock.patch.object(
+            self.fixture.manager,
+            "_copy_verified_member",
+            side_effect=fail_stage_copy,
+        ), mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=publish_then_fail,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True
+                )
+
+        self.assertEqual(
+            blocked.exception.code, "restore_failure_cleanup_failed"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertIsNone(evidence["target"]["path"])
+        marker = Path(evidence["marker_canonical_path"])
+        self.assertTrue(marker.exists())
+        receipt = evidence["retained_marker"]
+        self.assertIsNone(receipt["path"])
+        self.assertFalse(receipt["canonical_binding"])
+        self.assertEqual(receipt["canonical_path"], str(marker))
+        self.assertIsNotNone(receipt["observed_canonical_identity"])
+
+    def test_restore_marker_read_oserrors_return_untrusted_custody(self):
+        from hapa_language import full_data_backup as backup_module
+
+        created = self.fixture.create("restore-marker-read-io-source")
+        target = Path(self.temporary.name) / "restore-marker-read-io-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"target remains unchanged")
+        target_details = target.lstat()
+        _displaced, marker, _rollback = self._write_restore_marker(
+            created,
+            target,
+            state="prepared",
+            displaced_identity=(
+                int(target_details.st_dev),
+                int(target_details.st_ino),
+            ),
+        )
+        marker_details = marker.lstat()
+        marker_identity = (
+            int(marker_details.st_dev),
+            int(marker_details.st_ino),
+        )
+        real_open = backup_module.os.open
+        real_read = backup_module.os.read
+        real_flock = backup_module.fcntl.flock
+
+        def fail_marker_open(path, flags, mode=0o777):
+            if Path(path) == marker:
+                raise OSError(backup_module.errno.EIO, "fixture marker open")
+            return real_open(path, flags, mode)
+
+        def fail_marker_read(descriptor, byte_count):
+            details = backup_module.os.fstat(descriptor)
+            if (int(details.st_dev), int(details.st_ino)) == marker_identity:
+                raise OSError(backup_module.errno.EIO, "fixture marker read")
+            return real_read(descriptor, byte_count)
+
+        def fail_marker_lock(descriptor, operation):
+            if operation == backup_module.fcntl.LOCK_SH:
+                raise OSError(backup_module.errno.EIO, "fixture marker lock")
+            return real_flock(descriptor, operation)
+
+        failures = {
+            "open": mock.patch(
+                "hapa_language.full_data_backup.os.open",
+                side_effect=fail_marker_open,
+            ),
+            "read": mock.patch(
+                "hapa_language.full_data_backup.os.read",
+                side_effect=fail_marker_read,
+            ),
+            "flock": mock.patch(
+                "hapa_language.full_data_backup.fcntl.flock",
+                side_effect=fail_marker_lock,
+            ),
+        }
+        for route, patcher in failures.items():
+            with self.subTest(route=route), patcher:
+                with self.assertRaises(FullDataBackupError) as blocked:
+                    self.fixture.manager.restore(
+                        created["path"], target, offline=True, replace=True
+                    )
+
+                self.assertEqual(
+                    blocked.exception.code, "operation_marker_read_failed"
+                )
+                evidence = blocked.exception.cleanup_evidence
+                self.assertFalse(evidence["identity_bound"])
+                self.assertFalse(evidence["retry_permitted"])
+                self.assertIsNone(evidence["target"]["path"])
+                self.assertEqual(
+                    evidence["target"]["observed_identity"],
+                    [int(target_details.st_dev), int(target_details.st_ino)],
+                )
+                receipt = evidence["retained_marker"]
+                self.assertIsNone(receipt["path"])
+                self.assertFalse(receipt["canonical_binding"])
+                self.assertEqual(
+                    receipt["observed_canonical_identity"],
+                    list(marker_identity),
+                )
+                self.assertEqual(
+                    (target / "old").read_bytes(), b"target remains unchanged"
+                )
+
+    def test_idempotent_restore_rechecks_target_identity_before_return(self):
+        created = self.fixture.create("restore-idempotent-recheck-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-idempotent-recheck-target"
+        self.fixture.manager.restore(created["path"], target, offline=True)
+        survivor = parent / "restore-idempotent-recheck-survivor"
+        real_matches = self.fixture.manager._restored_target_matches
+        swapped = {"value": False}
+
+        def swap_after_match(path, members):
+            result = real_matches(Path(path), members)
+            if result and Path(path) == target and not swapped["value"]:
+                swapped["value"] = True
+                os.replace(str(target), str(survivor))
+                target.mkdir()
+                (target / "replacement").write_bytes(b"unrelated target")
+            return result
+
+        with mock.patch.object(
+            self.fixture.manager,
+            "_restored_target_matches",
+            side_effect=swap_after_match,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+
+        self.assertTrue(swapped["value"])
+        self.assertEqual(
+            blocked.exception.code, "restore_idempotent_target_identity_drift"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertIsNone(evidence["target"]["path"])
+        self.assertFalse(evidence["target"]["canonical_binding"])
+        self.assertTrue(
+            real_matches(
+                survivor,
+                self.fixture.manager.verify(created["path"])["manifest"][
+                    "members"
+                ],
+            )
+        )
+        self.assertEqual(
+            (target / "replacement").read_bytes(), b"unrelated target"
+        )
+
+    def test_restore_active_marker_duplicate_names_return_custody_matrix(self):
+        created = self.fixture.create("restore-duplicate-name-matrix-source")
+        parent = Path(self.temporary.name)
+
+        for state in ("prepared", "displaced"):
+            with self.subTest(state=state):
+                target = parent / ("restore-duplicate-name-" + state)
+                target.mkdir()
+                original = target / "original"
+                original.write_bytes((state + " original").encode("utf-8"))
+                details = target.lstat()
+                expected_identity = (
+                    int(details.st_dev),
+                    int(details.st_ino),
+                )
+                displaced, marker, rollback = self._write_restore_marker(
+                    created,
+                    target,
+                    state=state,
+                    displaced_identity=expected_identity,
+                )
+                os.replace(str(target), str(displaced))
+                target.mkdir()
+                replacement = target / "replacement"
+                replacement.write_bytes(b"unrelated target name occupant")
+
+                with self.assertRaises(FullDataBackupError) as blocked:
+                    self.fixture.manager.restore(
+                        created["path"], target, offline=True, replace=True
+                    )
+
+                self.assertEqual(
+                    blocked.exception.code, "restore_cleanup_debt_conflict"
+                )
+                evidence = blocked.exception.cleanup_evidence
+                self.assertFalse(evidence["identity_bound"])
+                self.assertFalse(evidence["retry_permitted"])
+                self.assertIsNone(evidence["target"]["path"])
+                self.assertFalse(evidence["target"]["canonical_binding"])
+                retained = evidence["retained_trees"][0]
+                self.assertEqual(retained["path"], str(displaced))
+                self.assertTrue(retained["canonical_binding"])
+                self.assertTrue(evidence["retained_marker"]["canonical_binding"])
+                self.assertEqual(
+                    (displaced / "original").read_bytes(),
+                    (state + " original").encode("utf-8"),
+                )
+                self.assertEqual(
+                    replacement.read_bytes(), b"unrelated target name occupant"
+                )
+                self.assertFalse(rollback.exists())
+
+    def test_restore_unsafe_rollback_name_returns_no_action_custody(self):
+        created = self.fixture.create("restore-unsafe-rollback-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-unsafe-rollback-target"
+        target.mkdir()
+        original = target / "old"
+        original.write_bytes(b"exact displaced old target")
+        old_details = target.lstat()
+        old_identity = (int(old_details.st_dev), int(old_details.st_ino))
+
+        installed_source = parent / "restore-unsafe-rollback-installed"
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_details = installed_source.lstat()
+        installed_identity = (
+            int(installed_details.st_dev),
+            int(installed_details.st_ino),
+        )
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(target), str(displaced))
+        os.replace(str(installed_source), str(target))
+        unrelated = parent / "unsafe-rollback-symlink-target"
+        unrelated.mkdir()
+        sentinel = unrelated / "sentinel"
+        sentinel.write_bytes(b"never traverse or remove")
+        rollback.symlink_to(unrelated, target_is_directory=True)
+        symlink_details = rollback.lstat()
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertEqual(
+            blocked.exception.code, "restore_uncommitted_install_unsafe"
+        )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertFalse(evidence["retry_permitted"])
+        self.assertTrue(evidence["target"]["canonical_binding"])
+        receipts = {item["role"]: item for item in evidence["retained_trees"]}
+        self.assertTrue(receipts["displaced_target"]["canonical_binding"])
+        contested = receipts["uncommitted_install"]
+        self.assertIsNone(contested["path"])
+        self.assertFalse(contested["canonical_binding"])
+        self.assertEqual(contested["observed_kind"], "symlink")
+        self.assertEqual(
+            contested["observed_canonical_identity"],
+            [int(symlink_details.st_dev), int(symlink_details.st_ino)],
+        )
+        self.assertTrue(evidence["retained_marker"]["canonical_binding"])
+        self.assertEqual(
+            (displaced / "old").read_bytes(), b"exact displaced old target"
+        )
+        self.assertEqual(sentinel.read_bytes(), b"never traverse or remove")
+        self.assertTrue(rollback.is_symlink())
+
+    def test_restore_unsafe_installed_target_reports_displaced_custody(self):
+        created = self.fixture.create("restore-unsafe-installed-target-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-unsafe-installed-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"exact displaced target")
+        old_details = target.lstat()
+        old_identity = (int(old_details.st_dev), int(old_details.st_ino))
+
+        installed_source = parent / "restore-unsafe-installed-fixture"
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_details = installed_source.lstat()
+        installed_identity = (
+            int(installed_details.st_dev),
+            int(installed_details.st_ino),
+        )
+        displaced, marker, _rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(target), str(displaced))
+        installed_survivor = parent / "unsafe-installed-survivor"
+        os.replace(str(installed_source), str(installed_survivor))
+        unrelated = parent / "unsafe-installed-symlink-destination"
+        unrelated.mkdir()
+        target.symlink_to(unrelated, target_is_directory=True)
+        symlink_details = target.lstat()
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+
+        self.assertEqual(blocked.exception.code, "unsafe_restore_target")
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertEqual(evidence["target"]["observed_kind"], "symlink")
+        self.assertEqual(
+            evidence["target"]["observed_identity"],
+            [int(symlink_details.st_dev), int(symlink_details.st_ino)],
+        )
+        receipts = {item["role"]: item for item in evidence["retained_trees"]}
+        self.assertEqual(
+            receipts["displaced_target"]["path"], str(displaced)
+        )
+        self.assertTrue(
+            receipts["displaced_target"]["canonical_binding"]
+        )
+        self.assertTrue(evidence["retained_marker"]["canonical_binding"])
+        self.assertEqual(
+            (displaced / "old").read_bytes(), b"exact displaced target"
+        )
         self.assertTrue(marker.exists())
 
     def test_restore_retains_displaced_tree_with_visible_capacity_debt(self):
@@ -2273,6 +4417,19 @@ class FullDataBackupTests(unittest.TestCase):
             committed["cleanup"]["retry_mode"],
             "idempotent_verification_only",
         )
+        from hapa_language import full_data_backup as backup_module
+
+        committed_marker, _identity = backup_module._read_json_control(
+            Path(committed["cleanup"]["marker_path"])
+        )
+        self.assertEqual(
+            committed_marker["schema"], backup_module.RESTORE_DEBT_SCHEMA_V3
+        )
+        self.assertTrue(committed_marker["retry_permitted"])
+        self.assertEqual(
+            committed_marker["retry_mode"],
+            "idempotent_verification_only",
+        )
         self.assertTrue(
             self.fixture.manager._restored_target_matches(
                 target, verification["manifest"]["members"]
@@ -2305,6 +4462,53 @@ class FullDataBackupTests(unittest.TestCase):
             list(parent.glob(".full-data-restore-stage-*")), []
         )
 
+        shutil.rmtree(debt_path)
+        marker_only = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        self.assertTrue(marker_only["idempotent"])
+        self.assertEqual(
+            marker_only["cleanup"]["status"],
+            "committed_with_retained_marker",
+        )
+        self.assertEqual(
+            marker_only["cleanup"]["code"],
+            "restore_commit_marker_retained_manual_cleanup_required",
+        )
+        self.assertIsNone(marker_only["cleanup"]["retained_tree"])
+        marker_receipt = marker_only["cleanup"]["retained_marker"]
+        self.assertTrue(marker_receipt["canonical_binding"])
+        self.assertEqual(
+            marker_receipt["path"], marker_only["cleanup"]["marker_path"]
+        )
+        self.assertGreater(marker_receipt["byte_length"], 0)
+        self.assertFalse(marker_only["cleanup"]["automatic_cleanup"])
+        self.assertEqual(
+            marker_only["cleanup"]["retry_mode"],
+            "idempotent_verification_only",
+        )
+        marker_only_journal, _identity = backup_module._read_json_control(
+            Path(marker_only["cleanup"]["marker_path"])
+        )
+        self.assertEqual(marker_only_journal["state"], "committed_no_rollback")
+        self.assertTrue(marker_only_journal["retry_permitted"])
+        self.assertEqual(
+            marker_only_journal["retry_mode"],
+            "idempotent_verification_only",
+        )
+
+        marker_only_retry = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        self.assertEqual(
+            marker_only_retry["cleanup"]["status"],
+            "committed_with_retained_marker",
+        )
+        self.assertEqual(
+            marker_only_retry["cleanup"]["retained_marker"]["inode"],
+            marker_receipt["inode"],
+        )
+
     def test_restore_never_deletes_unmarked_deterministic_collision(self):
         created = self.fixture.create("restore-unmarked-collision-source")
         parent = Path(self.temporary.name)
@@ -2328,6 +4532,14 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             blocked.exception.code, "restore_cleanup_debt_unowned"
         )
+        evidence = blocked.exception.cleanup_evidence
+        self.assertFalse(evidence["identity_bound"])
+        self.assertIsNone(evidence["retained_marker"])
+        self.assertIsNone(evidence["target"]["path"])
+        retained = evidence["retained_trees"][0]
+        self.assertEqual(retained["canonical_path"], str(collision))
+        self.assertIsNone(retained["path"])
+        self.assertEqual(retained["observed_kind"], "directory")
         self.assertEqual(
             sentinel.read_bytes(), b"never delete unmarked collision"
         )
@@ -2429,9 +4641,24 @@ class FullDataBackupTests(unittest.TestCase):
             "restore_cleanup_debt_identity_drift",
         )
         self.assertEqual(
-            (Path(committed["cleanup"]["path"]) / "unrelated").read_bytes(),
+            (
+                Path(
+                    committed["cleanup"]["retained_tree"]["canonical_path"]
+                )
+                / "unrelated"
+            ).read_bytes(),
             replacement_bytes,
         )
+        self.assertIsNone(committed["cleanup"]["path"])
+        self.assertFalse(
+            committed["cleanup"]["retained_tree"]["canonical_binding"]
+        )
+        self.assertEqual(
+            committed["cleanup"]["retained_tree"]["custody"],
+            "name_detached_or_replaced_location_unknown",
+        )
+        self.assertFalse(committed["cleanup"]["automatic_cleanup"])
+        self.assertFalse(committed["cleanup"]["retry_permitted"])
         self.assertEqual(
             (survivor / "old").read_bytes(),
             b"operation-owned displaced tree",
