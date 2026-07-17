@@ -439,6 +439,31 @@ class FullDataBackupTests(unittest.TestCase):
         self.fixture.corpus.close()
         self.temporary.cleanup()
 
+    def test_capacity_translation_preserves_nested_cleanup_evidence(self):
+        source = CapacityReservationError(
+            "capacity_ledger_rollback_failed", "fixture capacity failure"
+        )
+        source.original_error_code = "OSError"
+        source.cleanup_evidence = {
+            "status": "pending_repair",
+            "cleanup_error": "fixture_cleanup",
+        }
+
+        class Lease:
+            def check(self, *, force=False):
+                raise source
+
+        with self.assertRaises(FullDataBackupError) as translated:
+            FullDataBackupManager._capacity_progress(Lease(), force=True)
+        self.assertEqual(
+            translated.exception.code, "capacity_ledger_rollback_failed"
+        )
+        self.assertEqual(translated.exception.original_error_code, "OSError")
+        self.assertEqual(
+            translated.exception.cleanup_evidence,
+            source.cleanup_evidence,
+        )
+
     def test_capacity_control_is_disjoint_from_backup_and_restore_targets(self):
         root = Path(self.temporary.name)
         destination = root / "replaceable-backup"
@@ -1074,6 +1099,91 @@ class FullDataBackupTests(unittest.TestCase):
         }
         self.assertEqual(after, before)
 
+    def test_initial_stage_cleanup_preserves_concurrent_replacement(self):
+        parent = Path(self.temporary.name)
+        destination = parent / "initial-stage-replacement"
+        evidence = {}
+
+        def replace_stage_then_fail(_capacity_lease, *, force=False):
+            stages = [
+                path
+                for path in parent.glob(".full-data-stage-*")
+                if path.is_dir()
+            ]
+            if force and stages and not evidence:
+                stage = stages[0]
+                survivor = parent / (stage.name + "-attempt-owned")
+                os.replace(str(stage), str(survivor))
+                stage.mkdir()
+                sentinel = stage / "unrelated"
+                sentinel.write_bytes(b"preserve replacement")
+                evidence.update(
+                    stage=stage, survivor=survivor, sentinel=sentinel
+                )
+                raise FullDataBackupError(
+                    "capacity_reserve_breached",
+                    "fixture failure after concurrent replacement",
+                )
+            return {"ok": True}
+
+        with mock.patch.object(
+            FullDataBackupManager,
+            "_capacity_progress",
+            side_effect=replace_stage_then_fail,
+        ):
+            with self.assertRaises(FullDataBackupError) as failed:
+                self.fixture.manager.create(
+                    destination,
+                    operation_id="initial-stage-replacement",
+                    copy_strategy="byte_copy",
+                )
+        self.assertEqual(
+            failed.exception.code, "backup_initialization_cleanup_failed"
+        )
+        self.assertEqual(
+            failed.exception.original_error_code, "capacity_reserve_breached"
+        )
+        self.assertEqual(
+            evidence["sentinel"].read_bytes(), b"preserve replacement"
+        )
+        self.assertTrue(evidence["survivor"].is_dir())
+
+    def test_backup_rollback_preserves_concurrent_destination_replacement(self):
+        destination = Path(self.temporary.name) / "backup-replacement"
+        survivor = Path(self.temporary.name) / "backup-replacement-attempt-owned"
+        real_close = CapacityReservation.close
+        calls = {"count": 0}
+
+        def replace_then_fail(lease):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                self.assertTrue(destination.is_dir())
+                os.replace(str(destination), str(survivor))
+                destination.mkdir()
+                (destination / "unrelated").write_bytes(
+                    b"preserve destination replacement"
+                )
+                raise CapacityReservationError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+            return real_close(lease)
+
+        with mock.patch.object(CapacityReservation, "close", new=replace_then_fail):
+            with self.assertRaises(FullDataBackupError) as failed:
+                self.fixture.manager.create(
+                    destination,
+                    operation_id="backup-replacement",
+                    copy_strategy="byte_copy",
+                )
+        self.assertEqual(
+            failed.exception.code, "backup_publication_rollback_failed"
+        )
+        self.assertEqual(
+            (destination / "unrelated").read_bytes(),
+            b"preserve destination replacement",
+        )
+        self.assertTrue(survivor.is_dir())
+
     def test_capacity_idempotence_stale_cleanup_storage_truth_and_crash_cleanup(self):
         default_manager = FullDataBackupManager(
             self.fixture.state,
@@ -1153,12 +1263,23 @@ class FullDataBackupTests(unittest.TestCase):
         stale = Path(self.temporary.name) / (prefix + "fixture")
         stale.mkdir()
         (stale / "partial").write_bytes(b"partial")
+        with self.assertRaises(FullDataBackupError) as unowned_stale:
+            self.fixture.manager.create(
+                Path(self.temporary.name) / "stale-cleaned",
+                operation_id=operation,
+                copy_strategy="byte_copy",
+            )
+        self.assertEqual(
+            unowned_stale.exception.code, "stale_stage_ownership_unproven"
+        )
+        self.assertEqual((stale / "partial").read_bytes(), b"partial")
+        shutil.rmtree(stale)
         cleaned = self.fixture.manager.create(
             Path(self.temporary.name) / "stale-cleaned",
             operation_id=operation,
             copy_strategy="byte_copy",
         )
-        self.assertEqual(cleaned["stale_stages_cleaned"], 1)
+        self.assertEqual(cleaned["stale_stages_cleaned"], 0)
         self.assertFalse(stale.exists())
 
         with mock.patch(
@@ -1655,14 +1776,25 @@ class FullDataBackupTests(unittest.TestCase):
         real_remove = backup_module._strict_remove_tree
         calls = {"count": 0}
 
-        def fail_displaced(path, *, original=None, code="backup_cleanup_failed"):
+        def fail_displaced(
+            path,
+            *,
+            original=None,
+            code="backup_cleanup_failed",
+            expected_identity=None,
+        ):
             if code == "restore_displaced_cleanup_failed":
                 calls["count"] += 1
                 raise FullDataBackupError(
                     "restore_displaced_cleanup_failed",
                     "fixture displaced cleanup failure",
                 )
-            return real_remove(path, original=original, code=code)
+            return real_remove(
+                path,
+                original=original,
+                code=code,
+                expected_identity=expected_identity,
+            )
 
         with mock.patch(
             "hapa_language.full_data_backup._strict_remove_tree",
@@ -1710,6 +1842,89 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             list(parent.glob(".full-data-restore-stage-*")), []
         )
+
+    def test_restore_never_deletes_unmarked_deterministic_collision(self):
+        created = self.fixture.create("restore-unmarked-collision-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-unmarked-collision-target"
+        installed = self.fixture.manager.restore(
+            created["path"], target, offline=True
+        )
+        self.assertTrue(installed["ok"])
+        restore_identity = hashlib.sha256(str(target).encode("utf-8")).hexdigest()
+        collision = parent / (
+            ".full-data-restore-displaced-" + restore_identity
+        )
+        collision.mkdir()
+        sentinel = collision / "unrelated"
+        sentinel.write_bytes(b"never delete unmarked collision")
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            blocked.exception.code, "restore_cleanup_debt_unowned"
+        )
+        self.assertEqual(
+            sentinel.read_bytes(), b"never delete unmarked collision"
+        )
+        self.assertTrue(target.is_dir())
+
+    def test_restore_cleanup_debt_never_deletes_replacement_identity(self):
+        created = self.fixture.create("restore-debt-replacement-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-debt-replacement-target"
+        target.mkdir()
+        (target / "old").write_bytes(b"old target")
+        from hapa_language import full_data_backup as backup_module
+
+        real_remove = backup_module._strict_remove_tree
+
+        def fail_displaced(
+            path,
+            *,
+            original=None,
+            code="backup_cleanup_failed",
+            expected_identity=None,
+        ):
+            if code == "restore_displaced_cleanup_failed":
+                raise FullDataBackupError(
+                    "restore_displaced_cleanup_failed",
+                    "fixture displaced cleanup failure",
+                )
+            return real_remove(
+                path,
+                original=original,
+                code=code,
+                expected_identity=expected_identity,
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._strict_remove_tree",
+            side_effect=fail_displaced,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        debt = Path(committed["cleanup"]["path"])
+        survivor = debt.with_name(debt.name + "-attempt-owned")
+        os.replace(str(debt), str(survivor))
+        debt.mkdir()
+        sentinel = debt / "unrelated"
+        sentinel.write_bytes(b"preserve debt replacement")
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            blocked.exception.code, "restore_cleanup_debt_identity_drift"
+        )
+        self.assertEqual(
+            sentinel.read_bytes(), b"preserve debt replacement"
+        )
+        self.assertTrue(survivor.is_dir())
 
     def test_restore_capacity_denial_and_runtime_abort_never_install(self):
         created = self.fixture.create("restore-capacity-source")

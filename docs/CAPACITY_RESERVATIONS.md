@@ -65,7 +65,15 @@ and `0600` canonical-JSON-lines ledger. Events are sequence-numbered and
 SHA-256 hash chained. Event-specific fields are closed. A torn line, changed
 hash, missing lock beside a ledger, unsafe permission, hard link, symbolic
 link, unknown transition, or invalid arithmetic fails closed; the coordinator
-never truncates or rewrites the ledger.
+never rewrites committed events. Every candidate transition is semantically
+projected before publication. Before appending, a durable owner-private intent
+binds the exact prior byte length and digest, prior event hash, device, and
+complete candidate event. If append and immediate rollback both fail, a later
+locked read may truncate only a suffix that is an exact prefix of that recorded
+candidate, or finish an exact complete candidate durably. Any other suffix or
+prefix mismatch remains tamper. The intent is removed only after the ledger is
+durable, making status and release retry deterministic without treating
+arbitrary torn bytes as valid truth.
 
 Admissions are atomic under `flock`. A five-second heartbeat remeasures the
 immediate reserve. It stops at a pre-reserve guard equal to one-eighth of the

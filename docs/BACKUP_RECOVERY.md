@@ -1,6 +1,6 @@
 # Backup and recovery
 
-Status: implemented backup v2 custody contract
+Status: implemented backup v2 and full-data backup v3 custody contracts
 
 Full-data backup v3 reserves its complete logical byte-copy worst case through
 the shared [device-scoped capacity coordinator](CAPACITY_RESERVATIONS.md), even
@@ -25,9 +25,11 @@ and legacy-provider audit. Only a fully audited new target commits. Any final
 audit failure atomically restores the displaced target and removes the failed
 installation. Once installed audits and reservation release commit, failure to
 delete the hidden old target returns `ok=true`, `committed=true`, and a typed
-`committed_with_cleanup_debt` state. A retry verifies the installed target,
-removes the same deterministic debt path, and never stages or displaces another
-copy. Capacity control storage is rejected if it overlaps state,
+`committed_with_cleanup_debt` state. A durable debt marker binds the backup and
+target hashes plus the displaced and installed directory device/inode
+identities. A retry verifies every binding before removal; an unmarked path or
+identity replacement remains untouched and fails closed as visible debt. The
+retry never stages or displaces another copy. Capacity control storage is rejected if it overlaps state,
 backup output, or a restore target. Legacy v2 bundles remain verifiable, but v2 restore is blocked as
 `legacy_restore_capacity_uncoordinated` until migrated to a verified v3 bundle.
 Applies to: the private/public event ledgers and dedicated Card-plane spool under

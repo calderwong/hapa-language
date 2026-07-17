@@ -159,7 +159,43 @@ def _raise_cleanup_failure(
     raise error from original
 
 
-def _strict_remove_stage(path: Path, *, original: Optional[BaseException] = None) -> None:
+def _path_identity(path: Path, *, kind: str) -> Tuple[int, int]:
+    try:
+        details = path.lstat()
+    except FileNotFoundError as exc:
+        raise CurrentRefreshError(
+            "publication_ownership_missing",
+            "%s path is unavailable" % kind,
+        ) from exc
+    expected_mode = stat.S_ISDIR if kind == "directory" else stat.S_ISREG
+    if stat.S_ISLNK(details.st_mode) or not expected_mode(details.st_mode):
+        raise CurrentRefreshError(
+            "publication_ownership_unsafe",
+            "%s path is not a real owned object" % kind,
+        )
+    return (int(details.st_dev), int(details.st_ino))
+
+
+def _require_path_identity(
+    path: Path,
+    expected: Tuple[int, int],
+    *,
+    kind: str,
+    code: str,
+) -> None:
+    if _path_identity(path, kind=kind) != expected:
+        raise CurrentRefreshError(
+            code,
+            "%s path identity differs from this attempt" % kind,
+        )
+
+
+def _strict_remove_stage(
+    path: Path,
+    *,
+    original: Optional[BaseException] = None,
+    expected_identity: Optional[Tuple[int, int]] = None,
+) -> None:
     """Remove one builder-owned stage or fail with typed cleanup evidence."""
 
     try:
@@ -171,6 +207,13 @@ def _strict_remove_stage(path: Path, *, original: Optional[BaseException] = None
             raise CurrentRefreshError(
                 "staging_cleanup_refused",
                 "builder staging path is no longer a real directory",
+            )
+        if expected_identity is not None and (
+            int(details.st_dev), int(details.st_ino)
+        ) != expected_identity:
+            raise CurrentRefreshError(
+                "staging_cleanup_identity_drift",
+                "builder staging path identity differs from this attempt",
             )
         shutil.rmtree(str(path))
         if path.exists() or path.is_symlink():
@@ -196,6 +239,8 @@ def _rollback_file_publication(
     published: Path,
     staging: Path,
     original: BaseException,
+    *,
+    expected_identity: Tuple[int, int],
 ) -> None:
     """Reverse one same-device publication while preserving the root cause."""
 
@@ -208,6 +253,12 @@ def _rollback_file_publication(
             raise CurrentRefreshError(
                 "publication_rollback_conflict", "staging rollback path is occupied"
             )
+        _require_path_identity(
+            published,
+            expected_identity,
+            kind="directory",
+            code="publication_rollback_identity_drift",
+        )
         os.replace(str(published), str(staging))
     except BaseException as cleanup:
         _raise_cleanup_failure(
@@ -962,7 +1013,9 @@ def _hash_descriptor(
     return total, sha1.hexdigest(), sha256.hexdigest()
 
 
-def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
+def _write_json_exclusive(
+    path: Path, value: Mapping[str, Any]
+) -> Tuple[int, int]:
     payload = (canonical_json(value) + "\n").encode("utf-8")
     if len(payload) > MAX_RECEIPT_BYTES:
         raise CurrentRefreshError("receipt_oversize", "receipt exceeds its byte ceiling")
@@ -991,6 +1044,8 @@ def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
         _fsync_receipt_directory(path.parent)
         temporary.unlink()
         _fsync_receipt_directory(path.parent)
+        assert identity is not None
+        return identity
     except BaseException as original:
         cleanup_error: Optional[BaseException] = None
         if descriptor >= 0:
@@ -1219,19 +1274,35 @@ class ResumableArtifactVault:
             "queryable": False,
         }
         record["receipt_digest"] = _receipt_digest(record)
+        partial_identity = _path_identity(partial, kind="file")
+        record_identity: Optional[Tuple[int, int]] = None
         try:
             if progress is not None:
                 progress(True)
             os.replace(str(partial), str(target))
+            _require_path_identity(
+                target,
+                partial_identity,
+                kind="file",
+                code="quarantine_target_identity_drift",
+            )
             if progress is not None:
                 progress(True)
-            _write_json_exclusive(record_path, record)
+            record_identity = _write_json_exclusive(record_path, record)
             if progress is not None:
                 progress(True)
         except BaseException as original:
             cleanup_errors: List[BaseException] = []
-            if record_path.exists() or record_path.is_symlink():
+            if record_identity is not None and (
+                record_path.exists() or record_path.is_symlink()
+            ):
                 try:
+                    _require_path_identity(
+                        record_path,
+                        record_identity,
+                        kind="file",
+                        code="quarantine_record_rollback_identity_drift",
+                    )
                     record_path.unlink()
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -1242,6 +1313,12 @@ class ResumableArtifactVault:
                             "quarantine_rollback_conflict",
                             "partial rollback path is occupied",
                         )
+                    _require_path_identity(
+                        target,
+                        partial_identity,
+                        kind="file",
+                        code="quarantine_target_rollback_identity_drift",
+                    )
                     os.replace(str(target), str(partial))
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -1472,6 +1549,8 @@ class ResumableArtifactVault:
         target = object_dir / sha256_hex
         object_published = False
         receipt_published = False
+        object_identity: Optional[Tuple[int, int]] = None
+        receipt_identity: Optional[Tuple[int, int]] = None
         if target.exists():
             self._verify_object(
                 sha256_hex, spec.expected_bytes, progress=progress
@@ -1479,8 +1558,15 @@ class ResumableArtifactVault:
         else:
             if progress is not None:
                 progress(True)
+            object_identity = _path_identity(partial, kind="file")
             os.replace(str(partial), str(target))
             object_published = True
+            _require_path_identity(
+                target,
+                object_identity,
+                kind="file",
+                code="object_publication_identity_drift",
+            )
             os.chmod(str(target), 0o600)
             if progress is not None:
                 progress(True)
@@ -1513,7 +1599,7 @@ class ResumableArtifactVault:
             if progress is not None:
                 progress(True)
             try:
-                _write_json_exclusive(receipt_path, receipt)
+                receipt_identity = _write_json_exclusive(receipt_path, receipt)
                 receipt_published = True
             except FileExistsError:
                 existing = self.verified_receipt(spec)
@@ -1532,6 +1618,13 @@ class ResumableArtifactVault:
             cleanup_errors: List[BaseException] = []
             if receipt_published:
                 try:
+                    assert receipt_identity is not None
+                    _require_path_identity(
+                        receipt_path,
+                        receipt_identity,
+                        kind="file",
+                        code="receipt_rollback_identity_drift",
+                    )
                     receipt_path.unlink()
                     if receipt_path.exists() or receipt_path.is_symlink():
                         raise CurrentRefreshError(
@@ -1542,6 +1635,7 @@ class ResumableArtifactVault:
                     cleanup_errors.append(cleanup)
             if object_published:
                 try:
+                    assert object_identity is not None
                     if not target.exists() and not target.is_symlink():
                         raise CurrentRefreshError(
                             "publication_rollback_missing",
@@ -1552,6 +1646,12 @@ class ResumableArtifactVault:
                             "publication_rollback_conflict",
                             "current artifact partial rollback path is occupied",
                         )
+                    _require_path_identity(
+                        target,
+                        object_identity,
+                        kind="file",
+                        code="object_rollback_identity_drift",
+                    )
                     os.replace(str(target), str(partial))
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -3263,6 +3363,7 @@ class CurrentRefreshBuilder:
             else set()
         )
         stage_dir = _private_directory(self.staging / uuid.uuid4().hex)
+        stage_identity = _path_identity(stage_dir, kind="directory")
         database = stage_dir / "graph.sqlite3"
 
         def require_runtime_budget(
@@ -3451,9 +3552,15 @@ class CurrentRefreshBuilder:
         except Exception as exc:
             connection.close()
             if progress_failure:
-                _strict_remove_stage(stage_dir, original=progress_failure[0])
+                _strict_remove_stage(
+                    stage_dir,
+                    original=progress_failure[0],
+                    expected_identity=stage_identity,
+                )
                 raise progress_failure[0] from exc
-            _strict_remove_stage(stage_dir, original=exc)
+            _strict_remove_stage(
+                stage_dir, original=exc, expected_identity=stage_identity
+            )
             raise
         connection.close()
         os.chmod(str(database), 0o600)
@@ -3464,7 +3571,9 @@ class CurrentRefreshBuilder:
                 progress=lambda: require_runtime_budget(final=True),
             )
         except Exception as exc:
-            _strict_remove_stage(stage_dir, original=exc)
+            _strict_remove_stage(
+                stage_dir, original=exc, expected_identity=stage_identity
+            )
             raise
         receipt: Dict[str, Any] = {
             "schema": SNAPSHOT_RECEIPT_SCHEMA,
@@ -3518,13 +3627,19 @@ class CurrentRefreshBuilder:
                 self.snapshots / semantic_digest[:2]
             )
         except BaseException as original:
-            _strict_remove_stage(stage_dir, original=original)
+            _strict_remove_stage(
+                stage_dir,
+                original=original,
+                expected_identity=stage_identity,
+            )
             raise
         final = final_parent / semantic_digest
         if os.path.lexists(str(final)):
             final_details = final.lstat()
             if not stat.S_ISDIR(final_details.st_mode) or final.is_symlink():
-                _strict_remove_stage(stage_dir)
+                _strict_remove_stage(
+                    stage_dir, expected_identity=stage_identity
+                )
                 raise CurrentRefreshError(
                     "snapshot_conflict", "existing snapshot path is not a real directory"
                 )
@@ -3532,30 +3647,54 @@ class CurrentRefreshBuilder:
                 with CurrentSnapshotQuery(final) as query:
                     existing = dict(query.receipt)
             except Exception as exc:
-                _strict_remove_stage(stage_dir)
+                _strict_remove_stage(
+                    stage_dir, expected_identity=stage_identity
+                )
                 raise CurrentRefreshError(
                     "snapshot_conflict", "existing immutable snapshot does not verify"
                 ) from exc
             if existing.get("semantic_digest") != semantic_digest:
-                _strict_remove_stage(stage_dir)
+                _strict_remove_stage(
+                    stage_dir, expected_identity=stage_identity
+                )
                 raise CurrentRefreshError("snapshot_conflict", "existing snapshot address drifted")
-            _strict_remove_stage(stage_dir)
+            _strict_remove_stage(stage_dir, expected_identity=stage_identity)
             if capacity_close is not None:
                 capacity_close()
             return existing
         published = False
         try:
             require_runtime_budget(final=True)
+            if final.exists() or final.is_symlink():
+                raise CurrentRefreshError(
+                    "snapshot_conflict",
+                    "snapshot path appeared before publication",
+                )
             os.replace(str(stage_dir), str(final))
             published = True
+            _require_path_identity(
+                final,
+                stage_identity,
+                kind="directory",
+                code="snapshot_publication_identity_drift",
+            )
             os.chmod(str(final), 0o700)
             require_runtime_budget(final=True, managed_root=final)
             if capacity_close is not None:
                 capacity_close()
         except BaseException as original:
             if published:
-                _rollback_file_publication(final, stage_dir, original)
-            _strict_remove_stage(stage_dir, original=original)
+                _rollback_file_publication(
+                    final,
+                    stage_dir,
+                    original,
+                    expected_identity=stage_identity,
+                )
+            _strict_remove_stage(
+                stage_dir,
+                original=original,
+                expected_identity=stage_identity,
+            )
             raise
         return receipt
 

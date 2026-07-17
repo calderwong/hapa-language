@@ -459,6 +459,204 @@ class CapacityReservationTests(unittest.TestCase):
             sum(event["event_type"] == "released" for event in events), 1
         )
 
+    def test_torn_release_with_failed_rollback_repairs_from_exact_intent(self):
+        for rollback_mode in ("truncate", "fsync"):
+            with self.subTest(rollback_mode=rollback_mode):
+                coordinator = self.coordinator()
+                lease = self.acquire(
+                    coordinator, key="intent-repair-" + rollback_mode
+                )
+                ledger = next(
+                    (self.root / "capacity-reservations" / "devices").glob(
+                        "*/events.jsonl"
+                    )
+                )
+                prior = ledger.read_bytes()
+                real_write = os.write
+                real_ftruncate = os.ftruncate
+                real_fsync = os.fsync
+                append_failed = {"value": False}
+                writes = {"count": 0}
+                rollback_failed = {"value": False}
+
+                def short_then_fail(descriptor, value):
+                    writes["count"] += 1
+                    if writes["count"] == 1:
+                        return real_write(descriptor, bytes(value[:11]))
+                    if writes["count"] == 2:
+                        append_failed["value"] = True
+                        raise OSError("fixture torn append")
+                    return real_write(descriptor, value)
+
+                def fail_truncate_once(descriptor, length):
+                    if (
+                        rollback_mode == "truncate"
+                        and append_failed["value"]
+                        and not rollback_failed["value"]
+                    ):
+                        rollback_failed["value"] = True
+                        raise OSError("fixture rollback truncate failure")
+                    return real_ftruncate(descriptor, length)
+
+                def fail_rollback_fsync_once(descriptor):
+                    if (
+                        rollback_mode == "fsync"
+                        and append_failed["value"]
+                        and not rollback_failed["value"]
+                        and os.fstat(descriptor).st_ino == ledger.stat().st_ino
+                        and os.fstat(descriptor).st_size == len(prior)
+                    ):
+                        rollback_failed["value"] = True
+                        raise OSError("fixture rollback fsync failure")
+                    return real_fsync(descriptor)
+
+                with mock.patch(
+                    "hapa_language.capacity_reservations.os.write",
+                    side_effect=short_then_fail,
+                ), mock.patch(
+                    "hapa_language.capacity_reservations.os.ftruncate",
+                    side_effect=fail_truncate_once,
+                ), mock.patch(
+                    "hapa_language.capacity_reservations.os.fsync",
+                    side_effect=fail_rollback_fsync_once,
+                ):
+                    with self.assertRaises(CapacityReservationError) as failed:
+                        lease.close()
+                self.assertEqual(
+                    failed.exception.code, "capacity_ledger_rollback_failed"
+                )
+                self.assertFalse(lease._closed)
+                self.assertTrue(rollback_failed["value"])
+                intent = ledger.with_name("events.jsonl.append-intent.json")
+                self.assertTrue(intent.is_file())
+                if rollback_mode == "truncate":
+                    self.assertEqual(len(ledger.read_bytes()), len(prior) + 11)
+                    self.assertTrue(ledger.read_bytes().startswith(prior))
+                else:
+                    self.assertEqual(ledger.read_bytes(), prior)
+
+                # Status holds the device lock and may repair only the exact
+                # candidate prefix proven by the durable append intent.
+                status = coordinator.status(self.target_a)
+                self.assertEqual(status["active_reservation_count"], 1)
+                self.assertEqual(ledger.read_bytes(), prior)
+                self.assertFalse(intent.exists())
+                self.assertEqual(lease.close()["status"], "released")
+                self.assertEqual(
+                    coordinator.status(self.target_a)["active_reservation_count"],
+                    0,
+                )
+
+    def test_invalid_measurement_never_poisoned_durable_event_chain(self):
+        invalid_probe = capacity()
+
+        def invalid(_path):
+            value = invalid_probe(_path)
+            value["important_usage_measurement"] = []
+            return value
+
+        coordinator = self.coordinator(probe=invalid)
+        with self.assertRaises(CapacityReservationError) as rejected:
+            self.acquire(coordinator, key="invalid-measurement")
+        self.assertEqual(rejected.exception.code, "capacity_measurement_invalid")
+        ledgers = list(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        self.assertTrue(not ledgers or ledgers[0].read_bytes() == b"")
+
+        valid = self.acquire(self.coordinator(), key="valid-after-rejection")
+        self.assertEqual(valid.close()["status"], "released")
+
+    def test_append_intent_never_authorizes_arbitrary_suffix_truncation(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="intent-tamper-refusal")
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        real_write = os.write
+        writes = {"count": 0}
+
+        def short_then_fail(descriptor, value):
+            writes["count"] += 1
+            if writes["count"] == 1:
+                return real_write(descriptor, bytes(value[:11]))
+            raise OSError("fixture torn append")
+
+        with mock.patch(
+            "hapa_language.capacity_reservations.os.write",
+            side_effect=short_then_fail,
+        ), mock.patch(
+            "hapa_language.capacity_reservations.os.ftruncate",
+            side_effect=OSError("fixture rollback failure"),
+        ):
+            with self.assertRaises(CapacityReservationError):
+                lease.close()
+        torn = ledger.read_bytes() + b"not-candidate"
+        ledger.write_bytes(torn)
+        with self.assertRaises(CapacityReservationError) as tampered:
+            coordinator.status(self.target_a)
+        self.assertEqual(tampered.exception.code, "capacity_ledger_tampered")
+        self.assertEqual(ledger.read_bytes(), torn)
+        self.assertTrue(
+            ledger.with_name("events.jsonl.append-intent.json").is_file()
+        )
+        lease._closed = True
+
+    def test_durable_event_with_uncleared_intent_retries_as_already_closed(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="committed-intent-retry")
+        real_clear = coordinator._clear_append_intent
+        calls = {"count": 0}
+
+        def fail_once(path, identity):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise OSError("fixture intent cleanup failure")
+            return real_clear(path, identity)
+
+        with mock.patch.object(
+            coordinator, "_clear_append_intent", side_effect=fail_once
+        ):
+            with self.assertRaises(CapacityReservationError) as pending:
+                lease.close()
+            self.assertEqual(
+                pending.exception.code, "capacity_ledger_recovery_required"
+            )
+            self.assertFalse(lease._closed)
+            self.assertEqual(lease.close()["status"], "already_closed")
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        events = [json.loads(line) for line in ledger.read_text().splitlines()]
+        self.assertEqual(
+            sum(event["event_type"] == "released" for event in events), 1
+        )
+
+    def test_candidate_projection_precedes_durable_append(self):
+        coordinator = self.coordinator()
+        valid_measurement = coordinator._measurement(self.target_a)
+        poisoned = {**valid_measurement, "important_usage_measurement": []}
+        with mock.patch.object(
+            coordinator, "_measurement", return_value=poisoned
+        ):
+            with self.assertRaises(CapacityReservationError) as rejected:
+                self.acquire(coordinator, key="preproject-poison")
+        self.assertEqual(rejected.exception.code, "capacity_ledger_tampered")
+        ledgers = list(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        self.assertTrue(not ledgers or ledgers[0].read_bytes() == b"")
+        lease = self.acquire(coordinator, key="preproject-retry")
+        self.assertEqual(lease.close()["status"], "released")
+
     def test_torn_release_response_retries_to_already_closed_ledger_truth(self):
         coordinator = self.coordinator()
         lease = self.acquire(coordinator, key="torn-release-response")
