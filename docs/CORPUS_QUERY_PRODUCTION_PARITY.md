@@ -9,7 +9,9 @@ and untouched reserve continuously. All production jobs use the stable
 owner-private `~/.hapa-language-capacity-control` root, outside immutable source,
 mutable output, and replaceable application state. A deployment can set
 `HAPA_LANGUAGE_CAPACITY_CONTROL_ROOT`; the CLI's `--capacity-control-root` is
-the explicit test/custom-deployment override. See
+the explicit test/custom-deployment override. Source, output, and control roots
+are checked as mutually disjoint before a workspace or ledger can be created.
+See
 [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
 
 Status: implementation and bounded fixture evidence complete; the first real

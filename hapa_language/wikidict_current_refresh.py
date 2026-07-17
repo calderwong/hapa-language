@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, BinaryIO, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .capacity_reservations import (
     CapacityReservation,
@@ -804,11 +804,18 @@ def _write_all(descriptor: int, value: bytes) -> None:
         view = view[written:]
 
 
-def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
+def _hash_descriptor(
+    descriptor: int,
+    chunk_bytes: int,
+    *,
+    progress: Optional[Callable[[bool], None]] = None,
+) -> Tuple[int, str, str]:
     os.lseek(descriptor, 0, os.SEEK_SET)
     sha1 = hashlib.sha1()
     sha256 = hashlib.sha256()
     total = 0
+    if progress is not None:
+        progress(False)
     while True:
         chunk = os.read(descriptor, chunk_bytes)
         if not chunk:
@@ -816,6 +823,8 @@ def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
         total += len(chunk)
         sha1.update(chunk)
         sha256.update(chunk)
+        if progress is not None:
+            progress(False)
     return total, sha1.hexdigest(), sha256.hexdigest()
 
 
@@ -859,10 +868,12 @@ class ResumableArtifactVault:
         self.capacity_control_root = canonical_capacity_control_root(
             capacity_control_root
         )
-        if _inside(self.capacity_control_root, self.state_root):
+        if _inside(self.capacity_control_root, self.state_root) or _inside(
+            self.state_root, self.capacity_control_root
+        ):
             raise CurrentRefreshError(
                 "capacity_control_replaceable",
-                "capacity control must remain outside replaceable application state",
+                "capacity control and replaceable application state must be disjoint",
             )
         self.root = _private_directory(self.state_root / "wikidict-current-refresh")
         self.partials = _private_directory(self.root / "partials")
@@ -886,22 +897,43 @@ class ResumableArtifactVault:
             raise CurrentRefreshError("digest_invalid", "object digest is invalid")
         return self.objects / digest[:2] / digest
 
-    def _verify_object(self, digest: str, expected_bytes: int) -> Path:
-        path, _observed_sha1 = self._verify_object_facts(digest, expected_bytes)
+    def _verify_object(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Path:
+        path, _observed_sha1 = self._verify_object_facts(
+            digest, expected_bytes, progress=progress
+        )
         return path
 
-    def _verify_object_facts(self, digest: str, expected_bytes: int) -> Tuple[Path, str]:
+    def _verify_object_facts(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Tuple[Path, str]:
         path = self.object_path(digest)
         descriptor = _open_regular(path, os.O_RDONLY)
         try:
-            total, observed_sha1, observed = _hash_descriptor(descriptor, self.chunk_bytes)
+            total, observed_sha1, observed = _hash_descriptor(
+                descriptor, self.chunk_bytes, progress=progress
+            )
         finally:
             os.close(descriptor)
         if total != expected_bytes or observed != digest:
             raise CurrentRefreshError("object_integrity_failed", "content-addressed object does not verify")
         return path, observed_sha1
 
-    def verified_receipt(self, spec: AcquisitionSpec) -> Optional[Dict[str, Any]]:
+    def verified_receipt(
+        self,
+        spec: AcquisitionSpec,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Optional[Dict[str, Any]]:
         spec.validate()
         path = self.receipt_path(spec)
         if not path.exists():
@@ -958,7 +990,9 @@ class ResumableArtifactVault:
             or (spec.expected_sha256 is not None and digest != spec.expected_sha256)
         ):
             raise CurrentRefreshError("receipt_integrity_failed", "artifact receipt custody binding drifted")
-        _object, observed_sha1 = self._verify_object_facts(digest, spec.expected_bytes)
+        _object, observed_sha1 = self._verify_object_facts(
+            digest, spec.expected_bytes, progress=progress
+        )
         if value.get("observed_sha1") != observed_sha1:
             raise CurrentRefreshError("receipt_integrity_failed", "artifact receipt SHA-1 differs from local bytes")
         if spec.expected_sha1 is not None and observed_sha1 != spec.expected_sha1:
@@ -1018,6 +1052,7 @@ class ResumableArtifactVault:
         transport: Any,
         *,
         byte_budget: Optional[int] = None,
+        progress: Optional[Callable[[bool], None]] = None,
     ) -> Dict[str, Any]:
         """Acquire or resume one exact object.
 
@@ -1028,7 +1063,12 @@ class ResumableArtifactVault:
 
         spec.validate()
         with self._spec_lock(spec):
-            return self._acquire_locked(spec, transport, byte_budget=byte_budget)
+            return self._acquire_locked(
+                spec,
+                transport,
+                byte_budget=byte_budget,
+                progress=progress,
+            )
 
     def _acquire_locked(
         self,
@@ -1036,8 +1076,9 @@ class ResumableArtifactVault:
         transport: Any,
         *,
         byte_budget: Optional[int],
+        progress: Optional[Callable[[bool], None]],
     ) -> Dict[str, Any]:
-        existing = self.verified_receipt(spec)
+        existing = self.verified_receipt(spec, progress=progress)
         if existing is not None:
             return existing
         if byte_budget is not None and (
@@ -1048,7 +1089,9 @@ class ResumableArtifactVault:
         partial = self.partial_path(spec)
         descriptor = _open_regular(partial, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            observed, sha1_hex, sha256_hex = _hash_descriptor(descriptor, self.chunk_bytes)
+            observed, sha1_hex, sha256_hex = _hash_descriptor(
+                descriptor, self.chunk_bytes, progress=progress
+            )
             if observed > spec.expected_bytes:
                 raise CurrentRefreshError("partial_oversize", "partial object exceeds expected bytes")
             sha1 = hashlib.sha1()
@@ -1060,6 +1103,8 @@ class ResumableArtifactVault:
                     break
                 sha1.update(chunk)
                 sha256.update(chunk)
+                if progress is not None:
+                    progress(False)
             if sha1.hexdigest() != sha1_hex or sha256.hexdigest() != sha256_hex:
                 raise CurrentRefreshError("partial_integrity_failed", "partial hash replay changed")
             if time.monotonic() - fetch_started > EXPECTED_BUDGETS["fetch_max_seconds"]:
@@ -1095,6 +1140,8 @@ class ResumableArtifactVault:
                         if length_value != spec.expected_bytes - observed:
                             raise CurrentRefreshError("content_length_invalid", "Content-Length differs from exact remaining bytes")
                     while observed < spec.expected_bytes and (remaining_budget is None or remaining_budget > 0):
+                        if progress is not None:
+                            progress(False)
                         if time.monotonic() - fetch_started > EXPECTED_BUDGETS["fetch_max_seconds"]:
                             raise CurrentRefreshError(
                                 "fetch_deadline_exceeded",
@@ -1115,6 +1162,8 @@ class ResumableArtifactVault:
                         sha1.update(chunk)
                         sha256.update(chunk)
                         observed += len(chunk)
+                        if progress is not None:
+                            progress(False)
                         if remaining_budget is not None:
                             remaining_budget -= len(chunk)
                     if observed == spec.expected_bytes:
@@ -1124,6 +1173,8 @@ class ResumableArtifactVault:
                 finally:
                     if hasattr(response, "close"):
                         response.close()
+            if progress is not None:
+                progress(True)
             os.fsync(descriptor)
             sha1_hex = sha1.hexdigest()
             sha256_hex = sha256.hexdigest()
@@ -1136,7 +1187,7 @@ class ResumableArtifactVault:
             os.close(descriptor)
             descriptor = -1
             reason = exc.code if isinstance(exc, CurrentRefreshError) else "acquisition_failed"
-            resumable = reason in {"fetch_failed", "fetch_interrupted", "fetch_deadline_exceeded", "stream_truncated", "acquisition_interrupted"} or isinstance(
+            resumable = reason.startswith("capacity_") or reason in {"fetch_failed", "fetch_interrupted", "fetch_deadline_exceeded", "stream_truncated", "acquisition_interrupted"} or isinstance(
                 exc, (OSError, socket.timeout)
             )
             if not resumable:
@@ -1165,10 +1216,14 @@ class ResumableArtifactVault:
         if spec.expected_sha256 is not None and sha256_hex != spec.expected_sha256:
             self._quarantine_partial(spec, "pinned_sha256_mismatch")
             raise CurrentRefreshError("pinned_sha256_mismatch", "artifact differs from pinned SHA-256")
+        if progress is not None:
+            progress(True)
         object_dir = _private_directory(self.objects / sha256_hex[:2])
         target = object_dir / sha256_hex
         if target.exists():
-            self._verify_object(sha256_hex, spec.expected_bytes)
+            self._verify_object(
+                sha256_hex, spec.expected_bytes, progress=progress
+            )
             partial.unlink()
         else:
             os.replace(str(partial), str(target))
@@ -1353,6 +1408,15 @@ class CurrentDumpAcquirer:
             raise CurrentRefreshError("capacity_preflight_failed", "current host does not pass every locked start gate")
         return report
 
+    @staticmethod
+    def _reservation_progress(
+        reservation: CapacityReservation, *, force: bool = False
+    ) -> None:
+        try:
+            reservation.check(force=force)
+        except CapacityReservationError as exc:
+            raise CurrentRefreshError(exc.code, exc.message) from exc
+
     def acquire_dumpstatus(
         self,
         language: str,
@@ -1378,12 +1442,16 @@ class CurrentDumpAcquirer:
                 idempotency_key="wikidict-acquire:" + uuid.uuid4().hex,
             )
             with reservation:
+                progress = lambda force=False: self._reservation_progress(
+                    reservation, force=force
+                )
                 receipt = self.vault.acquire(
                     spec,
                     self._transport(transport, allow_network),
                     byte_budget=byte_budget,
+                    progress=progress,
                 )
-                reservation.check(force=True)
+                progress(True)
         except CapacityReservationError as exc:
             raise CurrentRefreshError(exc.code, exc.message) from exc
         if receipt.get("verified") is True:
@@ -1422,12 +1490,16 @@ class CurrentDumpAcquirer:
                 idempotency_key="wikidict-acquire:" + uuid.uuid4().hex,
             )
             with reservation:
+                progress = lambda force=False: self._reservation_progress(
+                    reservation, force=force
+                )
                 receipt = self.vault.acquire(
                     spec,
                     self._transport(transport, allow_network),
                     byte_budget=byte_budget,
+                    progress=progress,
                 )
-                reservation.check(force=True)
+                progress(True)
                 return receipt
         except CapacityReservationError as exc:
             raise CurrentRefreshError(exc.code, exc.message) from exc

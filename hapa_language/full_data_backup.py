@@ -35,6 +35,8 @@ from .backup import (
 from .capacity_reservations import (
     CapacityReservationCoordinator,
     CapacityReservationError,
+    _default_capacity_probe as _shared_capacity_probe,
+    _reserve_guard,
     capacity_control_root as canonical_capacity_control_root,
 )
 from .constants import asset_root
@@ -1838,10 +1840,12 @@ class FullDataBackupManager:
         self.capacity_control_root = canonical_capacity_control_root(
             capacity_control_root
         )
-        if _inside(self.capacity_control_root, self.state_root):
+        if _inside(self.capacity_control_root, self.state_root) or _inside(
+            self.state_root, self.capacity_control_root
+        ):
             raise FullDataBackupError(
                 "capacity_control_replaceable",
-                "capacity coordination must remain outside the replaceable restore target",
+                "capacity coordination and replaceable application state must be disjoint",
             )
         if catalog_paths is None:
             data = asset_root("data")
@@ -2741,20 +2745,20 @@ class FullDataBackupManager:
             + managed_sqlite_allocated
         )
         logical = source_logical + corpus_estimate + managed_sqlite_estimate
-        usage = shutil.disk_usage(destination_parent)
-        if clone_eligible:
-            working = (
-                managed_sqlite_estimate
-                + CLONE_METADATA_HEADROOM_BYTES
-                + max(4096, 4096 * (len(source_specs) + 1))
-            )
-            basis = "apfs_clone_metadata_headroom_then_recheck_before_fallback"
-        else:
-            working = logical
-            basis = "logical_byte_copy_or_sqlite_snapshot"
-        required = self.reserve_bytes + working
+        measurement = dict(_shared_capacity_probe(destination_parent))
+        immediately_free = int(measurement["immediately_free_bytes"])
+        important = measurement["important_usage_available_bytes"]
+        available = max(immediately_free, int(important or 0))
+        guard = _reserve_guard(self.reserve_bytes)
+        # The shared reservation always holds the complete byte-copy worst case,
+        # even when APFS clone publication is initially eligible.  Reclaimable
+        # important-use capacity may fund the peak, while immediate free space
+        # must independently preserve the untouched reserve plus its guard.
+        working = logical
+        required = self.reserve_bytes + guard + working
+        immediate_ok = immediately_free >= self.reserve_bytes + guard
         size_ok = logical <= self.max_logical_bytes
-        free_ok = usage.free >= required
+        free_ok = immediate_ok and available >= required
         rejection_reason = (
             None
             if size_ok and free_ok
@@ -2763,7 +2767,7 @@ class FullDataBackupManager:
             else "measured_live_free_space_would_breach_reserve"
         )
         receipt = {
-            "schema": "hapa.language.full-data-capacity-receipt.v2",
+            "schema": "hapa.language.full-data-capacity-receipt.v3",
             "logical_bytes_estimate": logical,
             "logical_size_ceiling_bytes": self.max_logical_bytes,
             "absolute_supported_ceiling_bytes": ABSOLUTE_MAX_LOGICAL_BYTES,
@@ -2774,13 +2778,38 @@ class FullDataBackupManager:
             "ok": size_ok and free_ok,
             "free_space_measured_independently_from_logical_ceiling": True,
             "source_allocated_bytes_reported": source_allocated,
-            "free_bytes_before": int(usage.free),
+            "volume_total_bytes": int(measurement["volume_total_bytes"]),
+            "free_bytes_before": immediately_free,
+            "immediately_free_bytes": immediately_free,
+            "important_usage_available_bytes": important,
+            "estimated_reclaimable_bytes": measurement[
+                "estimated_reclaimable_bytes"
+            ],
+            "important_usage_measurement": measurement[
+                "important_usage_measurement"
+            ],
             "reserve_bytes": self.reserve_bytes,
             "untouched_reserve_bytes": self.reserve_bytes,
+            "effective_untouched_reserve_bytes": self.reserve_bytes,
+            "reserve_guard_bytes": guard,
+            "build_peak_bytes": logical,
+            "active_reserved_peak_bytes_before": 0,
+            "active_reserved_peak_bytes_after": logical,
             "working_headroom_bytes": working,
             "required_free_bytes": required,
-            "accounting_basis": basis,
+            "available_for_start_bytes": available,
+            "capacity_basis": (
+                "macos_important_usage_with_immediate_reserve"
+                if important is not None
+                else "immediately_free_conservative_fallback"
+            ),
+            "immediate_reserve_sufficient": immediate_ok,
+            "accounting_basis": "logical_byte_copy_worst_case_shared_reservation",
             "allocated_bytes_are_file_blocks_not_unique_extent_ownership": True,
+            "reservation_receipt_sha256": None,
+            "measured_at": None,
+            "expires_at": None,
+            "shared_reservation_recorded": False,
         }
         if not size_ok:
             raise FullDataBackupError(
@@ -2797,7 +2826,15 @@ class FullDataBackupManager:
         return receipt
 
     def _require_byte_fallback_capacity(self, parent: Path, remaining_bytes: int) -> None:
-        if shutil.disk_usage(parent).free < self.reserve_bytes + remaining_bytes:
+        measurement = dict(_shared_capacity_probe(parent))
+        immediately_free = int(measurement["immediately_free_bytes"])
+        important = measurement["important_usage_available_bytes"]
+        available = max(immediately_free, int(important or 0))
+        guard = _reserve_guard(self.reserve_bytes)
+        if (
+            immediately_free < self.reserve_bytes + guard
+            or available < self.reserve_bytes + guard + remaining_bytes
+        ):
             raise FullDataBackupError(
                 "clone_fallback_capacity_unavailable",
                 "APFS clone fallback would breach the configured reserve",
@@ -2950,6 +2987,13 @@ class FullDataBackupManager:
         if copy_strategy not in {"auto", "byte_copy", "apfs_clone"}:
             raise FullDataBackupError("invalid_copy_strategy", "copy strategy is invalid")
         destination_path = Path(destination).expanduser().absolute()
+        if _inside(self.capacity_control_root, destination_path) or _inside(
+            destination_path, self.capacity_control_root
+        ):
+            raise FullDataBackupError(
+                "capacity_control_output_overlap",
+                "capacity coordination and backup output must be disjoint",
+            )
         if destination_path.exists() or destination_path.is_symlink():
             verification = self.verify(destination_path)
             live_current_ids = {
@@ -3139,6 +3183,59 @@ class FullDataBackupManager:
                 "capacity reservation heartbeat could not start",
             ) from exc
         assert capacity_lease is not None
+        reservation_receipt = capacity_lease.receipt
+        capacity.update(
+            {
+                "volume_total_bytes": reservation_receipt["volume_total_bytes"],
+                "free_bytes_before": reservation_receipt[
+                    "immediately_free_bytes"
+                ],
+                "immediately_free_bytes": reservation_receipt[
+                    "immediately_free_bytes"
+                ],
+                "important_usage_available_bytes": reservation_receipt[
+                    "important_usage_available_bytes"
+                ],
+                "estimated_reclaimable_bytes": reservation_receipt[
+                    "estimated_reclaimable_bytes"
+                ],
+                "important_usage_measurement": reservation_receipt[
+                    "important_usage_measurement"
+                ],
+                "build_peak_bytes": reservation_receipt["build_peak_bytes"],
+                "untouched_reserve_bytes": reservation_receipt[
+                    "untouched_reserve_bytes"
+                ],
+                "effective_untouched_reserve_bytes": reservation_receipt[
+                    "effective_untouched_reserve_bytes"
+                ],
+                "reserve_guard_bytes": reservation_receipt[
+                    "reserve_guard_bytes"
+                ],
+                "active_reserved_peak_bytes_before": reservation_receipt[
+                    "active_reserved_peak_bytes_before"
+                ],
+                "active_reserved_peak_bytes_after": reservation_receipt[
+                    "active_reserved_peak_bytes_after"
+                ],
+                "required_free_bytes": reservation_receipt[
+                    "active_reserved_peak_bytes_after"
+                ]
+                + reservation_receipt["effective_untouched_reserve_bytes"]
+                + reservation_receipt["reserve_guard_bytes"],
+                "available_for_start_bytes": reservation_receipt[
+                    "available_for_admission_bytes"
+                ],
+                "capacity_basis": reservation_receipt["capacity_basis"],
+                "immediate_reserve_sufficient": True,
+                "reservation_receipt_sha256": reservation_receipt[
+                    "receipt_sha256"
+                ],
+                "measured_at": reservation_receipt["measured_at"],
+                "expires_at": reservation_receipt["expires_at"],
+                "shared_reservation_recorded": True,
+            }
+        )
         capacity_progress = lambda: self._capacity_progress(capacity_lease)
         prefix = ".full-data-stage-%s-" % hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:16]
         try:
@@ -3672,6 +3769,25 @@ class FullDataBackupManager:
                 "free_space_measured_independently_from_logical_ceiling",
                 "untouched_reserve_bytes",
             }
+            capacity_v3_fields = capacity_v2_fields | {
+                "volume_total_bytes",
+                "immediately_free_bytes",
+                "important_usage_available_bytes",
+                "estimated_reclaimable_bytes",
+                "important_usage_measurement",
+                "effective_untouched_reserve_bytes",
+                "reserve_guard_bytes",
+                "build_peak_bytes",
+                "active_reserved_peak_bytes_before",
+                "active_reserved_peak_bytes_after",
+                "available_for_start_bytes",
+                "capacity_basis",
+                "immediate_reserve_sufficient",
+                "reservation_receipt_sha256",
+                "measured_at",
+                "expires_at",
+                "shared_reservation_recorded",
+            }
             if not isinstance(capacity, Mapping) or (
                 capacity.get("schema")
                 == "hapa.language.full-data-capacity-receipt.v1"
@@ -3680,9 +3796,14 @@ class FullDataBackupManager:
                 capacity.get("schema")
                 == "hapa.language.full-data-capacity-receipt.v2"
                 and set(capacity) != capacity_v2_fields
+            ) or (
+                capacity.get("schema")
+                == "hapa.language.full-data-capacity-receipt.v3"
+                and set(capacity) != capacity_v3_fields
             ) or capacity.get("schema") not in {
                 "hapa.language.full-data-capacity-receipt.v1",
                 "hapa.language.full-data-capacity-receipt.v2",
+                "hapa.language.full-data-capacity-receipt.v3",
             }:
                 raise FullDataBackupError("capacity_claim_invalid", "capacity receipt fields are invalid")
             integer_fields = [
@@ -3693,7 +3814,10 @@ class FullDataBackupManager:
                 "working_headroom_bytes",
                 "required_free_bytes",
             ]
-            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v2":
+            if capacity.get("schema") in {
+                "hapa.language.full-data-capacity-receipt.v2",
+                "hapa.language.full-data-capacity-receipt.v3",
+            }:
                 integer_fields.extend(
                     [
                         "logical_size_ceiling_bytes",
@@ -3701,22 +3825,49 @@ class FullDataBackupManager:
                         "untouched_reserve_bytes",
                     ]
                 )
+            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v3":
+                integer_fields.extend(
+                    [
+                        "volume_total_bytes",
+                        "immediately_free_bytes",
+                        "effective_untouched_reserve_bytes",
+                        "reserve_guard_bytes",
+                        "build_peak_bytes",
+                        "active_reserved_peak_bytes_before",
+                        "active_reserved_peak_bytes_after",
+                        "available_for_start_bytes",
+                    ]
+                )
             for field in integer_fields:
                 if isinstance(capacity.get(field), bool) or not isinstance(capacity.get(field), int) or capacity[field] < 0:
                     raise FullDataBackupError("capacity_claim_invalid", "capacity receipt value is invalid")
-            if (
+            if capacity.get(
+                "allocated_bytes_are_file_blocks_not_unique_extent_ownership"
+            ) is not True:
+                raise FullDataBackupError("capacity_claim_invalid", "capacity receipt is internally inconsistent")
+            if capacity.get("schema") in {
+                "hapa.language.full-data-capacity-receipt.v1",
+                "hapa.language.full-data-capacity-receipt.v2",
+            } and (
                 capacity.get("required_free_bytes")
-                != capacity.get("reserve_bytes") + capacity.get("working_headroom_bytes")
-                or capacity.get("free_bytes_before") < capacity.get("required_free_bytes")
-                or capacity.get("allocated_bytes_are_file_blocks_not_unique_extent_ownership") is not True
+                != capacity.get("reserve_bytes")
+                + capacity.get("working_headroom_bytes")
+                or capacity.get("free_bytes_before")
+                < capacity.get("required_free_bytes")
                 or capacity.get("accounting_basis")
                 not in {
                     "apfs_clone_metadata_headroom_then_recheck_before_fallback",
                     "logical_byte_copy_or_sqlite_snapshot",
                 }
             ):
-                raise FullDataBackupError("capacity_claim_invalid", "capacity receipt is internally inconsistent")
-            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v2" and (
+                raise FullDataBackupError(
+                    "capacity_claim_invalid",
+                    "legacy capacity receipt is internally inconsistent",
+                )
+            if capacity.get("schema") in {
+                "hapa.language.full-data-capacity-receipt.v2",
+                "hapa.language.full-data-capacity-receipt.v3",
+            } and (
                 capacity.get("absolute_supported_ceiling_bytes")
                 != ABSOLUTE_MAX_LOGICAL_BYTES
                 or not 0 < capacity.get("logical_size_ceiling_bytes", 0)
@@ -3738,6 +3889,91 @@ class FullDataBackupManager:
                     "capacity_claim_invalid",
                     "large-foundation capacity receipt is internally inconsistent",
                 )
+            if capacity.get("schema") == "hapa.language.full-data-capacity-receipt.v3":
+                important = capacity.get("important_usage_available_bytes")
+                reclaimable = capacity.get("estimated_reclaimable_bytes")
+                if important is not None and (
+                    isinstance(important, bool)
+                    or not isinstance(important, int)
+                    or important < capacity["immediately_free_bytes"]
+                ):
+                    raise FullDataBackupError(
+                        "capacity_claim_invalid",
+                        "important-use capacity value is invalid",
+                    )
+                if reclaimable is not None and (
+                    isinstance(reclaimable, bool)
+                    or not isinstance(reclaimable, int)
+                    or reclaimable < 0
+                ):
+                    raise FullDataBackupError(
+                        "capacity_claim_invalid",
+                        "reclaimable capacity value is invalid",
+                    )
+                expected_available = max(
+                    capacity["immediately_free_bytes"], int(important or 0)
+                )
+                expected_reclaimable = (
+                    None
+                    if important is None
+                    else important - capacity["immediately_free_bytes"]
+                )
+                if (
+                    capacity.get("free_bytes_before")
+                    != capacity.get("immediately_free_bytes")
+                    or capacity.get("build_peak_bytes")
+                    != capacity.get("logical_bytes_estimate")
+                    or capacity.get("working_headroom_bytes")
+                    != capacity.get("build_peak_bytes")
+                    or capacity.get("active_reserved_peak_bytes_after")
+                    != capacity.get("active_reserved_peak_bytes_before")
+                    + capacity.get("build_peak_bytes")
+                    or capacity.get("effective_untouched_reserve_bytes")
+                    < capacity.get("untouched_reserve_bytes")
+                    or capacity.get("reserve_guard_bytes")
+                    != _reserve_guard(
+                        capacity.get("effective_untouched_reserve_bytes")
+                    )
+                    or capacity.get("required_free_bytes")
+                    != capacity.get("active_reserved_peak_bytes_after")
+                    + capacity.get("effective_untouched_reserve_bytes")
+                    + capacity.get("reserve_guard_bytes")
+                    or capacity.get("available_for_start_bytes")
+                    != expected_available
+                    or capacity.get("immediately_free_bytes")
+                    < capacity.get("effective_untouched_reserve_bytes")
+                    + capacity.get("reserve_guard_bytes")
+                    or expected_available < capacity.get("required_free_bytes")
+                    or reclaimable != expected_reclaimable
+                    or capacity.get("capacity_basis")
+                    != (
+                        "macos_important_usage_with_immediate_reserve"
+                        if important is not None
+                        else "immediately_free_conservative_fallback"
+                    )
+                    or capacity.get("immediate_reserve_sufficient") is not True
+                    or capacity.get("accounting_basis")
+                    != "logical_byte_copy_worst_case_shared_reservation"
+                    or not isinstance(
+                        capacity.get("important_usage_measurement"), Mapping
+                    )
+                    or not isinstance(capacity.get("measured_at"), str)
+                    or not str(capacity.get("measured_at")).endswith("Z")
+                    or not isinstance(capacity.get("expires_at"), str)
+                    or not str(capacity.get("expires_at")).endswith("Z")
+                    or not isinstance(
+                        capacity.get("reservation_receipt_sha256"), str
+                    )
+                    or _DIGEST_RE.fullmatch(
+                        str(capacity.get("reservation_receipt_sha256"))
+                    )
+                    is None
+                    or capacity.get("shared_reservation_recorded") is not True
+                ):
+                    raise FullDataBackupError(
+                        "capacity_claim_invalid",
+                        "shared reservation capacity receipt is internally inconsistent",
+                    )
             if manifest.get("compatibility") != {
                 "lighter_v2_format": BACKUP_FORMAT,
                 "v2_verification_and_restore_unchanged": True,
@@ -3895,6 +4131,13 @@ class FullDataBackupManager:
         )
         parent = target.parent
         _real_directory(parent, create=True)
+        if _inside(self.capacity_control_root, target) or _inside(
+            target, self.capacity_control_root
+        ):
+            raise FullDataBackupError(
+                "capacity_control_restore_overlap",
+                "capacity coordination and restore target must be disjoint",
+            )
         if _inside(bundle, target) or _inside(target, bundle):
             raise FullDataBackupError("restore_path_overlap", "backup and restore paths cannot overlap")
         if target.exists() or target.is_symlink():
@@ -3946,7 +4189,9 @@ class FullDataBackupManager:
         capacity_progress = lambda: self._capacity_progress(capacity_lease)
         stage = parent / (".full-data-restore-stage-" + operation)
         displaced = parent / (".full-data-restore-displaced-" + operation)
+        failed_install = parent / (".full-data-restore-failed-install-" + operation)
         installed = False
+        restore_completed = False
         displaced_present = False
         manifest = verification["manifest"]
         try:
@@ -4033,10 +4278,6 @@ class FullDataBackupManager:
                     os.replace(str(displaced), str(target))
                     displaced_present = False
                 raise
-            if displaced_present:
-                shutil.rmtree(str(displaced))
-                displaced_present = False
-                _fsync_directory(parent)
             final_claims = _corpus_audit(target / "corpus" / CORPUS_DATABASE_NAME)
             if final_claims != manifest["corpus_recovery_claims"]:
                 raise FullDataBackupError("installed_restore_claims_mismatch", "installed corpus claims do not verify")
@@ -4070,6 +4311,14 @@ class FullDataBackupManager:
                     "installed_managed_state_mismatch",
                     "installed managed application state does not verify",
                 )
+            # Post-install verification is the commit point.  Retain the exact
+            # displaced target until every final audit passes so any earlier
+            # exception can atomically put it back.
+            restore_completed = True
+            if displaced_present:
+                shutil.rmtree(str(displaced))
+                displaced_present = False
+                _fsync_directory(parent)
             return {
                 "ok": True,
                 "path": str(target),
@@ -4092,6 +4341,44 @@ class FullDataBackupManager:
             }
         finally:
             try:
+                if installed and not restore_completed:
+                    if displaced_present:
+                        if not displaced.exists() or displaced.is_symlink():
+                            raise FullDataBackupError(
+                                "restore_rollback_missing",
+                                "displaced restore target is unavailable for rollback",
+                            )
+                        if failed_install.exists() or failed_install.is_symlink():
+                            raise FullDataBackupError(
+                                "restore_rollback_conflict",
+                                "failed-install quarantine path already exists",
+                            )
+                        if target.exists() or target.is_symlink():
+                            os.replace(str(target), str(failed_install))
+                        try:
+                            os.replace(str(displaced), str(target))
+                        except Exception:
+                            if (
+                                not target.exists()
+                                and not target.is_symlink()
+                                and (failed_install.exists() or failed_install.is_symlink())
+                            ):
+                                os.replace(str(failed_install), str(target))
+                            raise
+                        displaced_present = False
+                        installed = False
+                        if failed_install.is_symlink():
+                            failed_install.unlink()
+                        elif failed_install.exists():
+                            shutil.rmtree(str(failed_install))
+                        _fsync_directory(parent)
+                    elif target.exists() or target.is_symlink():
+                        if target.is_symlink():
+                            target.unlink()
+                        else:
+                            shutil.rmtree(str(target))
+                        installed = False
+                        _fsync_directory(parent)
                 if not installed and stage.exists():
                     shutil.rmtree(str(stage))
                 if displaced_present and displaced.exists() and not target.exists():

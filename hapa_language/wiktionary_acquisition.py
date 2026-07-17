@@ -27,7 +27,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 from .events import canonical_json
 from .source_locks import CORE_LANGUAGES, SourceLockError, load_source_lock_bundle
@@ -256,11 +267,17 @@ def _read_json(path: Path) -> Dict[str, Any]:
     return value
 
 
-def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
+def _hash_descriptor(
+    descriptor: int,
+    chunk_bytes: int,
+    progress: Optional[Callable[[bool], None]] = None,
+) -> Tuple[int, str, str]:
     os.lseek(descriptor, 0, os.SEEK_SET)
     sha1 = hashlib.sha1()
     sha256 = hashlib.sha256()
     total = 0
+    if progress is not None:
+        progress(False)
     while True:
         chunk = os.read(descriptor, chunk_bytes)
         if not chunk:
@@ -268,6 +285,8 @@ def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
         total += len(chunk)
         sha1.update(chunk)
         sha256.update(chunk)
+        if progress is not None:
+            progress(False)
     return total, sha1.hexdigest(), sha256.hexdigest()
 
 
@@ -584,7 +603,11 @@ def _validate_metadata_descriptor(
     _fail("metadata_role_invalid", "metadata validator received an XML member", 500)
 
 
-def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dict[str, Any]:
+def _validate_xml_descriptor(
+    spec: WiktionaryMemberSpec,
+    descriptor: int,
+    progress: Optional[Callable[[bool], None]] = None,
+) -> Dict[str, Any]:
     os.lseek(descriptor, 0, os.SEEK_SET)
     parser = xml.parsers.expat.ParserCreate()
     root: List[str] = []
@@ -593,6 +616,8 @@ def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dic
     expanded = 0
     streams = 1
     pending = b""
+    if progress is not None:
+        progress(False)
     try:
         while True:
             if decompressor.eof:
@@ -617,6 +642,8 @@ def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dic
                 if expanded > MAX_XML_EXPANDED_BYTES:
                     _fail("xml_expansion_oversize", "XML expansion exceeds its bound", 409)
                 parser.Parse(output, False)
+                if progress is not None:
+                    progress(False)
         parser.Parse(b"", True)
     except (OSError, EOFError, ValueError, xml.parsers.expat.ExpatError) as exc:
         if isinstance(exc, WiktionaryAcquisitionError):
@@ -773,7 +800,14 @@ class WiktionaryStreamingVault:
             _fail("stream_invalid", "transport did not return bytes", 409)
         return bytes(value)
 
-    def _object_facts(self, digest: str, expected_bytes: int, *, deep: bool) -> Tuple[str, str]:
+    def _object_facts(
+        self,
+        digest: str,
+        expected_bytes: int,
+        *,
+        deep: bool,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Tuple[str, str]:
         path = self.object_path(digest)
         descriptor = _open_regular(path, os.O_RDONLY)
         try:
@@ -781,7 +815,9 @@ class WiktionaryStreamingVault:
             if details.st_size != expected_bytes:
                 _fail("object_integrity_failed", "object length differs from its receipt", 503)
             if deep:
-                total, sha1, sha256 = _hash_descriptor(descriptor, self.chunk_bytes)
+                total, sha1, sha256 = _hash_descriptor(
+                    descriptor, self.chunk_bytes, progress
+                )
                 if total != expected_bytes or sha256 != digest:
                     _fail("object_integrity_failed", "object content address does not verify", 503)
                 return sha1, sha256
@@ -790,7 +826,11 @@ class WiktionaryStreamingVault:
         return "not_recomputed", digest
 
     def verified_member(
-        self, spec: WiktionaryMemberSpec, *, deep: bool = True
+        self,
+        spec: WiktionaryMemberSpec,
+        *,
+        deep: bool = True,
+        progress: Optional[Callable[[bool], None]] = None,
     ) -> Optional[Dict[str, Any]]:
         spec.validate()
         path = self.member_receipt_path(spec)
@@ -855,7 +895,7 @@ class WiktionaryStreamingVault:
         ):
             _fail("member_receipt_invalid", "member receipt does not verify", 503)
         observed_sha1, _observed_sha256 = self._object_facts(
-            digest, spec.expected_bytes, deep=deep
+            digest, spec.expected_bytes, deep=deep, progress=progress
         )
         if deep:
             if observed_sha1 != value["observed_sha1"]:
@@ -894,6 +934,7 @@ class WiktionaryStreamingVault:
         transport: Any,
         *,
         byte_budget: int,
+        progress: Optional[Callable[[bool], None]] = None,
     ) -> Dict[str, Any]:
         spec.validate()
         if (
@@ -903,13 +944,17 @@ class WiktionaryStreamingVault:
         ):
             _fail("byte_budget_invalid", "worker byte budget is outside its bound")
         with self._spec_lock(spec):
-            existing = self.verified_member(spec, deep=True)
+            existing = self.verified_member(spec, deep=True, progress=progress)
             if existing is not None:
                 return existing
-            return self._acquire_locked(spec, transport, byte_budget)
+            return self._acquire_locked(spec, transport, byte_budget, progress)
 
     def _acquire_locked(
-        self, spec: WiktionaryMemberSpec, transport: Any, byte_budget: int
+        self,
+        spec: WiktionaryMemberSpec,
+        transport: Any,
+        byte_budget: int,
+        progress: Optional[Callable[[bool], None]],
     ) -> Dict[str, Any]:
         partial = self.partial_path(spec)
         descriptor = _open_regular(partial, os.O_RDWR | os.O_CREAT)
@@ -920,7 +965,7 @@ class WiktionaryStreamingVault:
         observed_sha256 = hashlib.sha256(b"").hexdigest()
         try:
             observed, observed_sha1, observed_sha256 = _hash_descriptor(
-                descriptor, self.chunk_bytes
+                descriptor, self.chunk_bytes, progress
             )
             if observed > spec.expected_bytes:
                 _fail("partial_oversize", "partial exceeds the exact member length", 409)
@@ -980,11 +1025,15 @@ class WiktionaryStreamingVault:
             sha256 = hashlib.sha256()
             os.lseek(descriptor, 0, os.SEEK_SET)
             while True:
+                if progress is not None:
+                    progress(False)
                 chunk = os.read(descriptor, self.chunk_bytes)
                 if not chunk:
                     break
                 sha1.update(chunk)
                 sha256.update(chunk)
+                if progress is not None:
+                    progress(False)
             if sha1.hexdigest() != observed_sha1 or sha256.hexdigest() != observed_sha256:
                 _fail("partial_integrity_failed", "partial hash replay changed", 503)
             os.lseek(descriptor, 0, os.SEEK_END)
@@ -1041,6 +1090,8 @@ class WiktionaryStreamingVault:
                     if length != spec.expected_bytes - observed:
                         _fail("content_length_invalid", "Content-Length differs from exact remaining bytes", 409)
                     while observed < spec.expected_bytes and remaining_budget > 0:
+                        if progress is not None:
+                            progress(False)
                         request = min(
                             self.chunk_bytes,
                             spec.expected_bytes - observed,
@@ -1056,15 +1107,21 @@ class WiktionaryStreamingVault:
                         sha256.update(chunk)
                         observed += len(chunk)
                         remaining_budget -= len(chunk)
+                        if progress is not None:
+                            progress(False)
                         if time.monotonic() - started > 3600:
                             _fail("fetch_deadline_exceeded", "bounded acquisition step exceeded one hour", 503)
                     if observed == spec.expected_bytes:
                         extra = self._read_response(response, 1)
                         if extra:
                             _fail("stream_oversize", "transport supplied bytes beyond the lock", 409)
+                        if progress is not None:
+                            progress(True)
                 finally:
                     if hasattr(response, "close"):
                         response.close()
+            if progress is not None:
+                progress(True)
             os.fsync(descriptor)
             observed_sha1 = sha1.hexdigest()
             observed_sha256 = sha256.hexdigest()
@@ -1072,7 +1129,7 @@ class WiktionaryStreamingVault:
                 if spec.role == "pages_articles_xml_bz2":
                     if observed_sha1 != spec.publisher_sha1:
                         _fail("publisher_sha1_mismatch", "XML differs from publisher SHA-1", 409)
-                    _validate_xml_descriptor(spec, descriptor)
+                    _validate_xml_descriptor(spec, descriptor, progress)
                 else:
                     _validate_metadata_descriptor(spec, descriptor)
         except Exception as exc:
@@ -1084,13 +1141,17 @@ class WiktionaryStreamingVault:
             except OSError:
                 pass
             reason = exc.code if isinstance(exc, WiktionaryAcquisitionError) else "acquisition_failed"
-            resumable = spec.role == "pages_articles_xml_bz2" and reason in {
-                "fetch_failed",
-                "fetch_interrupted",
-                "fetch_deadline_exceeded",
-                "stream_truncated",
-                "acquisition_interrupted",
-            }
+            resumable = spec.role == "pages_articles_xml_bz2" and (
+                reason.startswith("capacity_")
+                or reason
+                in {
+                    "fetch_failed",
+                    "fetch_interrupted",
+                    "fetch_deadline_exceeded",
+                    "stream_truncated",
+                    "acquisition_interrupted",
+                }
+            )
             os.close(descriptor)
             descriptor = -1
             if resumable and observed and validators is not None:
@@ -1140,11 +1201,18 @@ class WiktionaryStreamingVault:
             partial_receipt = {**basis, "receipt_sha256": _digest_json(basis)}
             _write_json_replace(self.partial_receipt_path(spec), partial_receipt)
             return partial_receipt
+        if progress is not None:
+            progress(True)
         object_dir = self.objects / observed_sha256[:2]
         _private_directory(object_dir, create=True)
         target = object_dir / observed_sha256
         if target.exists() or target.is_symlink():
-            self._object_facts(observed_sha256, spec.expected_bytes, deep=True)
+            self._object_facts(
+                observed_sha256,
+                spec.expected_bytes,
+                deep=True,
+                progress=progress,
+            )
             partial.unlink()
         else:
             os.replace(str(partial), str(target))
@@ -1695,6 +1763,7 @@ class WiktionaryAcquirer:
         *,
         allow_network: bool = False,
         byte_budget: int = DEFAULT_STEP_BYTES,
+        progress: Optional[Callable[[bool], None]] = None,
     ) -> Dict[str, Any]:
         specs = self.vault.specs_by_language.get(language)
         if specs is None:
@@ -1707,6 +1776,7 @@ class WiktionaryAcquirer:
             spec.member_id,
             allow_network=allow_network,
             byte_budget=byte_budget,
+            progress=progress,
         )
 
     def acquire_artifact(
@@ -1715,13 +1785,19 @@ class WiktionaryAcquirer:
         *,
         allow_network: bool = False,
         byte_budget: int = DEFAULT_STEP_BYTES,
+        progress: Optional[Callable[[bool], None]] = None,
     ) -> Dict[str, Any]:
         spec = self.vault.specs_by_id.get(member_id)
         if spec is None:
             _fail("member_invalid", "member is outside the locked 18-member cohort")
         if spec.role == "pages_articles_xml_bz2":
             for dependency in self.vault.specs_by_language[spec.language][:2]:
-                if self.vault.verified_member(dependency, deep=True) is None:
+                if (
+                    self.vault.verified_member(
+                        dependency, deep=True, progress=progress
+                    )
+                    is None
+                ):
                     _fail(
                         "publisher_metadata_required",
                         "raw dumpstatus and SHA-1 manifest must verify before XML",
@@ -1731,6 +1807,7 @@ class WiktionaryAcquirer:
             spec,
             self._transport(allow_network),
             byte_budget=byte_budget,
+            progress=progress,
         )
 
     def seal_cohort(self) -> Dict[str, Any]:

@@ -3595,6 +3595,11 @@
       setText("data-foundation-disk-copy", "Live capacity fields and receipt expiry not returned");
     }
     const reservations = model ? model.disk.reservations : null;
+    const reservationRedactionsVerified = reservations
+      ? reservations.pathsRedacted === true &&
+        reservations.processIdentitiesRedacted === true &&
+        reservations.idempotencyKeysRedacted === true
+      : false;
     setText(
       "data-foundation-reservation-state",
       reservations
@@ -3610,7 +3615,9 @@
           (reservations.latestDenialReason
             ? " · latest denial " + humanize(reservations.latestDenialReason) + " / " + humanize(reservations.latestDenialQueueState)
             : " · no denial recorded") +
-          " · paths, process identities, and idempotency keys redacted"
+          (reservationRedactionsVerified
+            ? " · paths, process identities, and idempotency keys redacted"
+            : " · redaction proof unavailable; inspect the protected capacity status")
         : "Redacted device lease ledger not returned"
     );
     setText("data-foundation-backup-state", model ? humanize(model.backup.status) : "Unavailable");

@@ -547,6 +547,38 @@ class ResumableAcquisitionTests(unittest.TestCase):
             self.assertEqual(vault.acquire(spec, transport), receipt)
             self.assertEqual(len(transport.calls), 2)
 
+    def test_capacity_breach_is_chunk_cooperative_and_cannot_publish(self):
+        payload = b"capacity-bounded-fixture" * 32
+        spec = self.make_spec(payload)
+        transport = FixtureTransport({spec.source_url: payload})
+        with tempfile.TemporaryDirectory() as temporary:
+            vault = ResumableArtifactVault(
+                Path(temporary) / "state", chunk_bytes=11
+            )
+            calls = {"bounded": 0, "forced": 0}
+
+            def progress(force):
+                calls["forced" if force else "bounded"] += 1
+                if force:
+                    raise CurrentRefreshError(
+                        "capacity_reserve_breached", "fixture capacity guard"
+                    )
+
+            with self.assertRaises(CurrentRefreshError) as blocked:
+                vault.acquire(spec, transport, progress=progress)
+            self.assertEqual(blocked.exception.code, "capacity_reserve_breached")
+            self.assertGreater(calls["bounded"], 1)
+            self.assertEqual(calls["forced"], 1)
+            self.assertTrue(vault.partial_path(spec).is_file())
+            self.assertEqual(vault.partial_path(spec).stat().st_size, len(payload))
+            self.assertFalse(vault.object_path(spec.expected_sha256).exists())
+            self.assertFalse(vault.receipt_path(spec).exists())
+            self.assertEqual(list(vault.quarantine.iterdir()), [])
+
+            receipt = vault.acquire(spec, transport)
+            self.assertTrue(receipt["verified"])
+            self.assertTrue(vault.object_path(spec.expected_sha256).is_file())
+
     def test_checksum_url_range_and_partial_tamper_fail_closed(self):
         payload = b"bounded fixture bytes"
         with tempfile.TemporaryDirectory() as temporary:

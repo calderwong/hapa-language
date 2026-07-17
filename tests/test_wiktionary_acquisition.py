@@ -229,6 +229,50 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertEqual(first["local_sha256"], hashlib.sha256(self.data[xml.source_url]).hexdigest())
         self.assertTrue(all(max(response.read_sizes) <= 7 for response in transport.responses))
 
+    def test_capacity_callback_is_chunk_cooperative_and_blocks_publication(self):
+        transport = FixtureTransport(self.data)
+        for spec in self.specs[:2]:
+            self.vault.acquire(
+                spec, transport, byte_budget=spec.expected_bytes
+            )
+        xml = self.specs[2]
+        calls = []
+
+        def capacity_progress(force=False):
+            calls.append(force)
+            if force:
+                raise WiktionaryAcquisitionError(
+                    "capacity_reserve_breached",
+                    "fixture reserve crossed",
+                    409,
+                )
+
+        with self.assertRaises(WiktionaryAcquisitionError) as raised:
+            self.vault.acquire(
+                xml,
+                transport,
+                byte_budget=xml.expected_bytes,
+                progress=capacity_progress,
+            )
+        self.assertEqual(raised.exception.code, "capacity_reserve_breached")
+        self.assertGreater(sum(item is False for item in calls), 1)
+        self.assertEqual(sum(item is True for item in calls), 1)
+        partial = self.vault.partial_path(xml)
+        self.assertTrue(partial.is_file())
+        self.assertEqual(partial.stat().st_size, xml.expected_bytes)
+        self.assertTrue(self.vault.partial_receipt_path(xml).is_file())
+        digest = hashlib.sha256(self.data[xml.source_url]).hexdigest()
+        self.assertFalse(self.vault.object_path(digest).exists())
+        self.assertFalse(self.vault.member_receipt_path(xml).exists())
+        self.assertEqual(list(self.vault.quarantine.iterdir()), [])
+
+        receipt = self.vault.acquire(
+            xml,
+            transport,
+            byte_budget=xml.expected_bytes,
+        )
+        self.assertTrue(receipt["verified"])
+
         with self.assertRaises(WiktionaryAcquisitionError) as incomplete:
             self.vault.seal_cohort()
         self.assertEqual(incomplete.exception.code, "relation_incomplete")

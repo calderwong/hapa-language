@@ -64,6 +64,11 @@ are implied.
 
 Production acquisition and build also hold the renewable device reservation
 described in [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
+Acquisition now passes that lease into existing-object verification, partial
+hash replay, every bounded transport read/write, and a forced pre-publication
+check. A detected capacity failure leaves a verified-validator resumable
+partial, never a published object or acquisition receipt. The owner-private
+capacity control root must be mutually disjoint from replaceable current state.
 The builder's runtime disk guard now counts only its managed stage and new
 writable process file descriptors on that device, including unlinked SQLite
 temporary files. It no longer attributes unrelated same-volume allocations to
