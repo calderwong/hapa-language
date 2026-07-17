@@ -288,13 +288,25 @@ class SourceLockTests(unittest.TestCase):
             ]
         )
         for guarantee in (
-            "receipt_publication_atomic_no_clobber_hard_link",
-            "receipt_device_inode_mode_link_count_length_sha256_bound",
-            "receipt_publication_directory_fsync_required",
-            "postpublication_failure_uses_bound_durable_receipt_cleanup",
-            "unknown_or_replaced_receipt_never_unlinked_by_cleanup",
+            "launcher_current_boundary_custody_manifest_bound",
+            "complete_execution_boundary_current_custody_manifest_bound",
+            "complete_receipt_validated_before_intent_receipt_commit_publication",
+            "receipt_control_files_direct_final_name_no_clobber",
+            "receipt_control_files_device_inode_mode_link_count_length_sha256_verified",
+            "receipt_control_file_and_directory_fsync_each_transition",
+            "commit_binds_directory_intent_receipt_and_outputs",
+            "committed_publication_reverified_before_success",
+            "committed_publication_recovery_reverifies_after_directory_fsync",
+            "publication_failure_preserves_transaction_for_recovery",
+            "receipt_protocol_has_no_unlink_rename_or_replace",
+            "stage_cleanup_gates_publication_transaction",
         ):
             self.assertTrue(lock["execution_profile"][guarantee])
+        self.assertFalse(
+            lock["execution_profile"][
+                "historical_release_packet_executable_authority"
+            ]
+        )
         self.assertEqual(
             lock["rights"]["nltk_words_policy"],
             "public_domain_exact_words_zip_en_fileid",

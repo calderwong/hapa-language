@@ -1,26 +1,6 @@
 {
+  "artifact_path_semantics": "dated_evidence_labels_only_not_current_worktree_assertions",
   "artifacts": [
-    {
-      "evidence_class": "trusted_wiktextract_launcher",
-      "path": "hapa_language/wiktextract_launcher.py",
-      "repository": "application",
-      "sha256": "7d9142a019a3f841466572e05b4db69fcbf67964ccfaa3df301bce983c50eb3a",
-      "truth_status": "verified_release_bound_executable_boundary"
-    },
-    {
-      "evidence_class": "trusted_wiktextract_launcher",
-      "path": "hapa_language/wiktextract_fixture_boundary.py",
-      "repository": "application",
-      "sha256": "cb0b6b210c2eb581723bda65b7c03970bc1b9f5175b65fa92c00b61aa611d144",
-      "truth_status": "verified_release_bound_executable_boundary"
-    },
-    {
-      "evidence_class": "trusted_wiktextract_launcher",
-      "path": "hapa_language/wiktextract_supervisor.py",
-      "repository": "application",
-      "sha256": "1694e2bfb4401efc3266518fbec4d0a301e1b07e39bd80cf869aacdab70e3fdc",
-      "truth_status": "verified_release_bound_executable_boundary"
-    },
     {
       "evidence_class": "release_evidence",
       "path": "docs/RELEASE_EVIDENCE.md",
@@ -134,6 +114,7 @@
       "truth_status": "derived_navigation"
     }
   ],
+  "authority_scope": "dated_prototype_evidence_index_not_current_executable_custody",
   "board": {
     "final_closure_snapshot": {
       "as_of_sequence": 339,
@@ -188,6 +169,7 @@
     "deferred_production_cards": 30,
     "truth": "candidate_not_accepted_for_teaching"
   },
+  "current_executable_custody": "release/wiktextract-boundary-manifest.json",
   "ecosystem": {
     "anvil": {
       "commit": "8b4478754c65f6807cfe304fc8632bf9ce8343be",

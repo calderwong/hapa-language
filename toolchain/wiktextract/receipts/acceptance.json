@@ -1,6 +1,6 @@
 {
-  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v5",
-  "sealed_at": "2026-07-17T11:41:35Z",
+  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v6",
+  "sealed_at": "2026-07-17T17:22:18Z",
   "scope": "offline_core_six_fixture_and_tiny_full_path_acceptance_not_production_dump_equivalence",
   "runtime": {
     "artifact": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
@@ -77,13 +77,14 @@
     "checkout_inventory_verified_pre_and_post": true,
     "no_follow_descendant_scan": true,
     "trusted_application_package_launcher": "hapa_language.wiktextract_launcher",
-    "launcher_release_manifest_bound": true,
+    "launcher_current_boundary_custody_manifest_bound": true,
+    "historical_release_packet_executable_authority": false,
     "direct_harness_execution_prohibited": true,
     "nonserializable_one_use_object_identity_capability": false,
     "descriptor_staged_single_link_mode_0600_inputs": true,
     "private_stage_directory_mode_0700": true,
     "staged_inputs_and_environment_verified_post_execution": true,
-    "durable_receipt_withheld_until_stage_cleanup": true,
+    "publication_transaction_withheld_until_stage_cleanup": true,
     "exact_fixture_path_role_length_sha256_bindings": true,
     "short_process_exit_race_bounded_wait": true,
     "isolated_process_group_terminated_on_breach": true,
@@ -101,7 +102,7 @@
     "trusted_launcher_process_interpreter_stdlib_and_os_boundary_assumed_intact": true,
     "arbitrary_code_execution_inside_trusted_launcher_process_resisted": false,
     "exact_expected_sealed_environment_pre_and_post": true,
-    "complete_receipt_validated_before_atomic_publication": true,
+    "complete_receipt_validated_before_intent_receipt_commit_publication": true,
     "descriptor_postflight_hashes_no_follow_open_file_descriptor": true,
     "descriptor_postflight_rechecks_path_identity": true,
     "closed_output_directory_before_receipt_publication": true,
@@ -109,60 +110,63 @@
     "claimed_output_single_link_regular_mode_0600": true,
     "claimed_output_exact_role_filename_bytes_sha256": true,
     "claimed_outputs_rechecked_across_receipt_publication": true,
-    "receipt_publication_atomic_no_clobber_hard_link": true,
-    "receipt_device_inode_mode_link_count_length_sha256_bound": true,
-    "receipt_publication_directory_fsync_required": true,
-    "postpublication_failure_uses_bound_durable_receipt_cleanup": true,
-    "unknown_or_replaced_receipt_never_unlinked_by_cleanup": true
+    "receipt_control_files_direct_final_name_no_clobber": true,
+    "receipt_control_files_device_inode_mode_link_count_length_sha256_verified": true,
+    "receipt_control_file_and_directory_fsync_each_transition": true,
+    "commit_binds_directory_intent_receipt_and_outputs": true,
+    "committed_publication_reverified_before_success": true,
+    "committed_publication_recovery_reverifies_after_directory_fsync": true,
+    "publication_failure_preserves_transaction_for_recovery": true,
+    "receipt_protocol_has_no_unlink_rename_or_replace": true
   },
   "supervised_fixtures": [
     {
       "edition": "en",
       "receipt_path": "receipts/supervised-fixtures/en.json",
-      "receipt_sha256": "d3c5717788276a7dcbce011a898beb6e5fe125093beaf82d09285b7604d8553e",
-      "peak_process_tree_rss_bytes": 873152512,
+      "receipt_sha256": "72e9b70d1dcd0ef8ffed09f96a279d4c3df3ff28af70d5d65d13de9a2816c1ab",
+      "peak_process_tree_rss_bytes": 873218048,
       "peak_output_bytes": 119128,
-      "elapsed_ms": 3691
+      "elapsed_ms": 3625
     },
     {
       "edition": "it",
       "receipt_path": "receipts/supervised-fixtures/it.json",
-      "receipt_sha256": "63c1987ccbaf4f22da57fa320b83c2046dccfc5257120a9f6053ee62a4149167",
-      "peak_process_tree_rss_bytes": 68583424,
+      "receipt_sha256": "f09b89c0efd7ce47c0c28bc9207157bc382517fe0f3972dfa61fa22290f8a20d",
+      "peak_process_tree_rss_bytes": 69894144,
       "peak_output_bytes": 106888,
-      "elapsed_ms": 1505
+      "elapsed_ms": 1480
     },
     {
       "edition": "ja",
       "receipt_path": "receipts/supervised-fixtures/ja.json",
-      "receipt_sha256": "f3f81bfaebc6406fffdc98e1f8fb0e8e4d4d5430c229f2c7ea20640fc101c198",
-      "peak_process_tree_rss_bytes": 67469312,
+      "receipt_sha256": "ef90dfea33e1015f4d59b978996d660cbccdd54ed5924e6a74a5a3f44ca741a7",
+      "peak_process_tree_rss_bytes": 68075520,
       "peak_output_bytes": 98648,
-      "elapsed_ms": 1500
+      "elapsed_ms": 1516
     },
     {
       "edition": "zh",
       "receipt_path": "receipts/supervised-fixtures/zh.json",
-      "receipt_sha256": "d69a6380f707bdae8d9794c5e61ecf55c3e5d921232944db3f02aa52b1d4134b",
-      "peak_process_tree_rss_bytes": 68583424,
+      "receipt_sha256": "f52028c9352ca701ac6efaf3257ba058e01d8250502ca231127d007f51faf354",
+      "peak_process_tree_rss_bytes": 68222976,
       "peak_output_bytes": 123368,
-      "elapsed_ms": 1447
+      "elapsed_ms": 1811
     },
     {
       "edition": "vi",
       "receipt_path": "receipts/supervised-fixtures/vi.json",
-      "receipt_sha256": "5962c2cadbf2b40a5f40e3b2e796da51c35d73e37834a2cf5886e7c63be57e72",
-      "peak_process_tree_rss_bytes": 68288512,
+      "receipt_sha256": "f2edd7d5f8c9a629f663e8526336c3fa028bac48c7396cd5a9d89925cfe1df11",
+      "peak_process_tree_rss_bytes": 68304896,
       "peak_output_bytes": 98648,
-      "elapsed_ms": 1477
+      "elapsed_ms": 1590
     },
     {
       "edition": "ko",
       "receipt_path": "receipts/supervised-fixtures/ko.json",
-      "receipt_sha256": "d1761fd7c52b7b6c6be3192bb7ff87ea7b7cabd17c602578e77ea9d13e5b2cd8",
-      "peak_process_tree_rss_bytes": 70156288,
+      "receipt_sha256": "5adf46b78a7c471ff7900cffcf78fa8accb0c3184e247b1b5974c620be9be794",
+      "peak_process_tree_rss_bytes": 69468160,
       "peak_output_bytes": 98648,
-      "elapsed_ms": 1475
+      "elapsed_ms": 1541
     }
   ],
   "repeatability": {
@@ -178,7 +182,7 @@
     "fixture_path": "fixtures/adversarial/full-path-en.xml.bz2",
     "fixture_sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730",
     "receipt_path": "receipts/supervised-fixtures/full-dump-en.json",
-    "receipt_sha256": "345a7c703fd752c26eda73cb9f5f63aa57be33ee18a3349ad13dd73c289d561f",
+    "receipt_sha256": "ecf833d53f44186eb97956f548319c3062e85b5fa4b649eaa3ef154a2fdce4a1",
     "raw_sha256": "16cccf61427e7560a85427b3451c34c50ae42b7ae13dedbc79ea201d31d8a39a",
     "errors_sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280",
     "peak_process_count": 1,
@@ -236,9 +240,14 @@
       "missing_extra_renamed_symlink_hardlink_and_wrong_mode_outputs_rejected",
       "concurrent_output_replacement_and_torn_write_rejected",
       "racing_receipt_target_is_not_overwritten_or_deleted",
-      "postpublication_directory_fsync_failure_rolls_back_exact_bound_receipt",
-      "persistent_receipt_cleanup_fsync_failure_is_typed_and_never_success",
-      "receipt_replacement_before_cleanup_is_preserved_and_typed",
+      "intent_directory_fsync_failure_is_preserved_and_nonactionable",
+      "persistent_publication_fsync_failure_is_typed_and_never_removes",
+      "intent_replacement_before_failed_fsync_is_preserved_and_typed",
+      "commit_directory_fsync_failure_is_recoverable_but_not_returned_success",
+      "final_reverification_replacement_is_preserved_without_cleanup",
+      "outer_error_preserves_transaction_and_unrelated_files",
+      "publication_source_has_no_receipt_temp_or_destructive_cleanup_path",
+      "current_boundary_custody_is_split_from_historical_release_evidence",
       "all_seven_governed_runs_preserved_through_fresh_child_boundary",
       "wheel_data_and_unproven_native_layouts_fail_typed",
       "post_execution_staged_byte_and_cleanup_gate_required"

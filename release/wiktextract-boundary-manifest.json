@@ -1,0 +1,22 @@
+{
+  "schema_version": "hapa.language.wiktextract-boundary-custody.v1",
+  "authority_scope": "current_application_package_wiktextract_executable_boundary",
+  "historical_release_packet": "manifest.json_is_dated_evidence_only_not_executable_custody",
+  "artifacts": [
+    {
+      "path": "hapa_language/wiktextract_launcher.py",
+      "sha256": "1fcbbca2ead193bc35b1e5e4734cfd3b69922d3710d16605b9c682f605b97324",
+      "authority": "current_executable_boundary"
+    },
+    {
+      "path": "hapa_language/wiktextract_fixture_boundary.py",
+      "sha256": "cb0b6b210c2eb581723bda65b7c03970bc1b9f5175b65fa92c00b61aa611d144",
+      "authority": "current_executable_boundary"
+    },
+    {
+      "path": "hapa_language/wiktextract_supervisor.py",
+      "sha256": "1694e2bfb4401efc3266518fbec4d0a301e1b07e39bd80cf869aacdab70e3fdc",
+      "authority": "current_executable_boundary"
+    }
+  ]
+}
