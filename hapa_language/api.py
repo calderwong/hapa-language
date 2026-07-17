@@ -135,9 +135,16 @@ class HapaLanguageHTTPServer(ThreadingHTTPServer):
                 or self.auth_manager.port != self.bind_port
             ):
                 raise ValueError("auth manager origin does not match server origin")
+            self.service.start_current_refresh_worker_if_present()
         except Exception:
             self.server_close()
             raise
+
+    def server_close(self) -> None:
+        try:
+            self.service.stop_current_refresh_worker()
+        finally:
+            super().server_close()
 
     @property
     def api_token(self) -> str:
@@ -602,6 +609,23 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(
                 200, self.app_server.service.data_foundation_source_locks()
             )
+        elif path == "/v1/data-foundation/current-refresh/jobs":
+            parameters = self._query_parameters(("limit",))
+            self._write_json(
+                200,
+                self.app_server.service.current_refresh_jobs(
+                    limit=self._query_int(parameters, "limit", 50)
+                ),
+            )
+        elif path.startswith("/v1/data-foundation/current-refresh/jobs/"):
+            if urlsplit(self.path).query:
+                self._query_parameters(())
+            job_id = path[len("/v1/data-foundation/current-refresh/jobs/") :]
+            if not job_id or "/" in job_id:
+                raise RequestError("not_found", "resource was not found", 404)
+            self._write_json(
+                200, self.app_server.service.current_refresh_job(job_id)
+            )
         elif path == "/v1/data-foundation/catalog":
             self._write_json(200, self.app_server.service.data_foundation_catalog())
         elif path == "/v1/data-foundation/jobs":
@@ -788,6 +812,34 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._authorize(method="POST", host=host, origin=origin)
             command = self._read_json(length)
             service = self.app_server.service
+            if path == "/v1/data-foundation/current-refresh/jobs":
+                key = (
+                    self._optional_idempotency_key()
+                    if command.get("dry_run") is True
+                    else self._idempotency_key()
+                )
+                result = service.current_refresh_job_submit(
+                    command, key, start_worker=True
+                )
+                self._write_json(200 if result.get("dry_run") is True else 202, result)
+                return
+            job_action_prefix = "/v1/data-foundation/current-refresh/jobs/"
+            if path.startswith(job_action_prefix) and path.endswith("/actions"):
+                job_id = path[len(job_action_prefix) : -len("/actions")]
+                if not job_id or "/" in job_id:
+                    raise RequestError("not_found", "resource was not found", 404)
+                result = service.current_refresh_job_action(
+                    job_id,
+                    command,
+                    (
+                        self._optional_idempotency_key()
+                        if command.get("dry_run") is True
+                        else self._idempotency_key()
+                    ),
+                    start_worker=True,
+                )
+                self._write_json(200 if result.get("dry_run") is True else 202, result)
+                return
             if path == "/v1/card-plane/stage":
                 key = (
                     "api.card-plane.stage.dry-run"

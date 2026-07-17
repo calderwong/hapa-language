@@ -114,14 +114,44 @@ contract performs and appends a fresh capacity preflight. Initial view loading
 may request both independent panels; neither response is presented as the
 other one's evidence.
 
-This panel is status-only. It has no download, build, activation, rollback, or
-lineage-repair control. The server response declares `network_used: false`,
+The projection portion of this panel is status-only. Its response declares
+`network_used: false`,
 `state_mutated: false`, `read_only: true`, and
 `mutation_surfaces_exposed: false`. Its snapshot inventory is explicitly
 receipt/content-address/byte-size verification, not a deep database verification
 or a lexical or teaching claim. Build, activation, rollback, and
 production-current coverage therefore stay blocked rather than being inferred
 from a same-size database or active-pointer ID alone.
+
+#### Durable operator console
+
+- `GET /v1/data-foundation/current-refresh/jobs`
+- `GET /v1/data-foundation/current-refresh/jobs/{job_id}`
+- `POST /v1/data-foundation/current-refresh/jobs`
+- `POST /v1/data-foundation/current-refresh/jobs/{job_id}/actions`
+
+The adjacent console is a separate authenticated mutation surface. It can
+queue plan, fetch, staged build, and deep verification jobs; display their
+typed state, exact version, bounded progress, capacity expiry, and safe error;
+and issue compare-and-set cancel, resume, or recover actions. It never offers
+activation, rollback, pointer repair, or a caller-selected source/path.
+
+Fetch keeps its network checkbox disabled unless the fetch operation is
+selected. Checking it grants only `allow_exact_wikimedia_https` for the pinned
+manifest; it is not general network permission. Stored commands receive a
+one-shot page-generated idempotency key. The automatic same-origin session
+supplies page-memory CSRF, so neither token nor bootstrap code is displayed or
+placed in a URL.
+
+The service responds after the append-only queue record is durable. A leased
+background worker owns long work, and the page polls the protected ledger for
+progress. Running cancellation is cooperative, destructive-looking cancel is
+confirmed, and interrupted/blocked work retains explicit retry and recovery
+controls. The browser does not automatically replay an ambiguous mutation
+failure; it refreshes the ledger so the stable job ID and version remain the
+authority. All controls are native keyboard-focusable elements, progress and
+state updates are announced through polite live regions, and forced-color and
+reduced-motion modes preserve the same information.
 
 ### Opportunity list and detail
 

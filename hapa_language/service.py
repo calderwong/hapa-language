@@ -299,6 +299,10 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/data-foundation/status", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh", "protected", False, "available"),
     ("GET", "/v1/data-foundation/source-locks", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/current-refresh/jobs", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/current-refresh/jobs/{job_id}", "protected", False, "available"),
+    ("POST", "/v1/data-foundation/current-refresh/jobs", "protected", True, "available"),
+    ("POST", "/v1/data-foundation/current-refresh/jobs/{job_id}/actions", "protected", True, "available"),
     ("GET", "/v1/data-foundation/catalog", "protected", False, "available"),
     ("GET", "/v1/data-foundation/jobs", "protected", False, "available"),
     ("GET", "/v1/lexicon/search", "protected", False, "available"),
@@ -463,6 +467,8 @@ class HapaLanguageService:
         self._recommendation_catalog_digest = ""
         self._mutation_lock = threading.RLock()
         self._process_mutation_lock_path = self.state_root / ".mutation.lock"
+        self._current_refresh_job_lock = threading.RLock()
+        self._current_refresh_job_manager: Optional[Any] = None
         self._load_content()
 
     @staticmethod
@@ -898,6 +904,14 @@ class HapaLanguageService:
                         "network_used": False,
                         "state_mutated": False,
                         "mutation_surfaces_exposed": False,
+                    },
+                    "current_refresh_jobs": {
+                        "status": "available",
+                        "operations": ["plan", "fetch", "build", "verify"],
+                        "actions": ["cancel", "resume", "recover"],
+                        "worker_model": "durable_background_lease_not_http_request",
+                        "network_authority": "explicit_exact_wikimedia_https_for_fetch_only",
+                        "activation_performed": False,
                     },
                     "surfaces": {
                         "api": "available",
@@ -7166,6 +7180,101 @@ class HapaLanguageService:
             return self._data_foundation().source_locks_status()
         except Exception as exc:
             self._raise_data_foundation_error(exc)
+
+    def _current_refresh_jobs(self) -> Any:
+        from .current_refresh_jobs import CurrentRefreshJobManager
+
+        with self._current_refresh_job_lock:
+            if self._current_refresh_job_manager is None:
+                self._current_refresh_job_manager = CurrentRefreshJobManager(
+                    self.state_root
+                )
+            return self._current_refresh_job_manager
+
+    @staticmethod
+    def _raise_current_refresh_job_error(exc: Exception) -> None:
+        from .current_refresh_jobs import CurrentRefreshJobError
+
+        if isinstance(exc, CurrentRefreshJobError):
+            raise ServiceError(exc.code, exc.message, exc.status) from exc
+        raise ServiceError(
+            "current_refresh_job_unavailable",
+            "current-refresh job operation is unavailable",
+            503,
+        ) from exc
+
+    def current_refresh_jobs(self, *, limit: int = 50) -> Dict[str, Any]:
+        try:
+            return self._current_refresh_jobs().list_jobs(limit=limit)
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def current_refresh_job(self, job_id: str) -> Dict[str, Any]:
+        try:
+            return self._current_refresh_jobs().job(job_id)
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def current_refresh_job_submit(
+        self,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+        *,
+        start_worker: bool = False,
+    ) -> Dict[str, Any]:
+        try:
+            manager = self._current_refresh_jobs()
+            result = manager.submit(command, idempotency_key)
+            if start_worker and result.get("dry_run") is not True:
+                manager.start()
+            return result
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def current_refresh_job_action(
+        self,
+        job_id: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+        *,
+        start_worker: bool = False,
+    ) -> Dict[str, Any]:
+        try:
+            manager = self._current_refresh_jobs()
+            result = manager.control(job_id, command, idempotency_key)
+            if (
+                start_worker
+                and command.get("dry_run") is not True
+                and command.get("action") in {"resume", "recover"}
+            ):
+                manager.start()
+            return result
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def current_refresh_worker_once(self) -> Dict[str, Any]:
+        try:
+            return self._current_refresh_jobs().run_once()
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def start_current_refresh_worker_if_present(self) -> Dict[str, Any]:
+        """Resume only an already-present ledger; a clean server start stays inert."""
+
+        try:
+            manager = self._current_refresh_jobs()
+            listing = manager.list_jobs(limit=1)
+            if listing.get("total", 0) < 1:
+                return {"ok": True, "status": "no_job_ledger"}
+            return manager.start()
+        except Exception as exc:
+            self._raise_current_refresh_job_error(exc)
+
+    def stop_current_refresh_worker(self) -> None:
+        with self._current_refresh_job_lock:
+            manager = self._current_refresh_job_manager
+        if manager is not None:
+            manager.stop()
 
     def data_foundation_catalog(self) -> Dict[str, Any]:
         try:

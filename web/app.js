@@ -1773,6 +1773,85 @@
     };
   }
 
+  const CURRENT_JOB_STATES = new Set([
+    "requested", "queued", "running", "partial", "cancelling", "cancelled",
+    "failed", "blocked", "interrupted", "recovered", "complete"
+  ]);
+  const CURRENT_JOB_OPERATIONS = new Set(["plan", "fetch", "build", "verify"]);
+  const CURRENT_JOB_ID = /^current-refresh-job:sha256:[0-9a-f]{64}$/;
+
+  function currentRefreshJob(value) {
+    const source = object(value);
+    const progress = object(source.progress);
+    const error = object(source.error);
+    const lease = object(source.lease);
+    const id = text(source.job_id, null, 128);
+    const operation = text(source.operation, null, 32);
+    const state = text(source.state, null, 32);
+    const version = optionalInteger(source.version);
+    const receiptDigest = /^[0-9a-f]{64}$/.test(source.receipt_sha256 || "") ? source.receipt_sha256 : null;
+    if (
+      source.ok !== true || source.schema_version !== "hapa.language.current-refresh-job.v1" ||
+      !CURRENT_JOB_ID.test(id || "") || !CURRENT_JOB_OPERATIONS.has(operation) ||
+      !CURRENT_JOB_STATES.has(state) || version == null || version < 1 || !receiptDigest ||
+      source.activation_performed !== false ||
+      source.production_current_coverage_claimed !== false ||
+      source.accepted_for_teaching !== false ||
+      source.privacy_class !== "local_private" || source.export_class !== "never"
+    ) return null;
+    const networkAuthority = text(source.network_authority, null, 64);
+    if (!new Set(["none", "allow_exact_wikimedia_https"]).has(networkAuthority)) return null;
+    if ((networkAuthority === "allow_exact_wikimedia_https") !== (source.network_authorized === true)) return null;
+    const basisPoints = optionalInteger(progress.basis_points);
+    if (basisPoints != null && basisPoints > 10000) return null;
+    return {
+      id,
+      operation,
+      state,
+      version,
+      createdAt: text(source.created_at, null, 64),
+      updatedAt: text(source.updated_at, null, 64),
+      networkAuthority,
+      networkAuthorized: source.network_authorized === true,
+      progress: {
+        phase: text(progress.phase, state, 64),
+        basisPoints,
+        completedMembers: optionalInteger(progress.completed_members),
+        totalMembers: optionalInteger(progress.total_members),
+        currentLanguage: text(progress.current_language, null, 16),
+        currentTable: text(progress.current_table, null, 32),
+        capacityResult: text(progress.capacity_result, null, 96),
+        capacityExpiresAt: text(progress.capacity_expires_at, null, 64)
+      },
+      error: Object.keys(error).length ? {
+        code: text(error.code, "job_failed", 128),
+        message: text(error.message, "Job failed without a public detail.", 240),
+        retryable: error.retryable === true
+      } : null,
+      leaseExpiresAt: text(lease.expires_at, null, 64),
+      receiptDigest,
+      activationPerformed: false,
+      acceptedForTeaching: false
+    };
+  }
+
+  function currentRefreshJobs(value) {
+    const source = object(value);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.current-refresh-job-list.v1" ||
+      source.results_redacted !== true || !Array.isArray(source.items)
+    ) return null;
+    const items = source.items.map(currentRefreshJob).filter(Boolean);
+    if (items.length !== source.items.length) return null;
+    return {
+      items,
+      total: optionalInteger(source.total),
+      bounded: source.bounded === true,
+      workerModel: text(source.worker_model, "unavailable", 96)
+    };
+  }
+
   function normalizeScore(value) {
     const source = object(value);
     if (!Object.keys(source).length) return null;
@@ -1970,7 +2049,7 @@
     };
   }
 
-  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, currentRefresh, detail, filter, listing, receipt, status });
+  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, currentRefresh, currentRefreshJob, currentRefreshJobs, detail, filter, listing, receipt, status });
 })(typeof window === "undefined" ? globalThis : window);
 
 (function () {
@@ -2018,6 +2097,9 @@
     recommendationPreview: "/v1/recommendations/preview",
     dataFoundationStatus: "/v1/data-foundation/status",
     dataFoundationCurrentRefresh: "/v1/data-foundation/current-refresh",
+    dataFoundationCurrentJobs: "/v1/data-foundation/current-refresh/jobs",
+    dataFoundationCurrentJobTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}",
+    dataFoundationCurrentJobActionsTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}/actions",
     opportunities: "/v1/opportunities",
     opportunityDetailTemplate: "/v1/opportunities/{opportunity_id}",
     opportunityTriageTemplate: "/v1/opportunities/{opportunity_id}/triage",
@@ -2216,6 +2298,10 @@
     currentRefreshLoaded: false,
     currentRefreshFailed: false,
     currentRefreshRequestSerial: 0,
+    currentRefreshJob: null,
+    currentRefreshJobsLoaded: false,
+    currentRefreshJobBusy: false,
+    currentRefreshJobPoll: null,
     opportunityListing: null,
     opportunities: [],
     visibleOpportunities: [],
@@ -2529,6 +2615,7 @@
     const active = location.hash.slice(1);
     if (active === "data-foundation" && !state.dataFoundationLoaded) refreshDataFoundation(true);
     if (active === "data-foundation" && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
+    if (active === "data-foundation" && !state.currentRefreshJobsLoaded) refreshCurrentRefreshJobs(true);
     if (active === "opportunities" && !state.opportunityLoaded) refreshOpportunities(true, true);
   }
 
@@ -2549,6 +2636,7 @@
     if (next === "card-plane" && state.authorized) refreshCardPlane(true);
     if (next === "data-foundation" && state.authorized && !state.dataFoundationLoaded) refreshDataFoundation(true);
     if (next === "data-foundation" && state.authorized && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
+    if (next === "data-foundation" && state.authorized && !state.currentRefreshJobsLoaded) refreshCurrentRefreshJobs(true);
     if (next === "opportunities" && state.authorized && !state.opportunityLoaded) refreshOpportunities(true, true);
     if (focusMain) byId("main-content").focus({ preventScroll: true });
   }
@@ -2751,6 +2839,166 @@
         control.disabled = !state.authorized;
         control.removeAttribute("aria-busy");
       }
+    }
+  }
+
+  function currentRefreshJobActive(job) {
+    return Boolean(job && ["requested", "queued", "running", "partial", "cancelling", "recovered"].includes(job.state));
+  }
+
+  function currentRefreshJobPath(jobId) {
+    return ROUTES.dataFoundationCurrentJobs + "/" + encodeURIComponent(jobId);
+  }
+
+  function currentRefreshJobActionPath(jobId) {
+    return currentRefreshJobPath(jobId) + "/actions";
+  }
+
+  function updateCurrentRefreshJobControls() {
+    const job = state.currentRefreshJob;
+    const canSubmit = Boolean(
+      state.authorized && state.csrf && !state.currentRefreshJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobs) &&
+      dataRouteAvailable("POST", ROUTES.dataFoundationCurrentJobs, ROUTES.dataFoundationCurrentJobs)
+    );
+    byId("current-refresh-job-submit").disabled = !canSubmit || currentRefreshJobActive(job);
+    const actionRoute = Boolean(
+      job && state.authorized && state.csrf && !state.currentRefreshJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobActionsTemplate) &&
+      dataRouteAvailable("POST", currentRefreshJobActionPath(job.id), ROUTES.dataFoundationCurrentJobActionsTemplate)
+    );
+    byId("current-refresh-job-cancel").disabled = !actionRoute || ["complete", "cancelled"].includes(job && job.state);
+    byId("current-refresh-job-resume").disabled = !actionRoute || !["cancelled", "failed", "blocked", "interrupted"].includes(job && job.state);
+    byId("current-refresh-job-recover").disabled = !actionRoute || !["running", "cancelling", "interrupted"].includes(job && job.state);
+    const fetchSelected = byId("current-refresh-job-operation").value === "fetch";
+    byId("current-refresh-network-authority").disabled = !canSubmit || currentRefreshJobActive(job) || !fetchSelected;
+    if (!fetchSelected) byId("current-refresh-network-authority").checked = false;
+  }
+
+  function renderCurrentRefreshJob(job, kind, message) {
+    state.currentRefreshJob = job;
+    const badge = byId("current-refresh-job-state");
+    const symbols = { requested: "◌", queued: "◌", running: "↻", partial: "◐", cancelling: "↻", cancelled: "×", failed: "!", blocked: "×", interrupted: "!", recovered: "↻", complete: "◆", unavailable: "○", unauthorized: "×", offline: "◇", error: "!" };
+    const stateName = kind || (job ? job.state : "unavailable");
+    badge.dataset.state = stateName;
+    badge.textContent = (symbols[stateName] || "○") + " " + (job ? humanize(job.state) : (message || "No job loaded"));
+    const progress = byId("current-refresh-job-progress");
+    progress.value = job && job.progress.basisPoints != null ? job.progress.basisPoints : 0;
+    if (job) {
+      const member = job.progress.totalMembers != null ? " · " + formatFoundationCount(job.progress.completedMembers) + "/" + formatFoundationCount(job.progress.totalMembers) + " members" : "";
+      const capacity = job.progress.capacityExpiresAt ? " · capacity expires " + job.progress.capacityExpiresAt : "";
+      const failure = job.error ? " · " + humanize(job.error.code) + ": " + job.error.message : "";
+      setText("current-refresh-job-detail", humanize(job.operation) + " · version " + job.version + " · " + humanize(job.progress.phase) + member + capacity + failure + " · activation not performed");
+    } else {
+      setText("current-refresh-job-detail", message || "Protected job ledger has not been read. No queued, running, or complete state is inferred.");
+    }
+    updateCurrentRefreshJobControls();
+  }
+
+  function scheduleCurrentRefreshJobPoll() {
+    if (state.currentRefreshJobPoll) window.clearTimeout(state.currentRefreshJobPoll);
+    state.currentRefreshJobPoll = null;
+    if (currentRefreshJobActive(state.currentRefreshJob) && state.authorized) {
+      state.currentRefreshJobPoll = window.setTimeout(() => refreshCurrentRefreshJobs(true), 2000);
+    }
+  }
+
+  async function refreshCurrentRefreshJobs(silent) {
+    const api = dataFoundationApi();
+    if (!silent) renderCurrentRefreshJob(null, "unavailable", "Reading protected append-only job ledger…");
+    try {
+      if (!state.authorized) {
+        state.currentRefreshJobsLoaded = true;
+        renderCurrentRefreshJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No job state is inferred.");
+        return;
+      }
+      if (!api || typeof api.currentRefreshJobs !== "function" || !dataRouteAvailable("GET", ROUTES.dataFoundationCurrentJobs, ROUTES.dataFoundationCurrentJobs)) {
+        renderCurrentRefreshJob(null, "unavailable", "Durable job read route is unavailable.");
+        return;
+      }
+      const listing = api.currentRefreshJobs(await requestJson(ROUTES.dataFoundationCurrentJobs + "?limit=10"));
+      if (!listing) throw new Error("current_refresh_job_list_invalid");
+      state.currentRefreshJobsLoaded = true;
+      renderCurrentRefreshJob(listing.items[0] || null, listing.items.length ? null : "unavailable", listing.items.length ? null : "No durable current-refresh job has been requested.");
+    } catch (error) {
+      const unauthorized = error.status === 401 || error.status === 403;
+      const offline = !navigator.onLine;
+      renderCurrentRefreshJob(null, unauthorized ? "unauthorized" : offline ? "offline" : "error", unauthorized ? "Durable job ledger unauthorized." : offline ? "Local service is offline; prior job state is not presented as current." : "Durable job ledger unavailable.");
+    } finally {
+      scheduleCurrentRefreshJobPoll();
+    }
+  }
+
+  async function submitCurrentRefreshJob() {
+    const operation = byId("current-refresh-job-operation").value;
+    const networkAuthorized = byId("current-refresh-network-authority").checked;
+    if (operation === "fetch" && !networkAuthorized) {
+      toast("Fetch remains blocked until exact pinned Wikimedia HTTPS authority is checked.", false);
+      byId("current-refresh-network-authority").focus();
+      return;
+    }
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobs)) {
+      renderCurrentRefreshJob(null, "unauthorized", "A fresh same-origin session and CSRF authority are required.");
+      return;
+    }
+    const control = byId("current-refresh-job-submit");
+    state.currentRefreshJobBusy = true;
+    updateCurrentRefreshJobControls();
+    control.setAttribute("aria-busy", "true");
+    const key = newIdempotencyKey("current-refresh-" + operation);
+    try {
+      const payload = await requestJson(ROUTES.dataFoundationCurrentJobs, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": key },
+        body: JSON.stringify({
+          operation,
+          expected_state: "absent",
+          expected_version: 0,
+          network_authority: operation === "fetch" ? "allow_exact_wikimedia_https" : "none"
+        })
+      });
+      const job = dataFoundationApi().currentRefreshJob(payload);
+      if (!job) throw new Error("current_refresh_job_invalid");
+      renderCurrentRefreshJob(job);
+      toast("Durable current-refresh job queued. The request no longer owns the work.", true);
+    } catch (error) {
+      const copy = error.code === "job_conflict" ? "A conflicting current-refresh job is already active. Refresh the ledger before acting." : "Job was not acknowledged. Refresh the ledger before retrying; ambiguous requests are not replayed automatically.";
+      renderCurrentRefreshJob(null, error.status === 401 || error.status === 403 ? "unauthorized" : "error", copy);
+      toast(copy, false);
+    } finally {
+      state.currentRefreshJobBusy = false;
+      control.removeAttribute("aria-busy");
+      updateCurrentRefreshJobControls();
+      await refreshCurrentRefreshJobs(true);
+    }
+  }
+
+  async function controlCurrentRefreshJob(action) {
+    const job = state.currentRefreshJob;
+    if (!job || state.currentRefreshJobBusy) return;
+    if (action === "cancel" && !window.confirm("Cancel this durable job at its next safe phase boundary? A completed build cannot be undone by cancellation.")) return;
+    state.currentRefreshJobBusy = true;
+    updateCurrentRefreshJobControls();
+    const control = byId("current-refresh-job-" + action);
+    control.setAttribute("aria-busy", "true");
+    try {
+      const payload = await requestJson(currentRefreshJobActionPath(job.id), {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": newIdempotencyKey("current-refresh-" + action) },
+        body: JSON.stringify({ action, expected_state: job.state, expected_version: job.version })
+      });
+      const updated = dataFoundationApi().currentRefreshJob(payload);
+      if (!updated) throw new Error("current_refresh_job_action_invalid");
+      renderCurrentRefreshJob(updated);
+      toast("Durable " + action + " transition acknowledged.", true);
+    } catch (error) {
+      const copy = error.code === "stale_job_state" || error.code === "job_lease_conflict" ? "Job version or lease changed. Refresh before retrying." : "Job action was not acknowledged; no transition is inferred.";
+      toast(copy, false);
+    } finally {
+      state.currentRefreshJobBusy = false;
+      control.removeAttribute("aria-busy");
+      await refreshCurrentRefreshJobs(true);
+      updateCurrentRefreshJobControls();
     }
   }
 
@@ -9510,6 +9758,7 @@
     updateRecoveryActions();
     byId("data-foundation-refresh").disabled = !state.authorized;
     byId("current-refresh-refresh").disabled = !state.authorized;
+    updateCurrentRefreshJobControls();
     byId("opportunity-refresh").disabled = !state.authorized;
     updateOpportunityActions();
     const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
@@ -9930,6 +10179,10 @@
     renderDataFoundation(null);
     dataFoundationState("unauthorized", "Data foundation unauthorized", "Reconnect through the automatic same-origin session. No corpus, snapshot, disk, backup, or job state is inferred.", false);
     renderCurrentRefresh(null, "unauthorized", "Unauthorized");
+    if (state.currentRefreshJobPoll) window.clearTimeout(state.currentRefreshJobPoll);
+    state.currentRefreshJobPoll = null;
+    state.currentRefreshJobsLoaded = false;
+    renderCurrentRefreshJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No durable job state is inferred.");
     resetOpportunityWorkbench("unauthorized", "Reconnect through the automatic same-origin session. No opportunity detail is inferred.");
     opportunityCollectionState("unauthorized", "Opportunity Lab unauthorized", "Reconnect through the automatic same-origin session. No candidate or resource-gap state is inferred.", false);
     showSessionConnection(
@@ -10084,6 +10337,11 @@
   function bindActions() {
     byId("data-foundation-refresh").addEventListener("click", () => refreshDataFoundation(false));
     byId("current-refresh-refresh").addEventListener("click", () => refreshCurrentRefresh(false));
+    byId("current-refresh-job-operation").addEventListener("change", updateCurrentRefreshJobControls);
+    byId("current-refresh-job-submit").addEventListener("click", submitCurrentRefreshJob);
+    byId("current-refresh-job-cancel").addEventListener("click", () => controlCurrentRefreshJob("cancel"));
+    byId("current-refresh-job-resume").addEventListener("click", () => controlCurrentRefreshJob("resume"));
+    byId("current-refresh-job-recover").addEventListener("click", () => controlCurrentRefreshJob("recover"));
     byId("opportunity-refresh").addEventListener("click", () => refreshOpportunities(false, true));
     ["opportunity-source-filter", "opportunity-target-filter", "opportunity-method-filter", "opportunity-domain-filter", "opportunity-status-filter"].forEach((id) => byId(id).addEventListener("change", renderOpportunityList));
     byId("opportunity-clear-filters").addEventListener("click", () => {

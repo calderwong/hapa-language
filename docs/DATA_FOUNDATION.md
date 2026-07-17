@@ -89,6 +89,15 @@ runtime, transitive wheels, offline hash lock, command, and six-edition golden
 outputs are retained and verified. See the
 [independent source-lock contract](INDEPENDENT_SOURCE_LOCKS.md).
 
+A separate protected job ledger queues plan, exact locked-Wikimedia fetch,
+staged build, and deep verification work, with compare-and-set cancel, resume,
+and expired-lease recovery. API requests return after the append-only queue
+entry is durable; a serialized leased worker owns the long phase and rechecks
+live capacity at each boundary. The browser and JSON CLI use the same redacted
+job model. These controls do not activate or roll back a snapshot, repair
+lineage, accept caller URLs or paths, or make the unexecuted production refresh
+real.
+
 ## Why the Opportunity Lab currently shows no production candidates
 
 WikiDict supplies historical interwiki-title alignment and monolingual title

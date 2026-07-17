@@ -92,6 +92,14 @@ upload, or arbitrary backup path.
 hapa-language --state-root ~/.hapa-language data status
 hapa-language --state-root ~/.hapa-language data current status
 hapa-language data source-locks status
+hapa-language --state-root ~/.hapa-language data current jobs --limit 25
+hapa-language --state-root ~/.hapa-language data current show \
+  'current-refresh-job:sha256:…'
+hapa-language --state-root ~/.hapa-language data current plan --dry-run
+hapa-language --state-root ~/.hapa-language data current fetch \
+  --network-authority allow_exact_wikimedia_https \
+  --idempotency-key current-fetch-20260716-001
+hapa-language --state-root ~/.hapa-language data current worker --once
 hapa-language --state-root ~/.hapa-language data catalog
 hapa-language --state-root ~/.hapa-language data jobs --limit 25
 hapa-language --state-root ~/.hapa-language data search casa \
@@ -122,7 +130,7 @@ does **not** perform that fresh measurement or append a capacity receipt. It
 inspects only existing immutable capacity, acquisition, staged-snapshot, and
 lineage evidence; returns exact 24-record and byte progress plus closed gate
 reason codes; uses no network; and exposes no acquisition, build, activation,
-rollback, or repair command. Repeating it against unchanged bytes leaves the
+rollback, or repair side effect. Repeating it against unchanged bytes leaves the
 state tree unchanged; this command dispatches directly to the projection and
 does not initialize the writable application stores. Acquisition objects receive a deep local digest recheck;
 the staged SQLite inventory is deliberately limited to its receipt, content
@@ -138,6 +146,47 @@ and exposes no source-acquisition, Human-authority, relock, or extraction
 action. A stale or drifted mutable cohort fails closed; an intact cohort still
 reports the checksum and Mandarin-scope Human gates and remains acquisition
 ineligible. See [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
+
+The other `data current` commands are a deliberately separate durable-job
+surface:
+
+```sh
+hapa-language data current plan \
+  --idempotency-key current-plan-001
+hapa-language data current build \
+  --idempotency-key current-build-001
+hapa-language data current verify \
+  --idempotency-key current-verify-001
+hapa-language data current cancel 'current-refresh-job:sha256:…' \
+  --expected-state partial --expected-version 12 --dry-run
+hapa-language data current cancel 'current-refresh-job:sha256:…' \
+  --expected-state partial --expected-version 12 \
+  --idempotency-key current-cancel-001
+hapa-language data current resume 'current-refresh-job:sha256:…' \
+  --expected-state cancelled --expected-version 13 \
+  --idempotency-key current-resume-001
+hapa-language data current recover 'current-refresh-job:sha256:…' \
+  --expected-state interrupted --expected-version 14 \
+  --idempotency-key current-recover-001
+```
+
+`plan`, `fetch`, `build`, and `verify` accept `--json` or `--input` as well as
+flags. All four support `--dry-run`; cancel/resume/recover do too. Stored
+commands require an idempotency key. New jobs require expected state `absent`
+and version `0`; actions require the state and version returned by the most
+recent read. Fetch is the only operation that accepts explicit
+`allow_exact_wikimedia_https` authority, and it still uses only the locked
+Wikimedia URLs and digests.
+
+The direct CLI queues a job but does not create a detached daemon. A running
+`hapa-language serve` process resumes an existing ledger and owns the leased
+background worker. Without the service, run `data current worker --once`
+repeatedly: one invocation processes one bounded fetch chunk or one complete
+plan/build/verify phase. Jobs are append-only and restart-safe, with visible
+`requested`, `queued`, `running`, `partial`, `cancelling`, `cancelled`,
+`blocked`, `failed`, `interrupted`, `recovered`, and `complete` states. Build
+cancellation is applied at the next safe phase boundary; no command activates
+or rolls back a snapshot.
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).
