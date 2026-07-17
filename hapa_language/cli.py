@@ -102,6 +102,15 @@ def _parser() -> argparse.ArgumentParser:
     data_hybrid_actions.add_parser(
         "status", help="show append-only shadow receipts without network or writes"
     )
+    data_capacity = data_actions.add_parser(
+        "capacity", help="inspect device-scoped capacity reservations"
+    )
+    data_capacity_actions = data_capacity.add_subparsers(
+        dest="data_capacity_action", required=True
+    )
+    data_capacity_actions.add_parser(
+        "status", help="show the redacted append-only reservation ledger"
+    )
     data_current = data_actions.add_parser(
         "current", help="inspect the locked WikiDict current-refresh state"
     )
@@ -1147,6 +1156,26 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
             raise CliError(
                 exc.code,
                 "hybrid projection status could not be verified",
+                503,
+            ) from exc
+
+    if command == "data" and args.data_action == "capacity":
+        from .constants import state_root as default_state_root
+        from .capacity_reservations import (
+            CapacityReservationCoordinator,
+            CapacityReservationError,
+            capacity_control_root,
+        )
+
+        selected = args.state_root or default_state_root()
+        try:
+            return CapacityReservationCoordinator(
+                capacity_control_root()
+            ).status(selected)
+        except CapacityReservationError as exc:
+            raise CliError(
+                exc.code,
+                "capacity reservation status could not be verified",
                 503,
             ) from exc
 

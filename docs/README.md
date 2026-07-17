@@ -1,5 +1,7 @@
 # Hapa Language documentation
 
+- [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md)
+
 This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).
 
 ## Learners and evaluators

@@ -68,6 +68,11 @@ from .wikidict_catalog import (
     validate_wikidict_source_catalog,
 )
 from .wikidict_current_refresh import CurrentRefreshError, capacity_preflight
+from .capacity_reservations import (
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+    capacity_control_root,
+)
 
 
 STATUS_SCHEMA = "hapa.language.data-foundation-status.v1"
@@ -447,6 +452,14 @@ class DataFoundationService:
         )
         backup_status = self._backup_status(backups)
         hybrid_projection = self.hybrid_projection_status()
+        try:
+            capacity_reservations = CapacityReservationCoordinator(
+                capacity_control_root()
+            ).status(self.state_root)
+        except CapacityReservationError as exc:
+            raise DataFoundationError(
+                exc.code, "capacity reservation status is unavailable", 503
+            ) from exc
         truth_status = (
             "historical_partial" if counts["physical_rows"] else "resource_debt"
         )
@@ -499,6 +512,7 @@ class DataFoundationService:
                 "expires_at": current["expires_at"],
                 "capacity_receipt_sha256": current["capacity_receipt_sha256"],
                 "capacity_receipt_state": current["capacity_receipt_state"],
+                "capacity_reservations": capacity_reservations,
             },
             "backup": backup_status,
             "catalogs": {

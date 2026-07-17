@@ -1,6 +1,17 @@
 # Backup and recovery
 
 Status: implemented backup v2 custody contract
+
+Full-data backup v3 reserves its complete logical byte-copy worst case through
+the shared [device-scoped capacity coordinator](CAPACITY_RESERVATIONS.md), even
+when an APFS clone is initially eligible. This prevents a clone fallback or a
+concurrent builder from spending the same capacity promise. V3 restore also
+reserves the target device for the entire staged logical closure while any
+replaced target remains allocated. Byte copies, large hashes, and SQLite
+online snapshots invoke the lease guard at bounded progress intervals; a
+reserve breach removes staging and leaves the old target uninstalled and
+untouched. Legacy v2 bundles remain verifiable, but v2 restore is blocked as
+`legacy_restore_capacity_uncoordinated` until migrated to a verified v3 bundle.
 Applies to: the private/public event ledgers and dedicated Card-plane spool under
 `HAPA_LANGUAGE_STATE_ROOT`
 

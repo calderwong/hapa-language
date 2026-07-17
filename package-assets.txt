@@ -112,6 +112,7 @@ schemas/wikidict-source-catalog.schema.json
 docs/API.md
 docs/ARCHITECTURE.md
 docs/BACKUP_RECOVERY.md
+docs/CAPACITY_RESERVATIONS.md
 docs/CARD_PLANE.md
 docs/CARD_OPPORTUNITY_FORGE.md
 docs/CLI.md

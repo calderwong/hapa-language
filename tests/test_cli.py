@@ -72,6 +72,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual(result, expected)
 
+        status, capacity, _, _ = self.invoke("data", "capacity", "status")
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            capacity["schema"],
+            "hapa.language.capacity-reservation-status.v1",
+        )
+        self.assertTrue(capacity["paths_redacted"])
+        self.assertTrue(capacity["process_identities_redacted"])
+        self.assertTrue(capacity["idempotency_keys_redacted"])
+
     def test_card_plane_rejected_receipt_replays_once_across_cli_invocations(self):
         code, staged, _, _ = self.invoke(
             "card-plane",

@@ -54,6 +54,12 @@ class StaticUiTests(unittest.TestCase):
         )
         for label in labels:
             self.assertIn(label.lower(), self.html.lower())
+        self.assertIn('id="data-foundation-reservation-state"', self.html)
+        self.assertIn('id="data-foundation-reservation-copy"', self.html)
+        self.assertIn(
+            "/v1/data-foundation/capacity-reservations", self.js
+        )
+        self.assertIn("process identities, and idempotency keys redacted", self.js)
 
     def test_landmarks_skip_link_labels_and_live_regions_exist(self):
         for tag in ("header", "nav", "main", "aside"):

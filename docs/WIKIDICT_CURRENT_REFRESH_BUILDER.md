@@ -62,6 +62,13 @@ are implied.
 
 ## Live capacity gate
 
+Production acquisition and build also hold the renewable device reservation
+described in [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
+The builder's runtime disk guard now counts only its managed stage and new
+writable process file descriptors on that device, including unlinked SQLite
+temporary files. It no longer attributes unrelated same-volume allocations to
+this builder.
+
 `capacity_preflight(state_root)` measures the selected state volume and current
 host at call time. It does not reuse the workstation measurements frozen in the
 ADR or a prior failed receipt as current evidence. Every observation is written

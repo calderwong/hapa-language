@@ -11,6 +11,7 @@ removes the exact temporary trees before publishing a path-redacted receipt.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +25,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from .capacity_reservations import (
+    CapacityReservation,
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+    capacity_control_root as canonical_capacity_control_root,
+)
 from .corpus import CorpusError, ReadOnlyCorpusStore
 from .corpus_query import (
     MAX_QUERY_LIMIT,
@@ -55,6 +62,8 @@ DEFAULT_RESERVE_BYTES = 64 * 1024 * 1024 * 1024
 CAPACITY_TTL_SECONDS = 300
 JSON_MAX_BYTES = 32 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
+SQLITE_TRANSIENT_COPY_MULTIPLIER = 3
+PARITY_ESTIMATE_HEADROOM_BYTES = 1024 * 1024 * 1024
 _DIGEST_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
 
@@ -590,7 +599,12 @@ def _provider_report(
         core.close()
 
 
-def _copy_restored_provider(source: Path, target: Path) -> Dict[str, Any]:
+def _copy_restored_provider(
+    source: Path,
+    target: Path,
+    *,
+    progress: Optional[Callable[[], None]] = None,
+) -> Dict[str, Any]:
     if target.exists() or target.is_symlink():
         _fail("restore_target_exists", "restored provider target already exists")
     target.mkdir(mode=0o700)
@@ -599,7 +613,28 @@ def _copy_restored_provider(source: Path, target: Path) -> Dict[str, Any]:
         source_path = source / name
         target_path = target / name
         before_bytes, before_sha = _file_hash(source_path)
-        shutil.copyfile(str(source_path), str(target_path))
+        source_descriptor, _details = _open_regular(source_path)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        target_descriptor = -1
+        try:
+            target_descriptor = os.open(str(target_path), flags, 0o600)
+            while True:
+                chunk = os.read(source_descriptor, CHUNK_BYTES)
+                if not chunk:
+                    break
+                view = memoryview(chunk)
+                while view:
+                    written = os.write(target_descriptor, view)
+                    if written <= 0:
+                        _fail("restore_copy_invalid", "restored provider copy stalled")
+                    view = view[written:]
+                if progress is not None:
+                    progress()
+            os.fsync(target_descriptor)
+        finally:
+            os.close(source_descriptor)
+            if target_descriptor >= 0:
+                os.close(target_descriptor)
         os.chmod(str(target_path), 0o600)
         after_bytes, after_sha = _file_hash(target_path)
         if (before_bytes, before_sha) != (after_bytes, after_sha):
@@ -624,6 +659,112 @@ def _copy_restored_provider(source: Path, target: Path) -> Dict[str, Any]:
         "members": members,
         "network_required": False,
     }
+
+
+def _managed_allocations(root: Path) -> Dict[Tuple[int, int], int]:
+    """Measure visible blocks owned by one parity workspace."""
+
+    result: Dict[Tuple[int, int], int] = {}
+    entries = 0
+    for current, directories, files in os.walk(str(root), topdown=True, followlinks=False):
+        directories.sort()
+        files.sort()
+        for name in directories:
+            candidate = Path(current) / name
+            details = candidate.lstat()
+            entries += 1
+            if entries > 10_000 or candidate.is_symlink() or not stat.S_ISDIR(details.st_mode):
+                _fail("workspace_unsafe", "parity workspace contains an unsafe directory")
+        for name in files:
+            candidate = Path(current) / name
+            details = candidate.lstat()
+            entries += 1
+            if (
+                entries > 10_000
+                or not stat.S_ISREG(details.st_mode)
+                or details.st_nlink != 1
+            ):
+                _fail("workspace_unsafe", "parity workspace contains an unsafe file")
+            result[(int(details.st_dev), int(details.st_ino))] = (
+                int(getattr(details, "st_blocks", 0)) * 512
+            )
+    return result
+
+
+def _writable_process_allocations(
+    filesystem_device: int,
+) -> Dict[Tuple[int, int], int]:
+    """Measure writable FDs, including unlinked `etilqs_*` SQLite temps."""
+
+    descriptor_root = Path("/proc/self/fd")
+    if not descriptor_root.is_dir():
+        descriptor_root = Path("/dev/fd")
+    if not descriptor_root.is_dir():
+        _fail(
+            "operation_allocation_unavailable",
+            "writable process file descriptors cannot be enumerated",
+        )
+    try:
+        entries = list(descriptor_root.iterdir())
+    except OSError as exc:
+        raise CorpusQueryParityError(
+            "operation_allocation_unavailable",
+            "writable process file descriptors cannot be enumerated",
+        ) from exc
+    result: Dict[Tuple[int, int], int] = {}
+    for entry in entries:
+        try:
+            descriptor = int(entry.name)
+        except ValueError:
+            continue
+        try:
+            flags = fcntl.fcntl(descriptor, fcntl.F_GETFL)
+            details = os.fstat(descriptor)
+        except OSError:
+            continue
+        if (
+            (flags & os.O_ACCMODE) == os.O_RDONLY
+            or not stat.S_ISREG(details.st_mode)
+            or int(details.st_dev) != filesystem_device
+        ):
+            continue
+        result[(int(details.st_dev), int(details.st_ino))] = (
+            int(getattr(details, "st_blocks", 0)) * 512
+        )
+    return result
+
+
+def _operation_owned_allocated_bytes(
+    root: Path,
+    filesystem_device: int,
+    baseline_writable_files: Sequence[Tuple[int, int]],
+) -> int:
+    owned = _managed_allocations(root)
+    baseline = set(baseline_writable_files)
+    for identity, allocated in _writable_process_allocations(
+        filesystem_device
+    ).items():
+        if identity not in baseline:
+            owned[identity] = max(owned.get(identity, 0), allocated)
+    return sum(owned.values())
+
+
+def _require_operation_peak(
+    root: Path,
+    filesystem_device: int,
+    baseline_writable_files: Sequence[Tuple[int, int]],
+    peak_bytes: int,
+) -> None:
+    if (
+        _operation_owned_allocated_bytes(
+            root, filesystem_device, baseline_writable_files
+        )
+        > peak_bytes
+    ):
+        _fail(
+            "capacity_estimate_exceeded",
+            "parity-owned visible and unlinked SQLite allocations exceeded the reserved peak",
+        )
 
 
 def _walk_workspace(root: Path) -> List[Tuple[Path, os.stat_result]]:
@@ -685,10 +826,15 @@ def _run_profile(
     peak_bytes: int,
     reserve_bytes: int,
     page_limit: int,
+    capacity_lease: Optional[CapacityReservation] = None,
 ) -> Dict[str, Any]:
     phase = "baseline_v1" if profile == QUERY_STORAGE_PROFILE_V1 else "compact_v2"
     phase_root = workspace / phase
     phase_root.mkdir(mode=0o700)
+    phase_device = int(phase_root.stat().st_dev)
+    baseline_writable_files = tuple(
+        _writable_process_allocations(phase_device)
+    )
     state = phase_root / "state"
     state.mkdir(mode=0o700)
     before = _capacity_receipt(
@@ -698,11 +844,31 @@ def _run_profile(
         untouched_reserve_bytes=reserve_bytes,
     )
     _require_capacity(before)
+
+    def progress() -> None:
+        if capacity_lease is not None:
+            try:
+                capacity_lease.check()
+            except CapacityReservationError as exc:
+                raise CorpusQueryParityError(exc.code, exc.message) from exc
+        _require_operation_peak(
+            phase_root,
+            phase_device,
+            baseline_writable_files,
+            peak_bytes,
+        )
+
+    progress()
     custody_before = source.assert_unchanged()
     started = _resource_start()
     receipt = LegacyQueryIndexBuilder(
-        state, source, seal, storage_profile=profile
+        state,
+        source,
+        seal,
+        storage_profile=profile,
+        progress=progress,
     ).build()
+    progress()
     build_resource = _resource_finish(
         started, name=phase + ":build", rows=int(receipt["row_count"])
     )
@@ -719,7 +885,8 @@ def _run_profile(
     )
     _require_capacity(before_restore)
     restored = phase_root / "restored-provider"
-    restore_copy = _copy_restored_provider(directory, restored)
+    restore_copy = _copy_restored_provider(directory, restored, progress=progress)
+    progress()
     restored_report = _provider_report(restored, seal, page_limit=page_limit)
     if primary["provider_report_sha256"] != restored_report["provider_report_sha256"]:
         _fail("restored_provider_mismatch", "restored provider query digests differ")
@@ -730,6 +897,7 @@ def _run_profile(
         untouched_reserve_bytes=reserve_bytes,
     )
     _require_capacity(after)
+    progress()
     report = {
         "profile": profile,
         "query_receipt_sha256": receipt["receipt_sha256"],
@@ -747,6 +915,8 @@ def _run_profile(
         "build_resource_receipt": build_resource,
         "source_custody_unchanged": True,
         "production_active": False,
+        "reserved_peak_bytes": peak_bytes,
+        "peak_includes_sqlite_transient_copy_and_restore": True,
     }
     cleanup = _cleanup_workspace(phase_root, label=phase)
     return {**report, "cleanup": cleanup}
@@ -766,6 +936,7 @@ def run_query_production_parity(
     reserve_bytes: int = DEFAULT_RESERVE_BYTES,
     page_limit: int = MAX_QUERY_LIMIT,
     fixture_mode: bool = False,
+    capacity_control_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Run and seal a sequential v1/v2 query-provider parity rehearsal."""
 
@@ -797,9 +968,17 @@ def run_query_production_parity(
         _fail("page_limit_invalid", "page limit is outside the core response bound")
     source_root = _canonical_directory(source_state_root)
     selected_output = _canonical_directory(output_root)
+    selected_capacity_control = canonical_capacity_control_root(
+        capacity_control_root
+    )
     database = Path(os.path.abspath(os.fspath(Path(source_database_path).expanduser())))
     if _inside(selected_output, source_root) or _inside(source_root, selected_output):
         _fail("source_output_overlap", "source and output trees must be disjoint")
+    if _inside(selected_capacity_control, source_root):
+        _fail(
+            "capacity_control_immutable_source_overlap",
+            "capacity coordination ledger cannot be written into immutable source custody",
+        )
     if _inside(selected_output, database.parent) or _inside(database, selected_output):
         _fail("source_output_overlap", "selected database and output trees must be disjoint")
     acquisition, acquisition_file = _read_json(Path(acquisition_receipt_path))
@@ -816,11 +995,53 @@ def run_query_production_parity(
     workspace = selected_output / ("." + operation_id)
     if workspace.exists() or workspace.is_symlink():
         _fail("workspace_exists", "query parity workspace already exists")
-    workspace.mkdir(mode=0o700)
+    database_descriptor, database_details = _open_regular(database)
+    os.close(database_descriptor)
+    source_database_bytes = int(database_details.st_size)
+    derived_peak = (
+        source_database_bytes * SQLITE_TRANSIENT_COPY_MULTIPLIER
+        + PARITY_ESTIMATE_HEADROOM_BYTES
+    )
+    effective_baseline_peak = max(baseline_peak_bytes, derived_peak)
+    effective_compact_peak = max(compact_peak_bytes, derived_peak)
+    capacity_lease: Optional[CapacityReservation] = None
+    try:
+        capacity_lease = CapacityReservationCoordinator(
+            selected_capacity_control,
+            create_registry=True,
+        ).acquire(
+            target_path=selected_output,
+            operation_id=operation_id,
+            operation_type="corpus_query_parity",
+            build_peak_bytes=max(effective_baseline_peak, effective_compact_peak),
+            untouched_reserve_bytes=reserve_bytes,
+            idempotency_key="query-parity:" + operation_id,
+        )
+        capacity_lease.start_auto_renew()
+    except CapacityReservationError as exc:
+        if capacity_lease is not None:
+            try:
+                capacity_lease.close()
+            except CapacityReservationError:
+                pass
+        code = "capacity_blocked" if exc.code == "capacity_reservation_denied" else exc.code
+        raise CorpusQueryParityError(code, exc.message) from exc
+    except Exception as exc:
+        if capacity_lease is not None:
+            try:
+                capacity_lease.close()
+            except CapacityReservationError:
+                pass
+        raise CorpusQueryParityError(
+            "capacity_reservation_start_failed",
+            "capacity reservation heartbeat could not start",
+        ) from exc
+    assert capacity_lease is not None
     receipts_root = selected_output / "query-parity-receipts"
     receipts_root_created = False
     source: Optional[ReadOnlyCorpusStore] = None
     try:
+        workspace.mkdir(mode=0o700)
         if not receipts_root.exists() and not receipts_root.is_symlink():
             receipts_root.mkdir(mode=0o700)
             receipts_root_created = True
@@ -849,18 +1070,20 @@ def run_query_production_parity(
             source,
             regenerated,
             profile=QUERY_STORAGE_PROFILE_V1,
-            peak_bytes=baseline_peak_bytes,
+            peak_bytes=effective_baseline_peak,
             reserve_bytes=reserve_bytes,
             page_limit=page_limit,
+            capacity_lease=capacity_lease,
         )
         compact = _run_profile(
             workspace,
             source,
             regenerated,
             profile=QUERY_STORAGE_PROFILE_V2,
-            peak_bytes=compact_peak_bytes,
+            peak_bytes=effective_compact_peak,
             reserve_bytes=reserve_bytes,
             page_limit=page_limit,
+            capacity_lease=capacity_lease,
         )
         if (
             baseline["provider"]["provider_report_sha256"]
@@ -916,6 +1139,23 @@ def run_query_production_parity(
                 "production_deployment_claimed": False,
                 "sidecars_are_rebuildable_not_canonical": True,
             },
+            "capacity_reservation": {
+                "reservation_receipt_sha256": capacity_lease.receipt[
+                    "receipt_sha256"
+                ],
+                "caller_baseline_peak_bytes": baseline_peak_bytes,
+                "caller_compact_peak_bytes": compact_peak_bytes,
+                "source_database_bytes": source_database_bytes,
+                "sqlite_transient_copy_multiplier": SQLITE_TRANSIENT_COPY_MULTIPLIER,
+                "estimate_headroom_bytes": PARITY_ESTIMATE_HEADROOM_BYTES,
+                "derived_peak_bytes": derived_peak,
+                "effective_baseline_peak_bytes": effective_baseline_peak,
+                "effective_compact_peak_bytes": effective_compact_peak,
+                "caller_estimate_is_floor_not_authority": True,
+                "continuous_reserve_remeasurement": True,
+                "workspace_allocation_overrun_fails_closed": True,
+                "registry_path_disclosed": False,
+            },
         }
         final = _receipt(basis)
         receipt_path = receipts_root / (
@@ -950,6 +1190,12 @@ def run_query_production_parity(
     finally:
         if source is not None:
             source.close()
+        operation_failed = sys.exc_info()[0] is not None
+        try:
+            capacity_lease.close()
+        except CapacityReservationError as exc:
+            if not operation_failed:
+                raise CorpusQueryParityError(exc.code, exc.message) from exc
 
 
 def _positive_int(value: str) -> int:
@@ -973,6 +1219,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--baseline-peak-bytes", type=_positive_int, required=True)
     parser.add_argument("--compact-peak-bytes", type=_positive_int, required=True)
     parser.add_argument("--reserve-bytes", type=_positive_int, default=DEFAULT_RESERVE_BYTES)
+    parser.add_argument(
+        "--capacity-control-root",
+        "--capacity-registry-root",
+        dest="capacity_control_root",
+    )
     parser.add_argument("--page-limit", type=_positive_int, default=MAX_QUERY_LIMIT)
     args = parser.parse_args(argv)
     try:
@@ -987,6 +1238,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             compact_peak_bytes=args.compact_peak_bytes,
             reserve_bytes=args.reserve_bytes,
             page_limit=args.page_limit,
+            capacity_control_root=args.capacity_control_root,
         )
     except (CorpusQueryParityError, CorpusQueryError, CorpusError, WikidictSliceError) as exc:
         print(canonical_json({"ok": False, "code": getattr(exc, "code", "corpus_error")}), file=sys.stderr)

@@ -610,6 +610,11 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
                 200,
                 self.app_server.service.data_foundation_hybrid_projection(),
             )
+        elif path == "/v1/data-foundation/capacity-reservations":
+            self._write_json(
+                200,
+                self.app_server.service.data_foundation_capacity_reservations(),
+            )
         elif path == "/v1/data-foundation/current-refresh":
             self._write_json(
                 200, self.app_server.service.data_foundation_current_refresh()

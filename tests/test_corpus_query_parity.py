@@ -9,6 +9,8 @@ from hapa_language.corpus import CorpusError, ReadOnlyCorpusStore
 from hapa_language.corpus_query_parity import (
     CorpusQueryParityError,
     PARITY_RECEIPT_SCHEMA,
+    _require_operation_peak,
+    _writable_process_allocations,
     run_query_production_parity,
 )
 from hapa_language.wikidict_slices import WikidictSliceProjector
@@ -16,6 +18,30 @@ from tests.test_wikidict_slices import import_and_qa, make_slice_fixture
 
 
 class CorpusQueryParityTests(unittest.TestCase):
+    def test_unlinked_sqlite_temp_fd_is_counted_by_owned_peak_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device = int(root.stat().st_dev)
+            baseline = tuple(_writable_process_allocations(device))
+            path = root / "etilqs_capacity_regression"
+            descriptor = os.open(
+                str(path), os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600
+            )
+            try:
+                path.unlink()
+                chunk = b"x" * (1024 * 1024)
+                for _index in range(4):
+                    os.write(descriptor, chunk)
+                os.fsync(descriptor)
+                self.assertGreater(int(os.fstat(descriptor).st_blocks), 0)
+                with self.assertRaises(CorpusQueryParityError) as overrun:
+                    _require_operation_peak(root, device, baseline, 0)
+                self.assertEqual(
+                    overrun.exception.code, "capacity_estimate_exceeded"
+                )
+            finally:
+                os.close(descriptor)
+
     def _fixture(self, root: Path):
         fixture = root / "fixture"
         fixture.mkdir()
@@ -94,6 +120,7 @@ class CorpusQueryParityTests(unittest.TestCase):
                 reserve_bytes=0,
                 page_limit=2,
                 fixture_mode=True,
+                capacity_control_root=root / "capacity-control",
             )
             after = database.stat()
             self.assertEqual(result["schema"], PARITY_RECEIPT_SCHEMA)
@@ -136,6 +163,7 @@ class CorpusQueryParityTests(unittest.TestCase):
                     compact_peak_bytes=1,
                     reserve_bytes=0,
                     fixture_mode=True,
+                    capacity_control_root=root / "capacity-control",
                 )
             self.assertEqual(overlap.exception.code, "source_output_overlap")
 
@@ -156,6 +184,7 @@ class CorpusQueryParityTests(unittest.TestCase):
                     compact_peak_bytes=1,
                     reserve_bytes=64 * 1024 * 1024 * 1024,
                     fixture_mode=False,
+                    capacity_control_root=root / "capacity-control",
                 )
             self.assertEqual(registry_gate.exception.code, "registry_selection_invalid")
 
@@ -172,6 +201,7 @@ class CorpusQueryParityTests(unittest.TestCase):
                     reserve_bytes=0,
                     page_limit=2,
                     fixture_mode=True,
+                    capacity_control_root=root / "capacity-control",
                 )
             self.assertEqual(capacity.exception.code, "capacity_blocked")
             self.assertFalse(any(path.name.startswith(".hapa-language-query-parity-") for path in output.iterdir()))

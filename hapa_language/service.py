@@ -298,6 +298,7 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
     ("GET", "/v1/data-foundation/status", "protected", False, "available"),
     ("GET", "/v1/data-foundation/hybrid-projection", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/capacity-reservations", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh", "protected", False, "available"),
     ("GET", "/v1/data-foundation/wiktionary-acquisition", "protected", False, "available"),
     ("GET", "/v1/data-foundation/source-locks", "protected", False, "available"),
@@ -7205,6 +7206,26 @@ class HapaLanguageService:
             return self._data_foundation().hybrid_projection_status()
         except Exception as exc:
             self._raise_data_foundation_error(exc)
+
+    def data_foundation_capacity_reservations(self) -> Dict[str, Any]:
+        """Return the read-only path/process/idempotency-redacted lease ledger."""
+
+        from .capacity_reservations import (
+            CapacityReservationCoordinator,
+            CapacityReservationError,
+            capacity_control_root,
+        )
+
+        try:
+            return CapacityReservationCoordinator(capacity_control_root()).status(
+                self.state_root
+            )
+        except CapacityReservationError as exc:
+            raise ServiceError(
+                exc.code,
+                "capacity reservation status is unavailable",
+                503,
+            ) from exc
 
     def data_foundation_current_refresh(self) -> Dict[str, Any]:
         try:

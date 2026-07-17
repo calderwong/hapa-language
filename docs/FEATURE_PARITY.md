@@ -5,8 +5,8 @@ Reviewed: 2026-07-16
 Owner: `hapa-language-node`
 
 Hapa Language has one application core. The loopback API and JSON CLI expose
-the same 104 advertised HTTP operations through an exhaustive route-to-command
-map. The CLI has 119 leaf commands because it also owns lifecycle, diagnostic,
+the same 105 advertised HTTP operations through an exhaustive route-to-command
+map. The CLI has 120 leaf commands because it also owns lifecycle, diagnostic,
 and direct durable-worker wrappers. Browser parity is scoped to the learner,
 curator, data-foundation,
 opportunity, lineage, recovery, and documentation workbenches actually shipped;
