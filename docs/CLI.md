@@ -162,7 +162,9 @@ action. A stale or drifted mutable cohort fails closed; an intact cohort still
 reports the checksum and Mandarin-scope Human gates and remains acquisition
 ineligible. The Wiktextract projection distinguishes its verified offline
 six-edition fixture boundary from production execution, which stays blocked on
-rights, dump dependency closure, backup, and scale evidence. See
+rights, dump dependency closure, backup, and scale evidence. The fixture
+projection reports the recursive RSS supervisor and exact 1 GiB cap without
+turning that bounded page-fixture observation into a full-dump claim. See
 [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
 
 The other `data current` commands are a deliberately separate durable-job

@@ -1,6 +1,6 @@
 {
-  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v1",
-  "sealed_at": "2026-07-17T05:24:45Z",
+  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v2",
+  "sealed_at": "2026-07-17T06:13:11Z",
   "scope": "offline_core_six_fixture_acceptance_not_production_dump_equivalence",
   "runtime": {
     "artifact": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
@@ -52,10 +52,39 @@
     "fixed_timestamp": "2026-07-01T00:00:00Z",
     "python_hash_seed": "0",
     "input_and_output_cap_bytes": 67108864,
+    "aggregate_output_limit_bytes": 67108864,
     "cpu_soft_limit_seconds": 300,
+    "wall_deadline_seconds": 300,
     "open_file_soft_limit": 256,
+    "process_tree_rss_limit_bytes": 1073741824,
+    "process_tree_rss_supervisor_enforced": true,
+    "process_tree_rss_sampling_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
+    "process_tree_rss_poll_interval_ms": 50,
+    "recursive_descendants_accounted": true,
+    "isolated_process_group_terminated_on_breach": true,
+    "partial_output_cleanup_on_failure": true,
     "address_space_limit_enforced": false,
-    "address_space_limit_note": "macOS rejects RLIMIT_AS; production memory envelope remains typed debt"
+    "address_space_limit_note": "macOS rejects RLIMIT_AS; fixture execution instead has an enforced recursive process-tree RSS cap, while production-scale memory remains typed debt"
+  },
+  "supervised_fixtures": [
+    {"edition": "en", "receipt_path": "receipts/supervised-fixtures/en.json", "receipt_sha256": "1d77b31c64d00d9b5f1609cf5c7bc3132097368e392087573dacb7123686d9a2", "peak_process_tree_rss_bytes": 212434944, "peak_output_bytes": 119128, "elapsed_ms": 2234},
+    {"edition": "it", "receipt_path": "receipts/supervised-fixtures/it.json", "receipt_sha256": "5f4936737692656f075a8b676e490e16b1eea77313593e3a92f8a8dc14b23556", "peak_process_tree_rss_bytes": 55115776, "peak_output_bytes": 106888, "elapsed_ms": 937},
+    {"edition": "ja", "receipt_path": "receipts/supervised-fixtures/ja.json", "receipt_sha256": "f13a58a481872e7849bbe4153606c812f544ec03d1dc495dc08dcba6f13e353c", "peak_process_tree_rss_bytes": 55427072, "peak_output_bytes": 98648, "elapsed_ms": 818},
+    {"edition": "zh", "receipt_path": "receipts/supervised-fixtures/zh.json", "receipt_sha256": "70eef99cf55d3c1a0100f4f1f3ff41ccb81cb0320cc0fbaddb0dee3964feabd4", "peak_process_tree_rss_bytes": 56344576, "peak_output_bytes": 123368, "elapsed_ms": 982},
+    {"edition": "vi", "receipt_path": "receipts/supervised-fixtures/vi.json", "receipt_sha256": "521e7ac6e27a4e556157e2fff6c42373fe87dc0510819144a6c7e42610ef9e34", "peak_process_tree_rss_bytes": 55951360, "peak_output_bytes": 98648, "elapsed_ms": 991},
+    {"edition": "ko", "receipt_path": "receipts/supervised-fixtures/ko.json", "receipt_sha256": "4699f4a72d9184819047153cf2a55d8f71e2136cd9d257b9fd781f7fbaa68415", "peak_process_tree_rss_bytes": 55214080, "peak_output_bytes": 98648, "elapsed_ms": 993}
+  ],
+  "adversarial_supervision": {
+    "test_module": "tests.test_wiktextract_supervisor",
+    "platform": "macos-arm64",
+    "result": "5_passed",
+    "cases": [
+      "recursive_child_rss_breach_terminates_escaped_child",
+      "aggregate_output_breach_terminates_with_typed_failure",
+      "wall_deadline_breach_terminates_with_typed_failure",
+      "unsafe_symlink_and_overlapping_output_roots_fail_closed",
+      "bounded_success_observes_isolated_process"
+    ]
   },
   "goldens": [
     {"edition": "en", "eligible_records": 1, "raw_sha256": "dd14a756eb31d144d54990df166adc430ee7c932d56d60bd6605bf31e239d7c0", "canonical_sha256": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25"},

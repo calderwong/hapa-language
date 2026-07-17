@@ -241,7 +241,9 @@ member and byte totals, rights planes, typed debts, Tatoeba expiry state, and
 the pinned extractor commits. It never acquires production corpus bytes,
 records Human authority, renews a mutable cohort, or starts extraction.
 Wiktextract fixture eligibility reflects an exact offline runtime, wheelhouse,
-and six-edition golden proof; production eligibility remains false while the
+six-edition golden proof, and an enforced recursive fixture RSS/output/deadline
+envelope. The projection exposes that fixture-only enforcement and its exact
+RSS cap; production eligibility remains false while the
 Brown rights decision, real dump dependency closure, backup, and scale/memory
 evidence remain open. See
 [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).

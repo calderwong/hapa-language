@@ -12,13 +12,14 @@ from hapa_language.wiktextract_toolchain import (
     WiktextractToolchainError,
     canonicalize_wiktextract_jsonl,
     runtime_identity_compatible,
+    validate_wiktextract_supervision_receipt,
     verify_wiktextract_artifact_inventory,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "d31a7a14cb833c48c94cf33d6a642403b8ef625d473d0d2ebbf0fa48c9a6c139"
+MANIFEST_SHA256 = "40c7ec9be44ecdfc49c01c600ee23e765b8630a153dae7c84ee4a44b8d8d585c"
 CANONICAL_SHA256 = {
     "en": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25",
     "it": "be242e2beceff7ae94029c6e8ac4922c71ed150015f014b21b65d577fdcbec2a",
@@ -39,7 +40,7 @@ class WiktextractToolchainTests(unittest.TestCase):
             TOOLCHAIN, expected_manifest_sha256=MANIFEST_SHA256
         )
         self.assertTrue(result["ok"])
-        self.assertEqual(result["artifact_count"], 166)
+        self.assertEqual(result["artifact_count"], 174)
         self.assertEqual(result["role_counts"]["wheel"], 31)
         self.assertEqual(result["role_counts"]["license_notice"], 68)
         self.assertFalse(result["network_used"])
@@ -173,6 +174,13 @@ class WiktextractToolchainTests(unittest.TestCase):
     def test_acceptance_receipt_references_exact_retained_evidence(self):
         receipt = json.loads((TOOLCHAIN / "receipts" / "acceptance.json").read_text())
         self.assertFalse(receipt["execution"]["address_space_limit_enforced"])
+        self.assertTrue(
+            receipt["execution"]["process_tree_rss_supervisor_enforced"]
+        )
+        self.assertTrue(receipt["execution"]["recursive_descendants_accounted"])
+        self.assertEqual(
+            receipt["execution"]["process_tree_rss_limit_bytes"], 1_073_741_824
+        )
         self.assertIn(
             "production_scale_extraction_and_memory_envelope_not_proven",
             receipt["production_blockers"],
@@ -190,6 +198,27 @@ class WiktextractToolchainTests(unittest.TestCase):
             edition = golden["edition"]
             self.assertEqual(golden["raw_sha256"], sha256(TOOLCHAIN / "golden" / "raw" / f"{edition}.jsonl"))
             self.assertEqual(golden["canonical_sha256"], CANONICAL_SHA256[edition])
+        self.assertEqual(
+            [row["edition"] for row in receipt["supervised_fixtures"]],
+            list(CANONICAL_SHA256),
+        )
+        for row in receipt["supervised_fixtures"]:
+            retained = TOOLCHAIN / row["receipt_path"]
+            self.assertEqual(row["receipt_sha256"], sha256(retained))
+        self.assertEqual(receipt["adversarial_supervision"]["result"], "5_passed")
+
+    def test_supervision_receipts_are_closed_and_fixture_bounded(self):
+        receipt_root = TOOLCHAIN / "receipts" / "supervised-fixtures"
+        for edition in CANONICAL_SHA256:
+            value = json.loads((receipt_root / f"{edition}.json").read_text())
+            result = validate_wiktextract_supervision_receipt(value)
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["fixture_scope_only"])
+            self.assertFalse(result["production_execution_eligible"])
+            self.assertEqual(result["edition"], edition)
+            self.assertEqual(value["outcome"], "success")
+            raw = next(row for row in value["outputs"] if row["role"] == "raw_jsonl")
+            self.assertEqual(raw["sha256"], sha256(TOOLCHAIN / "golden" / "raw" / f"{edition}.jsonl"))
 
     def test_inventory_generator_check_is_pure_and_current(self):
         before = sha256(TOOLCHAIN / "manifest.json")
@@ -199,7 +228,7 @@ class WiktextractToolchainTests(unittest.TestCase):
                 str(ROOT / "scripts" / "build_wiktextract_toolchain_manifest.py"),
                 str(TOOLCHAIN),
                 "--sealed-at",
-                "2026-07-17T05:24:45Z",
+                "2026-07-17T06:13:11Z",
                 "--check",
             ],
             check=True,

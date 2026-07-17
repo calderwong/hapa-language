@@ -5,9 +5,9 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "d31a7a14cb833c48c94cf33d6a642403b8ef625d473d0d2ebbf0fa48c9a6c139",
-    "inventory_sha256": "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e",
-    "artifact_count": 166,
+    "manifest_sha256": "40c7ec9be44ecdfc49c01c600ee23e765b8630a153dae7c84ee4a44b8d8d585c",
+    "inventory_sha256": "0492711500eb8b8351967c7ab5397bb00082f05f9cf990afe2e30b77b380309d",
+    "artifact_count": 174,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
   },
@@ -82,7 +82,7 @@
     "repeated_root_wheel_builds_byte_identical": true
   },
   "execution_profile": {
-    "fixture_status": "verified_twice_and_reverified_through_bounded_harness",
+    "fixture_status": "verified_twice_reverified_and_supervised_with_recursive_rss",
     "production_status": "blocked",
     "controller_process_count": 1,
     "worker_process_count": 0,
@@ -98,12 +98,21 @@
       "WTP_FIXED_TIMESTAMP": "2026-07-01T00:00:00Z",
       "WTP_OFFLINE": "1"
     },
-    "command_template": "sandbox-exec <profile> <python> harness/run_fixture.py --python <python> --edition <edition> --fixture <one-fixture> --db-path <new-db> --out <new-jsonl> --errors <new-errors> --home <empty-home> --tmp <empty-tmp> --nltk-data <retained-nltk-data> [--override <italian-override>]",
+    "command_template": "<retained-python> harness/run_fixture.py --python <retained-python> --edition <edition> --fixture <one-retained-fixture> --db-path <new-db> --out <new-jsonl> --errors <new-errors> --receipt <new-receipt> --home <empty-home> --tmp <empty-tmp> --nltk-data <retained-nltk-data> [--override <italian-override>]",
     "input_contract": "one_exact_verified_page_fixture_per_execution",
     "output_contract": "bounded_canonical_json_lines_plus_typed_parser_error_receipt",
     "input_and_output_cap_bytes": 67108864,
+    "aggregate_output_limit_bytes": 67108864,
     "cpu_soft_limit_seconds": 300,
+    "wall_deadline_seconds": 300,
     "open_file_soft_limit": 256,
+    "process_tree_rss_limit_bytes": 1073741824,
+    "process_tree_rss_supervisor_enforced": true,
+    "process_tree_rss_sampling_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
+    "process_tree_rss_poll_interval_ms": 50,
+    "recursive_descendants_accounted": true,
+    "isolated_process_group_terminated_on_breach": true,
+    "partial_output_cleanup_on_failure": true,
     "address_space_limit_enforced": false,
     "japanese_entry_language_postfilter_required": true,
     "network_during_install": false,
@@ -153,5 +162,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "3724cff6d0c22010bc636b1c907e326e8184b7cb392678d0ec374e132b6c57ec"
+  "manifest_sha256": "8485451f3deb69d7543878a276746fd046c5aab31ad44f16cf13362db38a1628"
 }

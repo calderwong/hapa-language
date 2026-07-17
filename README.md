@@ -60,7 +60,10 @@ The independent lexical evidence boundary pins exact Wiktionary and Tatoeba
 source cohorts plus a closed Wiktextract fixture toolchain. The toolchain
 includes CPython 3.12.11 arm64, pinned sources and Scribunto, a 31-wheel
 offline hash lock, retained notices, and reproducible six-edition goldens. CLI
-and authenticated API status are read-only. Mutable-cohort expiry, absent
+and authenticated API status are read-only. A native macOS supervisor enforces
+a recursive 1 GiB process-tree RSS cap, 64 MiB aggregate-output cap, and
+300-second deadline for retained fixture runs; production-scale resource proof
+is not inferred from those receipts. Mutable-cohort expiry, absent
 publisher checksums, Mandarin scope, Brown-corpus release rights, real-dump
 dependency closure, backup, and production-scale resource proof remain
 explicit blockers. See

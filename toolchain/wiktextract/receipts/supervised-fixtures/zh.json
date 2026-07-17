@@ -1,0 +1,70 @@
+{
+  "schema_version": "hapa.language.wiktextract-supervision-receipt.v1",
+  "scope": "offline_core_six_fixture_not_production_dump_equivalence",
+  "outcome": "success",
+  "failure_code": null,
+  "edition": "zh",
+  "fixture": {
+    "filename": "zh-water.wikitext",
+    "bytes": 176,
+    "sha256": "9aeda2ac28cf9286651c870aba6c764bdd1626a3efc554e3c557f62d4bba548e"
+  },
+  "runtime": {
+    "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
+    "harness_sha256": "24d8d0e8407fadcd93fad577ea031ee6e2bf1df617b4dafe1ba82d8113c6b940",
+    "supervisor_sha256": "d9bb2632d3c7bb358cf2802ca1cd9b5c370fa1eaa316ad85eb0afb17386ec855",
+    "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
+    "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
+    "environment_sha256": "1a32432a89cd7d9acc0cb8fce75ad6c1899b34dd444db09ad88d6ccc06ef1a65",
+    "command_contract_sha256": "da9cbec59c61ac51c11b3d616590ef07798674f5546d4f65c778d994182e507d"
+  },
+  "limits": {
+    "process_tree_rss_bytes": 1073741824,
+    "aggregate_output_bytes": 67108864,
+    "wall_deadline_seconds": 300,
+    "cpu_seconds": 300,
+    "per_file_bytes": 67108864,
+    "open_files": 256,
+    "poll_interval_ms": 50
+  },
+  "observed": {
+    "peak_process_tree_rss_bytes": 56344576,
+    "peak_process_count": 1,
+    "peak_output_bytes": 123368,
+    "sample_count": 18,
+    "elapsed_ms": 982,
+    "extractor_returncode": 0
+  },
+  "termination": {
+    "triggered": false,
+    "process_group_isolated": true,
+    "recursive_descendants_accounted": true,
+    "partial_outputs_removed": false
+  },
+  "outputs": [
+    {
+      "role": "raw_jsonl",
+      "filename": "raw.jsonl",
+      "bytes": 220,
+      "sha256": "8cac4227b5586fccf63de33d6032fc5fb136c254d8c34184258635b53ec2b925"
+    },
+    {
+      "role": "parser_errors",
+      "filename": "errors.json",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "role": "supervisor_stdout",
+      "filename": "supervisor.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "role": "supervisor_stderr",
+      "filename": "supervisor.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

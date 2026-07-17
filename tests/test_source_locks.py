@@ -209,6 +209,16 @@ class SourceLockTests(unittest.TestCase):
         self.assertEqual(lock["wheel_lock"]["wheelhouse_artifact_count"], 31)
         self.assertTrue(lock["wheel_lock"]["clean_offline_install_proven"])
         self.assertTrue(lock["fixture_execution_eligible"])
+        self.assertTrue(
+            lock["execution_profile"]["process_tree_rss_supervisor_enforced"]
+        )
+        self.assertEqual(
+            lock["execution_profile"]["process_tree_rss_limit_bytes"],
+            1_073_741_824,
+        )
+        self.assertTrue(
+            lock["execution_profile"]["recursive_descendants_accounted"]
+        )
         self.assertFalse(lock["production_execution_eligible"])
         self.assertFalse(lock["execution_eligible"])
         self.assertFalse(lock["source_bytes_acquired"])
@@ -238,6 +248,15 @@ class SourceLockTests(unittest.TestCase):
         self.assertFalse(first["locks"]["wiktextract"]["execution_eligible"])
         self.assertTrue(
             first["locks"]["wiktextract"]["fixture_execution_eligible"]
+        )
+        self.assertTrue(
+            first["locks"]["wiktextract"]["fixture_process_tree_rss_enforced"]
+        )
+        self.assertEqual(
+            first["locks"]["wiktextract"][
+                "fixture_process_tree_rss_limit_bytes"
+            ],
+            1_073_741_824,
         )
         self.assertFalse(
             first["locks"]["wiktextract"]["production_execution_eligible"]

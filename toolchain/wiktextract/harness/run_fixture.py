@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Execute one retained Wiktextract fixture under the closed resource profile.
-
-This checkout-custody harness performs no downloads and accepts no arbitrary
-extractor arguments.  The caller is still required to place this process under
-the retained macOS sandbox policy, which denies network and process forks.
-"""
+"""Execute one retained Wiktextract fixture under a fail-closed supervisor."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import resource
+import shutil
+import stat
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+
+from supervisor import MacOSProcessTreeSampler, SupervisionError, supervise
 
 
 EDITIONS = ("en", "it", "ja", "zh", "vi", "ko")
@@ -19,6 +24,14 @@ FIXED_TIMESTAMP = "2026-07-01T00:00:00Z"
 CPU_SECONDS = 300
 MAX_FILE_BYTES = 67_108_864
 MAX_OPEN_FILES = 256
+PROCESS_TREE_RSS_BYTES = 1_073_741_824
+WALL_DEADLINE_SECONDS = 300
+POLL_INTERVAL_SECONDS = 0.05
+EXPECTED_PYTHON_SHA256 = "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60"
+SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
+SANDBOX_PROFILE = "(version 1)(allow default)(deny network*)(deny process-fork)"
+RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v1"
+TOOLCHAIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def existing_absolute_file(value: str) -> Path:
@@ -52,6 +65,110 @@ def apply_limits() -> None:
         resource.setrlimit(kind, (maximum, inherited_hard))
 
 
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def canonical_json(value: object) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def assert_no_symlink_ancestry(path: Path, boundary: Path) -> None:
+    current = path
+    while True:
+        if current.is_symlink():
+            raise ValueError("symlinked paths are not allowed")
+        if current == boundary:
+            return
+        if current.parent == current:
+            raise ValueError("path escapes its required boundary")
+        current = current.parent
+
+
+def require_retained_input(path: Path, directory: str) -> None:
+    boundary = TOOLCHAIN_ROOT / directory
+    if path.resolve() != path:
+        raise ValueError("retained input path must be canonical")
+    try:
+        path.relative_to(boundary)
+    except ValueError as exc:
+        raise ValueError("input is outside retained checkout custody") from exc
+    assert_no_symlink_ancestry(path, boundary)
+
+
+def require_empty_directory(path: Path) -> None:
+    if not path.is_dir() or path.is_symlink() or path.resolve() != path:
+        raise ValueError("runtime directories must be canonical and non-symlinked")
+    if any(path.iterdir()):
+        raise ValueError("runtime directories must be dedicated and empty")
+
+
+def clear_directory(path: Path) -> None:
+    """Remove incomplete caller-owned output without following symlinks."""
+
+    for child in tuple(path.iterdir()):
+        metadata = child.lstat()
+        if stat.S_ISDIR(metadata.st_mode) and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def clear_output_scratch(path: Path, retained: tuple) -> None:
+    retained_paths = set(retained)
+    for child in tuple(path.iterdir()):
+        if child in retained_paths:
+            continue
+        metadata = child.lstat()
+        if stat.S_ISDIR(metadata.st_mode) and not child.is_symlink():
+            shutil.rmtree(child)
+        elif stat.S_ISREG(metadata.st_mode):
+            child.unlink()
+        else:
+            raise ValueError("scratch output contains an unsafe node")
+
+
+def atomic_receipt(path: Path, value: object) -> None:
+    raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(raw) > 65_536:
+        raise ValueError("supervision receipt exceeds its closed byte cap")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".wiktextract-receipt-", dir=str(path.parent)
+    )
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.exists():
+            raise ValueError("receipt target became occupied")
+        os.rename(str(temporary), str(path))
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def output_row(role: str, path: Path) -> dict:
+    return {
+        "role": role,
+        "filename": path.name,
+        "bytes": path.stat().st_size,
+        "sha256": sha256(path),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--python", required=True, type=existing_absolute_file)
@@ -60,23 +177,47 @@ def main() -> int:
     parser.add_argument("--db-path", required=True, type=absolute_path)
     parser.add_argument("--out", required=True, type=absolute_path)
     parser.add_argument("--errors", required=True, type=absolute_path)
+    parser.add_argument("--receipt", required=True, type=absolute_path)
     parser.add_argument("--home", required=True, type=absolute_path)
     parser.add_argument("--tmp", required=True, type=absolute_path)
     parser.add_argument("--nltk-data", required=True, type=absolute_path)
     parser.add_argument("--override", type=existing_absolute_file)
     args = parser.parse_args()
 
-    if args.fixture.is_symlink() or (args.override is not None and args.override.is_symlink()):
-        parser.error("fixture and override files may not be symlinks")
+    try:
+        if Path(sys.executable).resolve() != args.python.resolve():
+            raise ValueError("the supervisor must run under the retained interpreter")
+        if sha256(args.python.resolve()) != EXPECTED_PYTHON_SHA256:
+            raise ValueError("retained interpreter digest differs")
+        require_retained_input(args.fixture, "fixtures")
+        if args.fixture.stat().st_size > MAX_FILE_BYTES:
+            raise ValueError("fixture exceeds the closed input byte cap")
+        if args.override is not None:
+            require_retained_input(args.override, "fixtures")
+            if args.override.stat().st_size > MAX_FILE_BYTES:
+                raise ValueError("override exceeds the closed input byte cap")
+        if args.nltk_data != TOOLCHAIN_ROOT / "nltk-data":
+            raise ValueError("NLTK data must be the retained checkout artifact")
+        assert_no_symlink_ancestry(args.nltk_data, TOOLCHAIN_ROOT)
+        if not args.nltk_data.is_dir():
+            raise ValueError("retained NLTK data is unavailable")
+        output_parent = args.db_path.parent
+        if len({output_parent, args.out.parent, args.errors.parent, args.receipt.parent}) != 1:
+            raise ValueError("all durable outputs must share one dedicated directory")
+        for directory in (args.home, args.tmp, output_parent):
+            require_empty_directory(directory)
+        if len({args.home, args.tmp, output_parent}) != 3:
+            raise ValueError("runtime directories must be distinct")
+        for target in (args.db_path, args.out, args.errors, args.receipt):
+            if target.exists():
+                raise ValueError("output targets must be absent")
+        if not SANDBOX_EXEC.is_file():
+            raise ValueError("macOS sandbox-exec is unavailable")
+        sampler = MacOSProcessTreeSampler()
+    except (OSError, ValueError, SupervisionError) as exc:
+        parser.error(str(exc))
 
-    for directory in (args.home, args.tmp, args.nltk_data):
-        if not directory.is_dir() or directory.is_symlink():
-            parser.error("runtime directories must exist and may not be symlinks")
-    for target in (args.db_path, args.out, args.errors):
-        if target.exists() or target.parent.is_symlink() or not target.parent.is_dir():
-            parser.error("output targets must be absent beneath existing directories")
-
-    command = [
+    extractor_command = [
         str(args.python),
         "-m",
         "wiktextract.wiktwords",
@@ -98,7 +239,7 @@ def main() -> int:
         str(args.errors),
     ]
     if args.override is not None:
-        command.extend(("--override", str(args.override)))
+        extractor_command.extend(("--override", str(args.override)))
 
     environment = {
         "HOME": str(args.home),
@@ -114,9 +255,137 @@ def main() -> int:
         "WTP_FIXED_TIMESTAMP": FIXED_TIMESTAMP,
         "NLTK_DATA": str(args.nltk_data),
     }
-    apply_limits()
-    os.execve(str(args.python), command, environment)
-    return 127
+    environment_contract = {
+        **environment,
+        "HOME": "<empty-home>",
+        "TMPDIR": "<empty-tmp>",
+        "PATH": "<retained-python-bin>",
+        "NLTK_DATA": "<retained-nltk-data>",
+    }
+    command = [str(SANDBOX_EXEC), "-p", SANDBOX_PROFILE, *extractor_command]
+    stdout_path = output_parent / "supervisor.stdout"
+    stderr_path = output_parent / "supervisor.stderr"
+    command_contract = {
+        "module": "wiktextract.wiktwords",
+        "edition": args.edition,
+        "fixture_sha256": sha256(args.fixture),
+        "override_sha256": sha256(args.override) if args.override else None,
+        "controller_only_page_mode": True,
+        "worker_process_count": 0,
+    }
+    result = None
+    try:
+        with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
+            result = supervise(
+                command,
+                environment=environment,
+                watch_roots=(args.home, args.tmp, output_parent),
+                process_tree_rss_limit_bytes=PROCESS_TREE_RSS_BYTES,
+                aggregate_output_limit_bytes=MAX_FILE_BYTES,
+                wall_deadline_seconds=WALL_DEADLINE_SECONDS,
+                poll_interval_seconds=POLL_INTERVAL_SECONDS,
+                stdout=stdout,
+                stderr=stderr,
+                child_setup=apply_limits,
+                sampler=sampler,
+            )
+    except (OSError, SupervisionError) as exc:
+        for directory in (args.home, args.tmp, output_parent):
+            clear_directory(directory)
+        parser.error("supervision failed closed: %s" % exc)
+
+    success = result.outcome == "success"
+    outputs = []
+    if success:
+        required = (
+            ("raw_jsonl", args.out),
+            ("parser_errors", args.errors),
+            ("supervisor_stdout", stdout_path),
+            ("supervisor_stderr", stderr_path),
+        )
+        if not all(path.is_file() and not path.is_symlink() for _, path in required):
+            success = False
+            failure_code = "required_output_missing_or_unsafe"
+        else:
+            failure_code = None
+            outputs = [output_row(role, path) for role, path in required]
+    else:
+        failure_code = result.failure_code
+
+    # The parser database and runtime directories are scratch.  Remove them on
+    # success; remove every partial output on failure before writing the only
+    # durable failure artifact, the typed receipt.
+    if success:
+        try:
+            clear_output_scratch(
+                output_parent,
+                (args.out, args.errors, stdout_path, stderr_path),
+            )
+            clear_directory(args.home)
+            clear_directory(args.tmp)
+        except (OSError, ValueError):
+            success = False
+            failure_code = "scratch_output_cleanup_failed"
+    if not success:
+        for directory in (args.home, args.tmp, output_parent):
+            clear_directory(directory)
+        outputs = []
+
+    receipt = {
+        "schema_version": RECEIPT_SCHEMA,
+        "scope": "offline_core_six_fixture_not_production_dump_equivalence",
+        "outcome": "success" if success else "failed",
+        "failure_code": None if success else failure_code,
+        "edition": args.edition,
+        "fixture": {
+            "filename": args.fixture.name,
+            "bytes": args.fixture.stat().st_size,
+            "sha256": sha256(args.fixture),
+        },
+        "runtime": {
+            "python_sha256": EXPECTED_PYTHON_SHA256,
+            "harness_sha256": sha256(Path(__file__).resolve()),
+            "supervisor_sha256": sha256(
+                TOOLCHAIN_ROOT / "harness" / "supervisor.py"
+            ),
+            "sampler_backend": sampler.backend,
+            "sandbox_profile_sha256": hashlib.sha256(
+                SANDBOX_PROFILE.encode("utf-8")
+            ).hexdigest(),
+            "environment_sha256": hashlib.sha256(
+                canonical_json(environment_contract).encode("utf-8")
+            ).hexdigest(),
+            "command_contract_sha256": hashlib.sha256(
+                canonical_json(command_contract).encode("utf-8")
+            ).hexdigest(),
+        },
+        "limits": {
+            "process_tree_rss_bytes": PROCESS_TREE_RSS_BYTES,
+            "aggregate_output_bytes": MAX_FILE_BYTES,
+            "wall_deadline_seconds": WALL_DEADLINE_SECONDS,
+            "cpu_seconds": CPU_SECONDS,
+            "per_file_bytes": MAX_FILE_BYTES,
+            "open_files": MAX_OPEN_FILES,
+            "poll_interval_ms": int(POLL_INTERVAL_SECONDS * 1000),
+        },
+        "observed": {
+            "peak_process_tree_rss_bytes": result.peak_process_tree_rss_bytes,
+            "peak_process_count": result.peak_process_count,
+            "peak_output_bytes": result.peak_output_bytes,
+            "sample_count": result.sample_count,
+            "elapsed_ms": result.elapsed_ms,
+            "extractor_returncode": result.extractor_returncode,
+        },
+        "termination": {
+            "triggered": result.termination_triggered,
+            "process_group_isolated": True,
+            "recursive_descendants_accounted": True,
+            "partial_outputs_removed": not success,
+        },
+        "outputs": outputs,
+    }
+    atomic_receipt(args.receipt, receipt)
+    return 0 if success else 70
 
 
 if __name__ == "__main__":
