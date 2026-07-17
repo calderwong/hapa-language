@@ -505,6 +505,49 @@ class FullDataBackupTests(unittest.TestCase):
             source.cleanup_evidence,
         )
 
+    def test_control_append_preserves_concurrent_name_replacement(self):
+        from hapa_language import full_data_backup as backup_module
+
+        root = Path(self.temporary.name)
+        marker = root / "restore-control.json"
+        original_value = {"state": "prepared", "generation": 1}
+        marker_identity = backup_module._write_json_control(
+            marker, original_value
+        )
+        survivor = root / "attempt-owned-control-survivor.json"
+        replacement_bytes = b"unrelated concurrent replacement\n"
+        real_write = os.write
+        replaced = {"value": False}
+
+        def replace_name_then_append(descriptor, value):
+            if not replaced["value"]:
+                replaced["value"] = True
+                os.replace(str(marker), str(survivor))
+                marker.write_bytes(replacement_bytes)
+                os.chmod(marker, 0o600)
+            return real_write(descriptor, value)
+
+        with mock.patch(
+            "hapa_language.full_data_backup.os.write",
+            side_effect=replace_name_then_append,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                backup_module._write_json_control(
+                    marker,
+                    {"state": "installed", "generation": 2},
+                    replace_identity=marker_identity,
+                )
+
+        self.assertEqual(
+            blocked.exception.code, "operation_marker_identity_drift"
+        )
+        self.assertEqual(marker.read_bytes(), replacement_bytes)
+        recovered, recovered_identity = backup_module._read_json_control(
+            survivor
+        )
+        self.assertEqual(recovered, {"state": "installed", "generation": 2})
+        self.assertEqual(recovered_identity, marker_identity)
+
     def test_capacity_control_is_disjoint_from_backup_and_restore_targets(self):
         root = Path(self.temporary.name)
         destination = root / "replaceable-backup"
