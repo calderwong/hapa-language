@@ -13,6 +13,7 @@ from hapa_language.corpus import CorpusStore
 from hapa_language.corpus_query import (
     CorpusQueryCore,
     LegacyQueryIndexBuilder,
+    QUERY_BUILD_STRATEGY_LOW_PEAK,
     QUERY_STORAGE_PROFILE_V2,
     legacy_query_index_directory,
 )
@@ -23,13 +24,17 @@ receipt = LegacyQueryIndexBuilder(
     corpus,
     sealed_slice_receipt,
     storage_profile=QUERY_STORAGE_PROFILE_V2,
+    build_strategy=QUERY_BUILD_STRATEGY_LOW_PEAK,
 ).build()
 directory = legacy_query_index_directory(state_root, receipt)
 core = CorpusQueryCore(directory, current_capacity_receipt=capacity_receipt)
 ```
 
-The public schema, receipt, user-version aliases, and builder default remain
-legacy v1. The example opts into compact v2 explicitly; that invocation publishes
+The public schema, receipt, user-version aliases, storage-profile default, and
+build-strategy default remain historical legacy v1 with the post-build
+`VACUUM`. The example opts into both compact v2 and the low-peak strategy
+explicitly. Omitting `build_strategy` preserves the prior v1/v2 receipt and
+address contracts byte for byte. A historical compact-v2 invocation publishes
 `state/wikidict-query-core/indexes/v2/profiles/sha256/<profile-prefix>/<profile-digest>/snapshots/sha256/<content-prefix>/<content-digest>`
 and a receipt below
 `state/receipts/query/v2/profiles/sha256/<profile-prefix>/<profile-digest>/`.
@@ -42,6 +47,60 @@ cross-provider or cross-query reuse, and has a closed method-specific shape.
 cursor until `next_cursor` is null rather than request an unbounded export.
 Compact v2 is not production-active and remains opt-in until its real-scale
 and portability gates are proved.
+
+## Opt-in low-peak build strategy
+
+`QUERY_BUILD_STRATEGY_LOW_PEAK` is the closed
+`bulk-load-indexes-v1` strategy. It creates the canonical `entries` and
+`metadata` tables, streams source rows in ascending `source_row_id` order,
+loads metadata in ascending key order, and then builds exactly one index at a
+time in this order:
+
+1. `entries_exact_idx`
+2. `entries_exact_all_idx`
+3. `entries_prefix_idx`
+4. `entries_prefix_all_idx`
+5. `entries_target_idx`
+6. `entries_direction_idx`
+
+SQLite temporary storage remains file-backed so the existing writable-file-
+descriptor peak guard can charge sorter allocation. The strategy never issues
+the final full-database `VACUUM`. It therefore replaces the simultaneous
+primary-plus-`VACUUM` copy with bounded sequential index sorts; it does not
+claim that an index sort needs no temporary space.
+
+Low-peak legacy-v1 storage publishes receipt schema v3 and low-peak compact-v2
+storage publishes receipt schema v4. Their database `user_version` values
+remain 1 and 2, their final DDL fingerprints and reader semantics remain the
+canonical v1/v2 contracts, and historical receipt schemas v1/v2 remain the
+default and remain readable. The low-peak receipt adds a closed strategy object
+and digest binding the SQLite runtime, storage profile, application/user
+versions, DDL fingerprint, table/row/metadata/index order, single-index
+concurrency, file-backed temporary store, and `vacuum_after_build=false`.
+Low-peak indexes and derivative receipts live below a separate
+`low-peak/v1/strategies/sha256/<strategy-digest>/` namespace. They cannot
+collide with historical source-only or compact-profile addresses.
+
+The committed six-language fixture proves deterministic v3/v4 receipts and
+database bytes across clean rebuilds, unchanged v1/v2 schema fingerprints,
+semantic results, cross-provider opaque cursor replay, query plans, exact
+restore reads, and cleanup after an interrupted partial index transaction. A
+separate process-death test kills a spawned builder while its first index
+transaction is open, observes the remaining staged database, and proves that a
+fresh process acquires the released staging-directory lock, validates and
+removes only that closed stage, rebuilds, and reopens the completed index. The
+only eligible stage members are `index.sqlite3`, its recognized SQLite
+`-journal`/`-shm`/`-wal` sidecars, and `receipt.json`; subdirectories are never
+eligible. An unknown member, symbolic link, non-owner member, hard-linked file,
+changed inode, or platform without descriptor-safe recursive removal fails
+closed and is preserved instead of being deleted.
+
+A 5,033-row expanded legacy-v1 fixture observed a 15,003,648-byte historical
+peak and a 14,172,160-byte low-peak peak, 831,488 bytes lower. The no-`VACUUM`
+file was 73,728 bytes larger after completion, which is expected fragmentation
+debt and is retained honestly rather than hidden by compaction. These are
+bounded fixture measurements, not a production-size forecast or activation
+claim.
 
 ## Compact v2 storage profile
 
@@ -101,8 +160,9 @@ canonical corpus, retained compaction sessions, current-snapshot state, and
 production routing are untouched. The production-parity runner now performs
 full bounded scan traversal, paginates every graph-query fixture, builds v1 and
 v2 sequentially, and compares restored-provider digests. Full-data v3 now
-selects the exact two members of every state-relative registered v1 or v2
-legacy provider and repeats an offline query oracle during verify and restore.
+selects the exact two members of every state-relative registered historical-
+v1/v2 or low-peak-v3/v4 legacy provider and repeats an offline query oracle
+during verify and restore.
 Those mechanisms are fixture-proven only. Before compact v2 can be considered
 for production activation, it still needs the complete 18,882,228-row run and
 physical measurement, review of that production receipt, and portability

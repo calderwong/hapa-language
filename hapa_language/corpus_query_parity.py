@@ -34,6 +34,8 @@ from .capacity_reservations import (
 from .corpus import CorpusError, ReadOnlyCorpusStore
 from .corpus_query import (
     MAX_QUERY_LIMIT,
+    QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
+    QUERY_BUILD_STRATEGY_LOW_PEAK,
     QUERY_STORAGE_PROFILE_V1,
     QUERY_STORAGE_PROFILE_V2,
     CorpusQueryCore,
@@ -67,6 +69,7 @@ CAPACITY_TTL_SECONDS = 300
 JSON_MAX_BYTES = 32 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
 SQLITE_TRANSIENT_COPY_MULTIPLIER = 3
+SQLITE_LOW_PEAK_COPY_MULTIPLIER = 2
 PARITY_ESTIMATE_HEADROOM_BYTES = 1024 * 1024 * 1024
 _DIGEST_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
@@ -1049,6 +1052,7 @@ def _run_profile(
     seal: Mapping[str, Any],
     *,
     profile: str,
+    build_strategy: str,
     peak_bytes: int,
     reserve_bytes: int,
     page_limit: int,
@@ -1093,6 +1097,7 @@ def _run_profile(
         source,
         seal,
         storage_profile=profile,
+        build_strategy=build_strategy,
         progress=progress,
     ).build()
     progress()
@@ -1143,8 +1148,23 @@ def _run_profile(
         "source_custody_unchanged": True,
         "production_active": False,
         "reserved_peak_bytes": peak_bytes,
-        "peak_includes_sqlite_transient_copy_and_restore": True,
+        "peak_includes_sqlite_transient_copy_and_restore": (
+            build_strategy == QUERY_BUILD_STRATEGY_LEGACY_VACUUM
+        ),
     }
+    if build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+        report.update(
+            {
+                "build_strategy": receipt["build_strategy"],
+                "build_strategy_sha256": receipt[
+                    "build_strategy_sha256"
+                ],
+                "full_database_vacuum_copy_created": False,
+                "peak_floor_uses_source_database_proxy": True,
+                "peak_floor_does_not_bound_index_sort_or_output_ratio": True,
+                "operation_owned_overrun_guard_authoritative": True,
+            }
+        )
     cleanup = _cleanup_workspace(
         phase_root, label=phase, expected_identity=phase_identity
     )
@@ -1165,12 +1185,18 @@ def run_query_production_parity(
     reserve_bytes: int = DEFAULT_RESERVE_BYTES,
     page_limit: int = MAX_QUERY_LIMIT,
     fixture_mode: bool = False,
+    build_strategy: str = QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
     capacity_control_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Run and seal a sequential v1/v2 query-provider parity rehearsal."""
 
     if not isinstance(fixture_mode, bool):
         _fail("fixture_mode_invalid", "fixture_mode must be a boolean")
+    if build_strategy not in {
+        QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
+        QUERY_BUILD_STRATEGY_LOW_PEAK,
+    }:
+        _fail("build_strategy_invalid", "query build strategy is invalid")
     if (catalog_path is None) == (registry_path is None):
         _fail("registry_selection_invalid", "select exactly one catalog or fixture registry")
     if registry_path is not None and fixture_mode is not True:
@@ -1266,8 +1292,13 @@ def run_query_production_parity(
     database_descriptor, database_details = _open_regular(database)
     os.close(database_descriptor)
     source_database_bytes = int(database_details.st_size)
+    transient_copy_multiplier = (
+        SQLITE_LOW_PEAK_COPY_MULTIPLIER
+        if build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK
+        else SQLITE_TRANSIENT_COPY_MULTIPLIER
+    )
     derived_peak = (
-        source_database_bytes * SQLITE_TRANSIENT_COPY_MULTIPLIER
+        source_database_bytes * transient_copy_multiplier
         + PARITY_ESTIMATE_HEADROOM_BYTES
     )
     effective_baseline_peak = max(baseline_peak_bytes, derived_peak)
@@ -1345,6 +1376,7 @@ def run_query_production_parity(
             source,
             regenerated,
             profile=QUERY_STORAGE_PROFILE_V1,
+            build_strategy=build_strategy,
             peak_bytes=effective_baseline_peak,
             reserve_bytes=reserve_bytes,
             page_limit=page_limit,
@@ -1355,6 +1387,7 @@ def run_query_production_parity(
             source,
             regenerated,
             profile=QUERY_STORAGE_PROFILE_V2,
+            build_strategy=build_strategy,
             peak_bytes=effective_compact_peak,
             reserve_bytes=reserve_bytes,
             page_limit=page_limit,
@@ -1436,7 +1469,7 @@ def run_query_production_parity(
                 "caller_baseline_peak_bytes": baseline_peak_bytes,
                 "caller_compact_peak_bytes": compact_peak_bytes,
                 "source_database_bytes": source_database_bytes,
-                "sqlite_transient_copy_multiplier": SQLITE_TRANSIENT_COPY_MULTIPLIER,
+                "sqlite_transient_copy_multiplier": transient_copy_multiplier,
                 "estimate_headroom_bytes": PARITY_ESTIMATE_HEADROOM_BYTES,
                 "derived_peak_bytes": derived_peak,
                 "effective_baseline_peak_bytes": effective_baseline_peak,
@@ -1447,6 +1480,15 @@ def run_query_production_parity(
                 "registry_path_disclosed": False,
             },
         }
+        if build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+            basis["capacity_reservation"].update(
+                {
+                    "build_strategy": QUERY_BUILD_STRATEGY_LOW_PEAK,
+                    "full_database_vacuum_copy_assumed": False,
+                    "derived_peak_is_guarded_floor_not_target_bound": True,
+                    "index_sort_and_output_ratio_not_prebounded": True,
+                }
+            )
         final = _receipt(basis)
         receipt_path = receipts_root / (
             "query-parity-" + final["receipt_sha256"] + ".json"
@@ -1580,6 +1622,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--seal-authority", required=True)
     parser.add_argument("--baseline-peak-bytes", type=_positive_int, required=True)
     parser.add_argument("--compact-peak-bytes", type=_positive_int, required=True)
+    parser.add_argument(
+        "--build-strategy",
+        choices=(
+            QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
+            QUERY_BUILD_STRATEGY_LOW_PEAK,
+        ),
+        default=QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
+    )
     parser.add_argument("--reserve-bytes", type=_positive_int, default=DEFAULT_RESERVE_BYTES)
     parser.add_argument(
         "--capacity-control-root",
@@ -1598,6 +1648,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             seal_authority_path=args.seal_authority,
             baseline_peak_bytes=args.baseline_peak_bytes,
             compact_peak_bytes=args.compact_peak_bytes,
+            build_strategy=args.build_strategy,
             reserve_bytes=args.reserve_bytes,
             page_limit=args.page_limit,
             capacity_control_root=args.capacity_control_root,

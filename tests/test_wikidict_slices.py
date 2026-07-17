@@ -49,8 +49,14 @@ def object_by_path(objects):
     }
 
 
-def make_slice_fixture(root, omitted_pairs=()):
+def make_slice_fixture(root, omitted_pairs=(), extra_duplicate_rows=0):
     omitted_pairs = set(omitted_pairs)
+    if (
+        isinstance(extra_duplicate_rows, bool)
+        or not isinstance(extra_duplicate_rows, int)
+        or extra_duplicate_rows < 0
+    ):
+        raise ValueError("extra_duplicate_rows must be a nonnegative integer")
     license_bytes = b"CC0 1.0 fixture evidence\n"
     repositories = []
     objects = []
@@ -84,6 +90,9 @@ def make_slice_fixture(root, omitted_pairs=()):
                         b"conflict\tuno\n",
                         b"conflict\tdue\n",
                     )
+                )
+                rows.extend(
+                    b"water\tacqua\n" for _index in range(extra_duplicate_rows)
                 )
             files[path] = b"".join(rows)
             data_by_source_path[repository_id + "/" + path] = files[path]
@@ -271,7 +280,11 @@ def make_slice_fixture(root, omitted_pairs=()):
         "wordlist_physical_rows": sum(
             row_counts[row["source_path"]] for row in wordlist_artifacts
         ),
-        "duplicate_rows": 0 if ("en", "it") in omitted_pairs else 1,
+        "duplicate_rows": (
+            0
+            if ("en", "it") in omitted_pairs
+            else 1 + extra_duplicate_rows
+        ),
         "conflict_rows": 0 if ("en", "it") in omitted_pairs else 2,
         "maximum_raw_row_payload_bytes": max(
             len(line)

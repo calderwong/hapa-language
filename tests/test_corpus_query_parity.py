@@ -11,9 +11,15 @@ from hapa_language.capacity_reservations import (
     CapacityReservationError,
 )
 from hapa_language.corpus import CorpusError, ReadOnlyCorpusStore
+from hapa_language.corpus_query import (
+    QUERY_BUILD_STRATEGY_LOW_PEAK,
+)
 from hapa_language.corpus_query_parity import (
     CorpusQueryParityError,
+    PARITY_ESTIMATE_HEADROOM_BYTES,
     PARITY_RECEIPT_SCHEMA,
+    SQLITE_LOW_PEAK_COPY_MULTIPLIER,
+    SQLITE_TRANSIENT_COPY_MULTIPLIER,
     _require_operation_peak,
     _writable_process_allocations,
     run_query_production_parity,
@@ -167,6 +173,103 @@ class CorpusQueryParityTests(unittest.TestCase):
             self.assertFalse(any(Path(str(database) + suffix).exists() for suffix in ("-journal", "-shm", "-wal")))
             self.assertFalse(result["truth_boundary"]["lexical_absence_claimed"])
             self.assertFalse(result["truth_boundary"]["accepted_for_teaching"])
+            self.assertEqual(
+                result["capacity_reservation"]["sqlite_transient_copy_multiplier"],
+                SQLITE_TRANSIENT_COPY_MULTIPLIER,
+            )
+            self.assertTrue(
+                result["baseline"][
+                    "peak_includes_sqlite_transient_copy_and_restore"
+                ]
+            )
+
+    def test_low_peak_strategy_uses_closed_receipts_and_two_copy_peak_floor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (
+                selected,
+                database,
+                registry,
+                acquisition,
+                seal_authority,
+                output,
+                seal,
+            ) = self._fixture(root)
+            result = run_query_production_parity(
+                source_state_root=selected,
+                source_database_path=database,
+                output_root=output,
+                registry_path=registry,
+                acquisition_receipt_path=acquisition,
+                seal_authority_path=seal_authority,
+                baseline_peak_bytes=1,
+                compact_peak_bytes=1,
+                reserve_bytes=0,
+                page_limit=2,
+                fixture_mode=True,
+                build_strategy=QUERY_BUILD_STRATEGY_LOW_PEAK,
+                capacity_control_root=root / "capacity-control",
+            )
+            capacity = result["capacity_reservation"]
+            expected_derived = (
+                database.stat().st_size * SQLITE_LOW_PEAK_COPY_MULTIPLIER
+                + PARITY_ESTIMATE_HEADROOM_BYTES
+            )
+            self.assertEqual(
+                capacity["sqlite_transient_copy_multiplier"],
+                SQLITE_LOW_PEAK_COPY_MULTIPLIER,
+            )
+            self.assertEqual(capacity["derived_peak_bytes"], expected_derived)
+            self.assertEqual(
+                capacity["effective_baseline_peak_bytes"], expected_derived
+            )
+            self.assertEqual(
+                capacity["effective_compact_peak_bytes"], expected_derived
+            )
+            self.assertEqual(
+                capacity["build_strategy"], QUERY_BUILD_STRATEGY_LOW_PEAK
+            )
+            self.assertFalse(capacity["full_database_vacuum_copy_assumed"])
+            self.assertTrue(
+                capacity["derived_peak_is_guarded_floor_not_target_bound"]
+            )
+            self.assertTrue(capacity["index_sort_and_output_ratio_not_prebounded"])
+            for profile in ("baseline", "compact"):
+                report = result[profile]
+                self.assertEqual(
+                    report["build_strategy"]["strategy"],
+                    QUERY_BUILD_STRATEGY_LOW_PEAK,
+                )
+                self.assertFalse(report["full_database_vacuum_copy_created"])
+                self.assertFalse(
+                    report["peak_includes_sqlite_transient_copy_and_restore"]
+                )
+                self.assertTrue(report["peak_floor_uses_source_database_proxy"])
+                self.assertTrue(
+                    report[
+                        "peak_floor_does_not_bound_index_sort_or_output_ratio"
+                    ]
+                )
+                self.assertTrue(
+                    report["operation_owned_overrun_guard_authoritative"]
+                )
+                self.assertTrue(report["cleanup"]["exact_target_absent"])
+            self.assertEqual(
+                result["baseline"]["provider"]["provider_report_sha256"],
+                result["compact"]["provider"]["provider_report_sha256"],
+            )
+            self.assertEqual(
+                result["baseline"]["provider"]["full_scan"]["rows"],
+                seal["stable_content"]["inventory_summary"][
+                    "physical_row_count"
+                ],
+            )
+            self.assertFalse(
+                any(
+                    path.name.startswith(".hapa-language-query-parity-")
+                    for path in output.iterdir()
+                )
+            )
 
     def test_capacity_close_failure_removes_all_new_parity_publications(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -481,6 +584,23 @@ class CorpusQueryParityTests(unittest.TestCase):
                 )
             self.assertEqual(capacity.exception.code, "capacity_blocked")
             self.assertFalse(any(path.name.startswith(".hapa-language-query-parity-") for path in output.iterdir()))
+
+            with self.assertRaises(CorpusQueryParityError) as strategy:
+                run_query_production_parity(
+                    source_state_root=selected,
+                    source_database_path=database,
+                    output_root=output,
+                    registry_path=registry,
+                    acquisition_receipt_path=acquisition,
+                    seal_authority_path=seal,
+                    baseline_peak_bytes=1,
+                    compact_peak_bytes=1,
+                    reserve_bytes=0,
+                    fixture_mode=True,
+                    build_strategy="unregistered-low-peak-variant",
+                    capacity_control_root=root / "capacity-control",
+                )
+            self.assertEqual(strategy.exception.code, "build_strategy_invalid")
 
 
 if __name__ == "__main__":
