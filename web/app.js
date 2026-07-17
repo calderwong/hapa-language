@@ -1883,11 +1883,13 @@
     const rights = object(source.rights);
     const members = Array.isArray(source.members) ? source.members : [];
     const expectedMembers = optionalInteger(source.expected_members);
+    const receiptMembers = optionalInteger(source.receipt_members);
     const verifiedMembers = optionalInteger(source.verified_members);
     const partialMembers = optionalInteger(source.partial_members);
     const quarantinedMembers = optionalInteger(source.quarantined_members);
     const missingMembers = optionalInteger(source.missing_members);
     const expectedRelations = optionalInteger(source.expected_relations);
+    const relationReceipts = optionalInteger(source.relation_receipts);
     const verifiedRelations = optionalInteger(source.verified_relations);
     const expectedBytes = optionalInteger(source.expected_total_bytes);
     const expectedMetadataBytes = optionalInteger(source.expected_metadata_bytes);
@@ -1895,18 +1897,18 @@
     const downloadedBytes = optionalInteger(source.downloaded_bytes_lower_bound);
     if (
       source.ok !== true ||
-      source.schema_version !== "hapa.language.wiktionary-acquisition-status.v2" ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-status.v3" ||
       source.source_lock_id !== "source-lock:wiktionary:core-six:20260701" ||
       !/^[0-9a-f]{64}$/.test(source.source_lock_sha256 || "") ||
       source.snapshot_date !== "20260701" || source.read_only !== true ||
       source.network_used_by_status !== false || source.state_mutated_by_status !== false ||
       source.queryable !== false || source.extraction_performed !== false ||
       source.backup_verified !== false || source.promotion_allowed !== false ||
-      expectedMembers !== 18 || expectedRelations !== 6 || verifiedRelations == null ||
-      verifiedRelations < 0 || verifiedRelations > 6 ||
-      verifiedMembers == null || partialMembers == null ||
+      expectedMembers !== 18 || expectedRelations !== 6 || verifiedRelations !== 0 ||
+      relationReceipts == null || relationReceipts < 0 || relationReceipts > 6 ||
+      verifiedMembers !== 0 || receiptMembers == null || partialMembers == null ||
       quarantinedMembers == null || missingMembers == null ||
-      verifiedMembers + partialMembers + quarantinedMembers + missingMembers !== 18 ||
+      receiptMembers + partialMembers + quarantinedMembers + missingMembers !== 18 ||
       expectedMetadataBytes !== 169059 || expectedXmlBytes !== 2161677694 ||
       expectedBytes !== 2161846753 || expectedMetadataBytes + expectedXmlBytes !== expectedBytes ||
       downloadedBytes == null ||
@@ -1915,14 +1917,15 @@
       rights.share_alike !== true || readiness.accepted_for_teaching !== false ||
       readiness.queryable !== false || readiness.extraction_performed !== false ||
       typeof readiness.ready !== "boolean" || !Array.isArray(readiness.blockers) ||
-      readiness.ready !== (readiness.blockers.length === 0)
+      readiness.ready !== (readiness.blockers.length === 0) ||
+      source.integrity_evaluation !== "receipt_and_length_only_no_current_content_rehash" ||
+      source.cohort_sealed !== false
     ) return null;
     const cohortDigest = /^[0-9a-f]{64}$/.test(source.cohort_receipt_sha256 || "");
     const inventoryDigest = /^[0-9a-f]{64}$/.test(source.inventory_sha256 || "");
     if (
-      source.cohort_sealed !== (cohortDigest && inventoryDigest) ||
-      (source.cohort_sealed === true && (verifiedMembers !== 18 || verifiedRelations !== 6)) ||
-      (source.cohort_sealed !== true && (source.cohort_receipt_sha256 !== null || source.inventory_sha256 !== null))
+      source.cohort_receipt_present !== (cohortDigest && inventoryDigest) ||
+      (source.cohort_receipt_present !== true && (source.cohort_receipt_sha256 !== null || source.inventory_sha256 !== null))
     ) return null;
     const normalizedMembers = members.flatMap((value, index) => {
       const row = object(value);
@@ -1932,6 +1935,7 @@
       const partialBytes = optionalInteger(row.partial_bytes);
       const state = text(row.acquisition_state, null, 32);
       const expectedArtifacts = optionalInteger(row.expected_artifacts);
+      const receiptArtifacts = optionalInteger(row.receipt_artifacts);
       const verifiedArtifacts = optionalInteger(row.verified_artifacts);
       const artifacts = Array.isArray(row.artifacts) ? row.artifacts : [];
       const roles = ["dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"];
@@ -1946,29 +1950,33 @@
           artifact.member_id !== "wiktionary:" + expected.code + ":20260701:" + suffixes[artifactIndex] ||
           expectedArtifactBytes == null || expectedArtifactBytes <= 0 || artifactPartialBytes == null ||
           artifactPartialBytes > expectedArtifactBytes ||
-          !new Set(["missing", "partial", "quarantined", "verified"]).has(artifactState) ||
+          !new Set(["missing", "partial", "quarantined", "receipt_present"]).has(artifactState) ||
           artifact.path_disclosed !== false || artifact.url_disclosed !== false ||
-          artifact.verified !== (artifactState === "verified") ||
+          artifact.receipt_present !== (artifactState === "receipt_present") ||
+          artifact.verified !== false ||
+          artifact.current_integrity !== (artifact.receipt_present ? "not_recomputed" : "not_available") ||
           (artifact.local_sha256 !== null && !/^[0-9a-f]{64}$/.test(artifact.local_sha256 || ""))
         ) return [];
-        return [{ role: artifact.role, expectedBytes: expectedArtifactBytes, partialBytes: artifactPartialBytes, state: artifactState, verified: artifact.verified === true }];
+        return [{ role: artifact.role, expectedBytes: expectedArtifactBytes, partialBytes: artifactPartialBytes, state: artifactState, receiptPresent: artifact.receipt_present === true, verified: false }];
       });
       if (
         row.language !== expected.code ||
         row.relation_id !== "wiktionary:" + expected.code + ":20260701:pages-articles" ||
         !new Set(["articlesdump", "articlesdumprecombine"]).has(row.dumpstatus_job) ||
         row.dumpstatus_job !== ((expected.code === "en" || expected.code === "zh") ? "articlesdumprecombine" : "articlesdump") ||
-        expectedArtifacts !== 3 || verifiedArtifacts == null || verifiedArtifacts < 0 || verifiedArtifacts > 3 ||
-        normalizedArtifacts.length !== 3 || normalizedArtifacts.filter((item) => item.verified).length !== verifiedArtifacts ||
+        expectedArtifacts !== 3 || receiptArtifacts == null || receiptArtifacts < 0 || receiptArtifacts > 3 || verifiedArtifacts !== 0 ||
+        normalizedArtifacts.length !== 3 || normalizedArtifacts.filter((item) => item.receiptPresent).length !== receiptArtifacts ||
         memberBytes == null || memberBytes <= 0 || partialBytes == null ||
         xmlBytes == null || xmlBytes !== normalizedArtifacts[2].expectedBytes ||
         memberBytes !== normalizedArtifacts.reduce((total, item) => total + item.expectedBytes, 0) ||
         partialBytes !== normalizedArtifacts.reduce((total, item) => total + item.partialBytes, 0) ||
-        !new Set(["missing", "partial", "quarantined", "verified"]).has(state) ||
+        !new Set(["missing", "partial", "quarantined", "receipt_present"]).has(state) ||
         row.path_disclosed !== false || row.url_disclosed !== false ||
-        row.relation_verified !== (state === "verified") ||
+        row.relation_receipt_present !== (state === "receipt_present") ||
+        row.relation_verified !== false ||
+        row.current_integrity !== (row.relation_receipt_present ? "not_recomputed" : "not_available") ||
         (row.relation_receipt_sha256 !== null && !/^[0-9a-f]{64}$/.test(row.relation_receipt_sha256 || "")) ||
-        row.relation_verified !== /^[0-9a-f]{64}$/.test(row.relation_receipt_sha256 || "")
+        row.relation_receipt_present !== /^[0-9a-f]{64}$/.test(row.relation_receipt_sha256 || "")
       ) return [];
       return [{
         language: expected.code,
@@ -1978,7 +1986,9 @@
         expectedXmlBytes: xmlBytes,
         partialBytes,
         state,
-        relationVerified: row.relation_verified === true,
+        relationReceiptPresent: row.relation_receipt_present === true,
+        relationVerified: false,
+        receiptArtifacts,
         verifiedArtifacts,
         artifacts: normalizedArtifacts
       }];
@@ -1989,15 +1999,17 @@
     if (
       normalizedMembers.reduce((total, item) => total + item.expectedBytes, 0) !== expectedBytes ||
       normalizedMembers.reduce((total, item) => total + item.expectedXmlBytes, 0) !== expectedXmlBytes ||
-      normalizedMembers.filter((item) => item.relationVerified).length !== verifiedRelations ||
-      stateCount("verified") !== verifiedMembers || stateCount("partial") !== partialMembers ||
+      normalizedMembers.filter((item) => item.relationReceiptPresent).length !== relationReceipts ||
+      stateCount("receipt_present") !== receiptMembers || stateCount("partial") !== partialMembers ||
       stateCount("quarantined") !== quarantinedMembers || stateCount("missing") !== missingMembers ||
-      allArtifacts.reduce((total, item) => total + (item.verified ? item.expectedBytes : item.partialBytes), 0) !== downloadedBytes
+      allArtifacts.reduce((total, item) => total + (item.receiptPresent ? item.expectedBytes : item.partialBytes), 0) !== downloadedBytes
     ) return null;
     return {
       truthState: text(source.truth_state, "unavailable", 64),
       expectedMembers,
       expectedRelations,
+      receiptMembers,
+      relationReceipts,
       verifiedMembers,
       verifiedRelations,
       partialMembers,
@@ -2007,7 +2019,8 @@
       expectedMetadataBytes,
       expectedXmlBytes,
       downloadedBytes,
-      cohortSealed: source.cohort_sealed === true,
+      cohortReceiptPresent: source.cohort_receipt_present === true,
+      cohortSealed: false,
       cohortReceiptSha256: cohortDigest ? source.cohort_receipt_sha256 : null,
       inventorySha256: inventoryDigest ? source.inventory_sha256 : null,
       readiness: {
@@ -3274,16 +3287,16 @@
     const symbols = { ready: "◆", partial: "◐", unavailable: "○", unauthorized: "×", offline: "◇", error: "!", loading: "◌" };
     badge.dataset.state = stateName;
     badge.textContent = (symbols[stateName] || "○") + " " + (model ? humanize(model.truthState) : (message || "Unavailable"));
-    setText("wiktionary-acquisition-members", model ? formatFoundationCount(model.verifiedMembers) + " / 18 artifacts verified" : "— / 18 artifacts verified");
+    setText("wiktionary-acquisition-members", model ? formatFoundationCount(model.receiptMembers) + " / 18 artifact receipts present" : "— / 18 artifact receipts present");
     setText(
       "wiktionary-acquisition-member-copy",
       model
-        ? formatFoundationCount(model.verifiedRelations) + " / 6 edition relations · " + formatFoundationCount(model.partialMembers) + " partial · " + formatFoundationCount(model.quarantinedMembers) + " quarantined · " + formatFoundationCount(model.missingMembers) + " missing"
+        ? formatFoundationCount(model.relationReceipts) + " / 6 relation receipts · current deep integrity is recomputed only by verify · " + formatFoundationCount(model.partialMembers) + " partial · " + formatFoundationCount(model.quarantinedMembers) + " quarantined · " + formatFoundationCount(model.missingMembers) + " missing"
         : "Exact publisher SHA-1 and local SHA-256 receipts unavailable"
     );
     setText("wiktionary-acquisition-bytes", model ? formatFoundationBytes(model.downloadedBytes) : "—");
     setText("wiktionary-acquisition-total", model ? "of exact " + formatFoundationBytes(model.expectedBytes) + " locked bytes" : "Expected locked bytes unavailable");
-    setText("wiktionary-acquisition-cohort", model ? (model.cohortSealed ? "Sealed 18 / 18 + 6 proofs" : "Not sealed") : "Unavailable");
+    setText("wiktionary-acquisition-cohort", model ? (model.cohortReceiptPresent ? "Cohort receipt present · current deep integrity not recomputed" : "No cohort receipt") : "Unavailable");
     setText("wiktionary-acquisition-readiness", model ? (model.readiness.ready ? "Ready" : "Blocked") : "Blocked");
     setText(
       "wiktionary-acquisition-blockers",
@@ -3297,7 +3310,7 @@
     setText(
       "wiktionary-acquisition-boundary",
       model
-        ? "Verified source-byte custody only · attribution and ShareAlike required · no extraction, query, backup, promotion, teaching acceptance, or Card authority is claimed."
+        ? "Receipt presence and current lengths only · run verify for a fresh deep integrity result · attribution and ShareAlike required · no extraction, query, backup, promotion, teaching acceptance, or Card authority is claimed."
         : "Byte custody status unavailable. No acquisition, integrity, query, backup, or readiness state is inferred."
     );
   }

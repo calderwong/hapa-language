@@ -353,17 +353,17 @@ context.globalThis=context; vm.createContext(context); vm.runInContext(prefix,co
 const sizes=[1609343112,70997844,91625578,280761920,61628424,47320816];
 const languages=["en","it","ja","zh","vi","ko"];
 const status={
-  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v2",
+  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v3",
   source_lock_id:"source-lock:wiktionary:core-six:20260701",source_lock_sha256:"a".repeat(64),snapshot_date:"20260701",
   read_only:true,network_used_by_status:false,state_mutated_by_status:false,queryable:false,extraction_performed:false,backup_verified:false,promotion_allowed:false,
-  expected_members:18,expected_relations:6,verified_members:0,verified_relations:0,partial_members:0,quarantined_members:0,missing_members:18,
-  expected_total_bytes:2161846753,expected_metadata_bytes:169059,expected_xml_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_sealed:false,cohort_receipt_sha256:null,inventory_sha256:null,truth_state:"not_started",
+  expected_members:18,expected_relations:6,receipt_members:0,relation_receipts:0,verified_members:0,verified_relations:0,partial_members:0,quarantined_members:0,missing_members:18,
+  expected_total_bytes:2161846753,expected_metadata_bytes:169059,expected_xml_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_receipt_present:false,cohort_sealed:false,cohort_receipt_sha256:null,inventory_sha256:null,integrity_evaluation:"receipt_and_length_only_no_current_content_rehash",truth_state:"not_started",
   members:languages.map((language,index)=>{
     const meta=index===0?[59271,20972]:index===3?[21501,6672]:[11921+(index===2?6:index===4?3:index===5?-2:0),3238];
     const artifactSizes=[meta[0],meta[1],sizes[index]];
     const roles=["dumpstatus_json","publisher_sha1_manifest","pages_articles_xml_bz2"];
     const suffixes=["dumpstatus","sha1sums","pages-articles"];
-    return {language,relation_id:`wiktionary:${language}:20260701:pages-articles`,dumpstatus_job:["en","zh"].includes(language)?"articlesdumprecombine":"articlesdump",expected_artifacts:3,verified_artifacts:0,relation_verified:false,relation_receipt_sha256:null,expected_bytes:artifactSizes.reduce((a,b)=>a+b,0),expected_xml_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,artifacts:artifactSizes.map((expected_bytes,i)=>({member_id:`wiktionary:${language}:20260701:${suffixes[i]}`,role:roles[i],expected_bytes,partial_bytes:0,acquisition_state:"missing",verified:false,local_sha256:null,path_disclosed:false,url_disclosed:false}))};
+    return {language,relation_id:`wiktionary:${language}:20260701:pages-articles`,dumpstatus_job:["en","zh"].includes(language)?"articlesdumprecombine":"articlesdump",expected_artifacts:3,receipt_artifacts:0,verified_artifacts:0,relation_receipt_present:false,relation_verified:false,current_integrity:"not_available",relation_receipt_sha256:null,expected_bytes:artifactSizes.reduce((a,b)=>a+b,0),expected_xml_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,artifacts:artifactSizes.map((expected_bytes,i)=>({member_id:`wiktionary:${language}:20260701:${suffixes[i]}`,role:roles[i],expected_bytes,partial_bytes:0,acquisition_state:"missing",receipt_present:false,verified:false,current_integrity:"not_available",local_sha256:null,path_disclosed:false,url_disclosed:false}))};
   }),
   rights:{attribution_required:true,share_alike:true,contributor_history_required:true},
   production_readiness:{ready:false,blockers:["atomic_18_member_6_relation_cohort_present"],toolchain_debt_codes:["offline_clean_install_not_proven"],accepted_for_teaching:false,queryable:false,extraction_performed:false}

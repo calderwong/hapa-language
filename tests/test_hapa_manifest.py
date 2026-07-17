@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import shlex
 import tempfile
@@ -95,6 +96,25 @@ def parse_documented_cli(command):
 
 
 class HapaNodeManifestTests(unittest.TestCase):
+    def test_release_manifest_sidecar_and_local_artifact_digests_are_current(self):
+        release_path = ROOT / "release" / "manifest.json"
+        release_bytes = release_path.read_bytes()
+        sidecar = (ROOT / "release" / "manifest.sha256").read_text(
+            encoding="ascii"
+        ).split()
+        self.assertEqual(sidecar, [hashlib.sha256(release_bytes).hexdigest(), "manifest.json"])
+        release = json.loads(release_bytes)
+        application_rows = {
+            row["path"]: row
+            for row in release["artifacts"]
+            if row["repository"] == "application"
+        }
+        for relative in ("hapa-node.json", "docs/documentation-manifest.json"):
+            self.assertEqual(
+                application_rows[relative]["sha256"],
+                hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(),
+            )
+
     def test_manifest_is_closed_and_bound_to_live_identity(self):
         value = load_manifest()
         self.assertEqual(set(value), TOP_LEVEL_FIELDS)

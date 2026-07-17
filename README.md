@@ -46,10 +46,16 @@ The exact six-edition Wiktionary lock now has a separate restart-safe
 raw SHA-1 manifests, and six XML objects. It uses non-resumable exact metadata
 GETs and validator-bound resumable XML chunks, retains and byte-binds every raw
 publisher artifact, quarantines permanent failures, records fresh phase
-capacity, and seals only after 18 artifacts plus six offline relation proofs.
+capacity, and seals under one cohort-wide lock only after 18 artifacts, six
+offline relation proofs, exact managed-namespace enumeration, and a final
+all-member deep revalidation. Fixture locks/receipts use a distinct synthetic
+schema and root. Ordinary UI/API/CLI status reports receipt presence and
+current lengths; the explicit verify worker owns fresh deep integrity.
 The real 2,161,846,753-byte cohort (including 2,161,677,694 XML bytes) has not
-been downloaded by this implementation slice;
-source custody remains unextracted, non-queryable, unbacked-up, and ineligible
+been admitted into local production custody; the documented 169,059-byte
+metadata recheck was bounded in-memory selection evidence and wrote no vault
+artifact or receipt.
+Source custody remains unextracted, non-queryable, unbacked-up, and ineligible
 for Cards. See [Exact core-six Wiktionary acquisition](docs/WIKTIONARY_ACQUISITION.md).
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 

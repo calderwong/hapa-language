@@ -1,7 +1,10 @@
 import bz2
 import hashlib
 import json
+import os
 import tempfile
+import threading
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -9,8 +12,18 @@ from pathlib import Path
 from hapa_language.wiktionary_acquisition import (
     EXPECTED_MEMBER_COUNT,
     EXPECTED_TOTAL_BYTES,
+    FIXTURE_LOCK_SHA256,
+    FIXTURE_COHORT_RECEIPT_SCHEMA,
+    FIXTURE_INVENTORY_SCHEMA,
+    FIXTURE_MEMBER_RECEIPT_SCHEMA,
+    FIXTURE_RELATION_RECEIPT_SCHEMA,
+    FIXTURE_SOURCE_LOCK_ID,
+    FIXTURE_SOURCE_LOCK_SCHEMA,
     LANGUAGES,
     ROLES,
+    MEMBER_RECEIPT_SCHEMA,
+    RELATION_RECEIPT_SCHEMA,
+    WiktionaryAcquirer,
     WiktionaryAcquisitionError,
     WiktionaryMemberSpec,
     WiktionaryStreamingVault,
@@ -114,7 +127,7 @@ def _dumpstatus(edition, job, xml_filename, xml_url, xml_bytes, publisher_sha1):
 
 
 def fixture_specs():
-    lock = "a" * 64
+    lock = FIXTURE_LOCK_SHA256
     data = {}
     specs = []
     for index, language in enumerate(LANGUAGES):
@@ -145,6 +158,8 @@ def fixture_specs():
             "language": language,
             "source_edition": edition,
             "source_lock_sha256": lock,
+            "source_lock_id": FIXTURE_SOURCE_LOCK_ID,
+            "source_lock_schema": FIXTURE_SOURCE_LOCK_SCHEMA,
             "relation_id": "fixture:wiktionary:%s" % language,
             "xml_filename": xml_filename,
             "xml_source_url": xml_url,
@@ -238,14 +253,253 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             self.assertTrue(receipt["verified"])
             self.assertFalse(receipt["queryable"])
         cohort = self.vault.seal_cohort()
+        self.assertEqual(cohort["schema"], FIXTURE_COHORT_RECEIPT_SCHEMA)
         self.assertEqual(cohort["member_count"], EXPECTED_MEMBER_COUNT)
         self.assertEqual(cohort["relation_count"], 6)
         self.assertTrue(cohort["atomic_18_of_18_closure"])
         self.assertFalse(cohort["extraction_eligible"])
         inventory = self.vault.verified_inventory(deep=True)
+        self.assertEqual(inventory["schema"], FIXTURE_INVENTORY_SCHEMA)
+        self.assertEqual(
+            self.vault.verified_relation("en", deep=True)["schema"],
+            FIXTURE_RELATION_RECEIPT_SCHEMA,
+        )
+        self.assertNotEqual(
+            self.vault.verified_relation("en", deep=False)["schema"],
+            RELATION_RECEIPT_SCHEMA,
+        )
         self.assertEqual(inventory["role_counts"], {role: 6 for role in ROLES})
         self.assertEqual(inventory["expected_total_bytes"], sum(map(len, self.data.values())))
         self.assertEqual(self.vault.verified_cohort(deep=True), cohort)
+
+    def test_synthetic_receipts_have_distinct_lock_schema_and_storage_identity(self):
+        receipt = self.vault.acquire(
+            self.specs[0],
+            FixtureTransport(self.data),
+            byte_budget=self.specs[0].expected_bytes,
+        )
+        self.assertEqual(receipt["schema"], FIXTURE_MEMBER_RECEIPT_SCHEMA)
+        self.assertNotEqual(receipt["schema"], MEMBER_RECEIPT_SCHEMA)
+        self.assertEqual(receipt["source_lock_id"], FIXTURE_SOURCE_LOCK_ID)
+        self.assertEqual(receipt["source_lock_schema"], FIXTURE_SOURCE_LOCK_SCHEMA)
+        self.assertEqual(receipt["source_lock_sha256"], FIXTURE_LOCK_SHA256)
+        self.assertTrue(receipt["synthetic"])
+        self.assertTrue(receipt["member"]["synthetic_fixture"])
+        self.assertEqual(self.vault.root.name, "wiktionary-acquisition-fixtures")
+
+        production = WiktionaryAcquirer(self.state, create=True)
+        self.assertEqual(production.vault.root.name, "wiktionary-acquisition")
+        status = production.status()
+        self.assertEqual(status["receipt_members"], 0)
+        self.assertEqual(status["verified_members"], 0)
+        self.assertFalse(status["cohort_sealed"])
+        self.assertEqual(
+            status["integrity_evaluation"],
+            "receipt_and_length_only_no_current_content_rehash",
+        )
+        schema = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "schemas"
+                / "wiktionary-acquisition-custody.schema.json"
+            ).read_text(encoding="utf-8")
+        )
+        production_member = schema["$defs"]["memberReceipt"]["properties"]
+        self.assertEqual(production_member["schema"]["const"], MEMBER_RECEIPT_SCHEMA)
+        self.assertEqual(production_member["source_lock_id"]["const"], "source-lock:wiktionary:core-six:20260701")
+        self.assertEqual(production_member["source_lock_sha256"]["const"], production.source_lock["manifest_sha256"])
+        self.assertFalse(production_member["synthetic"]["const"])
+
+    def test_status_never_turns_shallow_receipt_presence_into_current_integrity(self):
+        production = WiktionaryAcquirer(self.state, create=True)
+        calls = []
+
+        class ReceiptOnlyVault:
+            quarantine = self.state / "receipt-only-quarantine-does-not-exist"
+            specs_by_language = production.vault.specs_by_language
+
+            @staticmethod
+            def verified_member(_spec, *, deep):
+                calls.append(("member", deep))
+                return {"local_sha256": "1" * 64}
+
+            @staticmethod
+            def verified_relation(_language, *, deep):
+                calls.append(("relation", deep))
+                return {"receipt_sha256": "2" * 64}
+
+            @staticmethod
+            def verified_cohort(*, deep):
+                calls.append(("cohort", deep))
+                return {"receipt_sha256": "3" * 64, "inventory_sha256": "4" * 64}
+
+            @staticmethod
+            def spec_id(_spec):
+                return "unused"
+
+            def partial_path(self, _spec):
+                return self.quarantine / "unused"
+
+        production.vault = ReceiptOnlyVault()
+        status = production.status()
+        self.assertEqual(status["receipt_members"], 18)
+        self.assertEqual(status["relation_receipts"], 6)
+        self.assertEqual(status["verified_members"], 0)
+        self.assertEqual(status["verified_relations"], 0)
+        self.assertTrue(status["cohort_receipt_present"])
+        self.assertFalse(status["cohort_sealed"])
+        self.assertFalse(
+            status["production_readiness"]["gates"][
+                "atomic_18_member_6_relation_cohort_present"
+            ]
+        )
+        self.assertTrue(calls)
+        self.assertTrue(all(deep is False for _kind, deep in calls))
+
+    def test_final_barrier_rejects_same_length_post_relation_corruption(self):
+        self._acquire_all()
+        original = self.vault._seal_inventory_unlocked
+        xml = self.specs[2]
+        receipt = self.vault.verified_member(xml, deep=True)
+        self.assertIsNotNone(receipt)
+        target = self.vault.object_path(receipt["local_sha256"])
+
+        def corrupt_after_inventory():
+            inventory = original()
+            before = target.stat().st_size
+            with target.open("r+b") as stream:
+                stream.seek(0)
+                first = stream.read(1)
+                stream.seek(0)
+                stream.write(bytes([first[0] ^ 1]))
+                stream.flush()
+                os.fsync(stream.fileno())
+            self.assertEqual(target.stat().st_size, before)
+            return inventory
+
+        self.vault._seal_inventory_unlocked = corrupt_after_inventory
+        with self.assertRaises(WiktionaryAcquisitionError) as caught:
+            self.vault.seal_cohort()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertTrue(all(self.vault.relation_receipt_path(code).is_file() for code in LANGUAGES))
+        self.assertTrue(self.vault.inventory_path().is_file())
+        self.assertFalse(self.vault.cohort_receipt_path().exists())
+
+    def test_cohort_wide_exclusive_lock_blocks_cooperative_acquisition(self):
+        self._acquire_all()
+        entered = threading.Event()
+        release = threading.Event()
+        acquired = threading.Event()
+        errors = []
+        original = self.vault._seal_relation_unlocked
+        first = [True]
+
+        def delayed(language):
+            if first[0]:
+                first[0] = False
+                entered.set()
+                if not release.wait(2):
+                    raise AssertionError("fixture lock release timed out")
+            return original(language)
+
+        self.vault._seal_relation_unlocked = delayed
+
+        def seal():
+            try:
+                self.vault.seal_cohort()
+            except Exception as exc:  # pragma: no cover - assertion reports detail
+                errors.append(exc)
+
+        transport = FixtureTransport(self.data)
+
+        def acquire():
+            try:
+                self.vault.acquire(
+                    self.specs[0], transport, byte_budget=self.specs[0].expected_bytes
+                )
+                acquired.set()
+            except Exception as exc:  # pragma: no cover - assertion reports detail
+                errors.append(exc)
+
+        seal_thread = threading.Thread(target=seal)
+        seal_thread.start()
+        self.assertTrue(entered.wait(1))
+        acquire_thread = threading.Thread(target=acquire)
+        acquire_thread.start()
+        time.sleep(0.05)
+        self.assertFalse(acquired.is_set())
+        release.set()
+        seal_thread.join(3)
+        acquire_thread.join(3)
+        self.assertFalse(seal_thread.is_alive())
+        self.assertFalse(acquire_thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(acquired.is_set())
+        self.assertEqual(transport.calls, [])
+
+    def test_closed_enumeration_rejects_unknown_and_symlink_without_cas_count_claim(self):
+        self._acquire_all()
+        unknown = self.vault.receipts / "unknown.json"
+        unknown.write_text("{}\n", encoding="utf-8")
+        unknown.chmod(0o600)
+        with self.assertRaises(WiktionaryAcquisitionError) as extra:
+            self.vault.seal_cohort()
+        self.assertEqual(extra.exception.code, "managed_closure_extra_or_missing")
+        unknown.unlink()
+
+        symlink = self.vault.partials / "unknown.partial"
+        symlink.symlink_to(self.vault.object_path(
+            self.vault.verified_member(self.specs[0], deep=True)["local_sha256"]
+        ))
+        with self.assertRaises(WiktionaryAcquisitionError) as linked:
+            self.vault.seal_cohort()
+        self.assertEqual(linked.exception.code, "managed_closure_symlink")
+        symlink.unlink()
+
+        cohort = self.vault.seal_cohort()
+        inventory = self.vault.verified_inventory(deep=True)
+        closure = inventory["managed_closure"]
+        receipts = [
+            self.vault.verified_member(spec, deep=False) for spec in self.specs
+        ]
+        self.assertEqual(closure["artifact_identity_count"], 18)
+        self.assertEqual(closure["object_reference_count"], 18)
+        self.assertEqual(
+            closure["unique_cas_object_count"],
+            len({row["local_sha256"] for row in receipts}),
+        )
+        self.assertTrue(closure["cas_deduplication_by_digest"])
+        self.assertEqual(self.vault.verified_cohort(deep=True), cohort)
+
+    def test_owner_mode_single_link_and_directory_identity_are_strict(self):
+        receipt = self.vault.acquire(
+            self.specs[0],
+            FixtureTransport(self.data),
+            byte_budget=self.specs[0].expected_bytes,
+        )
+        target = self.vault.object_path(receipt["local_sha256"])
+        target.chmod(0o640)
+        with self.assertRaises(WiktionaryAcquisitionError) as mode:
+            self.vault.verified_member(self.specs[0], deep=True)
+        self.assertEqual(mode.exception.code, "unsafe_managed_file")
+        target.chmod(0o600)
+
+        alias = self.state / "hardlink"
+        os.link(target, alias)
+        try:
+            with self.assertRaises(WiktionaryAcquisitionError) as linked:
+                self.vault.verified_member(self.specs[0], deep=True)
+            self.assertEqual(linked.exception.code, "unsafe_managed_file")
+        finally:
+            alias.unlink()
+
+        self.vault.receipts.chmod(0o750)
+        try:
+            with self.assertRaises(WiktionaryAcquisitionError) as directory:
+                self.vault.verified_member(self.specs[0], deep=False)
+            self.assertEqual(directory.exception.code, "unsafe_managed_path")
+        finally:
+            self.vault.receipts.chmod(0o700)
 
     def test_metadata_is_exact_non_resumable_and_semantically_bound(self):
         dump = self.specs[0]
@@ -259,7 +513,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         changed = replace(dump, expected_bytes=len(raw), expected_sha256=hashlib.sha256(raw).hexdigest())
         specs = (changed,) + self.specs[1:]
         state = self.state / "wrong-job"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, specs, chunk_bytes=11, create=True)
         with self.assertRaises(WiktionaryAcquisitionError) as denied:
             vault.acquire(changed, FixtureTransport({**self.data, changed.source_url: raw}), byte_budget=len(raw))
@@ -270,7 +524,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         changed_sha = replace(sha, expected_bytes=len(duplicate), expected_sha256=hashlib.sha256(duplicate).hexdigest())
         specs = (self.specs[0], changed_sha) + self.specs[2:]
         state = self.state / "duplicate-sha"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, specs, chunk_bytes=11, create=True)
         with self.assertRaises(WiktionaryAcquisitionError) as duplicate_error:
             vault.acquire(changed_sha, FixtureTransport({**self.data, changed_sha.source_url: duplicate}), byte_budget=len(duplicate))
@@ -307,7 +561,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             )
             specs = (changed_spec,) + self.specs[1:]
             state = self.state / ("dumpstatus-%d" % index)
-            state.mkdir()
+            state.mkdir(mode=0o700)
             vault = WiktionaryStreamingVault(state, specs, chunk_bytes=17, create=True)
             with self.subTest(label=label), self.assertRaises(WiktionaryAcquisitionError) as caught:
                 vault.acquire(
@@ -330,7 +584,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertEqual(drift.exception.code, "metadata_sha256_mismatch")
 
         state = self.state / "metadata-oversize"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, self.specs, chunk_bytes=19, create=True)
         with self.assertRaises(WiktionaryAcquisitionError) as oversize:
             vault.acquire(
@@ -357,7 +611,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertFalse(self.vault.partial_path(xml).exists())
 
         state = self.state / "range"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, self.specs, chunk_bytes=7, create=True)
         vault.acquire(xml, FixtureTransport(self.data), byte_budget=7)
         bad_range = FixtureTransport(self.data, content_range="bytes 0-1/2")
@@ -376,7 +630,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         )
         specs = self.specs[:2] + (changed,) + self.specs[3:]
         state = self.state / "trailing"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, specs, chunk_bytes=13, create=True)
         with self.assertRaises(WiktionaryAcquisitionError) as invalid:
             vault.acquire(changed, FixtureTransport({**self.data, changed.source_url: trailing}), byte_budget=len(trailing))
@@ -391,7 +645,7 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         )
         specs = self.specs[:2] + (malformed,) + self.specs[3:]
         state = self.state / "malformed"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         vault = WiktionaryStreamingVault(state, specs, chunk_bytes=13, create=True)
         with self.assertRaises(WiktionaryAcquisitionError) as malformed_error:
             vault.acquire(

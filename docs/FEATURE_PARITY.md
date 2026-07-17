@@ -1,7 +1,7 @@
 # Feature parity
 
 Status: verified with declared surface exceptions for Prototype 0.1  
-Reviewed: 2026-07-16
+Reviewed: 2026-07-17
 Owner: `hapa-language-node`
 
 Hapa Language has one application core. The loopback API and JSON CLI expose

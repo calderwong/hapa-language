@@ -11,14 +11,14 @@
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "173fe3275928afebc4417b0f400348392506c628fb2a4216c4661eddac35abf3",
+      "sha256": "41dc85b813389e95ae29b5c1bc421a400db1ebbe4ec000d0019223931d615c0f",
       "truth_status": "verified_local"
     },
     {
       "evidence_class": "node_contract",
       "path": "hapa-node.json",
       "repository": "application",
-      "sha256": "f9b372080154b40efe84777067ac07c917476a7f4ede599ebde6346b8c830038",
+      "sha256": "4adccf35cc3245c16989de689efb40486956cc8cee100d2e3dc91ea9883b59a5",
       "truth_status": "verified_local"
     },
     {
