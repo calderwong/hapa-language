@@ -11,7 +11,7 @@
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "41dc85b813389e95ae29b5c1bc421a400db1ebbe4ec000d0019223931d615c0f",
+      "sha256": "0d7146ff6cc837a898089dd02de78d83b909a4bc144cea889bbd648a38ae8154",
       "truth_status": "verified_local"
     },
     {

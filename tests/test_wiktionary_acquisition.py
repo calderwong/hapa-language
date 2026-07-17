@@ -385,6 +385,28 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertTrue(self.vault.inventory_path().is_file())
         self.assertFalse(self.vault.cohort_receipt_path().exists())
 
+    def test_public_inventory_seal_requires_current_deep_integrity(self):
+        self._acquire_all()
+        for language in LANGUAGES:
+            self.vault.seal_relation(language)
+        xml = self.specs[2]
+        receipt = self.vault.verified_member(xml, deep=True)
+        self.assertIsNotNone(receipt)
+        target = self.vault.object_path(receipt["local_sha256"])
+        before = target.stat().st_size
+        with target.open("r+b") as stream:
+            first = stream.read(1)
+            stream.seek(0)
+            stream.write(bytes([first[0] ^ 1]))
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.assertEqual(target.stat().st_size, before)
+
+        with self.assertRaises(WiktionaryAcquisitionError) as caught:
+            self.vault.seal_inventory()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertFalse(self.vault.inventory_path().exists())
+
     def test_cohort_wide_exclusive_lock_blocks_cooperative_acquisition(self):
         self._acquire_all()
         entered = threading.Event()
