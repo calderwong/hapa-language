@@ -80,6 +80,21 @@ def _failure_code(error: BaseException) -> str:
     return str(value) if isinstance(value, str) and value else type(error).__name__
 
 
+def _translate_capacity_error(
+    error: CapacityReservationError, *, code: Optional[str] = None
+) -> CorpusQueryParityError:
+    translated = CorpusQueryParityError(
+        error.code if code is None else code, error.message
+    )
+    original_code = getattr(error, "original_error_code", None)
+    if isinstance(original_code, str) and original_code:
+        translated.original_error_code = original_code  # type: ignore[attr-defined]
+    cleanup = getattr(error, "cleanup_evidence", None)
+    if isinstance(cleanup, Mapping):
+        translated.cleanup_evidence = dict(cleanup)  # type: ignore[attr-defined]
+    return translated
+
+
 def _raise_cleanup_failure(
     code: str,
     message: str,
@@ -101,6 +116,37 @@ def _raise_cleanup_failure(
 
 def _fail(code: str, message: str) -> None:
     raise CorpusQueryParityError(code, message)
+
+
+def _path_identity(path: Path, *, kind: str) -> Tuple[int, int]:
+    try:
+        details = path.lstat()
+    except FileNotFoundError as exc:
+        raise CorpusQueryParityError(
+            "publication_ownership_missing",
+            "%s path is unavailable" % kind,
+        ) from exc
+    expected_mode = stat.S_ISDIR if kind == "directory" else stat.S_ISREG
+    if stat.S_ISLNK(details.st_mode) or not expected_mode(details.st_mode):
+        _fail(
+            "publication_ownership_unsafe",
+            "%s path is not a real owned object" % kind,
+        )
+    return (int(details.st_dev), int(details.st_ino))
+
+
+def _require_path_identity(
+    path: Path,
+    expected: Tuple[int, int],
+    *,
+    kind: str,
+    code: str,
+) -> None:
+    if _path_identity(path, kind=kind) != expected:
+        _fail(
+            code,
+            "%s path identity differs from this attempt" % kind,
+        )
 
 
 def _digest_json(value: Any) -> str:
@@ -267,7 +313,9 @@ def _fsync_receipt_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
+def _write_json_exclusive(
+    path: Path, value: Mapping[str, Any]
+) -> Tuple[int, int]:
     raw = (canonical_json(value) + "\n").encode("utf-8")
     if len(raw) > JSON_MAX_BYTES:
         _fail("json_too_large", "receipt exceeds its byte ceiling")
@@ -301,6 +349,8 @@ def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
         _fsync_receipt_directory(path.parent)
         temporary.unlink()
         _fsync_receipt_directory(path.parent)
+        assert identity is not None
+        return identity
     except BaseException as original:
         cleanup_error: Optional[BaseException] = None
         if descriptor >= 0:
@@ -906,7 +956,19 @@ def _walk_workspace(root: Path) -> List[Tuple[Path, os.stat_result]]:
     return entries
 
 
-def _cleanup_workspace(root: Path, *, label: str) -> Dict[str, Any]:
+def _cleanup_workspace(
+    root: Path,
+    *,
+    label: str,
+    expected_identity: Optional[Tuple[int, int]] = None,
+) -> Dict[str, Any]:
+    if expected_identity is not None:
+        _require_path_identity(
+            root,
+            expected_identity,
+            kind="directory",
+            code="cleanup_identity_drift",
+        )
     entries = _walk_workspace(root)
     digest = hashlib.sha256()
     files = 0
@@ -950,6 +1012,7 @@ def _run_profile(
     phase = "baseline_v1" if profile == QUERY_STORAGE_PROFILE_V1 else "compact_v2"
     phase_root = workspace / phase
     phase_root.mkdir(mode=0o700)
+    phase_identity = _path_identity(phase_root, kind="directory")
     phase_device = int(phase_root.stat().st_dev)
     baseline_writable_files = tuple(
         _writable_process_allocations(phase_device)
@@ -969,7 +1032,7 @@ def _run_profile(
             try:
                 capacity_lease.check()
             except CapacityReservationError as exc:
-                raise CorpusQueryParityError(exc.code, exc.message) from exc
+                raise _translate_capacity_error(exc) from exc
         _require_operation_peak(
             phase_root,
             phase_device,
@@ -1037,7 +1100,9 @@ def _run_profile(
         "reserved_peak_bytes": peak_bytes,
         "peak_includes_sqlite_transient_copy_and_restore": True,
     }
-    cleanup = _cleanup_workspace(phase_root, label=phase)
+    cleanup = _cleanup_workspace(
+        phase_root, label=phase, expected_identity=phase_identity
+    )
     return {**report, "cleanup": cleanup}
 
 
@@ -1183,7 +1248,7 @@ def run_query_production_parity(
             except CapacityReservationError:
                 pass
         code = "capacity_blocked" if exc.code == "capacity_reservation_denied" else exc.code
-        raise CorpusQueryParityError(code, exc.message) from exc
+        raise _translate_capacity_error(exc, code=code) from exc
     except Exception as exc:
         if capacity_lease is not None:
             try:
@@ -1197,13 +1262,19 @@ def run_query_production_parity(
     assert capacity_lease is not None
     receipts_root = selected_output / "query-parity-receipts"
     receipts_root_created = False
-    published_receipts: List[Path] = []
+    receipts_root_identity: Optional[Tuple[int, int]] = None
+    workspace_identity: Optional[Tuple[int, int]] = None
+    published_receipts: List[Tuple[Path, Tuple[int, int]]] = []
     source: Optional[ReadOnlyCorpusStore] = None
     try:
         workspace.mkdir(mode=0o700)
+        workspace_identity = _path_identity(workspace, kind="directory")
         if not receipts_root.exists() and not receipts_root.is_symlink():
             receipts_root.mkdir(mode=0o700)
             receipts_root_created = True
+            receipts_root_identity = _path_identity(
+                receipts_root, kind="directory"
+            )
         _real_directory(receipts_root)
         source = ReadOnlyCorpusStore(source_root, database_path=database)
         source_before = source.assert_unchanged()
@@ -1252,7 +1323,12 @@ def run_query_production_parity(
         source_after = source.assert_unchanged()
         if source_before != source_after:
             _fail("source_changed", "source custody changed during parity run")
-        workspace_cleanup = _cleanup_workspace(workspace, label="run_workspace")
+        assert workspace_identity is not None
+        workspace_cleanup = _cleanup_workspace(
+            workspace,
+            label="run_workspace",
+            expected_identity=workspace_identity,
+        )
         # Read-only source custody is finalized before any output receipt is
         # published.  A source-close failure therefore cannot leave a
         # successful-looking receipt after the operation reports failure.
@@ -1264,8 +1340,8 @@ def run_query_production_parity(
                 _fail("seal_receipt_conflict", "persisted regenerated seal conflicts")
         else:
             capacity_lease.check(force=True)
-            _write_json_exclusive(seal_path, regenerated)
-            published_receipts.append(seal_path)
+            identity = _write_json_exclusive(seal_path, regenerated)
+            published_receipts.append((seal_path, identity))
             capacity_lease.check(force=True)
         basis = {
             "schema": PARITY_RECEIPT_SCHEMA,
@@ -1334,8 +1410,8 @@ def run_query_production_parity(
                 _fail("parity_receipt_conflict", "persisted parity receipt conflicts")
         else:
             capacity_lease.check(force=True)
-            _write_json_exclusive(receipt_path, final)
-            published_receipts.append(receipt_path)
+            identity = _write_json_exclusive(receipt_path, final)
+            published_receipts.append((receipt_path, identity))
             capacity_lease.check(force=True)
         # Both names remain exactly reversible until the shared reservation
         # release is durable.  A close failure enters the exception rollback
@@ -1343,7 +1419,7 @@ def run_query_production_parity(
         try:
             capacity_lease.close()
         except CapacityReservationError as exc:
-            raise CorpusQueryParityError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
         return {
             **final,
             "receipt_path": str(receipt_path),
@@ -1351,9 +1427,15 @@ def run_query_production_parity(
         }
     except BaseException as original:
         cleanup_error: Optional[BaseException] = None
-        for published in reversed(published_receipts):
+        for published, identity in reversed(published_receipts):
             try:
                 if published.exists() or published.is_symlink():
+                    _require_path_identity(
+                        published,
+                        identity,
+                        kind="file",
+                        code="publication_rollback_identity_drift",
+                    )
                     published.unlink()
                 if published.exists() or published.is_symlink():
                     raise CorpusQueryParityError(
@@ -1369,12 +1451,24 @@ def run_query_production_parity(
             )
         elif workspace.exists():
             try:
-                _cleanup_workspace(workspace, label="failed_run_workspace")
+                assert workspace_identity is not None
+                _cleanup_workspace(
+                    workspace,
+                    label="failed_run_workspace",
+                    expected_identity=workspace_identity,
+                )
             except Exception as workspace_cleanup_error:
                 if cleanup_error is None:
                     cleanup_error = workspace_cleanup_error
         if receipts_root_created and receipts_root.exists():
             try:
+                assert receipts_root_identity is not None
+                _require_path_identity(
+                    receipts_root,
+                    receipts_root_identity,
+                    kind="directory",
+                    code="receipt_root_cleanup_identity_drift",
+                )
                 _real_directory(receipts_root)
                 if not any(receipts_root.iterdir()):
                     receipts_root.rmdir()

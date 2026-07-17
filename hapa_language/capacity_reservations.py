@@ -35,6 +35,7 @@ from .events import canonical_json
 
 
 LEDGER_SCHEMA = "hapa.language.capacity-reservation-event.v1"
+APPEND_INTENT_SCHEMA = "hapa.language.capacity-ledger-append-intent.v1"
 RECEIPT_SCHEMA = "hapa.language.capacity-reservation-receipt.v1"
 STATUS_SCHEMA = "hapa.language.capacity-reservation-status.v1"
 DEFAULT_LEASE_SECONDS = 300
@@ -452,6 +453,38 @@ def _safe_regular(path: Path, *, create: bool) -> Optional[int]:
     return descriptor
 
 
+def _fsync_control_directory(path: Path) -> None:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = os.open(str(path), flags)
+    try:
+        details = os.fstat(descriptor)
+        if not stat.S_ISDIR(details.st_mode):
+            _fail(
+                "capacity_ledger_unsafe",
+                "capacity ledger parent is not a real directory",
+            )
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_all_at(descriptor: int, value: bytes) -> None:
+    offset = 0
+    while offset < len(value):
+        written = os.pwrite(descriptor, value[offset:], offset)
+        if written <= 0:
+            _fail(
+                "capacity_ledger_intent_write_failed",
+                "capacity append intent write stalled",
+            )
+        offset += written
+
+
 class CapacityReservationCoordinator:
     """Atomic, append-only reservation coordinator shared by data operations."""
 
@@ -573,8 +606,306 @@ class CapacityReservationCoordinator:
             {key: item for key, item in value.items() if key != "event_sha256"}
         )
 
+    @staticmethod
+    def _append_intent_path(path: Path) -> Path:
+        return path.with_name(path.name + ".append-intent.json")
+
+    @staticmethod
+    def _read_descriptor_bytes(descriptor: int, ceiling: int) -> bytes:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        raw = bytearray()
+        while True:
+            chunk = os.read(descriptor, min(1024 * 1024, ceiling + 1 - len(raw)))
+            if not chunk:
+                return bytes(raw)
+            raw.extend(chunk)
+            if len(raw) > ceiling:
+                _fail(
+                    "capacity_ledger_oversize",
+                    "capacity ledger control evidence exceeds its byte ceiling",
+                )
+
+    def _write_append_intent(
+        self,
+        path: Path,
+        *,
+        device: Mapping[str, Any],
+        prior_bytes: int,
+        prior_ledger_sha256: str,
+        prior_event_sha256: Optional[str],
+        event: Mapping[str, Any],
+    ) -> Tuple[Path, Tuple[int, int]]:
+        intent_path = self._append_intent_path(path)
+        if intent_path.exists() or intent_path.is_symlink():
+            _fail(
+                "capacity_ledger_recovery_required",
+                "a prior append intent must be reconciled before another append",
+            )
+        basis = {
+            "schema": APPEND_INTENT_SCHEMA,
+            "device": dict(device),
+            "prior_bytes": prior_bytes,
+            "prior_ledger_sha256": prior_ledger_sha256,
+            "prior_event_sha256": prior_event_sha256,
+            "event": dict(event),
+        }
+        intent = {**basis, "intent_sha256": _sha256_json(basis)}
+        raw = (canonical_json(intent) + "\n").encode("utf-8")
+        if len(raw) > MAX_EVENT_BYTES * 2:
+            _fail(
+                "capacity_ledger_intent_oversize",
+                "capacity append intent exceeds its byte ceiling",
+            )
+        temporary = path.parent / (
+            ".capacity-append-intent-stage-" + uuid.uuid4().hex
+        )
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        descriptor = -1
+        identity: Optional[Tuple[int, int]] = None
+        published = False
+        try:
+            descriptor = os.open(str(temporary), flags, 0o600)
+            details = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(details.st_mode)
+                or details.st_nlink != 1
+                or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+            ):
+                _fail(
+                    "capacity_ledger_unsafe",
+                    "capacity append intent stage is unsafe",
+                )
+            identity = (int(details.st_dev), int(details.st_ino))
+            _write_all_at(descriptor, raw)
+            os.fsync(descriptor)
+            os.close(descriptor)
+            descriptor = -1
+            # Hard-link publication is no-replace.  Even a same-UID actor
+            # racing the private control directory cannot have its file
+            # overwritten by recovery setup.
+            os.link(str(temporary), str(intent_path), follow_symlinks=False)
+            published = True
+            current = intent_path.lstat()
+            if identity != (int(current.st_dev), int(current.st_ino)):
+                _fail(
+                    "capacity_ledger_intent_identity_drift",
+                    "capacity append intent identity changed during publication",
+                )
+            _fsync_control_directory(path.parent)
+            staged = temporary.lstat()
+            if identity != (int(staged.st_dev), int(staged.st_ino)):
+                _fail(
+                    "capacity_ledger_intent_identity_drift",
+                    "capacity append intent stage identity changed",
+                )
+            temporary.unlink()
+            _fsync_control_directory(path.parent)
+            return intent_path, identity
+        except BaseException as original:
+            cleanup: Optional[BaseException] = None
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except BaseException as exc:
+                    cleanup = exc
+            for candidate, attempt_owned in (
+                (intent_path, published),
+                (temporary, True),
+            ):
+                if not attempt_owned:
+                    continue
+                try:
+                    current = candidate.lstat()
+                except FileNotFoundError:
+                    continue
+                try:
+                    if identity != (int(current.st_dev), int(current.st_ino)):
+                        _fail(
+                            "capacity_ledger_intent_cleanup_refused",
+                            "capacity append intent cleanup identity drifted",
+                        )
+                    candidate.unlink()
+                except BaseException as exc:
+                    if cleanup is None:
+                        cleanup = exc
+            try:
+                _fsync_control_directory(path.parent)
+            except BaseException as exc:
+                if cleanup is None:
+                    cleanup = exc
+            if cleanup is not None:
+                error = CapacityReservationError(
+                    "capacity_ledger_intent_cleanup_failed",
+                    "capacity append intent publication did not roll back exactly",
+                )
+                error.original_error_code = getattr(  # type: ignore[attr-defined]
+                    original, "code", type(original).__name__
+                )
+                error.cleanup_evidence = {  # type: ignore[attr-defined]
+                    "status": "failed",
+                    "cleanup_error": getattr(
+                        cleanup, "code", type(cleanup).__name__
+                    ),
+                }
+                raise error from original
+            raise
+
+    @staticmethod
+    def _clear_append_intent(
+        intent_path: Path, identity: Tuple[int, int]
+    ) -> None:
+        try:
+            details = intent_path.lstat()
+        except FileNotFoundError:
+            _fail(
+                "capacity_ledger_recovery_failed",
+                "capacity append intent disappeared before durable cleanup",
+            )
+        if (
+            stat.S_ISLNK(details.st_mode)
+            or not stat.S_ISREG(details.st_mode)
+            or (int(details.st_dev), int(details.st_ino)) != identity
+        ):
+            _fail(
+                "capacity_ledger_recovery_failed",
+                "capacity append intent cleanup identity drifted",
+            )
+        intent_path.unlink()
+        _fsync_control_directory(intent_path.parent)
+
+    def _repair_pending_append(
+        self, path: Path, device: Mapping[str, Any]
+    ) -> None:
+        intent_path = self._append_intent_path(path)
+        if not intent_path.exists() and not intent_path.is_symlink():
+            return
+        descriptor = _safe_regular(intent_path, create=False)
+        if descriptor is None:
+            _fail(
+                "capacity_ledger_recovery_failed",
+                "capacity append intent is unavailable",
+            )
+        try:
+            details = os.fstat(descriptor)
+            identity = (int(details.st_dev), int(details.st_ino))
+            raw_intent = self._read_descriptor_bytes(
+                descriptor, MAX_EVENT_BYTES * 2
+            )
+        finally:
+            os.close(descriptor)
+        try:
+            intent = json.loads(
+                raw_intent.decode("utf-8"),
+                object_pairs_hook=_reject_pairs,
+                parse_constant=_reject_constant,
+            )
+        except CapacityReservationError:
+            raise
+        except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+            raise CapacityReservationError(
+                "capacity_ledger_tampered",
+                "capacity append intent is invalid JSON",
+            ) from exc
+        required = {
+            "schema",
+            "device",
+            "prior_bytes",
+            "prior_ledger_sha256",
+            "prior_event_sha256",
+            "event",
+            "intent_sha256",
+        }
+        if not isinstance(intent, dict) or set(intent) != required:
+            _fail(
+                "capacity_ledger_tampered",
+                "capacity append intent fields are invalid",
+            )
+        basis = {key: value for key, value in intent.items() if key != "intent_sha256"}
+        prior_bytes = intent.get("prior_bytes")
+        prior_digest = intent.get("prior_ledger_sha256")
+        event = intent.get("event")
+        if (
+            intent.get("schema") != APPEND_INTENT_SCHEMA
+            or intent.get("device") != dict(device)
+            or isinstance(prior_bytes, bool)
+            or not isinstance(prior_bytes, int)
+            or prior_bytes < 0
+            or not isinstance(prior_digest, str)
+            or _DIGEST_RE.fullmatch(prior_digest) is None
+            or not isinstance(event, dict)
+            or intent.get("intent_sha256") != _sha256_json(basis)
+            or event.get("device") != dict(device)
+            or event.get("sequence") is None
+            or event.get("previous_event_sha256")
+            != intent.get("prior_event_sha256")
+            or event.get("event_sha256") != self._event_digest(event)
+        ):
+            _fail(
+                "capacity_ledger_tampered",
+                "capacity append intent does not verify",
+            )
+        event_raw = (canonical_json(event) + "\n").encode("utf-8")
+        ledger_descriptor = _safe_regular(path, create=False)
+        if ledger_descriptor is None:
+            if prior_bytes != 0 or prior_digest != hashlib.sha256(b"").hexdigest():
+                _fail(
+                    "capacity_ledger_tampered",
+                    "capacity ledger disappeared beside a nonempty append intent",
+                )
+            self._clear_append_intent(intent_path, identity)
+            return
+        try:
+            raw_ledger = self._read_descriptor_bytes(
+                ledger_descriptor, MAX_LEDGER_BYTES
+            )
+            if len(raw_ledger) < prior_bytes:
+                _fail(
+                    "capacity_ledger_tampered",
+                    "capacity ledger is shorter than its append intent boundary",
+                )
+            prefix = raw_ledger[:prior_bytes]
+            suffix = raw_ledger[prior_bytes:]
+            if hashlib.sha256(prefix).hexdigest() != prior_digest:
+                _fail(
+                    "capacity_ledger_tampered",
+                    "capacity ledger prefix differs from its append intent",
+                )
+            if suffix == event_raw:
+                # The exact candidate reached the ledger.  Finish durability;
+                # a retry will project it as committed truth.
+                os.fsync(ledger_descriptor)
+            elif event_raw.startswith(suffix):
+                # Only an exact prefix of the durable candidate is repairable.
+                # Arbitrary suffix bytes remain tamper and are never truncated.
+                os.ftruncate(ledger_descriptor, prior_bytes)
+                os.fsync(ledger_descriptor)
+            else:
+                _fail(
+                    "capacity_ledger_tampered",
+                    "capacity ledger suffix is not the pending append candidate",
+                )
+        except CapacityReservationError:
+            raise
+        except OSError as exc:
+            raise CapacityReservationError(
+                "capacity_ledger_recovery_failed",
+                "capacity append intent could not be repaired durably",
+            ) from exc
+        finally:
+            os.close(ledger_descriptor)
+        self._clear_append_intent(intent_path, identity)
+
     def _read_events(self, path: Optional[Path], device: Mapping[str, Any]) -> List[Dict[str, Any]]:
-        if path is None or (not path.exists() and not path.is_symlink()):
+        if path is None:
+            return []
+        self._repair_pending_append(path, device)
+        if not path.exists() and not path.is_symlink():
             return []
         descriptor = _safe_regular(path, create=False)
         if descriptor is None:
@@ -697,11 +1028,34 @@ class CapacityReservationCoordinator:
         raw = (canonical_json(basis) + "\n").encode("utf-8")
         if len(raw) > MAX_EVENT_BYTES:
             _fail("capacity_event_oversize", "capacity ledger event exceeds its byte ceiling")
+        # Never make a syntactically valid but semantically poisoned event
+        # durable.  Projection validates the complete candidate transition
+        # before append intent or ledger bytes are published.
+        self._project([*events, basis], device)
         descriptor = _safe_regular(path, create=True)
         assert descriptor is not None
         prior_bytes = 0
+        intent_path: Optional[Path] = None
+        intent_identity: Optional[Tuple[int, int]] = None
         try:
             prior_bytes = os.lseek(descriptor, 0, os.SEEK_END)
+            prior_raw = self._read_descriptor_bytes(descriptor, MAX_LEDGER_BYTES)
+            if len(prior_raw) != prior_bytes:
+                _fail(
+                    "capacity_ledger_tampered",
+                    "capacity ledger length changed before append",
+                )
+            intent_path, intent_identity = self._write_append_intent(
+                path,
+                device=device,
+                prior_bytes=prior_bytes,
+                prior_ledger_sha256=hashlib.sha256(prior_raw).hexdigest(),
+                prior_event_sha256=(
+                    str(events[-1]["event_sha256"]) if events else None
+                ),
+                event=basis,
+            )
+            os.lseek(descriptor, 0, os.SEEK_END)
             try:
                 view = memoryview(raw)
                 while view:
@@ -725,10 +1079,14 @@ class CapacityReservationCoordinator:
                             "capacity_ledger_rollback_failed",
                             "capacity ledger append rollback did not restore its prior length",
                         )
+                    assert intent_path is not None and intent_identity is not None
+                    self._clear_append_intent(intent_path, intent_identity)
+                    intent_path = None
+                    intent_identity = None
                 except BaseException as rollback:
                     error = CapacityReservationError(
                         "capacity_ledger_rollback_failed",
-                        "capacity ledger append failed and its prior byte boundary could not be restored",
+                        "capacity ledger append requires deterministic intent recovery",
                     )
                     error.original_error_code = getattr(  # type: ignore[attr-defined]
                         original, "code", type(original).__name__
@@ -736,6 +1094,19 @@ class CapacityReservationCoordinator:
                     error.rollback_error_code = getattr(  # type: ignore[attr-defined]
                         rollback, "code", type(rollback).__name__
                     )
+                    error.cleanup_evidence = {  # type: ignore[attr-defined]
+                        "status": "pending_repair",
+                        "cleanup_error": getattr(
+                            rollback, "code", type(rollback).__name__
+                        ),
+                        "append_intent_present": bool(
+                            intent_path is not None
+                            and (
+                                intent_path.exists()
+                                or intent_path.is_symlink()
+                            )
+                        ),
+                    }
                     raise error from original
                 if isinstance(original, OSError):
                     raise CapacityReservationError(
@@ -743,6 +1114,23 @@ class CapacityReservationCoordinator:
                         "capacity ledger append failed before durable commit",
                     ) from original
                 raise
+            assert intent_path is not None and intent_identity is not None
+            try:
+                self._clear_append_intent(intent_path, intent_identity)
+            except BaseException as cleanup:
+                error = CapacityReservationError(
+                    "capacity_ledger_recovery_required",
+                    "capacity ledger event committed but append intent cleanup remains",
+                )
+                error.original_error_code = "event_durably_appended"  # type: ignore[attr-defined]
+                error.cleanup_evidence = {  # type: ignore[attr-defined]
+                    "status": "pending_repair",
+                    "cleanup_error": getattr(
+                        cleanup, "code", type(cleanup).__name__
+                    ),
+                    "append_intent_present": True,
+                }
+                raise error from cleanup
         finally:
             os.close(descriptor)
         events.append(basis)
@@ -1153,6 +1541,11 @@ class CapacityReservationCoordinator:
                 or raw[field] < 0
             ):
                 _fail("capacity_measurement_invalid", "capacity measurement is invalid")
+        if not isinstance(raw.get("important_usage_measurement"), Mapping):
+            _fail(
+                "capacity_measurement_invalid",
+                "important-use measurement evidence must be an object",
+            )
         important = raw["important_usage_available_bytes"]
         if important is not None and important < raw["immediately_free_bytes"]:
             _fail("capacity_measurement_invalid", "important-usage capacity is inconsistent")
@@ -1170,6 +1563,9 @@ class CapacityReservationCoordinator:
             "macos_important_usage_with_immediate_reserve"
             if important is not None
             else "immediately_free_conservative_fallback"
+        )
+        raw["important_usage_measurement"] = dict(
+            raw["important_usage_measurement"]
         )
         return raw
 

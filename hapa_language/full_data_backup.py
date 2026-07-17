@@ -71,6 +71,7 @@ from .corpus_query import CorpusQueryCore, CorpusQueryError, LegacySnapshotIndex
 
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
+RESTORE_DEBT_SCHEMA = "hapa.language.full-data-restore-debt.v1"
 EMBEDDED_CAPACITY_AUTHORITY_SCOPE = (
     "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority"
 )
@@ -173,6 +174,25 @@ def _failure_code(error: BaseException) -> str:
     return str(value) if isinstance(value, str) and value else type(error).__name__
 
 
+def _translate_capacity_error(
+    error: CapacityReservationError,
+    *,
+    code: Optional[str] = None,
+    message: Optional[str] = None,
+) -> FullDataBackupError:
+    translated = FullDataBackupError(
+        error.code if code is None else code,
+        error.message if message is None else message,
+    )
+    original_code = getattr(error, "original_error_code", None)
+    if isinstance(original_code, str) and original_code:
+        translated.original_error_code = original_code  # type: ignore[attr-defined]
+    cleanup = getattr(error, "cleanup_evidence", None)
+    if isinstance(cleanup, Mapping):
+        translated.cleanup_evidence = dict(cleanup)  # type: ignore[attr-defined]
+    return translated
+
+
 def _raise_cleanup_failure(
     code: str,
     message: str,
@@ -192,11 +212,43 @@ def _raise_cleanup_failure(
     raise error from original
 
 
+def _path_identity(path: Path, *, kind: str) -> Tuple[int, int]:
+    try:
+        details = path.lstat()
+    except FileNotFoundError as exc:
+        raise FullDataBackupError(
+            "publication_ownership_missing",
+            "%s path is unavailable" % kind,
+        ) from exc
+    expected_mode = stat.S_ISDIR if kind == "directory" else stat.S_ISREG
+    if stat.S_ISLNK(details.st_mode) or not expected_mode(details.st_mode):
+        raise FullDataBackupError(
+            "publication_ownership_unsafe",
+            "%s path is not a real owned object" % kind,
+        )
+    return (int(details.st_dev), int(details.st_ino))
+
+
+def _require_path_identity(
+    path: Path,
+    expected: Tuple[int, int],
+    *,
+    kind: str,
+    code: str,
+) -> None:
+    if _path_identity(path, kind=kind) != expected:
+        raise FullDataBackupError(
+            code,
+            "%s path identity differs from this operation" % kind,
+        )
+
+
 def _strict_remove_tree(
     path: Path,
     *,
     original: Optional[BaseException] = None,
     code: str = "backup_cleanup_failed",
+    expected_identity: Optional[Tuple[int, int]] = None,
 ) -> None:
     try:
         details = path.lstat()
@@ -206,6 +258,13 @@ def _strict_remove_tree(
         if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
             raise FullDataBackupError(
                 "cleanup_refused", "managed cleanup target is not a real directory"
+            )
+        if expected_identity is not None and (
+            int(details.st_dev), int(details.st_ino)
+        ) != expected_identity:
+            raise FullDataBackupError(
+                "cleanup_identity_drift",
+                "managed cleanup target identity differs from this operation",
             )
         shutil.rmtree(str(path))
         if path.exists() or path.is_symlink():
@@ -406,6 +465,103 @@ def _read_json(path: Path) -> Dict[str, Any]:
     if not isinstance(value, dict):
         raise FullDataBackupError("invalid_json", "managed JSON must be an object")
     return value
+
+
+def _write_json_control(
+    path: Path,
+    value: Mapping[str, Any],
+    *,
+    replace_identity: Optional[Tuple[int, int]] = None,
+) -> Tuple[int, int]:
+    """Durably publish one owner-private operation marker."""
+
+    raw = _json_bytes(value)
+    if len(raw) > 1024 * 1024:
+        raise FullDataBackupError(
+            "operation_marker_oversize", "operation marker exceeds its byte ceiling"
+        )
+    temporary = path.parent / (
+        ".full-data-operation-marker-stage-" + uuid.uuid4().hex
+    )
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = -1
+    stage_identity: Optional[Tuple[int, int]] = None
+    published = False
+    try:
+        descriptor = os.open(str(temporary), flags, 0o600)
+        details = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(details.st_mode)
+            or details.st_nlink != 1
+            or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+        ):
+            raise FullDataBackupError(
+                "operation_marker_unsafe", "operation marker stage is unsafe"
+            )
+        stage_identity = (int(details.st_dev), int(details.st_ino))
+        view = memoryview(raw)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise FullDataBackupError(
+                    "operation_marker_write_failed",
+                    "operation marker write stalled",
+                )
+            view = view[written:]
+        os.fsync(descriptor)
+        os.close(descriptor)
+        descriptor = -1
+        if replace_identity is None:
+            if path.exists() or path.is_symlink():
+                raise FullDataBackupError(
+                    "operation_marker_conflict",
+                    "operation marker already exists",
+                )
+        else:
+            _require_path_identity(
+                path,
+                replace_identity,
+                kind="file",
+                code="operation_marker_identity_drift",
+            )
+        os.replace(str(temporary), str(path))
+        published = True
+        identity = _path_identity(path, kind="file")
+        if identity != stage_identity:
+            raise FullDataBackupError(
+                "operation_marker_identity_drift",
+                "published operation marker identity drifted",
+            )
+        _fsync_directory(path.parent)
+        return identity
+    except BaseException:
+        if descriptor >= 0:
+            os.close(descriptor)
+        if not published and stage_identity is not None:
+            try:
+                _require_path_identity(
+                    temporary,
+                    stage_identity,
+                    kind="file",
+                    code="operation_marker_cleanup_identity_drift",
+                )
+                temporary.unlink()
+                _fsync_directory(path.parent)
+            except FileNotFoundError:
+                pass
+        raise
+
+
+def _unlink_owned_file(path: Path, identity: Tuple[int, int], *, code: str) -> None:
+    _require_path_identity(path, identity, kind="file", code=code)
+    path.unlink()
+    _fsync_directory(path.parent)
 
 
 def _assert_no_secret_fields(value: Any) -> None:
@@ -2790,14 +2946,19 @@ class FullDataBackupManager:
             )
 
     def _cleanup_stale_stages(self, parent: Path, prefix: str) -> int:
-        cleaned = 0
         for candidate in sorted(parent.glob(prefix + "*")):
             details = candidate.lstat()
             if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
                 raise FullDataBackupError("unsafe_staging_entry", "stale staging entry is unsafe")
-            shutil.rmtree(str(candidate))
-            cleaned += 1
-        return cleaned
+            # A name prefix is not custody.  Older stages have no durable
+            # operation marker or remembered inode, so automatic deletion
+            # could destroy an unrelated replacement.  Leave the evidence
+            # visible for explicit operator triage.
+            raise FullDataBackupError(
+                "stale_stage_ownership_unproven",
+                "stale backup stage has no verifiable operation ownership",
+            )
+        return 0
 
     def _capacity_receipt(
         self,
@@ -2918,7 +3079,7 @@ class FullDataBackupManager:
         try:
             capacity_lease.check(force=force)
         except CapacityReservationError as exc:
-            raise FullDataBackupError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
 
     @staticmethod
     def _acquisition_audit(member_root: Path) -> Dict[str, Any]:
@@ -3242,7 +3403,7 @@ class FullDataBackupManager:
                     capacity_lease.close()
                 except CapacityReservationError:
                     pass
-            raise FullDataBackupError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
         except Exception as exc:
             if capacity_lease is not None:
                 try:
@@ -3312,10 +3473,12 @@ class FullDataBackupManager:
         capacity_progress = lambda: self._capacity_progress(capacity_lease)
         prefix = ".full-data-stage-%s-" % hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:16]
         staging: Optional[Path] = None
+        staging_identity: Optional[Tuple[int, int]] = None
         try:
             stale_cleaned = self._cleanup_stale_stages(parent, prefix)
             staging = Path(tempfile.mkdtemp(prefix=prefix, dir=str(parent)))
             os.chmod(str(staging), 0o700)
+            staging_identity = _path_identity(staging, kind="directory")
             self._capacity_progress(capacity_lease, force=True)
         except BaseException as original:
             cleanup_error: Optional[BaseException] = None
@@ -3323,8 +3486,15 @@ class FullDataBackupManager:
                 staging.exists() or staging.is_symlink()
             ):
                 try:
+                    if staging_identity is None:
+                        raise FullDataBackupError(
+                            "backup_stage_ownership_unproven",
+                            "initial stage identity was not captured",
+                        )
                     _strict_remove_tree(
-                        staging, code="backup_initial_stage_cleanup_failed"
+                        staging,
+                        code="backup_initial_stage_cleanup_failed",
+                        expected_identity=staging_identity,
                     )
                 except BaseException as cleanup:
                     cleanup_error = cleanup
@@ -3570,8 +3740,20 @@ class FullDataBackupManager:
             self._capacity_progress(capacity_lease, force=True)
             published = False
             try:
+                if destination_path.exists() or destination_path.is_symlink():
+                    raise FullDataBackupError(
+                        "backup_destination_appeared",
+                        "backup destination appeared before publication",
+                    )
                 os.replace(str(staging), str(destination_path))
                 published = True
+                assert staging_identity is not None
+                _require_path_identity(
+                    destination_path,
+                    staging_identity,
+                    kind="directory",
+                    code="backup_publication_identity_drift",
+                )
                 _fsync_directory(parent)
                 self._capacity_progress(capacity_lease, force=True)
                 # The destination name is reversible until the admission
@@ -3591,6 +3773,13 @@ class FullDataBackupManager:
                                 "backup_rollback_conflict",
                                 "backup staging rollback path is occupied",
                             )
+                        assert staging_identity is not None
+                        _require_path_identity(
+                            destination_path,
+                            staging_identity,
+                            kind="directory",
+                            code="backup_rollback_identity_drift",
+                        )
                         os.replace(str(destination_path), str(staging))
                         _fsync_directory(parent)
                     except BaseException as cleanup:
@@ -3625,7 +3814,9 @@ class FullDataBackupManager:
                 if str(staging) not in {"", "."} and (
                     staging.exists() or staging.is_symlink()
                 ):
-                    _strict_remove_tree(staging)
+                    _strict_remove_tree(
+                        staging, expected_identity=staging_identity
+                    )
             except BaseException as cleanup:
                 cleanup_error = cleanup
             try:
@@ -4128,9 +4319,10 @@ class FullDataBackupManager:
                         capacity.get("reservation_receipt")
                     )
                 except CapacityReservationError as exc:
-                    raise FullDataBackupError(
-                        "capacity_claim_invalid",
-                        "shared reservation receipt binding does not verify",
+                    raise _translate_capacity_error(
+                        exc,
+                        code="capacity_claim_invalid",
+                        message="shared reservation receipt binding does not verify",
                     ) from exc
                 if (
                     bound_reservation.get("receipt_sha256")
@@ -4374,6 +4566,8 @@ class FullDataBackupManager:
                 ),
                 "cause_code": None if error is None else _failure_code(error),
                 "path": None if error is None else str(displaced),
+                "marker_path": None if error is None else str(debt_marker),
+                "identity_bound": error is not None,
                 "retry_safe": True,
             }
 
@@ -4416,19 +4610,152 @@ class FullDataBackupManager:
             str(target).encode("utf-8")
         ).hexdigest()
         displaced = parent / (".full-data-restore-displaced-" + restore_identity)
+        debt_marker = parent / (
+            ".full-data-restore-debt-" + restore_identity + ".json"
+        )
+
+        def marker_value(
+            state: str,
+            displaced_identity: Tuple[int, int],
+            installed_identity: Optional[Tuple[int, int]],
+        ) -> Dict[str, Any]:
+            basis = {
+                "schema": RESTORE_DEBT_SCHEMA,
+                "state": state,
+                "target_sha256": restore_identity,
+                "backup_id": manifest["backup_id"],
+                "manifest_digest": verification["manifest_digest"],
+                "displaced_name": displaced.name,
+                "displaced_identity": list(displaced_identity),
+                "installed_identity": (
+                    None
+                    if installed_identity is None
+                    else list(installed_identity)
+                ),
+            }
+            return {**basis, "marker_sha256": _sha256_json(basis)}
+
+        def read_marker() -> Tuple[Dict[str, Any], Tuple[int, int]]:
+            marker_identity = _path_identity(debt_marker, kind="file")
+            marker = _read_json(debt_marker)
+            required = {
+                "schema",
+                "state",
+                "target_sha256",
+                "backup_id",
+                "manifest_digest",
+                "displaced_name",
+                "displaced_identity",
+                "installed_identity",
+                "marker_sha256",
+            }
+            basis = {
+                key: value
+                for key, value in marker.items()
+                if key != "marker_sha256"
+            }
+            displaced_value = marker.get("displaced_identity")
+            installed_value = marker.get("installed_identity")
+            if (
+                set(marker) != required
+                or marker.get("schema") != RESTORE_DEBT_SCHEMA
+                or marker.get("state")
+                not in {"prepared", "displaced", "installed", "committed"}
+                or (
+                    marker.get("state") in {"prepared", "displaced"}
+                    and installed_value is not None
+                )
+                or (
+                    marker.get("state") in {"installed", "committed"}
+                    and installed_value is None
+                )
+                or marker.get("target_sha256") != restore_identity
+                or marker.get("displaced_name") != displaced.name
+                or not isinstance(displaced_value, list)
+                or len(displaced_value) != 2
+                or any(
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                    or value < 0
+                    for value in displaced_value
+                )
+                or (
+                    installed_value is not None
+                    and (
+                        not isinstance(installed_value, list)
+                        or len(installed_value) != 2
+                        or any(
+                            isinstance(value, bool)
+                            or not isinstance(value, int)
+                            or value < 0
+                            for value in installed_value
+                        )
+                    )
+                )
+                or marker.get("marker_sha256") != _sha256_json(basis)
+            ):
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_marker_invalid",
+                    "restore cleanup debt marker does not verify",
+                )
+            return marker, marker_identity
+
         if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_dir():
                 raise FullDataBackupError("unsafe_restore_target", "restore target is unsafe")
             if not replace:
                 raise FullDataBackupError("restore_target_exists", "restore target exists and replace is false")
-        if displaced.exists() or displaced.is_symlink():
-            if displaced.is_symlink() or not displaced.is_dir():
+        marker_present = debt_marker.exists() or debt_marker.is_symlink()
+        displaced_present_at_start = displaced.exists() or displaced.is_symlink()
+        if displaced_present_at_start and not marker_present:
+            raise FullDataBackupError(
+                "restore_cleanup_debt_unowned",
+                "restore cleanup debt path has no verifiable operation marker",
+            )
+        if marker_present:
+            marker, marker_identity = read_marker()
+            if (
+                marker.get("backup_id") != manifest["backup_id"]
+                or marker.get("manifest_digest")
+                != verification["manifest_digest"]
+            ):
                 raise FullDataBackupError(
-                    "restore_cleanup_debt_unsafe",
-                    "restore cleanup debt is not a real directory",
+                    "restore_cleanup_debt_conflict",
+                    "cleanup debt belongs to a different backup closure",
+                )
+            expected_displaced_identity = tuple(
+                int(value) for value in marker["displaced_identity"]
+            )
+            if displaced_present_at_start:
+                if displaced.is_symlink() or not displaced.is_dir():
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_unsafe",
+                        "restore cleanup debt is not a real directory",
+                    )
+                _require_path_identity(
+                    displaced,
+                    expected_displaced_identity,
+                    kind="directory",
+                    code="restore_cleanup_debt_identity_drift",
                 )
             if not (target.exists() or target.is_symlink()):
+                if not displaced_present_at_start:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_missing",
+                        "restore cleanup debt marker has no displaced target",
+                    )
+                _require_path_identity(
+                    displaced,
+                    expected_displaced_identity,
+                    kind="directory",
+                    code="restore_cleanup_debt_identity_drift",
+                )
                 os.replace(str(displaced), str(target))
+                _unlink_owned_file(
+                    debt_marker,
+                    marker_identity,
+                    code="restore_cleanup_debt_marker_identity_drift",
+                )
                 _fsync_directory(parent)
                 raise FullDataBackupError(
                     "restore_interrupted_target_recovered",
@@ -4439,14 +4766,39 @@ class FullDataBackupManager:
                     "restore_cleanup_debt_conflict",
                     "cleanup debt exists beside a target that differs from this backup",
                 )
-            debt_error: Optional[BaseException] = None
-            try:
-                _strict_remove_tree(
-                    displaced, code="restore_displaced_cleanup_failed"
+            installed_value = marker.get("installed_identity")
+            if installed_value is not None:
+                _require_path_identity(
+                    target,
+                    tuple(int(value) for value in installed_value),
+                    kind="directory",
+                    code="restore_installed_identity_drift",
                 )
-                _fsync_directory(parent)
-            except BaseException as cleanup:
-                debt_error = cleanup
+            if marker.get("state") != "committed":
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_uncommitted",
+                    "restore debt is visible but its commit marker is incomplete",
+                )
+            debt_error: Optional[BaseException] = None
+            if displaced_present_at_start:
+                try:
+                    _strict_remove_tree(
+                        displaced,
+                        code="restore_displaced_cleanup_failed",
+                        expected_identity=expected_displaced_identity,
+                    )
+                    _fsync_directory(parent)
+                except BaseException as cleanup:
+                    debt_error = cleanup
+            if debt_error is None:
+                try:
+                    _unlink_owned_file(
+                        debt_marker,
+                        marker_identity,
+                        code="restore_cleanup_debt_marker_identity_drift",
+                    )
+                except BaseException as cleanup:
+                    debt_error = cleanup
             return committed_result(
                 claims=verification["corpus_recovery_claims"],
                 application=verification["application_recovery_audit"],
@@ -4501,7 +4853,7 @@ class FullDataBackupManager:
                     capacity_lease.close()
                 except CapacityReservationError:
                     pass
-            raise FullDataBackupError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
         except Exception as exc:
             if capacity_lease is not None:
                 try:
@@ -4519,8 +4871,13 @@ class FullDataBackupManager:
         installed = False
         restore_completed = False
         displaced_present = False
+        stage_identity: Optional[Tuple[int, int]] = None
+        installed_identity: Optional[Tuple[int, int]] = None
+        displaced_identity: Optional[Tuple[int, int]] = None
+        debt_marker_identity: Optional[Tuple[int, int]] = None
         try:
             stage.mkdir(mode=0o700)
+            stage_identity = _path_identity(stage, kind="directory")
             self._capacity_progress(capacity_lease, force=True)
             for member in manifest["members"]:
                 source = bundle / MEMBERS_DIRECTORY / PurePosixPath(member["path"])
@@ -4592,17 +4949,100 @@ class FullDataBackupManager:
                 raise FullDataBackupError("staged_restore_inexact", "staged restore is not an exact closure")
             self._capacity_progress(capacity_lease, force=True)
             if target.exists():
+                if displaced.exists() or displaced.is_symlink():
+                    raise FullDataBackupError(
+                        "restore_displaced_conflict",
+                        "restore displaced path appeared during staging",
+                    )
+                displaced_identity = _path_identity(target, kind="directory")
+                debt_marker_identity = _write_json_control(
+                    debt_marker,
+                    marker_value(
+                        "prepared", displaced_identity, installed_identity=None
+                    ),
+                )
+                _require_path_identity(
+                    target,
+                    displaced_identity,
+                    kind="directory",
+                    code="restore_target_identity_drift",
+                )
+                if displaced.exists() or displaced.is_symlink():
+                    _unlink_owned_file(
+                        debt_marker,
+                        debt_marker_identity,
+                        code="restore_cleanup_debt_marker_identity_drift",
+                    )
+                    debt_marker_identity = None
+                    raise FullDataBackupError(
+                        "restore_displaced_conflict",
+                        "restore displaced path appeared before publication",
+                    )
                 os.replace(str(target), str(displaced))
                 displaced_present = True
+                _require_path_identity(
+                    displaced,
+                    displaced_identity,
+                    kind="directory",
+                    code="restore_displaced_identity_drift",
+                )
+                debt_marker_identity = _write_json_control(
+                    debt_marker,
+                    marker_value(
+                        "displaced", displaced_identity, installed_identity=None
+                    ),
+                    replace_identity=debt_marker_identity,
+                )
             try:
+                assert stage_identity is not None
+                if target.exists() or target.is_symlink():
+                    raise FullDataBackupError(
+                        "restore_install_conflict",
+                        "restore target appeared before installation",
+                    )
                 os.replace(str(stage), str(target))
                 installed = True
+                installed_identity = stage_identity
+                _require_path_identity(
+                    target,
+                    installed_identity,
+                    kind="directory",
+                    code="restore_install_identity_drift",
+                )
+                if displaced_present:
+                    assert (
+                        displaced_identity is not None
+                        and debt_marker_identity is not None
+                    )
+                    debt_marker_identity = _write_json_control(
+                        debt_marker,
+                        marker_value(
+                            "installed",
+                            displaced_identity,
+                            installed_identity,
+                        ),
+                        replace_identity=debt_marker_identity,
+                    )
                 _fsync_directory(parent)
             except Exception as original_install:
                 if displaced_present and not target.exists():
                     try:
+                        assert displaced_identity is not None
+                        _require_path_identity(
+                            displaced,
+                            displaced_identity,
+                            kind="directory",
+                            code="restore_displaced_identity_drift",
+                        )
                         os.replace(str(displaced), str(target))
                         displaced_present = False
+                        if debt_marker_identity is not None:
+                            _unlink_owned_file(
+                                debt_marker,
+                                debt_marker_identity,
+                                code="restore_cleanup_debt_marker_identity_drift",
+                            )
+                            debt_marker_identity = None
                     except BaseException as cleanup:
                         _raise_cleanup_failure(
                             "restore_install_rollback_failed",
@@ -4653,11 +5093,39 @@ class FullDataBackupManager:
             displaced_cleanup_error: Optional[BaseException] = None
             if displaced_present:
                 try:
+                    assert (
+                        displaced_identity is not None
+                        and installed_identity is not None
+                        and debt_marker_identity is not None
+                    )
+                    debt_marker_identity = _write_json_control(
+                        debt_marker,
+                        marker_value(
+                            "committed",
+                            displaced_identity,
+                            installed_identity,
+                        ),
+                        replace_identity=debt_marker_identity,
+                    )
+                    _require_path_identity(
+                        displaced,
+                        displaced_identity,
+                        kind="directory",
+                        code="restore_displaced_identity_drift",
+                    )
                     _strict_remove_tree(
-                        displaced, code="restore_displaced_cleanup_failed"
+                        displaced,
+                        code="restore_displaced_cleanup_failed",
+                        expected_identity=displaced_identity,
                     )
                     displaced_present = False
                     _fsync_directory(parent)
+                    _unlink_owned_file(
+                        debt_marker,
+                        debt_marker_identity,
+                        code="restore_cleanup_debt_marker_identity_drift",
+                    )
+                    debt_marker_identity = None
                 except BaseException as cleanup:
                     # Installation, exact audits, and reservation release have
                     # already committed.  Destructive cleanup of the hidden old
@@ -4684,12 +5152,26 @@ class FullDataBackupManager:
                                 "restore_rollback_missing",
                                 "displaced restore target is unavailable for rollback",
                             )
+                        assert displaced_identity is not None
+                        _require_path_identity(
+                            displaced,
+                            displaced_identity,
+                            kind="directory",
+                            code="restore_rollback_displaced_identity_drift",
+                        )
                         if failed_install.exists() or failed_install.is_symlink():
                             raise FullDataBackupError(
                                 "restore_rollback_conflict",
                                 "failed-install quarantine path already exists",
                             )
                         if target.exists() or target.is_symlink():
+                            assert installed_identity is not None
+                            _require_path_identity(
+                                target,
+                                installed_identity,
+                                kind="directory",
+                                code="restore_rollback_installed_identity_drift",
+                            )
                             os.replace(str(target), str(failed_install))
                         try:
                             os.replace(str(displaced), str(target))
@@ -4704,32 +5186,64 @@ class FullDataBackupManager:
                         displaced_present = False
                         installed = False
                         if failed_install.is_symlink():
-                            failed_install.unlink()
+                            raise FullDataBackupError(
+                                "restore_rollback_cleanup_refused",
+                                "failed-install path changed into a symbolic link",
+                            )
                         elif failed_install.exists():
+                            assert installed_identity is not None
                             _strict_remove_tree(
                                 failed_install,
                                 code="restore_rollback_cleanup_failed",
+                                expected_identity=installed_identity,
                             )
+                        if debt_marker_identity is not None:
+                            _unlink_owned_file(
+                                debt_marker,
+                                debt_marker_identity,
+                                code="restore_cleanup_debt_marker_identity_drift",
+                            )
+                            debt_marker_identity = None
                         _fsync_directory(parent)
                     elif target.exists() or target.is_symlink():
-                        if target.is_symlink():
-                            target.unlink()
-                        else:
-                            _strict_remove_tree(
-                                target,
-                                code="restore_rollback_cleanup_failed",
-                            )
+                        assert installed_identity is not None
+                        _strict_remove_tree(
+                            target,
+                            code="restore_rollback_cleanup_failed",
+                            expected_identity=installed_identity,
+                        )
                         installed = False
                         _fsync_directory(parent)
                 if not installed and (stage.exists() or stage.is_symlink()):
+                    if stage_identity is None:
+                        raise FullDataBackupError(
+                            "restore_stage_ownership_unproven",
+                            "restore stage identity was not captured",
+                        )
                     _strict_remove_tree(
                         stage,
                         code="restore_stage_cleanup_failed",
+                        expected_identity=stage_identity,
                     )
                 if displaced_present and (
                     displaced.exists() or displaced.is_symlink()
                 ) and not (target.exists() or target.is_symlink()):
+                    assert displaced_identity is not None
+                    _require_path_identity(
+                        displaced,
+                        displaced_identity,
+                        kind="directory",
+                        code="restore_rollback_displaced_identity_drift",
+                    )
                     os.replace(str(displaced), str(target))
+                    displaced_present = False
+                    if debt_marker_identity is not None:
+                        _unlink_owned_file(
+                            debt_marker,
+                            debt_marker_identity,
+                            code="restore_cleanup_debt_marker_identity_drift",
+                        )
+                        debt_marker_identity = None
             except BaseException as cleanup:
                 cleanup_error = cleanup
             try:

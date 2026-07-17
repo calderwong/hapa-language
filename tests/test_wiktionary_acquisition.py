@@ -760,6 +760,38 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertEqual(self.vault.verified_cohort(deep=True), cohort)
         self.assertTrue(all(path.is_file() for path in publications))
 
+    def test_cohort_rollback_never_unlinks_concurrent_receipt_replacement(self):
+        self._acquire_all()
+        publications = self._cohort_publication_paths()
+        victim = self.vault.relation_receipt_path("en")
+        replacement = b"unrelated concurrent receipt replacement\n"
+
+        def replace_then_fail():
+            self.assertTrue(victim.is_file())
+            victim.unlink()
+            victim.write_bytes(replacement)
+            raise WiktionaryAcquisitionError(
+                "capacity_ledger_write_failed", "fixture close failure", 503
+            )
+
+        with self.assertRaises(WiktionaryAcquisitionError) as failed:
+            self.vault.seal_cohort(capacity_close=replace_then_fail)
+        self.assertEqual(
+            failed.exception.code, "cohort_publication_rollback_failed"
+        )
+        self.assertEqual(
+            failed.exception.original_error_code,
+            "capacity_ledger_write_failed",
+        )
+        self.assertEqual(victim.read_bytes(), replacement)
+        self.assertTrue(
+            all(
+                not path.exists()
+                for path in publications
+                if path != victim
+            )
+        )
+
     def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
         spec = self.specs[2]
         payload = self.data[spec.source_url][:11]

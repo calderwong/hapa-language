@@ -23,6 +23,22 @@ from tests.test_wikidict_slices import import_and_qa, make_slice_fixture
 
 
 class CorpusQueryParityTests(unittest.TestCase):
+    def test_capacity_translation_preserves_nested_cleanup_evidence(self):
+        from hapa_language import corpus_query_parity as parity_module
+
+        source = CapacityReservationError(
+            "capacity_ledger_rollback_failed", "fixture capacity failure"
+        )
+        source.original_error_code = "OSError"
+        source.cleanup_evidence = {
+            "status": "pending_repair",
+            "cleanup_error": "fixture_cleanup",
+        }
+        translated = parity_module._translate_capacity_error(source)
+        self.assertEqual(translated.code, "capacity_ledger_rollback_failed")
+        self.assertEqual(translated.original_error_code, "OSError")
+        self.assertEqual(translated.cleanup_evidence, source.cleanup_evidence)
+
     def test_unlinked_sqlite_temp_fd_is_counted_by_owned_peak_guard(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -190,6 +206,63 @@ class CorpusQueryParityTests(unittest.TestCase):
                 any(path.name.startswith(".hapa-language-query-parity-") for path in output.iterdir())
             )
             self.assertEqual(calls["count"], 2)
+
+    def test_rollback_preserves_concurrent_parity_receipt_replacement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected, database, registry, acquisition, seal, output, _ = (
+                self._fixture(root)
+            )
+            real_close = CapacityReservation.close
+            calls = {"count": 0}
+            evidence = {}
+
+            def replace_then_fail(lease):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    receipts = sorted(
+                        (output / "query-parity-receipts").glob("*.json")
+                    )
+                    self.assertEqual(len(receipts), 2)
+                    victim = receipts[0]
+                    survivor = victim.with_name(victim.name + ".attempt-owned")
+                    os.replace(str(victim), str(survivor))
+                    victim.write_bytes(b"unrelated parity receipt\n")
+                    evidence.update(victim=victim, survivor=survivor)
+                    raise CapacityReservationError(
+                        "capacity_ledger_write_failed", "fixture close failure"
+                    )
+                return real_close(lease)
+
+            with mock.patch.object(
+                CapacityReservation, "close", new=replace_then_fail
+            ):
+                with self.assertRaises(CorpusQueryParityError) as failed:
+                    run_query_production_parity(
+                        source_state_root=selected,
+                        source_database_path=database,
+                        output_root=output,
+                        registry_path=registry,
+                        acquisition_receipt_path=acquisition,
+                        seal_authority_path=seal,
+                        baseline_peak_bytes=64 * 1024 * 1024,
+                        compact_peak_bytes=64 * 1024 * 1024,
+                        reserve_bytes=0,
+                        page_limit=2,
+                        fixture_mode=True,
+                        capacity_control_root=root / "capacity-control",
+                    )
+            self.assertEqual(
+                failed.exception.code, "parity_publication_rollback_failed"
+            )
+            self.assertEqual(
+                failed.exception.original_error_code,
+                "capacity_ledger_write_failed",
+            )
+            self.assertEqual(
+                evidence["victim"].read_bytes(), b"unrelated parity receipt\n"
+            )
+            self.assertTrue(evidence["survivor"].is_file())
 
     def test_receipt_publication_is_torn_write_safe_and_retryable(self):
         from hapa_language import corpus_query_parity as parity_module

@@ -1000,6 +1000,48 @@ class SnapshotBuilderTests(unittest.TestCase):
             )
             self.assertEqual(list(staging.iterdir()), [])
 
+    def test_snapshot_rollback_preserves_concurrent_directory_replacement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            builder = CurrentRefreshBuilder(state)
+            evidence = {}
+
+            def replace_then_fail():
+                finals = [
+                    path.parent
+                    for path in builder.snapshots.rglob("receipt.json")
+                ]
+                self.assertEqual(len(finals), 1)
+                final = finals[0]
+                survivor = final.parent / (final.name + "-attempt-owned")
+                os.replace(str(final), str(survivor))
+                final.mkdir()
+                sentinel = final / "unrelated"
+                sentinel.write_bytes(b"preserve replacement")
+                evidence.update(
+                    final=final, survivor=survivor, sentinel=sentinel
+                )
+                raise CurrentRefreshError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+
+            with self.assertRaises(CurrentRefreshError) as failed:
+                builder._build(
+                    receipts,
+                    synthetic_fixture=True,
+                    capacity_close=replace_then_fail,
+                )
+            self.assertEqual(failed.exception.code, "publication_rollback_failed")
+            self.assertEqual(
+                failed.exception.original_error_code,
+                "capacity_ledger_write_failed",
+            )
+            self.assertEqual(
+                evidence["sentinel"].read_bytes(), b"preserve replacement"
+            )
+            self.assertTrue(evidence["survivor"].is_dir())
+
     def test_import_batches_are_inside_explicit_transactions(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "state"

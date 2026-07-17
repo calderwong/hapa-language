@@ -166,6 +166,40 @@ def _strict_unlink_staging(path: Path) -> None:
         _fail("staging_cleanup_incomplete", "Wiktionary staging file remains", 503)
 
 
+def _path_identity(path: Path, *, kind: str) -> Tuple[int, int]:
+    try:
+        details = path.lstat()
+    except FileNotFoundError as exc:
+        raise WiktionaryAcquisitionError(
+            "publication_ownership_missing",
+            "%s path is unavailable" % kind,
+            503,
+        ) from exc
+    expected_mode = stat.S_ISDIR if kind == "directory" else stat.S_ISREG
+    if stat.S_ISLNK(details.st_mode) or not expected_mode(details.st_mode):
+        _fail(
+            "publication_ownership_unsafe",
+            "%s path is not a real owned object" % kind,
+            503,
+        )
+    return (int(details.st_dev), int(details.st_ino))
+
+
+def _require_path_identity(
+    path: Path,
+    expected: Tuple[int, int],
+    *,
+    kind: str,
+    code: str,
+) -> None:
+    if _path_identity(path, kind=kind) != expected:
+        _fail(
+            code,
+            "%s path identity differs from this attempt" % kind,
+            503,
+        )
+
+
 def _fail(code: str, message: str, status: int = 400) -> None:
     raise WiktionaryAcquisitionError(code, message, status)
 
@@ -1641,36 +1675,67 @@ class WiktionaryStreamingVault:
         record = {**basis, "receipt_sha256": _digest_json(basis)}
         moved_partial = False
         moved_prior = False
+        partial_identity = _path_identity(partial, kind="file")
+        prior_identity: Optional[Tuple[int, int]] = None
+        record_identity: Optional[Tuple[int, int]] = None
         try:
             if progress is not None:
                 progress(True)
             _guarded_replace(partial, target)
             moved_partial = True
+            _require_path_identity(
+                target,
+                partial_identity,
+                kind="file",
+                code="quarantine_target_identity_drift",
+            )
             if progress is not None:
                 progress(True)
             if partial_receipt.exists() and not partial_receipt.is_symlink():
+                prior_identity = _path_identity(partial_receipt, kind="file")
                 _guarded_replace(partial_receipt, prior_path)
                 moved_prior = True
+                _require_path_identity(
+                    prior_path,
+                    prior_identity,
+                    kind="file",
+                    code="quarantine_prior_identity_drift",
+                )
                 if progress is not None:
                     progress(True)
-            _write_json_exclusive(record_path, record)
+            record_identity = _write_json_exclusive(record_path, record)
             if progress is not None:
                 progress(True)
         except BaseException as original:
             cleanup_errors: List[BaseException] = []
-            if record_path.exists() or record_path.is_symlink():
+            if record_identity is not None and (
+                record_path.exists() or record_path.is_symlink()
+            ):
                 try:
+                    _require_path_identity(
+                        record_path,
+                        record_identity,
+                        kind="file",
+                        code="quarantine_record_rollback_identity_drift",
+                    )
                     _guarded_unlink(record_path)
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
             if moved_prior and (prior_path.exists() or prior_path.is_symlink()):
                 try:
+                    assert prior_identity is not None
                     if partial_receipt.exists() or partial_receipt.is_symlink():
                         raise WiktionaryAcquisitionError(
                             "quarantine_rollback_conflict",
                             "partial receipt rollback path is occupied",
                             503,
                         )
+                    _require_path_identity(
+                        prior_path,
+                        prior_identity,
+                        kind="file",
+                        code="quarantine_prior_rollback_identity_drift",
+                    )
                     _guarded_replace(prior_path, partial_receipt)
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -1682,6 +1747,12 @@ class WiktionaryStreamingVault:
                             "partial rollback path is occupied",
                             503,
                         )
+                    _require_path_identity(
+                        target,
+                        partial_identity,
+                        kind="file",
+                        code="quarantine_target_rollback_identity_drift",
+                    )
                     _guarded_replace(target, partial)
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -1988,6 +2059,8 @@ class WiktionaryStreamingVault:
         target = object_dir / observed_sha256
         object_published = False
         receipt_published = False
+        object_identity: Optional[Tuple[int, int]] = None
+        receipt_identity: Optional[Tuple[int, int]] = None
         if target.exists() or target.is_symlink():
             self._object_facts(
                 observed_sha256,
@@ -1998,8 +2071,15 @@ class WiktionaryStreamingVault:
         else:
             if progress is not None:
                 progress(True)
+            object_identity = _path_identity(partial, kind="file")
             _guarded_replace(partial, target)
             object_published = True
+            _require_path_identity(
+                target,
+                object_identity,
+                kind="file",
+                code="object_publication_identity_drift",
+            )
             if progress is not None:
                 progress(True)
         published_sha1, _published_sha256 = self._object_facts(
@@ -2045,7 +2125,7 @@ class WiktionaryStreamingVault:
             if progress is not None:
                 progress(True)
             try:
-                _write_json_exclusive(path, receipt)
+                receipt_identity = _write_json_exclusive(path, receipt)
                 receipt_published = True
             except FileExistsError:
                 if self.verified_member(spec, deep=True) != receipt:
@@ -2062,6 +2142,13 @@ class WiktionaryStreamingVault:
             cleanup_errors: List[BaseException] = []
             if receipt_published:
                 try:
+                    assert receipt_identity is not None
+                    _require_path_identity(
+                        path,
+                        receipt_identity,
+                        kind="file",
+                        code="receipt_rollback_identity_drift",
+                    )
                     _guarded_unlink(path)
                     if path.exists() or path.is_symlink():
                         raise WiktionaryAcquisitionError(
@@ -2073,6 +2160,7 @@ class WiktionaryStreamingVault:
                     cleanup_errors.append(cleanup)
             if object_published:
                 try:
+                    assert object_identity is not None
                     if not target.exists() and not target.is_symlink():
                         raise WiktionaryAcquisitionError(
                             "publication_rollback_missing",
@@ -2085,6 +2173,12 @@ class WiktionaryStreamingVault:
                             "Wiktionary partial rollback path is occupied",
                             503,
                         )
+                    _require_path_identity(
+                        target,
+                        object_identity,
+                        kind="file",
+                        code="object_rollback_identity_drift",
+                    )
                     _guarded_replace(target, partial)
                 except BaseException as cleanup:
                     cleanup_errors.append(cleanup)
@@ -2415,8 +2509,7 @@ class WiktionaryStreamingVault:
             def track_new(path: Path, existed_before: bool) -> None:
                 if existed_before:
                     return
-                details = path.lstat()
-                created.append((path, _identity(details)))
+                created.append((path, _path_identity(path, kind="file")))
 
             def publish(
                 path: Path,
@@ -2506,13 +2599,12 @@ class WiktionaryStreamingVault:
                 for path, identity in reversed(created):
                     try:
                         if path.exists() or path.is_symlink():
-                            details = path.lstat()
-                            if _identity(details) != identity:
-                                _fail(
-                                    "cohort_publication_rollback_identity_drift",
-                                    "new cohort publication identity changed before rollback",
-                                    503,
-                                )
+                            _require_path_identity(
+                                path,
+                                identity,
+                                kind="file",
+                                code="cohort_publication_rollback_identity_drift",
+                            )
                             _guarded_unlink(path)
                         if path.exists() or path.is_symlink():
                             _fail(

@@ -287,9 +287,13 @@ this primitive; a live API restore must remain dry-run only.
 
 After the final installed audit, restore performs a forced capacity check and
 durably closes its reservation while the displaced old tree is still retained.
-Only then is the restore marked complete and the old tree deleted. A late
-check, close, or cleanup failure restores the original target; the operation
-cannot discard the last known-good tree and then report failure.
+Only then is the restore marked complete and the old tree deleted. A late check
+or close failure restores the original target. Post-commit deletion failure is
+reported as cleanup debt rather than a false restore failure. Its durable marker
+binds the target and bundle hashes and the exact device/inode identities of the
+displaced and installed directories. Retry deletion requires every binding to
+reverify; unmarked deterministic-name collisions and concurrent replacements
+are preserved and fail closed for operator triage.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup
