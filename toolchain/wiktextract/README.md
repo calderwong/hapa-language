@@ -43,10 +43,23 @@ launches the extractor beneath this sandbox profile internally:
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)(deny process-fork)'
 ```
 
-The harness accepts only retained, canonical, non-symlinked checkout fixtures
-for `en`, `it`, `ja`, `zh`, `vi`, or `ko`. `--home`, `--tmp`, and the common
+Before constructing a command, the harness validates the externally pinned
+manifest digest from the self-digest-checked source lock and recursively scans
+every checkout descendant with `lstat` and no-follow descriptors. Regular
+files and real directories are the only accepted node types; file, directory,
+and broken symlinks, FIFOs, sockets, devices, missing/extra paths, and modified
+bytes all fail closed. The same full verification runs again after extraction.
+
+The harness accepts only the one path/length/SHA-256/manifest-role binding for
+each of the six retained derived page fixtures. The Italian override and tiny
+English full-dump fixture have separate exact bindings; a different edition,
+copied file with the same basename, or other retained fixture role is not
+eligible. The NLTK root is likewise bound to the exact `runtime_data`
+`corpora/words.zip` row. An unzipped `corpora/words` directory cannot outrank
+the governed ZIP: any such extra node, including a directory symlink, invalidates
+the checkout before the extractor starts. `--home`, `--tmp`, and the common
 parent of `--db-path`, `--out`, `--errors`, and `--receipt` must be three
-distinct, canonical, empty directories. It builds the exact
+distinct, canonical, empty directories. The harness builds the exact
 `python -m wiktextract.wiktwords --page ...` command, replaces the environment
 with the locked allowlist and retained-venv-only `PATH`, and sets CPU, per-file,
 and descriptor limits. The `--page` path executes in the controller rather
@@ -60,8 +73,10 @@ entire process tree. Fixture runs have a 1 GiB tree-RSS limit, 64 MiB aggregate
 output limit, and 300-second wall deadline. The extractor runs in a new process
 group; a breach freezes and terminates the group plus every recursively
 observed descendant. Failed runs remove partial output and retain only a typed,
-owner-private receipt. Two clean six-edition runs reproduce the raw and error
-goldens, including byte-identical non-English output. Two clean full-path runs
+owner-private v2 receipt binding the exact fixture path, role, length, digest,
+optional override, and pre/post no-follow inventory policy. Two clean
+six-edition runs with this guard reproduce the raw and error goldens, including
+byte-identical non-English output. Two clean full-path runs
 also produced byte-identical output with a peak process count of one.
 Adversarial tests prove recursive-child RSS, output, and deadline breaches,
 unsafe output-tree rejection, and twenty immediate-success runs that close the

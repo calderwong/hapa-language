@@ -4,8 +4,16 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Dict, List
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from hapa_language.wiktextract_toolchain import scan_no_follow_artifact_tree
 
 
 SCHEMA = "hapa.language.wiktextract-artifact-inventory.v1"
@@ -51,19 +59,16 @@ def role_for(relative: str) -> str:
 
 def build(root: Path, sealed_at: str) -> Dict[str, object]:
     entries: List[Dict[str, object]] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.name == "manifest.json":
+    scan = scan_no_follow_artifact_tree(root)
+    for relative, facts in sorted(scan["files"].items()):
+        if relative == "manifest.json":
             continue
-        if path.is_symlink():
-            raise ValueError("symlink is not allowed: %s" % path)
-        relative = path.relative_to(root).as_posix()
-        raw = path.read_bytes()
         entries.append(
             {
                 "path": relative,
                 "role": role_for(relative),
-                "bytes": len(raw),
-                "sha256": sha256(raw),
+                "bytes": facts["bytes"],
+                "sha256": facts["sha256"],
             }
         )
     return {

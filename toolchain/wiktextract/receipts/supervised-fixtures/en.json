@@ -1,22 +1,27 @@
 {
-  "schema_version": "hapa.language.wiktextract-supervision-receipt.v1",
+  "schema_version": "hapa.language.wiktextract-supervision-receipt.v2",
   "scope": "offline_core_six_fixture_not_production_dump_equivalence",
   "outcome": "success",
   "failure_code": null,
   "edition": "en",
   "fixture": {
+    "path": "fixtures/derived/en-water.wikitext",
+    "role": "derived_parser_fixture",
     "filename": "en-water.wikitext",
     "bytes": 341,
     "sha256": "270a147a9bf284b54e1fb9313e633b966d1cb168ae59dee64174b224076d4710"
   },
+  "override": null,
   "runtime": {
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
-    "harness_sha256": "d0d5dff2f1cf78dbab61ff5e494bf18d68fa5a7507ef96c211ac6c858d8c3fea",
+    "harness_sha256": "0db40b010dd9e2903856df9bc858b57847e45cbda93d49dc6b99f55479081bc3",
     "supervisor_sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
     "environment_sha256": "1a32432a89cd7d9acc0cb8fce75ad6c1899b34dd444db09ad88d6ccc06ef1a65",
-    "command_contract_sha256": "50d4aaebc027adc3cd54049efd38482a705e65d64e582cd1f02af092d0246d79"
+    "command_contract_sha256": "fe1d88322ec9b99dce9016b2befdf76806d871b44bbbee47dee935fe3e849385",
+    "inventory_verification": "external_manifest_pin_verified_pre_and_post_execution",
+    "no_follow_descendant_scan": true
   },
   "limits": {
     "process_tree_rss_bytes": 1073741824,
@@ -28,11 +33,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 254558208,
+    "peak_process_tree_rss_bytes": 260866048,
     "peak_process_count": 1,
     "peak_output_bytes": 119128,
-    "sample_count": 18,
-    "elapsed_ms": 1019,
+    "sample_count": 17,
+    "elapsed_ms": 937,
     "extractor_returncode": 0
   },
   "termination": {
@@ -44,13 +49,13 @@
   "outputs": [
     {
       "role": "raw_jsonl",
-      "filename": "raw.jsonl",
+      "filename": "en.jsonl",
       "bytes": 531,
       "sha256": "dd14a756eb31d144d54990df166adc430ee7c932d56d60bd6605bf31e239d7c0"
     },
     {
       "role": "parser_errors",
-      "filename": "errors.json",
+      "filename": "en-errors.json",
       "bytes": 77,
       "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
     },
