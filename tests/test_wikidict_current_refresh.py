@@ -570,7 +570,10 @@ class ResumableAcquisitionTests(unittest.TestCase):
             self.assertGreater(calls["bounded"], 1)
             self.assertEqual(calls["forced"], 1)
             self.assertTrue(vault.partial_path(spec).is_file())
-            self.assertEqual(vault.partial_path(spec).stat().st_size, len(payload))
+            # The forced post-read check fires before the returned chunk can
+            # be written, so a heartbeat failure during read cannot allocate
+            # one extra chunk behind the reserve guard.
+            self.assertEqual(vault.partial_path(spec).stat().st_size, 0)
             self.assertFalse(vault.object_path(spec.expected_sha256).exists())
             self.assertFalse(vault.receipt_path(spec).exists())
             self.assertEqual(list(vault.quarantine.iterdir()), [])
@@ -578,6 +581,133 @@ class ResumableAcquisitionTests(unittest.TestCase):
             receipt = vault.acquire(spec, transport)
             self.assertTrue(receipt["verified"])
             self.assertTrue(vault.object_path(spec.expected_sha256).is_file())
+
+    def test_capacity_close_failure_rolls_back_object_and_receipt_publication(self):
+        payload = b"transactional-current-artifact" * 9
+        spec = self.make_spec(payload)
+        transport = FixtureTransport({spec.source_url: payload})
+        with tempfile.TemporaryDirectory() as temporary:
+            vault = ResumableArtifactVault(
+                Path(temporary) / "state", chunk_bytes=13
+            )
+
+            def fail_close():
+                raise CurrentRefreshError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+
+            with self.assertRaises(CurrentRefreshError) as failed:
+                vault.acquire(
+                    spec,
+                    transport,
+                    capacity_close=fail_close,
+                )
+            self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+            self.assertFalse(vault.object_path(spec.expected_sha256).exists())
+            self.assertFalse(vault.receipt_path(spec).exists())
+            self.assertEqual(vault.partial_path(spec).read_bytes(), payload)
+
+            receipt = vault.acquire(spec, transport)
+            self.assertTrue(receipt["verified"])
+            self.assertFalse(vault.partial_path(spec).exists())
+
+    def test_post_rename_capacity_failure_restores_retryable_partial(self):
+        payload = b"post-rename-current-artifact" * 9
+        spec = self.make_spec(payload)
+        for fail_at in (1, 2):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as temporary:
+                vault = ResumableArtifactVault(Path(temporary) / "state", chunk_bytes=13)
+                target = vault.object_path(spec.expected_sha256)
+                calls = {"after_rename": 0}
+
+                def progress(_force):
+                    if target.exists():
+                        calls["after_rename"] += 1
+                        if calls["after_rename"] == fail_at:
+                            raise CurrentRefreshError(
+                                "capacity_reserve_breached", "fixture post-rename failure"
+                            )
+
+                with self.assertRaises(CurrentRefreshError) as failed:
+                    vault.acquire(spec, FixtureTransport({spec.source_url: payload}), progress=progress)
+                self.assertEqual(failed.exception.code, "capacity_reserve_breached")
+                self.assertFalse(target.exists())
+                self.assertFalse(vault.receipt_path(spec).exists())
+                self.assertEqual(vault.partial_path(spec).read_bytes(), payload)
+                self.assertTrue(vault.acquire(spec, FixtureTransport({spec.source_url: payload}))["verified"])
+
+    def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
+        payload = b"current-quarantine-rollback"
+        spec = self.make_spec(payload)
+        for fail_at in (1, 2, 3):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as temporary:
+                vault = ResumableArtifactVault(
+                    Path(temporary) / "state", chunk_bytes=7
+                )
+                partial = vault.partial_path(spec)
+                partial.write_bytes(payload)
+                calls = {"count": 0}
+
+                def progress(force):
+                    self.assertTrue(force)
+                    calls["count"] += 1
+                    if calls["count"] == fail_at:
+                        raise CurrentRefreshError(
+                            "capacity_reserve_breached", "fixture quarantine guard"
+                        )
+
+                with self.assertRaises(CurrentRefreshError) as blocked:
+                    vault._quarantine_partial(
+                        spec,
+                        "fixture_quarantine_failure",
+                        progress=progress,
+                    )
+                self.assertEqual(
+                    blocked.exception.code, "capacity_reserve_breached"
+                )
+                self.assertEqual(partial.read_bytes(), payload)
+                self.assertEqual(list(vault.quarantine.iterdir()), [])
+
+    def test_rollback_cleanup_failure_preserves_original_and_typed_evidence(self):
+        payload = b"rollback-evidence-current-artifact" * 5
+        spec = self.make_spec(payload)
+        transport = FixtureTransport({spec.source_url: payload})
+        with tempfile.TemporaryDirectory() as temporary:
+            vault = ResumableArtifactVault(
+                Path(temporary) / "state", chunk_bytes=17
+            )
+            target = vault.object_path(spec.expected_sha256)
+            partial = vault.partial_path(spec)
+            real_replace = os.replace
+
+            def fail_only_rollback(source, destination):
+                if Path(source) == target and Path(destination) == partial:
+                    raise OSError("fixture rollback cleanup failure")
+                return real_replace(source, destination)
+
+            def fail_close():
+                raise CurrentRefreshError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh.os.replace",
+                side_effect=fail_only_rollback,
+            ):
+                with self.assertRaises(CurrentRefreshError) as failed:
+                    vault.acquire(
+                        spec,
+                        transport,
+                        capacity_close=fail_close,
+                    )
+            self.assertEqual(failed.exception.code, "publication_rollback_failed")
+            self.assertEqual(
+                failed.exception.original_error_code,
+                "capacity_ledger_write_failed",
+            )
+            self.assertEqual(
+                failed.exception.cleanup_evidence["status"], "failed"
+            )
 
     def test_checksum_url_range_and_partial_tamper_fail_closed(self):
         payload = b"bounded fixture bytes"
@@ -686,6 +816,48 @@ class StreamingSQLParserTests(unittest.TestCase):
 
 
 class SnapshotBuilderTests(unittest.TestCase):
+    def test_snapshot_publication_rolls_back_when_capacity_close_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            builder = CurrentRefreshBuilder(state)
+
+            def fail_close():
+                raise CurrentRefreshError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+
+            # Isolate close/rollback semantics from the host's production
+            # reserve. This synthetic disk result authorizes no real build.
+            fixture_usage = namedtuple("FixtureUsage", "total used free")(
+                2 ** 40, 0, 2 ** 40
+            )
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh.shutil.disk_usage",
+                return_value=fixture_usage,
+            ), self.assertRaises(CurrentRefreshError) as failed:
+                builder._build(
+                    receipts,
+                    synthetic_fixture=True,
+                    capacity_close=fail_close,
+                )
+            self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+            snapshot_root = (
+                state
+                / "wikidict-current-refresh"
+                / "snapshots"
+                / "sha256"
+            )
+            self.assertEqual(
+                [path for path in snapshot_root.rglob("*") if path.is_file()], []
+            )
+            staging = (
+                state
+                / "wikidict-current-refresh"
+                / "snapshot-staging"
+            )
+            self.assertEqual(list(staging.iterdir()), [])
+
     def test_import_batches_are_inside_explicit_transactions(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "state"

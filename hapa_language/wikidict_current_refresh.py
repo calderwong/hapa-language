@@ -122,6 +122,104 @@ class CurrentRefreshError(RuntimeError):
         self.message = message
 
 
+def _failure_code(error: BaseException) -> str:
+    value = getattr(error, "code", None)
+    return str(value) if isinstance(value, str) and value else type(error).__name__
+
+
+def _raise_cleanup_failure(
+    code: str,
+    message: str,
+    original: BaseException,
+    cleanup: BaseException,
+) -> None:
+    error = CurrentRefreshError(
+        code,
+        "%s; original_error=%s; cleanup_error=%s"
+        % (message, _failure_code(original), _failure_code(cleanup)),
+    )
+    error.original_error_code = _failure_code(original)  # type: ignore[attr-defined]
+    error.cleanup_evidence = {  # type: ignore[attr-defined]
+        "status": "failed",
+        "cleanup_error": _failure_code(cleanup),
+    }
+    raise error from original
+
+
+def _strict_remove_stage(path: Path, *, original: Optional[BaseException] = None) -> None:
+    """Remove one builder-owned stage or fail with typed cleanup evidence."""
+
+    try:
+        details = path.lstat()
+    except FileNotFoundError:
+        return
+    try:
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+            raise CurrentRefreshError(
+                "staging_cleanup_refused",
+                "builder staging path is no longer a real directory",
+            )
+        shutil.rmtree(str(path))
+        if path.exists() or path.is_symlink():
+            raise CurrentRefreshError(
+                "staging_cleanup_incomplete", "builder staging path remains"
+            )
+    except BaseException as cleanup:
+        if original is not None:
+            _raise_cleanup_failure(
+                "staging_cleanup_failed",
+                "builder failure cleanup did not complete",
+                original,
+                cleanup,
+            )
+        if isinstance(cleanup, CurrentRefreshError):
+            raise
+        raise CurrentRefreshError(
+            "staging_cleanup_failed", "builder staging cleanup failed"
+        ) from cleanup
+
+
+def _rollback_file_publication(
+    published: Path,
+    staging: Path,
+    original: BaseException,
+) -> None:
+    """Reverse one same-device publication while preserving the root cause."""
+
+    try:
+        if not published.exists() and not published.is_symlink():
+            raise CurrentRefreshError(
+                "publication_rollback_missing", "published path is unavailable"
+            )
+        if staging.exists() or staging.is_symlink():
+            raise CurrentRefreshError(
+                "publication_rollback_conflict", "staging rollback path is occupied"
+            )
+        os.replace(str(published), str(staging))
+    except BaseException as cleanup:
+        _raise_cleanup_failure(
+            "publication_rollback_failed",
+            "current artifact publication could not be rolled back exactly",
+            original,
+            cleanup,
+        )
+
+
+def _strict_unlink_staging(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise CurrentRefreshError(
+            "staging_cleanup_failed", "current artifact staging file was not removed"
+        ) from exc
+    if path.exists() or path.is_symlink():
+        raise CurrentRefreshError(
+            "staging_cleanup_incomplete", "current artifact staging file remains"
+        )
+
+
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
@@ -999,13 +1097,19 @@ class ResumableArtifactVault:
             raise CurrentRefreshError("receipt_integrity_failed", "artifact differs from its official SHA-1")
         return value
 
-    def _quarantine_partial(self, spec: AcquisitionSpec, reason: str) -> None:
+    def _quarantine_partial(
+        self,
+        spec: AcquisitionSpec,
+        reason: str,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> None:
         partial = self.partial_path(spec)
         if not partial.exists():
             return
         suffix = uuid.uuid4().hex
         target = self.quarantine / (self._spec_id(spec) + "-" + suffix + ".partial")
-        os.replace(str(partial), str(target))
+        record_path = target.with_suffix(".json")
         record = {
             "schema": "hapa.language.wikidict-current-quarantine.v1",
             "spec": spec.as_dict(),
@@ -1014,7 +1118,40 @@ class ResumableArtifactVault:
             "queryable": False,
         }
         record["receipt_digest"] = _receipt_digest(record)
-        _write_json_exclusive(target.with_suffix(".json"), record)
+        try:
+            if progress is not None:
+                progress(True)
+            os.replace(str(partial), str(target))
+            if progress is not None:
+                progress(True)
+            _write_json_exclusive(record_path, record)
+            if progress is not None:
+                progress(True)
+        except BaseException as original:
+            cleanup_errors: List[BaseException] = []
+            if record_path.exists() or record_path.is_symlink():
+                try:
+                    record_path.unlink()
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if target.exists() or target.is_symlink():
+                try:
+                    if partial.exists() or partial.is_symlink():
+                        raise CurrentRefreshError(
+                            "quarantine_rollback_conflict",
+                            "partial rollback path is occupied",
+                        )
+                    os.replace(str(target), str(partial))
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if cleanup_errors:
+                _raise_cleanup_failure(
+                    "quarantine_rollback_failed",
+                    "quarantine publication could not be rolled back exactly",
+                    original,
+                    cleanup_errors[0],
+                )
+            raise
 
     @contextmanager
     def _spec_lock(self, spec: AcquisitionSpec) -> Iterator[None]:
@@ -1053,6 +1190,7 @@ class ResumableArtifactVault:
         *,
         byte_budget: Optional[int] = None,
         progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Acquire or resume one exact object.
 
@@ -1068,6 +1206,7 @@ class ResumableArtifactVault:
                 transport,
                 byte_budget=byte_budget,
                 progress=progress,
+                capacity_close=capacity_close,
             )
 
     def _acquire_locked(
@@ -1077,6 +1216,7 @@ class ResumableArtifactVault:
         *,
         byte_budget: Optional[int],
         progress: Optional[Callable[[bool], None]],
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]],
     ) -> Dict[str, Any]:
         existing = self.verified_receipt(spec, progress=progress)
         if existing is not None:
@@ -1151,6 +1291,11 @@ class ResumableArtifactVault:
                         if remaining_budget is not None:
                             request = min(request, remaining_budget)
                         value = self._response_read(response, request)
+                        # A heartbeat can fail while the socket read blocks.
+                        # Re-check after bytes return and before allocating
+                        # them to managed custody.
+                        if progress is not None:
+                            progress(True)
                         if value is None or not isinstance(value, (bytes, bytearray, memoryview)):
                             raise CurrentRefreshError("stream_invalid", "transport did not return bytes")
                         chunk = bytes(value)
@@ -1191,7 +1336,7 @@ class ResumableArtifactVault:
                 exc, (OSError, socket.timeout)
             )
             if not resumable:
-                self._quarantine_partial(spec, reason)
+                self._quarantine_partial(spec, reason, progress=progress)
             raise
         finally:
             if descriptor >= 0:
@@ -1211,58 +1356,114 @@ class ResumableArtifactVault:
             _write_json_replace(partial.with_suffix(".partial.json"), partial_record)
             return partial_record
         if spec.expected_sha1 is not None and sha1_hex != spec.expected_sha1:
-            self._quarantine_partial(spec, "official_sha1_mismatch")
+            self._quarantine_partial(
+                spec, "official_sha1_mismatch", progress=progress
+            )
             raise CurrentRefreshError("official_sha1_mismatch", "artifact differs from official SHA-1")
         if spec.expected_sha256 is not None and sha256_hex != spec.expected_sha256:
-            self._quarantine_partial(spec, "pinned_sha256_mismatch")
+            self._quarantine_partial(
+                spec, "pinned_sha256_mismatch", progress=progress
+            )
             raise CurrentRefreshError("pinned_sha256_mismatch", "artifact differs from pinned SHA-256")
         if progress is not None:
             progress(True)
         object_dir = _private_directory(self.objects / sha256_hex[:2])
         target = object_dir / sha256_hex
-        if target.exists():
-            self._verify_object(
-                sha256_hex, spec.expected_bytes, progress=progress
-            )
-            partial.unlink()
-        else:
-            os.replace(str(partial), str(target))
-            os.chmod(str(target), 0o600)
-        receipt = {
-            "schema": ACQUISITION_RECEIPT_SCHEMA,
-            "spec": spec.as_dict(),
-            "expected_bytes": spec.expected_bytes,
-            "observed_bytes": observed,
-            "official_sha1": spec.expected_sha1,
-            "observed_sha1": sha1_hex,
-            "pinned_source_sha256": spec.expected_sha256,
-            "local_sha256": sha256_hex,
-            "object_relpath": "objects/sha256/%s/%s" % (sha256_hex[:2], sha256_hex),
-            "verified": True,
-            "queryable": True,
-            "truth_state": "current_staged",
-            "license_provenance": {
-                "source_terms_url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
-                if not spec.synthetic
-                else None,
-                "current_snapshot_relabelled_cc0": False,
-                "redistribution_requires_separate_rights_gate": not spec.synthetic,
-                "synthetic_fixture": spec.synthetic,
-            },
-            "claim_limit": "verified_source_bytes_not_import_backup_restore_activation_or_lexical_truth",
-        }
-        receipt["receipt_digest"] = _receipt_digest(receipt)
+        object_published = False
+        receipt_published = False
         receipt_path = self.receipt_path(spec)
         try:
-            _write_json_exclusive(receipt_path, receipt)
-        except FileExistsError:
-            existing = self.verified_receipt(spec)
-            if existing != receipt:
-                raise CurrentRefreshError("receipt_conflict", "immutable artifact receipt conflicts")
-        try:
-            partial.with_suffix(".partial.json").unlink()
-        except FileNotFoundError:
-            pass
+            if target.exists():
+                self._verify_object(
+                    sha256_hex, spec.expected_bytes, progress=progress
+                )
+            else:
+                if progress is not None:
+                    progress(True)
+                os.replace(str(partial), str(target))
+                object_published = True
+                os.chmod(str(target), 0o600)
+                if progress is not None:
+                    progress(True)
+            receipt = {
+                "schema": ACQUISITION_RECEIPT_SCHEMA,
+                "spec": spec.as_dict(),
+                "expected_bytes": spec.expected_bytes,
+                "observed_bytes": observed,
+                "official_sha1": spec.expected_sha1,
+                "observed_sha1": sha1_hex,
+                "pinned_source_sha256": spec.expected_sha256,
+                "local_sha256": sha256_hex,
+                "object_relpath": "objects/sha256/%s/%s" % (sha256_hex[:2], sha256_hex),
+                "verified": True,
+                "queryable": True,
+                "truth_state": "current_staged",
+                "license_provenance": {
+                    "source_terms_url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+                    if not spec.synthetic
+                    else None,
+                    "current_snapshot_relabelled_cc0": False,
+                    "redistribution_requires_separate_rights_gate": not spec.synthetic,
+                    "synthetic_fixture": spec.synthetic,
+                },
+                "claim_limit": "verified_source_bytes_not_import_backup_restore_activation_or_lexical_truth",
+            }
+            receipt["receipt_digest"] = _receipt_digest(receipt)
+            if progress is not None:
+                progress(True)
+            try:
+                _write_json_exclusive(receipt_path, receipt)
+                receipt_published = True
+            except FileExistsError:
+                existing = self.verified_receipt(spec)
+                if existing != receipt:
+                    raise CurrentRefreshError(
+                        "receipt_conflict", "immutable artifact receipt conflicts"
+                    )
+            if progress is not None:
+                progress(True)
+            # The object/receipt names are reversible until the device lease
+            # closes successfully.  A close failure removes the receipt and
+            # returns a newly published object to its exact partial path.
+            if capacity_close is not None:
+                capacity_close()
+        except BaseException as original:
+            cleanup_errors: List[BaseException] = []
+            if receipt_published:
+                try:
+                    receipt_path.unlink()
+                    if receipt_path.exists() or receipt_path.is_symlink():
+                        raise CurrentRefreshError(
+                            "receipt_rollback_incomplete",
+                            "current artifact receipt remains after rollback",
+                        )
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if object_published:
+                try:
+                    if not target.exists() and not target.is_symlink():
+                        raise CurrentRefreshError(
+                            "publication_rollback_missing",
+                            "published current artifact is unavailable",
+                        )
+                    if partial.exists() or partial.is_symlink():
+                        raise CurrentRefreshError(
+                            "publication_rollback_conflict",
+                            "current artifact partial rollback path is occupied",
+                        )
+                    os.replace(str(target), str(partial))
+                except BaseException as cleanup:
+                    cleanup_errors.append(cleanup)
+            if cleanup_errors:
+                _raise_cleanup_failure(
+                    "publication_rollback_failed",
+                    "current artifact receipt/object rollback failed",
+                    original,
+                    cleanup_errors[0],
+                )
+            raise
+        _strict_unlink_staging(partial)
+        _strict_unlink_staging(partial.with_suffix(".partial.json"))
         return receipt
 
 
@@ -1450,8 +1651,8 @@ class CurrentDumpAcquirer:
                     self._transport(transport, allow_network),
                     byte_budget=byte_budget,
                     progress=progress,
+                    capacity_close=reservation.close,
                 )
-                progress(True)
         except CapacityReservationError as exc:
             raise CurrentRefreshError(exc.code, exc.message) from exc
         if receipt.get("verified") is True:
@@ -1498,8 +1699,8 @@ class CurrentDumpAcquirer:
                     self._transport(transport, allow_network),
                     byte_budget=byte_budget,
                     progress=progress,
+                    capacity_close=reservation.close,
                 )
-                progress(True)
                 return receipt
         except CapacityReservationError as exc:
             raise CurrentRefreshError(exc.code, exc.message) from exc
@@ -2935,6 +3136,7 @@ class CurrentRefreshBuilder:
                     synthetic_fixture=False,
                     dumpstatus_receipts=dumpstatus_receipts,
                     capacity_lease=reservation,
+                    capacity_close=reservation.close,
                 )
         except CapacityReservationError as exc:
             raise CurrentRefreshError(exc.code, exc.message) from exc
@@ -2946,6 +3148,7 @@ class CurrentRefreshBuilder:
         synthetic_fixture: bool = False,
         dumpstatus_receipts: Optional[Sequence[Mapping[str, Any]]] = None,
         capacity_lease: Optional[CapacityReservation] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         closure, bindings = self._validate_closure(receipts, synthetic_fixture)
         dumpstatus_bindings = self._validate_dumpstatus_closure(
@@ -2961,7 +3164,9 @@ class CurrentRefreshBuilder:
         stage_dir = _private_directory(self.staging / uuid.uuid4().hex)
         database = stage_dir / "graph.sqlite3"
 
-        def require_runtime_budget(*, final: bool = False) -> None:
+        def require_runtime_budget(
+            *, final: bool = False, managed_root: Optional[Path] = None
+        ) -> None:
             if capacity_lease is not None:
                 try:
                     capacity_lease.check()
@@ -2977,8 +3182,9 @@ class CurrentRefreshBuilder:
                 raise CurrentRefreshError(
                     "process_rss_exceeded", "builder cannot prove the locked RSS ceiling"
                 )
-            stage_bytes = _managed_tree_bytes(stage_dir)
-            current_free = shutil.disk_usage(str(stage_dir)).free
+            selected_root = stage_dir if managed_root is None else managed_root
+            stage_bytes = _managed_tree_bytes(selected_root)
+            current_free = shutil.disk_usage(str(selected_root)).free
             ceiling = (
                 EXPECTED_BUDGETS["final_index_max_bytes"]
                 if final
@@ -2991,7 +3197,7 @@ class CurrentRefreshBuilder:
                     "builder-owned staged SQLite bytes exceed the locked disk ceiling",
                 )
             if capacity_lease is not None:
-                owned = _managed_tree_allocations(stage_dir)
+                owned = _managed_tree_allocations(selected_root)
                 process_files = _writable_process_file_allocations(stage_device)
                 for identity, allocated in process_files.items():
                     if identity not in baseline_writable_files:
@@ -3143,9 +3349,10 @@ class CurrentRefreshBuilder:
             require_runtime_budget(final=True)
         except Exception as exc:
             connection.close()
-            shutil.rmtree(str(stage_dir), ignore_errors=True)
             if progress_failure:
+                _strict_remove_stage(stage_dir, original=progress_failure[0])
                 raise progress_failure[0] from exc
+            _strict_remove_stage(stage_dir, original=exc)
             raise
         connection.close()
         os.chmod(str(database), 0o600)
@@ -3155,8 +3362,8 @@ class CurrentRefreshBuilder:
                 self.chunk_bytes,
                 progress=lambda: require_runtime_budget(final=True),
             )
-        except Exception:
-            shutil.rmtree(str(stage_dir), ignore_errors=True)
+        except Exception as exc:
+            _strict_remove_stage(stage_dir, original=exc)
             raise
         receipt: Dict[str, Any] = {
             "schema": SNAPSHOT_RECEIPT_SCHEMA,
@@ -3210,7 +3417,7 @@ class CurrentRefreshBuilder:
         if os.path.lexists(str(final)):
             final_details = final.lstat()
             if not stat.S_ISDIR(final_details.st_mode) or final.is_symlink():
-                shutil.rmtree(str(stage_dir), ignore_errors=True)
+                _strict_remove_stage(stage_dir)
                 raise CurrentRefreshError(
                     "snapshot_conflict", "existing snapshot path is not a real directory"
                 )
@@ -3218,17 +3425,31 @@ class CurrentRefreshBuilder:
                 with CurrentSnapshotQuery(final) as query:
                     existing = dict(query.receipt)
             except Exception as exc:
-                shutil.rmtree(str(stage_dir), ignore_errors=True)
+                _strict_remove_stage(stage_dir)
                 raise CurrentRefreshError(
                     "snapshot_conflict", "existing immutable snapshot does not verify"
                 ) from exc
             if existing.get("semantic_digest") != semantic_digest:
-                shutil.rmtree(str(stage_dir), ignore_errors=True)
+                _strict_remove_stage(stage_dir)
                 raise CurrentRefreshError("snapshot_conflict", "existing snapshot address drifted")
-            shutil.rmtree(str(stage_dir), ignore_errors=True)
+            _strict_remove_stage(stage_dir)
+            if capacity_close is not None:
+                capacity_close()
             return existing
-        os.replace(str(stage_dir), str(final))
-        os.chmod(str(final), 0o700)
+        published = False
+        try:
+            require_runtime_budget(final=True)
+            os.replace(str(stage_dir), str(final))
+            published = True
+            os.chmod(str(final), 0o700)
+            require_runtime_budget(final=True, managed_root=final)
+            if capacity_close is not None:
+                capacity_close()
+        except BaseException as original:
+            if published:
+                _rollback_file_publication(final, stage_dir, original)
+            _strict_remove_stage(stage_dir, original=original)
+            raise
         return receipt
 
     def build_current(self) -> Dict[str, Any]:

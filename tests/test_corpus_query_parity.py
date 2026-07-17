@@ -4,7 +4,12 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from hapa_language.capacity_reservations import (
+    CapacityReservation,
+    CapacityReservationError,
+)
 from hapa_language.corpus import CorpusError, ReadOnlyCorpusStore
 from hapa_language.corpus_query_parity import (
     CorpusQueryParityError,
@@ -147,6 +152,45 @@ class CorpusQueryParityTests(unittest.TestCase):
             self.assertFalse(result["truth_boundary"]["lexical_absence_claimed"])
             self.assertFalse(result["truth_boundary"]["accepted_for_teaching"])
 
+    def test_capacity_close_failure_removes_all_new_parity_publications(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected, database, registry, acquisition, seal, output, _ = self._fixture(root)
+            real_close = CapacityReservation.close
+            calls = {"count": 0}
+
+            def fail_once(lease):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    raise CapacityReservationError(
+                        "capacity_ledger_write_failed", "fixture close failure"
+                    )
+                return real_close(lease)
+
+            with mock.patch.object(CapacityReservation, "close", new=fail_once):
+                with self.assertRaises(CorpusQueryParityError) as failed:
+                    run_query_production_parity(
+                        source_state_root=selected,
+                        source_database_path=database,
+                        output_root=output,
+                        registry_path=registry,
+                        acquisition_receipt_path=acquisition,
+                        seal_authority_path=seal,
+                        baseline_peak_bytes=64 * 1024 * 1024,
+                        compact_peak_bytes=64 * 1024 * 1024,
+                        reserve_bytes=0,
+                        page_limit=2,
+                        fixture_mode=True,
+                        capacity_control_root=root / "capacity-control",
+                    )
+            self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+            receipts = output / "query-parity-receipts"
+            self.assertFalse(receipts.exists())
+            self.assertFalse(
+                any(path.name.startswith(".hapa-language-query-parity-") for path in output.iterdir())
+            )
+            self.assertEqual(calls["count"], 2)
+
     def test_fail_closed_overlap_sidecar_capacity_and_direct_registry(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -187,6 +231,50 @@ class CorpusQueryParityTests(unittest.TestCase):
                 control_overlap.exception.code, "capacity_control_output_overlap"
             )
             self.assertFalse(nested_control.exists())
+
+            for label, selected_input in (
+                ("database", database),
+                ("acquisition", acquisition),
+                ("seal", seal),
+                ("registry", registry),
+            ):
+                with self.subTest(capacity_input=label):
+                    authority_control = root / (label + "-authority-control")
+                    authority_control.mkdir()
+                    nested = authority_control / selected_input.name
+                    nested.write_bytes(selected_input.read_bytes())
+                    arguments = {
+                        "source_database_path": database,
+                        "registry_path": registry,
+                        "acquisition_receipt_path": acquisition,
+                        "seal_authority_path": seal,
+                    }
+                    arguments[
+                        {
+                            "database": "source_database_path",
+                            "acquisition": "acquisition_receipt_path",
+                            "seal": "seal_authority_path",
+                            "registry": "registry_path",
+                        }[label]
+                    ] = nested
+                    with self.assertRaises(
+                        CorpusQueryParityError
+                    ) as input_overlap:
+                        run_query_production_parity(
+                            source_state_root=selected,
+                            output_root=output,
+                            baseline_peak_bytes=1,
+                            compact_peak_bytes=1,
+                            reserve_bytes=0,
+                            page_limit=2,
+                            fixture_mode=True,
+                            capacity_control_root=authority_control,
+                            **arguments,
+                        )
+                    self.assertEqual(
+                        input_overlap.exception.code,
+                        "capacity_control_input_overlap",
+                    )
 
             Path(str(database) + "-wal").write_bytes(b"not-quiescent")
             with self.assertRaises(CorpusError):

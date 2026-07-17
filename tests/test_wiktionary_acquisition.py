@@ -271,11 +271,14 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             )
         self.assertEqual(raised.exception.code, "capacity_reserve_breached")
         self.assertGreater(sum(item is False for item in calls), 1)
+        # The forced check occurs after read/before write, closing the
+        # blocked-read race window without trying to quarantine a capacity
+        # interruption.
         self.assertEqual(sum(item is True for item in calls), 1)
         partial = self.vault.partial_path(xml)
         self.assertTrue(partial.is_file())
-        self.assertEqual(partial.stat().st_size, xml.expected_bytes)
-        self.assertTrue(self.vault.partial_receipt_path(xml).is_file())
+        self.assertEqual(partial.stat().st_size, 0)
+        self.assertFalse(self.vault.partial_receipt_path(xml).exists())
         digest = hashlib.sha256(self.data[xml.source_url]).hexdigest()
         self.assertFalse(self.vault.object_path(digest).exists())
         self.assertFalse(self.vault.member_receipt_path(xml).exists())
@@ -566,6 +569,120 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             self.assertEqual(directory.exception.code, "unsafe_managed_path")
         finally:
             self.vault.receipts.chmod(0o700)
+
+    def test_capacity_close_failure_rolls_back_member_publication_for_resume(self):
+        transport = FixtureTransport(self.data)
+        for spec in self.specs[:2]:
+            self.vault.acquire(
+                spec, transport, byte_budget=spec.expected_bytes
+            )
+        xml = self.specs[2]
+
+        def fail_close():
+            raise WiktionaryAcquisitionError(
+                "capacity_ledger_write_failed", "fixture close failure", 503
+            )
+
+        with self.assertRaises(WiktionaryAcquisitionError) as failed:
+            self.vault.acquire(
+                xml,
+                transport,
+                byte_budget=xml.expected_bytes,
+                capacity_close=fail_close,
+            )
+        self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+        digest = hashlib.sha256(self.data[xml.source_url]).hexdigest()
+        self.assertFalse(self.vault.object_path(digest).exists())
+        self.assertFalse(self.vault.member_receipt_path(xml).exists())
+        self.assertEqual(
+            self.vault.partial_path(xml).read_bytes(), self.data[xml.source_url]
+        )
+        self.assertTrue(self.vault.partial_receipt_path(xml).is_file())
+
+        receipt = self.vault.acquire(
+            xml, transport, byte_budget=xml.expected_bytes
+        )
+        self.assertTrue(receipt["verified"])
+        self.assertFalse(self.vault.partial_path(xml).exists())
+
+    def test_member_publication_rolls_back_capacity_failures_after_object_rename(self):
+        xml = self.specs[2]
+        digest = hashlib.sha256(self.data[xml.source_url]).hexdigest()
+        for fail_at in (1, 2, 3):
+            with self.subTest(fail_at=fail_at):
+                state = self.state / ("member-publication-rollback-%d" % fail_at)
+                state.mkdir(mode=0o700)
+                vault = WiktionaryStreamingVault(
+                    state, self.specs, chunk_bytes=7, create=True
+                )
+                target = vault.object_path(digest)
+                calls = {"after_rename": 0}
+
+                def progress(_force):
+                    if target.exists():
+                        calls["after_rename"] += 1
+                        if calls["after_rename"] == fail_at:
+                            raise WiktionaryAcquisitionError(
+                                "capacity_reserve_breached",
+                                "fixture post-rename capacity failure",
+                                409,
+                            )
+
+                with self.assertRaises(WiktionaryAcquisitionError) as failed:
+                    vault.acquire(
+                        xml,
+                        FixtureTransport(self.data),
+                        byte_budget=xml.expected_bytes,
+                        progress=progress,
+                    )
+                self.assertEqual(failed.exception.code, "capacity_reserve_breached")
+                self.assertFalse(target.exists())
+                self.assertFalse(vault.member_receipt_path(xml).exists())
+                self.assertEqual(vault.partial_path(xml).read_bytes(), self.data[xml.source_url])
+                self.assertTrue(vault.partial_receipt_path(xml).is_file())
+                self.assertTrue(vault.acquire(
+                    xml, FixtureTransport(self.data), byte_budget=xml.expected_bytes
+                )["verified"])
+
+    def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
+        spec = self.specs[2]
+        payload = self.data[spec.source_url][:11]
+        prior_bytes = b'{"fixture":"validator-bound-prior"}\n'
+        for fail_at in (1, 2, 3, 4):
+            with self.subTest(fail_at=fail_at):
+                state = self.state / ("quarantine-rollback-%d" % fail_at)
+                state.mkdir(mode=0o700)
+                vault = WiktionaryStreamingVault(
+                    state, self.specs, chunk_bytes=7, create=True
+                )
+                partial = vault.partial_path(spec)
+                partial_receipt = vault.partial_receipt_path(spec)
+                partial.write_bytes(payload)
+                partial_receipt.write_bytes(prior_bytes)
+                calls = {"count": 0}
+
+                def progress(force):
+                    self.assertTrue(force)
+                    calls["count"] += 1
+                    if calls["count"] == fail_at:
+                        raise WiktionaryAcquisitionError(
+                            "capacity_reserve_breached",
+                            "fixture quarantine guard",
+                            409,
+                        )
+
+                with self.assertRaises(WiktionaryAcquisitionError) as blocked:
+                    vault._quarantine_partial(
+                        spec,
+                        "fixture_quarantine_failure",
+                        progress=progress,
+                    )
+                self.assertEqual(
+                    blocked.exception.code, "capacity_reserve_breached"
+                )
+                self.assertEqual(partial.read_bytes(), payload)
+                self.assertEqual(partial_receipt.read_bytes(), prior_bytes)
+                self.assertEqual(list(vault.quarantine.iterdir()), [])
 
     def test_metadata_is_exact_non_resumable_and_semantically_bound(self):
         dump = self.specs[0]

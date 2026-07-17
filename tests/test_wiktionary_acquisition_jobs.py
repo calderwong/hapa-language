@@ -565,9 +565,51 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
             )
         self.assertEqual(overlap.exception.code, "capacity_control_state_overlap")
 
+    def test_verified_member_closes_reservation_before_return_without_late_check(self):
+        closed = {"value": False, "calls": 0}
+
+        def check(*, force=False):
+            self.assertFalse(closed["value"], "closed reservation was checked again")
+            return {"ok": True}
+
+        def close():
+            closed["value"] = True
+            closed["calls"] += 1
+            return {"ok": True, "status": "released"}
+
+        lease = SimpleNamespace(
+            check=check,
+            close=close,
+            receipt={
+                "receipt_sha256": "a" * 64,
+                "measured_at": "2026-07-17T05:00:00.000Z",
+                "expires_at": "2026-07-17T05:05:00.000Z",
+                "build_peak_bytes": 10_760_169_953,
+                "untouched_reserve_bytes": 68_719_476_736,
+            },
+        )
+        spec = SimpleNamespace(member_id="fixture:en:xml", language="en", expected_bytes=10)
+
+        def acquire(member_id, **options):
+            self.assertEqual(member_id, spec.member_id)
+            options["progress"](False)
+            options["capacity_close"]()
+            return {"verified": True, "expected_bytes": 10, "observed_bytes": 10}
+
+        acquirer = SimpleNamespace(specs=[spec], acquire_artifact=acquire)
+        backend = WiktionaryAcquisitionJobBackend(self.state)
+        with mock.patch.object(backend, "_new_acquirer", return_value=acquirer):
+            step = backend._acquire_reserved(
+                NETWORK_EXACT_WIKIMEDIA, {"member_index": 0}, lease
+            )
+        self.assertTrue(closed["value"])
+        self.assertEqual(closed["calls"], 1)
+        self.assertEqual(step.progress["member_index"], 1)
+        self.assertFalse(step.done)  # One verified member is not cohort closure.
+
     def test_successful_backend_step_binds_shared_receipt_and_callbacks(self):
         state = self.state / "application-state-success"
-        state.mkdir()
+        state.mkdir(mode=0o700)
 
         class FixtureLease:
             def __init__(self):
@@ -637,16 +679,13 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
             state,
             capacity_registry_root=self.state / "success-capacity-control",
             capacity_coordinator=coordinator,
+            acquirer_factory=FixtureAcquirer,
         )
-        with mock.patch(
-            "hapa_language.wiktionary_acquisition_jobs.WiktionaryAcquirer",
-            FixtureAcquirer,
-        ):
-            step = backend.execute(
-                "acquire",
-                network_authority=NETWORK_EXACT_WIKIMEDIA,
-                checkpoint={},
-            )
+        step = backend.execute(
+            "acquire",
+            network_authority=NETWORK_EXACT_WIKIMEDIA,
+            checkpoint={},
+        )
         self.assertFalse(step.done)
         self.assertTrue(lease.closed)
         self.assertIn(False, lease.checks)

@@ -11,6 +11,9 @@ mutable output, and replaceable application state. A deployment can set
 `HAPA_LANGUAGE_CAPACITY_CONTROL_ROOT`; the CLI's `--capacity-control-root` is
 the explicit test/custom-deployment override. Source, output, and control roots
 are checked as mutually disjoint before a workspace or ledger can be created.
+The exact external database, acquisition receipt, seal authority, and source
+catalog/fixture registry are canonicalized and checked against both output and
+control roots in both containment directions as well.
 See
 [Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
 
@@ -138,6 +141,13 @@ are content-addressed seal and parity receipts below
 deleted: they are rehearsal sidecars, not an activation request. A failure
 publishes no parity receipt, attempts exact workspace cleanup, and reports a
 cleanup failure instead of silently leaving unknown custody.
+
+Seal and parity receipt publication each has a forced capacity check before
+and after the exclusive write. Both newly created names remain reversible
+until the shared reservation closes durably. A late check or close failure
+removes only receipts created by that run and removes an otherwise-empty
+receipt directory. Publication, workspace, source-close, or release cleanup
+failure preserves the original typed cause and reports typed cleanup evidence.
 
 ## Truth boundary
 
