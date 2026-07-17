@@ -993,9 +993,9 @@
           </div>
           <p class="operator-note" id="wiktionary-acquisition-boundary">Byte custody only. Status never uses the network or mutates state; acquired dumps remain unextracted, non-queryable, unbacked-up, and ineligible for Cards.</p>
           <div class="current-refresh-readouts" aria-label="Wiktionary acquisition readouts">
-            <div><span>Six-member closure</span><strong id="wiktionary-acquisition-members">— / 6 verified</strong><small id="wiktionary-acquisition-member-copy">Exact publisher SHA-1 and local SHA-256 receipts unavailable</small></div>
+            <div><span>18-member custody closure</span><strong id="wiktionary-acquisition-members">— / 18 artifacts verified</strong><small id="wiktionary-acquisition-member-copy">Six raw dumpstatus files, six raw SHA-1 manifests, and six XML objects are required</small></div>
             <div><span>Downloaded lower bound</span><strong id="wiktionary-acquisition-bytes">—</strong><small id="wiktionary-acquisition-total">Expected locked bytes unavailable</small></div>
-            <div><span>Atomic cohort</span><strong id="wiktionary-acquisition-cohort">Unavailable</strong><small>Only a verified six-of-six cohort can seal</small></div>
+            <div><span>Atomic cohort</span><strong id="wiktionary-acquisition-cohort">Unavailable</strong><small>Only 18 / 18 artifacts plus six offline relation proofs can seal</small></div>
             <div><span>Production readiness</span><strong id="wiktionary-acquisition-readiness">Blocked</strong><small id="wiktionary-acquisition-blockers">Toolchain, builder, capacity, and backup gates unavailable</small></div>
           </div>
           <progress id="wiktionary-acquisition-progress" max="1" value="0" aria-label="Wiktionary acquisition downloaded byte progress"></progress>
@@ -1007,7 +1007,7 @@
             <p class="operator-note">Plan, acquire, and deep verify run behind a cross-process lease with phase-bound capacity receipts. No caller URL, mirror, “latest” alias, filename, or destination path is accepted.</p>
             <div class="current-refresh-job-controls">
               <label>Operation<select id="wiktionary-acquisition-job-operation"><option value="plan">Plan exact locked cohort</option><option value="acquire">Acquire exact locked bytes</option><option value="verify">Deep verify sealed cohort</option></select></label>
-              <label class="check-row"><input id="wiktionary-acquisition-network-authority" type="checkbox" disabled> Authorize network access only to the six exact locked Wikimedia HTTPS URLs</label>
+              <label class="check-row"><input id="wiktionary-acquisition-network-authority" type="checkbox" disabled> Authorize network access only to the 18 exact locked Wikimedia HTTPS URLs</label>
               <div class="button-row">
                 <button class="hapa-button" id="wiktionary-acquisition-job-submit" type="button" data-endpoint="/v1/data-foundation/wiktionary-acquisition/jobs" disabled>Queue durable job</button>
                 <button class="hapa-button secondary" id="wiktionary-acquisition-job-cancel" type="button" disabled>Cancel</button>

@@ -107,11 +107,12 @@ non-commercial Brown runtime corpus. See the
 
 The exact Wiktionary lock now has a separate restart-safe acquisition plane.
 `GET /v1/data-foundation/wiktionary-acquisition`, `data wiktionary status`, and
-the Data Foundation browser panel expose the same redacted six-member custody,
-rights, and readiness projection. Durable `plan`, `acquire`, and `verify` jobs
-use bounded streaming, resumable partials, permanent-failure quarantine,
-publisher SHA-1 plus local SHA-256 receipts, five-minute phase capacity gates,
-leases, compare-and-set controls, and an atomic six-of-six cohort receipt.
+the Data Foundation browser panel expose the same redacted 18-member custody,
+six-relation, rights, and readiness projection. Durable `plan`, `acquire`, and
+`verify` jobs use exact non-resumable metadata GETs, validator-bound resumable
+XML, permanent-failure quarantine, publisher SHA-1 plus local SHA-256 receipts,
+offline relation revalidation, five-minute phase capacity gates, leases,
+compare-and-set controls, and an atomic 18-of-18 inventory/cohort receipt.
 Only `acquire` can receive explicit authority for the exact locked Wikimedia
 HTTPS URLs. Callers cannot provide paths, URLs, mirrors, filenames, or `latest`
 aliases. No real dump byte or extraction is claimed by the fixture-tested

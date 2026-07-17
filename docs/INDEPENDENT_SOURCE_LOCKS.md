@@ -23,12 +23,20 @@ network and accepts neither symlinks nor missing or extra members.
 
 ## Exact source cohorts
 
-The Wiktionary lock contains the six dated `20260701` Wikimedia
-`pages-articles.xml.bz2` members. Their publisher SHA-1 values and completed
-`articlesdump` jobs are recorded per edition. The exact compressed total is
-2,161,677,694 bytes. Edition scope is explicit: an `itwiktionary` dump is an
+The Wiktionary lock contains six dated edition relations and exactly 18 raw
+custody members: six `dumpstatus.json` files, six dated SHA-1 manifests, and
+six `pages-articles.xml.bz2` objects. English and Chinese bind the XML under
+`articlesdumprecombine`; the other four editions bind it under `articlesdump`.
+Raw metadata contributes 169,059 bytes and the XML objects contribute
+2,161,677,694 bytes, for an exact 2,161,846,753-byte custody closure. Metadata
+length/SHA-256 pins, publisher SHA-1 values, and six offline relation proofs
+must all verify. Edition scope is explicit: an `itwiktionary` dump is an
 edition corpus, not proof that every entry is Italian or that its parser
 coverage equals another edition.
+
+The dated six-member `siteinfo2-namespacesv2` set is recorded only as a
+separate extraction-dependency recommendation. It is not part of the 18-member
+source cohort and this lock does not authorize its acquisition.
 
 The Tatoeba lock is the observed weekly `2026-07-11` cohort. Its 33 members and
 79,226,214 compressed bytes close:

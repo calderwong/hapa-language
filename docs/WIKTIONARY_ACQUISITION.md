@@ -1,61 +1,109 @@
 # Exact core-six Wiktionary acquisition
 
-Status: implemented custody mechanics; production bytes not acquired
-Reviewed: 2026-07-16
+Status: corrected 18-member custody mechanics; production bytes not acquired
+
+Reviewed: 2026-07-17
+
 Board Card: `hlang-wiktionary-core-six-acquire`
 
-Hapa Language has one production Wiktionary byte-acquisition boundary for the
-English, Italian, Japanese, Chinese, Vietnamese, and Korean editions. It is a
+Hapa Language has one Wiktionary byte-custody boundary for the English,
+Italian, Japanese, Chinese, Vietnamese, and Korean editions. It is a
 restart-safe local custody mechanism, not an extractor, lexical database,
 coverage result, or teaching source.
 
 ## Closed source authority
 
-Production members come only from
-`data/source-locks/wiktionary-core-six-20260701.json`. The lock contains six
-dated `20260701` `pages-articles.xml.bz2` URLs, exact byte lengths, and
-publisher SHA-1 values. Its verified closure is 6 members and 2,161,677,694
-compressed bytes. Runtime callers cannot provide or override a URL, mirror,
-`latest` alias, redirect, filename, checksum, language, or destination path.
+Production authority comes only from
+`data/source-locks/wiktionary-core-six-20260701.json`. Each of six edition
+relations pins three raw artifacts from the dated `20260701` directory:
+
+1. the edition's raw `dumpstatus.json`;
+2. the edition's raw dated `sha1sums.txt`; and
+3. the edition's `pages-articles.xml.bz2`.
+
+The closure is exactly 18 members: 169,059 publisher-metadata bytes plus
+2,161,677,694 XML bytes, or 2,161,846,753 bytes total. Every raw metadata
+object has an exact length and SHA-256 selection anchor; every XML has an exact
+length and publisher SHA-1. Runtime callers cannot provide or override a URL,
+mirror, `latest` alias, redirect, filename, checksum, language, member, or
+destination path.
+
+The XML job relation is not uniform:
+
+| Edition | Locked dumpstatus job |
+| --- | --- |
+| English | `articlesdumprecombine` |
+| Italian | `articlesdump` |
+| Japanese | `articlesdump` |
+| Chinese | `articlesdumprecombine` |
+| Vietnamese | `articlesdump` |
+| Korean | `articlesdump` |
+
+The selected job must be `done` and contain the target filename exactly once.
+Its root-relative URL is resolved only against `https://dumps.wikimedia.org`
+and must equal the pinned full XML URL. Length and SHA-1 must match the source
+lock. The SHA-1 manifest must contain exactly one matching target line. A
+second job record, duplicate checksum line, conflicting URL, length, or digest
+fails closed.
+
+The lock records its original selection at `2026-07-17T04:19:00Z`. A separate
+authorized metadata recheck completed during the `2026-07-17` audit between
+`07:05:54Z` and `07:06:32Z`, with exactly 12 bounded requests to the pinned
+official URLs: six raw `dumpstatus.json` objects and six raw dated SHA-1
+manifests. All 12 responses were HTTP 200 at the requested URL without
+redirect or content transformation. Their exact lengths, 169,059-byte
+aggregate, SHA-256 values, and production semantic
+parses matched this lock. Those metadata bytes were examined only in memory.
+No file, vault, receipt, job, or runtime state was written, and no XML or
+siteinfo object was requested. This is selection evidence, not an assertion
+that any of the 18 production artifacts is in local custody.
 
 Network access is denied by default. The sole accepted authority token is
 `allow_exact_locked_wikimedia_https`, and it applies only to an `acquire` job.
-The transport refuses redirects, requires the final URL to equal the lock,
-uses identity encoding, validates `Content-Length`, and requires an exact
-`206 Content-Range` when resuming.
+The transport refuses redirects and requires the final URL to equal the lock.
+It uses identity encoding and exact `Content-Length`. Raw metadata uses one
+bounded, non-resumable GET. XML resume requires exact `206 Content-Range`, an
+initial ETag and Last-Modified pair, unchanged validators on every continuation,
+and `If-Range`; mixed-version partials are quarantined.
 
 ## Local custody flow
 
-Each member moves through this bounded sequence:
+Each edition moves through this sequence:
 
-1. Replay the existing partial through SHA-1 and SHA-256 before resuming.
-2. Read no more than the worker byte budget and never more than 8 MiB in one
-   transport read; the production default is 1 MiB reads and a 64 MiB worker
+1. Acquire and retain raw dumpstatus bytes; verify length, SHA-256, job status,
+   and the job-to-XML relation.
+2. Acquire and retain the raw SHA-1 manifest; verify length, SHA-256, and one
+   exact target line.
+3. Replay any existing XML partial through SHA-1 and SHA-256 and require its
+   stored ETag/Last-Modified validators before resuming.
+4. Read no more than the worker byte budget and never more than 8 MiB per
+   transport read. Production defaults are 1 MiB reads and a 64 MiB worker
    step.
-3. Fsync the partial and store a content-addressed partial receipt.
-4. At exact length, reject trailing bytes and compare the publisher SHA-1.
-5. Move verified bytes into the owner-only local SHA-256 object store and
-   write an immutable member receipt.
-6. Quarantine permanent URL, range, encoding, size, or digest failures. Retain
-   a partial only for a typed transient interruption.
+5. Fsync the partial and persist a validator-bound partial receipt.
+6. At exact XML length, reject trailing compressed data, stream-verify bzip2
+   and XML integrity, and compare publisher SHA-1.
+7. Publish bytes to the owner-only local SHA-256 object store and write an
+   immutable member receipt.
+8. Rehash and reparse all three local artifacts without network access, then
+   write one immutable edition-relation receipt.
+9. Quarantine permanent URL, range, validator, encoding, length, parse, or
+   digest failures. Only a validator-bound XML partial can survive a typed
+   transient interruption; publisher metadata is never resumed.
 
-The vault chooses every path beneath the application state root. Managed
-directories and files must be real, owner-held paths; symbolic links and
-multi-link files fail closed. Receipts and objects are not exported by status,
-API, CLI, or browser projections.
+The vault chooses every path below the application state root. Managed paths
+must be real, owner-held, non-symlink, single-link files and directories.
+Status, API, CLI, and browser projections never disclose object paths or URLs.
 
-No cohort receipt exists until all six exact members deep-verify in the same
-source-lock closure. The six-of-six receipt is written atomically and remains:
-
-- `queryable: false`;
-- `extraction_eligible: false`;
-- `backup_verified: false`;
-- `promotion_allowed: false`; and
-- not accepted for teaching or Card creation.
+No inventory or cohort receipt exists until all 18 artifacts and all six
+relation proofs deep-verify in the same source-lock closure. The closed
+inventory binds each object's local SHA-256 and every member/relation receipt
+digest. The atomic 18-of-18 cohort remains `queryable: false`,
+`extraction_eligible: false`, `backup_verified: false`,
+`promotion_allowed: false`, and not accepted for teaching or Card creation.
 
 ## Capacity permission
 
-Every worker phase records a fresh, append-only observation with a five-minute
+Every worker phase records a fresh append-only observation with a five-minute
 TTL. The receipt separates:
 
 ```text
@@ -70,66 +118,61 @@ expires_at
 ```
 
 On macOS, valid important-usage capacity can authorize reclaimable space while
-the immediately-free reading must still preserve the locked 64 GiB untouched
-reserve. An unavailable or inconsistent optional reading falls back to the
-conservative immediately-free gate. A capacity receipt authorizes an attempt;
-it is not evidence that any byte was acquired, verified, extracted, backed up,
-or promoted.
+immediately-free space must preserve the 64 GiB untouched reserve. An
+unavailable or inconsistent optional reading falls back to the conservative
+immediately-free gate. Capacity authorizes an attempt; it proves no acquired,
+verified, extracted, backed-up, or promoted bytes.
 
-## Durable jobs and recovery
+## Durable jobs and operator surfaces
 
-The job ledger accepts only `plan`, `acquire`, and `verify`. Stored commands
-require an idempotency key. New jobs require expected state `absent` and
-version `0`; `cancel`, `resume`, and `recover` require the exact last-read state
-and version. Events are immutable files in a single sequence- and SHA-256-
-verified hash chain. Raw idempotency keys, URLs, paths, headers, and exception
-details are never returned.
-
-A cross-process worker lock serializes phases. A claimed job receives a
-renewable lease; expired work is recorded as `interrupted` before it can be
-`recovered`. Every bounded acquisition step checkpoints its member index and
-byte progress before releasing the lease as `partial`. Cancellation is
-cooperative at that durable boundary. Service startup resumes only an existing
-ledger and remains inert on a clean state root.
-
-## Operator surfaces
+The append-only job ledger accepts only `plan`, `acquire`, and `verify`.
+Idempotency, compare-and-set `cancel`/`resume`/`recover`, a cross-process worker
+lock, renewable leases, immutable hash-chained events, and phase capacity
+checks make work restart-safe. Every acquisition step checkpoints its artifact
+index and byte progress. Raw idempotency keys, URLs, paths, headers, validators,
+and exception details are not returned.
 
 - Browser: Data Foundation → Wiktionary core-six acquisition.
 - API status: `GET /v1/data-foundation/wiktionary-acquisition`.
-- API jobs: `GET|POST /v1/data-foundation/wiktionary-acquisition/jobs` and the
-  job detail/action routes.
+- API jobs: `GET|POST /v1/data-foundation/wiktionary-acquisition/jobs` plus
+  detail and action routes.
 - CLI: `hapa-language data wiktionary status|jobs|show|plan|acquire|verify|cancel|resume|recover|worker`.
 
-Reads require normal protected authority. Browser mutations additionally use
-the automatic same-origin session, CSRF token, and idempotency header. An HTTP
-submit only acknowledges the durable command; it does not own or wait for the
-download.
+Browser mutations require the automatic same-origin session, CSRF token, and
+idempotency header. HTTP submit only acknowledges durable enqueue; the leased
+worker owns the long operation.
 
-## Rights and truth boundary
+## Separate extraction dependency
+
+The six dated `*-20260701-siteinfo2-namespacesv2.json.gz` artifacts are a
+separate extraction-dependency recommendation, not members 19–24. Their
+official job is `namespacesv2`; the six exact compressed objects total 43,052
+bytes. This lock records their filenames, lengths, and publisher SHA-1 values
+but does not authorize acquisition. A future dedicated lock must compare
+namespaces, namespace aliases, magicwords, and general site metadata against
+the pinned Wikitextprocessor configuration and fail closed on material drift.
+`interwiki` is outside this companion's semantic scope.
+
+## Rights, truth, and current readiness
 
 Wiktionary text requires attribution, contributor-history retention, and
-ShareAlike handling. Non-text media is outside this lock. Export remains
-conditional per record and cannot be inferred from dump custody alone.
+ShareAlike handling. Non-text media is outside this lock. An edition corpus is
+not an entry-language corpus; availability is not lexical coverage; missing
+source is not lexical absence; cross-edition entries are not equivalence.
 
-An edition corpus is not an entry-language corpus. Source availability is not
-lexical coverage; missing source material is not lexical absence; cross-edition
-entries are not lexical equivalence. These bytes cannot support a gap,
-opportunity, ranking, lesson, or Card claim until the separately locked offline
-Wiktextract toolchain, current builder, linguistic evidence, review, backup,
-and promotion gates all verify.
+Implementation and synthetic/adversarial tests do not claim real custody.
+Production readiness remains false because:
 
-## Current readiness
+- none of the 18 real members has been admitted and sealed by this corrected
+  contract;
+- the separate siteinfo2 extraction dependency is not locked or acquired;
+- template/module closure and full-path decompressor/extractor execution are
+  not proven under the production sandbox;
+- production-scale extraction and its memory envelope are not proven;
+- no current Wiktionary builder/query provider or independent-device backup is
+  verified; and
+- extraction, promotion, review, and teaching authority remain downstream
+  gates.
 
-The implementation, exact lock validation, fixture-scale bounded streaming,
-resume, quarantine, atomic closure, ledger recovery, and operator contracts
-are tested. Production readiness remains false because:
-
-- the six real dump members have not been acquired or sealed;
-- exact source-archive, Python runtime, and transitive wheel hashes for the
-  offline Wiktextract environment are unavailable;
-- exact commands and six-edition golden extraction outputs are unverified;
-- no current Wiktionary builder or query provider has been proven;
-- no production cohort backup has been independently verified.
-
-No test in this slice contacts Wikimedia or represents fixture bytes as a real
-download, extraction, lexical record, coverage fact, or runtime receipt.
+No fixture is represented as a real download, lexical record, coverage fact,
+or runtime receipt.

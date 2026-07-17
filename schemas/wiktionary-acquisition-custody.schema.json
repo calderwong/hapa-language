@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hapa.local/schemas/hapa-language/wiktionary-acquisition-custody.schema.json",
+  "title": "Exact Wiktionary 18-member custody receipts and projections",
+  "oneOf": [
+    {"$ref": "#/$defs/memberReceipt"},
+    {"$ref": "#/$defs/relationReceipt"},
+    {"$ref": "#/$defs/inventory"},
+    {"$ref": "#/$defs/cohortReceipt"},
+    {"$ref": "#/$defs/status"}
+  ],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "sha1": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "nullableDigest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+    "role": {"enum": ["dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"]},
+    "language": {"enum": ["en", "it", "ja", "zh", "vi", "ko"]},
+    "state": {"enum": ["missing", "partial", "quarantined", "verified"]},
+    "transportValidators": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["etag", "last_modified"],
+          "properties": {
+            "etag": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[ -~]+$"},
+            "last_modified": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[ -~]+$"}
+          }
+        }
+      ]
+    },
+    "semanticValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "raw_bytes_retained", "locked_length_verified", "locked_sha256_verified", "relation_revalidated_offline", "xml_stream_integrity_verified"],
+      "properties": {
+        "role": {"$ref": "#/$defs/role"},
+        "raw_bytes_retained": {"const": true},
+        "locked_length_verified": {"const": true},
+        "locked_sha256_verified": {"type": "boolean"},
+        "relation_revalidated_offline": {"const": false},
+        "xml_stream_integrity_verified": {"type": "boolean"}
+      }
+    },
+    "memberSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["member_id", "language", "source_edition", "filename", "source_url", "expected_bytes", "role", "publisher_sha1", "expected_sha256", "source_lock_sha256", "relation_id", "xml_filename", "xml_source_url", "xml_expected_bytes", "dumpstatus_job", "synthetic_fixture"],
+      "properties": {
+        "member_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/language"},
+        "source_edition": {"type": "string", "pattern": "^[a-z]+wiktionary$"},
+        "filename": {"type": "string", "minLength": 1},
+        "source_url": {"type": "string", "minLength": 1},
+        "expected_bytes": {"type": "integer", "minimum": 1},
+        "role": {"$ref": "#/$defs/role"},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"},
+        "expected_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "relation_id": {"type": "string", "minLength": 1},
+        "xml_filename": {"type": "string", "minLength": 1},
+        "xml_source_url": {"type": "string", "minLength": 1},
+        "xml_expected_bytes": {"type": "integer", "minimum": 1},
+        "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
+        "synthetic_fixture": {"type": "boolean"}
+      }
+    },
+    "rights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license_plane", "attribution_required", "share_alike", "contributor_history_required", "additional_attribution_required", "non_text_media_included", "export_policy"],
+      "properties": {
+        "license_plane": {"const": "wikimedia_wiktionary_text_sharealike"},
+        "attribution_required": {"const": true},
+        "share_alike": {"const": true},
+        "contributor_history_required": {"const": true},
+        "additional_attribution_required": {"const": true},
+        "non_text_media_included": {"const": false},
+        "export_policy": {"const": "conditional_per_record_with_attribution_and_share_alike"}
+      }
+    },
+    "truth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edition_corpus_is_entry_language", "source_availability_is_lexical_coverage", "missing_source_is_lexical_absence", "lexical_equivalence_claimed", "accepted_for_teaching"],
+      "properties": {
+        "edition_corpus_is_entry_language": {"const": false},
+        "source_availability_is_lexical_coverage": {"const": false},
+        "missing_source_is_lexical_absence": {"const": false},
+        "lexical_equivalence_claimed": {"const": false},
+        "accepted_for_teaching": {"const": false}
+      }
+    },
+    "memberRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["member_id", "relation_id", "language", "role", "expected_bytes", "expected_sha256", "publisher_sha1", "local_sha256", "member_receipt_sha256"],
+      "properties": {
+        "member_id": {"type": "string", "minLength": 1},
+        "relation_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/language"},
+        "role": {"$ref": "#/$defs/role"},
+        "expected_bytes": {"type": "integer", "minimum": 1},
+        "expected_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"},
+        "local_sha256": {"$ref": "#/$defs/digest"},
+        "member_receipt_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "memberReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "source_lock_id", "source_lock_sha256", "member", "role", "expected_bytes", "observed_bytes", "expected_sha256", "publisher_sha1", "observed_sha1", "local_sha256", "object_relpath", "transport_validators", "semantic_validation", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
+      "properties": {
+        "schema": {"const": "hapa.language.wiktionary-acquisition-member.v2"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "member": {"$ref": "#/$defs/memberSpec"},
+        "role": {"$ref": "#/$defs/role"},
+        "expected_bytes": {"type": "integer", "minimum": 1},
+        "observed_bytes": {"type": "integer", "minimum": 1},
+        "expected_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"},
+        "observed_sha1": {"$ref": "#/$defs/sha1"},
+        "local_sha256": {"$ref": "#/$defs/digest"},
+        "object_relpath": {"type": "string", "pattern": "^objects/sha256/[0-9a-f]{2}/[0-9a-f]{64}$"},
+        "transport_validators": {"$ref": "#/$defs/transportValidators"},
+        "semantic_validation": {"$ref": "#/$defs/semanticValidation"},
+        "verified": {"const": true},
+        "queryable": {"const": false},
+        "extraction_eligible": {"const": false},
+        "backup_verified": {"const": false},
+        "promotion_allowed": {"const": false},
+        "rights": {"$ref": "#/$defs/rights"},
+        "truth_boundary": {"$ref": "#/$defs/truth"},
+        "receipt_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "dumpstatusProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job", "status", "filename", "url", "bytes", "publisher_sha1"],
+      "properties": {
+        "job": {"enum": ["articlesdump", "articlesdumprecombine"]},
+        "status": {"const": "done"},
+        "filename": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "minLength": 1},
+        "bytes": {"type": "integer", "minimum": 1},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"}
+      }
+    },
+    "sha1ManifestProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "publisher_sha1"],
+      "properties": {
+        "filename": {"type": "string", "minLength": 1},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"}
+      }
+    },
+    "xmlProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "url", "bytes", "publisher_sha1", "local_sha256"],
+      "properties": {
+        "filename": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "minLength": 1},
+        "bytes": {"type": "integer", "minimum": 1},
+        "publisher_sha1": {"$ref": "#/$defs/sha1"},
+        "local_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "relationProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dumpstatus", "sha1_manifest", "xml"],
+      "properties": {
+        "dumpstatus": {"$ref": "#/$defs/dumpstatusProof"},
+        "sha1_manifest": {"$ref": "#/$defs/sha1ManifestProof"},
+        "xml": {"$ref": "#/$defs/xmlProof"}
+      }
+    },
+    "xmlStreamIntegrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bzip2_streams_valid", "xml_parse_valid", "root", "trailing_data_rejected"],
+      "properties": {
+        "bzip2_streams_valid": {"const": true},
+        "xml_parse_valid": {"const": true},
+        "root": {"const": "mediawiki"},
+        "trailing_data_rejected": {"const": true}
+      }
+    },
+    "relationReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "source_lock_id", "source_lock_sha256", "relation_id", "language", "dumpstatus_job", "artifact_count", "artifacts", "relation_proof", "offline_revalidated", "xml_stream_integrity", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "truth_boundary", "receipt_sha256"],
+      "properties": {
+        "schema": {"const": "hapa.language.wiktionary-acquisition-relation.v2"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "relation_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/language"},
+        "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
+        "artifact_count": {"const": 3},
+        "artifacts": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/memberRow"}},
+        "relation_proof": {"$ref": "#/$defs/relationProof"},
+        "offline_revalidated": {"const": true},
+        "xml_stream_integrity": {"$ref": "#/$defs/xmlStreamIntegrity"},
+        "verified": {"const": true},
+        "queryable": {"const": false},
+        "extraction_eligible": {"const": false},
+        "backup_verified": {"const": false},
+        "promotion_allowed": {"const": false},
+        "truth_boundary": {"$ref": "#/$defs/truth"},
+        "receipt_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "roleCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"],
+      "properties": {
+        "dumpstatus_json": {"const": 6},
+        "publisher_sha1_manifest": {"const": 6},
+        "pages_articles_xml_bz2": {"const": 6}
+      }
+    },
+    "relationRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relation_id", "language", "receipt_sha256"],
+      "properties": {
+        "relation_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/language"},
+        "receipt_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "source_lock_id", "source_lock_sha256", "snapshot_date", "member_count", "relation_count", "role_counts", "metadata_total_bytes", "xml_total_bytes", "expected_total_bytes", "members", "relations", "closed_missing_extra_and_symlink_policy", "offline_revalidated", "queryable", "extraction_eligible", "inventory_sha256"],
+      "properties": {
+        "schema": {"const": "hapa.language.wiktionary-acquisition-inventory.v2"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "snapshot_date": {"const": "20260701"},
+        "member_count": {"const": 18},
+        "relation_count": {"const": 6},
+        "role_counts": {"$ref": "#/$defs/roleCounts"},
+        "metadata_total_bytes": {"const": 169059},
+        "xml_total_bytes": {"const": 2161677694},
+        "expected_total_bytes": {"const": 2161846753},
+        "members": {"type": "array", "minItems": 18, "maxItems": 18, "items": {"$ref": "#/$defs/memberRow"}},
+        "relations": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/relationRow"}},
+        "closed_missing_extra_and_symlink_policy": {"const": true},
+        "offline_revalidated": {"const": true},
+        "queryable": {"const": false},
+        "extraction_eligible": {"const": false},
+        "inventory_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "cohortReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "source_lock_id", "source_lock_sha256", "snapshot_date", "member_count", "relation_count", "expected_total_bytes", "observed_total_bytes", "inventory_sha256", "relation_receipt_sha256s", "atomic_18_of_18_closure", "offline_revalidated", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
+      "properties": {
+        "schema": {"const": "hapa.language.wiktionary-acquisition-cohort.v2"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "snapshot_date": {"const": "20260701"},
+        "member_count": {"const": 18},
+        "relation_count": {"const": 6},
+        "expected_total_bytes": {"const": 2161846753},
+        "observed_total_bytes": {"const": 2161846753},
+        "inventory_sha256": {"$ref": "#/$defs/digest"},
+        "relation_receipt_sha256s": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/digest"}},
+        "atomic_18_of_18_closure": {"const": true},
+        "offline_revalidated": {"const": true},
+        "verified": {"const": true},
+        "queryable": {"const": false},
+        "extraction_eligible": {"const": false},
+        "backup_verified": {"const": false},
+        "promotion_allowed": {"const": false},
+        "rights": {"$ref": "#/$defs/rights"},
+        "truth_boundary": {"$ref": "#/$defs/truth"},
+        "receipt_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "statusArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["member_id", "role", "expected_bytes", "acquisition_state", "partial_bytes", "verified", "local_sha256", "path_disclosed", "url_disclosed"],
+      "properties": {
+        "member_id": {"type": "string", "minLength": 1},
+        "role": {"$ref": "#/$defs/role"},
+        "expected_bytes": {"type": "integer", "minimum": 1},
+        "acquisition_state": {"$ref": "#/$defs/state"},
+        "partial_bytes": {"type": "integer", "minimum": 0},
+        "verified": {"type": "boolean"},
+        "local_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "path_disclosed": {"const": false},
+        "url_disclosed": {"const": false}
+      }
+    },
+    "statusRelation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relation_id", "language", "source_edition", "dumpstatus_job", "expected_artifacts", "verified_artifacts", "relation_verified", "relation_receipt_sha256", "expected_bytes", "expected_xml_bytes", "partial_bytes", "acquisition_state", "artifacts", "path_disclosed", "url_disclosed"],
+      "properties": {
+        "relation_id": {"type": "string", "minLength": 1},
+        "language": {"$ref": "#/$defs/language"},
+        "source_edition": {"type": "string", "pattern": "^[a-z]+wiktionary$"},
+        "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
+        "expected_artifacts": {"const": 3},
+        "verified_artifacts": {"type": "integer", "minimum": 0, "maximum": 3},
+        "relation_verified": {"type": "boolean"},
+        "relation_receipt_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "expected_bytes": {"type": "integer", "minimum": 1},
+        "expected_xml_bytes": {"type": "integer", "minimum": 1},
+        "partial_bytes": {"type": "integer", "minimum": 0},
+        "acquisition_state": {"$ref": "#/$defs/state"},
+        "artifacts": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/statusArtifact"}},
+        "path_disclosed": {"const": false},
+        "url_disclosed": {"const": false}
+      }
+    },
+    "readinessGates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exact_source_lock_verified", "streaming_vault_implemented", "atomic_18_member_6_relation_cohort_present", "exact_offline_wiktextract_toolchain_ready", "wiktionary_current_builder_ready", "fresh_phase_capacity_receipt_supplied_by_worker", "operator_surfaces_evidenced", "independent_backup_verified"],
+      "properties": {
+        "exact_source_lock_verified": {"type": "boolean"},
+        "streaming_vault_implemented": {"type": "boolean"},
+        "atomic_18_member_6_relation_cohort_present": {"type": "boolean"},
+        "exact_offline_wiktextract_toolchain_ready": {"type": "boolean"},
+        "wiktionary_current_builder_ready": {"type": "boolean"},
+        "fresh_phase_capacity_receipt_supplied_by_worker": {"type": "boolean"},
+        "operator_surfaces_evidenced": {"type": "boolean"},
+        "independent_backup_verified": {"type": "boolean"}
+      }
+    },
+    "productionReadiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ready", "gates", "blockers", "toolchain_debt_codes", "source_bytes_acquired_claimed", "extraction_performed", "queryable", "accepted_for_teaching", "claim_limit", "readiness_sha256"],
+      "properties": {
+        "schema": {"const": "hapa.language.wiktionary-production-readiness.v2"},
+        "ready": {"type": "boolean"},
+        "gates": {"$ref": "#/$defs/readinessGates"},
+        "blockers": {"type": "array", "maxItems": 8, "items": {"type": "string", "minLength": 1}},
+        "toolchain_debt_codes": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "source_bytes_acquired_claimed": {"type": "boolean"},
+        "extraction_performed": {"const": false},
+        "queryable": {"const": false},
+        "accepted_for_teaching": {"const": false},
+        "claim_limit": {"const": "implementation_and_local_receipts_only_not_runtime_or_extraction_proof"},
+        "readiness_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "schema_version", "source_lock_id", "source_lock_sha256", "snapshot_date", "expected_members", "expected_relations", "verified_members", "verified_relations", "partial_members", "quarantined_members", "missing_members", "expected_total_bytes", "expected_metadata_bytes", "expected_xml_bytes", "downloaded_bytes_lower_bound", "cohort_sealed", "cohort_receipt_sha256", "inventory_sha256", "truth_state", "network_used_by_status", "state_mutated_by_status", "read_only", "queryable", "extraction_performed", "backup_verified", "promotion_allowed", "members", "rights", "truth_boundary", "production_readiness", "status_sha256"],
+      "properties": {
+        "ok": {"const": true},
+        "schema_version": {"const": "hapa.language.wiktionary-acquisition-status.v2"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "snapshot_date": {"const": "20260701"},
+        "expected_members": {"const": 18},
+        "expected_relations": {"const": 6},
+        "verified_members": {"type": "integer", "minimum": 0, "maximum": 18},
+        "verified_relations": {"type": "integer", "minimum": 0, "maximum": 6},
+        "partial_members": {"type": "integer", "minimum": 0, "maximum": 18},
+        "quarantined_members": {"type": "integer", "minimum": 0, "maximum": 18},
+        "missing_members": {"type": "integer", "minimum": 0, "maximum": 18},
+        "expected_total_bytes": {"const": 2161846753},
+        "expected_metadata_bytes": {"const": 169059},
+        "expected_xml_bytes": {"const": 2161677694},
+        "downloaded_bytes_lower_bound": {"type": "integer", "minimum": 0, "maximum": 2161846753},
+        "cohort_sealed": {"type": "boolean"},
+        "cohort_receipt_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "inventory_sha256": {"$ref": "#/$defs/nullableDigest"},
+        "truth_state": {"enum": ["not_started", "partial", "verified_source_cohort"]},
+        "network_used_by_status": {"const": false},
+        "state_mutated_by_status": {"const": false},
+        "read_only": {"const": true},
+        "queryable": {"const": false},
+        "extraction_performed": {"const": false},
+        "backup_verified": {"const": false},
+        "promotion_allowed": {"const": false},
+        "members": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/statusRelation"}},
+        "rights": {"$ref": "#/$defs/rights"},
+        "truth_boundary": {"$ref": "#/$defs/truth"},
+        "production_readiness": {"$ref": "#/$defs/productionReadiness"},
+        "status_sha256": {"$ref": "#/$defs/digest"}
+      }
+    }
+  }
+}

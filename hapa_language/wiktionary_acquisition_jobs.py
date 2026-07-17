@@ -29,6 +29,7 @@ from .mutation_lock import (
 from .wiktionary_acquisition import (
     EXPECTED_MEMBER_COUNT,
     EXPECTED_TOTAL_BYTES,
+    LOCK_SHA256,
     LANGUAGES,
     NETWORK_EXACT_WIKIMEDIA,
     NETWORK_NONE,
@@ -41,11 +42,11 @@ from .wiktionary_acquisition import (
 )
 
 
-EVENT_SCHEMA = "hapa.language.wiktionary-acquisition-job-event.v1"
-JOB_SCHEMA = "hapa.language.wiktionary-acquisition-job.v1"
-JOB_LIST_SCHEMA = "hapa.language.wiktionary-acquisition-job-list.v1"
-DRY_RUN_SCHEMA = "hapa.language.wiktionary-acquisition-job-plan.v1"
-LEDGER_SCHEMA = "hapa.language.wiktionary-acquisition-job-ledger.v1"
+EVENT_SCHEMA = "hapa.language.wiktionary-acquisition-job-event.v2"
+JOB_SCHEMA = "hapa.language.wiktionary-acquisition-job.v2"
+JOB_LIST_SCHEMA = "hapa.language.wiktionary-acquisition-job-list.v2"
+DRY_RUN_SCHEMA = "hapa.language.wiktionary-acquisition-job-plan.v2"
+LEDGER_SCHEMA = "hapa.language.wiktionary-acquisition-job-ledger.v2"
 OPERATIONS = frozenset({"plan", "acquire", "verify"})
 CONTROL_ACTIONS = frozenset({"cancel", "resume", "recover"})
 NETWORK_AUTHORITIES = frozenset({NETWORK_NONE, NETWORK_EXACT_WIKIMEDIA})
@@ -158,13 +159,23 @@ def _safe_key(value: Any) -> str:
 
 def _job_id(key: str) -> str:
     return "wiktionary-acquisition-job:sha256:" + hashlib.sha256(
-        ("hapa.language.wiktionary-acquisition-job\x00" + key).encode("utf-8")
+        (
+            "hapa.language.wiktionary-acquisition-job.v2\x00"
+            + LOCK_SHA256
+            + "\x00"
+            + key
+        ).encode("utf-8")
     ).hexdigest()
 
 
 def _request_id(key: str) -> str:
     return hashlib.sha256(
-        ("hapa.language.wiktionary-acquisition-job-request\x00" + key).encode("utf-8")
+        (
+            "hapa.language.wiktionary-acquisition-job-request.v2\x00"
+            + LOCK_SHA256
+            + "\x00"
+            + key
+        ).encode("utf-8")
     ).hexdigest()
 
 
@@ -251,11 +262,15 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
         selected["source_lock_id"] = source_lock_id
     for key in (
         "expected_members",
+        "expected_relations",
         "verified_members",
+        "verified_relations",
         "partial_members",
         "quarantined_members",
         "missing_members",
         "expected_total_bytes",
+        "expected_metadata_bytes",
+        "expected_xml_bytes",
         "downloaded_bytes_lower_bound",
     ):
         item = value.get(key)
@@ -509,13 +524,17 @@ class WiktionaryAcquisitionJobBackend:
             "status": status.get("truth_state", "not_started"),
             "source_lock_sha256": status.get("source_lock_sha256"),
             "expected_members": status.get("expected_members", EXPECTED_MEMBER_COUNT),
+            "expected_relations": status.get("expected_relations", 6),
             "verified_members": status.get("verified_members", 0),
+            "verified_relations": status.get("verified_relations", 0),
             "partial_members": status.get("partial_members", 0),
             "quarantined_members": status.get("quarantined_members", 0),
             "missing_members": status.get("missing_members", EXPECTED_MEMBER_COUNT),
             "expected_total_bytes": status.get(
                 "expected_total_bytes", EXPECTED_TOTAL_BYTES
             ),
+            "expected_metadata_bytes": status.get("expected_metadata_bytes", 0),
+            "expected_xml_bytes": status.get("expected_xml_bytes", 0),
             "downloaded_bytes_lower_bound": status.get(
                 "downloaded_bytes_lower_bound", 0
             ),
@@ -550,7 +569,7 @@ class WiktionaryAcquisitionJobBackend:
             if status.get("cohort_sealed") is not True:
                 raise WiktionaryAcquisitionError(
                     "acquisition_closure_incomplete",
-                    "exact six-member source closure is incomplete",
+                    "exact 18-member source closure is incomplete",
                     409,
                 )
             result = self._status_result("acquire", status, network_used=True)
@@ -566,8 +585,8 @@ class WiktionaryAcquisitionJobBackend:
                 result,
             )
         spec = members[index]
-        receipt = acquirer.acquire_member(
-            spec.language,
+        receipt = acquirer.acquire_artifact(
+            spec.member_id,
             allow_network=True,
             byte_budget=self.acquire_step_bytes,
         )

@@ -1,10 +1,16 @@
+import bz2
 import hashlib
+import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from hapa_language.wiktionary_acquisition import (
+    EXPECTED_MEMBER_COUNT,
+    EXPECTED_TOTAL_BYTES,
     LANGUAGES,
+    ROLES,
     WiktionaryAcquisitionError,
     WiktionaryMemberSpec,
     WiktionaryStreamingVault,
@@ -12,12 +18,24 @@ from hapa_language.wiktionary_acquisition import (
 
 
 class FixtureResponse:
-    def __init__(self, url, data, offset, *, final_url=None, content_range=None):
+    def __init__(
+        self,
+        url,
+        data,
+        offset,
+        *,
+        final_url=None,
+        content_range=None,
+        etag='"fixture-etag"',
+        last_modified="Fri, 17 Jul 2026 05:00:00 GMT",
+    ):
         self.url = final_url or url
         self.status = 200 if offset == 0 else 206
         self.headers = {
             "Content-Length": str(len(data) - offset),
             "Content-Encoding": "identity",
+            "ETag": etag,
+            "Last-Modified": last_modified,
         }
         if offset:
             self.headers["Content-Range"] = content_range or "bytes %d-%d/%d" % (
@@ -41,24 +59,58 @@ class FixtureResponse:
 
 
 class FixtureTransport:
-    def __init__(self, data_by_url, *, final_url=None, content_range=None):
+    def __init__(
+        self,
+        data_by_url,
+        *,
+        final_url=None,
+        content_range=None,
+        etag='"fixture-etag"',
+        last_modified="Fri, 17 Jul 2026 05:00:00 GMT",
+    ):
         self.data_by_url = data_by_url
         self.final_url = final_url
         self.content_range = content_range
+        self.etag = etag
+        self.last_modified = last_modified
         self.calls = []
         self.responses = []
 
-    def open(self, url, offset):
-        self.calls.append((url, offset))
+    def open(self, url, offset, validators=None):
+        self.calls.append((url, offset, validators))
         response = FixtureResponse(
             url,
             self.data_by_url[url],
             offset,
             final_url=self.final_url,
             content_range=self.content_range,
+            etag=self.etag,
+            last_modified=self.last_modified,
         )
         self.responses.append(response)
         return response
+
+
+def _dumpstatus(edition, job, xml_filename, xml_url, xml_bytes, publisher_sha1):
+    return json.dumps(
+        {
+            "jobs": {
+                job: {
+                    "status": "done",
+                    "files": {
+                        xml_filename: {
+                            "size": xml_bytes,
+                            "url": xml_url,
+                            "sha1": publisher_sha1,
+                            "md5": "preserved-but-not-trusted",
+                        }
+                    },
+                }
+            }
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 def fixture_specs():
@@ -66,21 +118,71 @@ def fixture_specs():
     data = {}
     specs = []
     for index, language in enumerate(LANGUAGES):
-        value = ((language + "-%02d" % index).encode("ascii") * 9) + b"!"
-        url = "fixture://wiktionary/%s" % language
-        data[url] = value
-        specs.append(
-            WiktionaryMemberSpec(
-                member_id="fixture:wiktionary:%s" % language,
-                language=language,
-                source_edition=language + "wiktionary",
-                filename=language + ".xml.bz2",
-                source_url=url,
-                expected_bytes=len(value),
-                publisher_sha1=hashlib.sha1(value).hexdigest(),
-                source_lock_sha256=lock,
-                synthetic_fixture=True,
-            )
+        edition = language + "wiktionary"
+        job = "articlesdumprecombine" if language in {"en", "zh"} else "articlesdump"
+        xml_filename = language + ".xml.bz2"
+        xml_url = "fixture://wiktionary/%s/xml" % language
+        xml = bz2.compress(
+            (
+                '<?xml version="1.0"?><mediawiki><page><title>%s-%d</title></page></mediawiki>'
+                % (language, index)
+            ).encode("utf-8")
+        )
+        publisher_sha1 = hashlib.sha1(xml).hexdigest()
+        dump_url = "fixture://wiktionary/%s/dumpstatus" % language
+        sha_url = "fixture://wiktionary/%s/sha1sums" % language
+        dump = _dumpstatus(
+            edition,
+            job,
+            xml_filename,
+            xml_url,
+            len(xml),
+            publisher_sha1,
+        )
+        sha = (publisher_sha1 + "  " + xml_filename + "\n").encode("ascii")
+        data.update({dump_url: dump, sha_url: sha, xml_url: xml})
+        common = {
+            "language": language,
+            "source_edition": edition,
+            "source_lock_sha256": lock,
+            "relation_id": "fixture:wiktionary:%s" % language,
+            "xml_filename": xml_filename,
+            "xml_source_url": xml_url,
+            "xml_expected_bytes": len(xml),
+            "publisher_sha1": publisher_sha1,
+            "dumpstatus_job": job,
+            "synthetic_fixture": True,
+        }
+        specs.extend(
+            [
+                WiktionaryMemberSpec(
+                    member_id="fixture:wiktionary:%s:dumpstatus" % language,
+                    filename="dumpstatus.json",
+                    source_url=dump_url,
+                    expected_bytes=len(dump),
+                    role="dumpstatus_json",
+                    expected_sha256=hashlib.sha256(dump).hexdigest(),
+                    **common,
+                ),
+                WiktionaryMemberSpec(
+                    member_id="fixture:wiktionary:%s:sha1sums" % language,
+                    filename=language + "-sha1sums.txt",
+                    source_url=sha_url,
+                    expected_bytes=len(sha),
+                    role="publisher_sha1_manifest",
+                    expected_sha256=hashlib.sha256(sha).hexdigest(),
+                    **common,
+                ),
+                WiktionaryMemberSpec(
+                    member_id="fixture:wiktionary:%s:xml" % language,
+                    filename=xml_filename,
+                    source_url=xml_url,
+                    expected_bytes=len(xml),
+                    role="pages_articles_xml_bz2",
+                    expected_sha256=None,
+                    **common,
+                ),
+            ]
         )
     return tuple(specs), data
 
@@ -97,67 +199,210 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_bounded_resume_exact_hashes_and_atomic_six_member_closure(self):
+    def _acquire_all(self, skip=None):
         transport = FixtureTransport(self.data)
-        first = self.vault.acquire(self.specs[0], transport, byte_budget=10)
+        for spec in self.specs:
+            if spec.member_id == skip:
+                continue
+            self.vault.acquire(spec, transport, byte_budget=spec.expected_bytes)
+        return transport
+
+    def test_bounded_xml_resume_exact_hashes_and_atomic_18_member_closure(self):
+        transport = FixtureTransport(self.data)
+        for spec in self.specs[:2]:
+            receipt = self.vault.acquire(
+                spec, transport, byte_budget=spec.expected_bytes
+            )
+            self.assertTrue(receipt["verified"])
+        xml = self.specs[2]
+        first = self.vault.acquire(xml, transport, byte_budget=10)
         self.assertFalse(first["verified"])
         self.assertEqual(first["observed_bytes"], 10)
-        self.assertEqual(transport.calls[-1], (self.specs[0].source_url, 0))
+        self.assertEqual(transport.calls[-1][1], 0)
+        self.assertEqual(first["transport_validators"]["etag"], '"fixture-etag"')
 
         while first["verified"] is not True:
             prior = first["observed_bytes"]
-            first = self.vault.acquire(self.specs[0], transport, byte_budget=10)
+            first = self.vault.acquire(xml, transport, byte_budget=10)
             self.assertEqual(transport.calls[-1][1], prior)
-        self.assertEqual(first["publisher_sha1"], self.specs[0].publisher_sha1)
-        self.assertEqual(
-            first["local_sha256"], hashlib.sha256(self.data[self.specs[0].source_url]).hexdigest()
-        )
+        self.assertEqual(first["publisher_sha1"], xml.publisher_sha1)
+        self.assertEqual(first["local_sha256"], hashlib.sha256(self.data[xml.source_url]).hexdigest())
         self.assertTrue(all(max(response.read_sizes) <= 7 for response in transport.responses))
 
         with self.assertRaises(WiktionaryAcquisitionError) as incomplete:
             self.vault.seal_cohort()
-        self.assertEqual(incomplete.exception.code, "cohort_incomplete")
-        self.assertFalse(self.vault.cohort_receipt_path().exists())
+        self.assertEqual(incomplete.exception.code, "relation_incomplete")
 
-        for spec in self.specs[1:]:
+        for spec in self.specs[3:]:
             receipt = self.vault.acquire(spec, transport, byte_budget=spec.expected_bytes)
             self.assertTrue(receipt["verified"])
             self.assertFalse(receipt["queryable"])
-            self.assertFalse(receipt["backup_verified"])
-            self.assertTrue(receipt["rights"]["attribution_required"])
         cohort = self.vault.seal_cohort()
-        self.assertEqual(cohort["member_count"], 6)
-        self.assertTrue(cohort["atomic_six_of_six_closure"])
+        self.assertEqual(cohort["member_count"], EXPECTED_MEMBER_COUNT)
+        self.assertEqual(cohort["relation_count"], 6)
+        self.assertTrue(cohort["atomic_18_of_18_closure"])
         self.assertFalse(cohort["extraction_eligible"])
+        inventory = self.vault.verified_inventory(deep=True)
+        self.assertEqual(inventory["role_counts"], {role: 6 for role in ROLES})
+        self.assertEqual(inventory["expected_total_bytes"], sum(map(len, self.data.values())))
         self.assertEqual(self.vault.verified_cohort(deep=True), cohort)
 
-    def test_redirect_and_bad_resume_range_fail_closed_and_quarantine(self):
+    def test_metadata_is_exact_non_resumable_and_semantically_bound(self):
+        dump = self.specs[0]
+        with self.assertRaises(WiktionaryAcquisitionError) as budget:
+            self.vault.acquire(dump, FixtureTransport(self.data), byte_budget=dump.expected_bytes - 1)
+        self.assertEqual(budget.exception.code, "metadata_budget_too_small")
+
+        tampered = json.loads(self.data[dump.source_url])
+        tampered["jobs"][dump.dumpstatus_job]["status"] = "failed"
+        raw = json.dumps(tampered, sort_keys=True, separators=(",", ":")).encode()
+        changed = replace(dump, expected_bytes=len(raw), expected_sha256=hashlib.sha256(raw).hexdigest())
+        specs = (changed,) + self.specs[1:]
+        state = self.state / "wrong-job"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, specs, chunk_bytes=11, create=True)
+        with self.assertRaises(WiktionaryAcquisitionError) as denied:
+            vault.acquire(changed, FixtureTransport({**self.data, changed.source_url: raw}), byte_budget=len(raw))
+        self.assertEqual(denied.exception.code, "dumpstatus_relation_invalid")
+
+        sha = self.specs[1]
+        duplicate = self.data[sha.source_url] * 2
+        changed_sha = replace(sha, expected_bytes=len(duplicate), expected_sha256=hashlib.sha256(duplicate).hexdigest())
+        specs = (self.specs[0], changed_sha) + self.specs[2:]
+        state = self.state / "duplicate-sha"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, specs, chunk_bytes=11, create=True)
+        with self.assertRaises(WiktionaryAcquisitionError) as duplicate_error:
+            vault.acquire(changed_sha, FixtureTransport({**self.data, changed_sha.source_url: duplicate}), byte_budget=len(duplicate))
+        self.assertEqual(duplicate_error.exception.code, "sha1_manifest_relation_invalid")
+
+    def test_dumpstatus_url_size_sha_and_cross_job_conflicts_fail_closed(self):
+        original = self.specs[0]
+        original_value = json.loads(self.data[original.source_url])
+        cases = []
+        for field, value in (
+            ("url", "https://example.test/wrong"),
+            ("size", original.xml_expected_bytes + 1),
+            ("sha1", "0" * 40),
+        ):
+            changed = json.loads(json.dumps(original_value))
+            changed["jobs"][original.dumpstatus_job]["files"][original.xml_filename][field] = value
+            cases.append((field, changed, "dumpstatus_relation_invalid"))
+        conflict = json.loads(json.dumps(original_value))
+        conflict["jobs"]["otherjob"] = {
+            "status": "done",
+            "files": {
+                original.xml_filename: dict(
+                    conflict["jobs"][original.dumpstatus_job]["files"][original.xml_filename]
+                )
+            },
+        }
+        cases.append(("cross_job", conflict, "dumpstatus_relation_conflict"))
+        for index, (label, value, code) in enumerate(cases):
+            raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+            changed_spec = replace(
+                original,
+                expected_bytes=len(raw),
+                expected_sha256=hashlib.sha256(raw).hexdigest(),
+            )
+            specs = (changed_spec,) + self.specs[1:]
+            state = self.state / ("dumpstatus-%d" % index)
+            state.mkdir()
+            vault = WiktionaryStreamingVault(state, specs, chunk_bytes=17, create=True)
+            with self.subTest(label=label), self.assertRaises(WiktionaryAcquisitionError) as caught:
+                vault.acquire(
+                    changed_spec,
+                    FixtureTransport({**self.data, changed_spec.source_url: raw}),
+                    byte_budget=len(raw),
+                )
+            self.assertEqual(caught.exception.code, code)
+
+    def test_metadata_byte_drift_and_oversize_fail_before_publication(self):
         spec = self.specs[0]
+        changed = bytearray(self.data[spec.source_url])
+        changed[-2] = changed[-2] ^ 1
+        with self.assertRaises(WiktionaryAcquisitionError) as drift:
+            self.vault.acquire(
+                spec,
+                FixtureTransport({**self.data, spec.source_url: bytes(changed)}),
+                byte_budget=spec.expected_bytes,
+            )
+        self.assertEqual(drift.exception.code, "metadata_sha256_mismatch")
+
+        state = self.state / "metadata-oversize"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, self.specs, chunk_bytes=19, create=True)
+        with self.assertRaises(WiktionaryAcquisitionError) as oversize:
+            vault.acquire(
+                spec,
+                FixtureTransport({**self.data, spec.source_url: self.data[spec.source_url] + b"x"}),
+                byte_budget=spec.expected_bytes,
+            )
+        self.assertEqual(oversize.exception.code, "content_length_invalid")
+
+    def test_redirect_validator_drift_and_bad_range_fail_closed(self):
+        dump = self.specs[0]
         redirect = FixtureTransport(self.data, final_url="fixture://elsewhere")
         with self.assertRaises(WiktionaryAcquisitionError) as drift:
-            self.vault.acquire(spec, redirect, byte_budget=7)
+            self.vault.acquire(dump, redirect, byte_budget=dump.expected_bytes)
         self.assertEqual(drift.exception.code, "redirect_or_url_drift")
-        self.assertFalse(self.vault.partial_path(spec).exists())
         self.assertTrue(any(self.vault.quarantine.iterdir()))
 
-        second_state = self.state / "range"
-        second_state.mkdir()
-        vault = WiktionaryStreamingVault(
-            second_state, self.specs, chunk_bytes=7, create=True
-        )
-        partial = vault.acquire(spec, FixtureTransport(self.data), byte_budget=7)
-        self.assertFalse(partial["verified"])
-        bad_range = FixtureTransport(self.data, content_range="bytes 0-1/2")
+        xml = self.specs[2]
+        self.vault.acquire(xml, FixtureTransport(self.data), byte_budget=7)
+        changed = FixtureTransport(self.data, etag='"changed"')
         with self.assertRaises(WiktionaryAcquisitionError) as denied:
-            vault.acquire(spec, bad_range, byte_budget=7)
-        self.assertEqual(denied.exception.code, "resume_range_invalid")
-        self.assertFalse(vault.partial_path(spec).exists())
-        self.assertTrue(any(vault.quarantine.iterdir()))
+            self.vault.acquire(xml, changed, byte_budget=7)
+        self.assertEqual(denied.exception.code, "resume_validator_drift")
+        self.assertFalse(self.vault.partial_path(xml).exists())
 
-    def test_object_tamper_is_rejected_by_deep_verification(self):
-        spec = self.specs[0]
+        state = self.state / "range"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, self.specs, chunk_bytes=7, create=True)
+        vault.acquire(xml, FixtureTransport(self.data), byte_budget=7)
+        bad_range = FixtureTransport(self.data, content_range="bytes 0-1/2")
+        with self.assertRaises(WiktionaryAcquisitionError) as bad:
+            vault.acquire(xml, bad_range, byte_budget=7)
+        self.assertEqual(bad.exception.code, "resume_range_invalid")
+
+    def test_xml_trailing_malformed_and_object_tamper_fail_offline(self):
+        xml = self.specs[2]
+        trailing = self.data[xml.source_url] + b"trailing"
+        changed = replace(
+            xml,
+            expected_bytes=len(trailing),
+            xml_expected_bytes=len(trailing),
+            publisher_sha1=hashlib.sha1(trailing).hexdigest(),
+        )
+        specs = self.specs[:2] + (changed,) + self.specs[3:]
+        state = self.state / "trailing"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, specs, chunk_bytes=13, create=True)
+        with self.assertRaises(WiktionaryAcquisitionError) as invalid:
+            vault.acquire(changed, FixtureTransport({**self.data, changed.source_url: trailing}), byte_budget=len(trailing))
+        self.assertEqual(invalid.exception.code, "xml_trailing_data")
+
+        malformed_xml = bz2.compress(b"<mediawiki><page></mediawiki>")
+        malformed = replace(
+            xml,
+            expected_bytes=len(malformed_xml),
+            xml_expected_bytes=len(malformed_xml),
+            publisher_sha1=hashlib.sha1(malformed_xml).hexdigest(),
+        )
+        specs = self.specs[:2] + (malformed,) + self.specs[3:]
+        state = self.state / "malformed"
+        state.mkdir()
+        vault = WiktionaryStreamingVault(state, specs, chunk_bytes=13, create=True)
+        with self.assertRaises(WiktionaryAcquisitionError) as malformed_error:
+            vault.acquire(
+                malformed,
+                FixtureTransport({**self.data, malformed.source_url: malformed_xml}),
+                byte_budget=len(malformed_xml),
+            )
+        self.assertEqual(malformed_error.exception.code, "xml_stream_invalid")
+
         receipt = self.vault.acquire(
-            spec, FixtureTransport(self.data), byte_budget=spec.expected_bytes
+            xml, FixtureTransport(self.data), byte_budget=xml.expected_bytes
         )
         object_path = self.vault.object_path(receipt["local_sha256"])
         with object_path.open("r+b") as stream:
@@ -165,8 +410,53 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             stream.write(b"X")
             stream.flush()
         with self.assertRaises(WiktionaryAcquisitionError) as tampered:
-            self.vault.verified_member(spec, deep=True)
+            self.vault.verified_member(xml, deep=True)
         self.assertEqual(tampered.exception.code, "object_integrity_failed")
+
+    def test_xml_interruption_resume_and_verified_idempotency(self):
+        xml = self.specs[2]
+
+        class InterruptedResponse(FixtureResponse):
+            def read(self, size):
+                if self._offset >= 14:
+                    raise OSError("fixture interruption")
+                return super().read(min(size, 7))
+
+        class InterruptedTransport(FixtureTransport):
+            def open(self, url, offset, validators=None):
+                self.calls.append((url, offset, validators))
+                response = InterruptedResponse(url, self.data_by_url[url], offset)
+                self.responses.append(response)
+                return response
+
+        with self.assertRaises(WiktionaryAcquisitionError) as interrupted:
+            self.vault.acquire(
+                xml, InterruptedTransport(self.data), byte_budget=xml.expected_bytes
+            )
+        self.assertEqual(interrupted.exception.code, "fetch_interrupted")
+        partial = json.loads(
+            self.vault.partial_receipt_path(xml).read_text(encoding="utf-8")
+        )
+        self.assertEqual(partial["observed_bytes"], 14)
+        resumed_transport = FixtureTransport(self.data)
+        receipt = self.vault.acquire(
+            xml, resumed_transport, byte_budget=xml.expected_bytes
+        )
+        self.assertTrue(receipt["verified"])
+        self.assertEqual(resumed_transport.calls[0][1], 14)
+        unused = FixtureTransport(self.data)
+        self.assertEqual(
+            self.vault.acquire(xml, unused, byte_budget=xml.expected_bytes), receipt
+        )
+        self.assertEqual(unused.calls, [])
+
+    def test_seventeen_of_eighteen_never_publishes_inventory_or_cohort(self):
+        self._acquire_all(skip=self.specs[-1].member_id)
+        with self.assertRaises(WiktionaryAcquisitionError):
+            self.vault.seal_cohort()
+        self.assertFalse(self.vault.inventory_path().exists())
+        self.assertFalse(self.vault.cohort_receipt_path().exists())
+        self.assertEqual(EXPECTED_TOTAL_BYTES, 2_161_846_753)
 
 
 if __name__ == "__main__":

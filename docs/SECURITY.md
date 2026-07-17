@@ -243,6 +243,19 @@ The artifact vault streams source bytes through bounded SHA-256 verification,
 publishes regular files with fsync plus atomic rename, and anchors all managed
 artifact/class/prefix access to no-follow directory descriptors. Configured
 byte, metadata-size, and file-count ceilings fail closed.
+
+The Wiktionary custody vault is a separate exact-lock boundary. Its source
+cohort contains 18 artifacts: six raw dumpstatus JSON documents, six raw SHA-1
+manifests, and six XML bzip2 objects. Raw publisher metadata is acquired by one
+bounded non-resumable identity GET and must match its locked length/SHA-256.
+XML resume is bound to ETag plus Last-Modified, sends If-Range, requires exact
+range/length/final-URL behavior, and replays local hashes before continuation.
+Offline closure reparses both publisher documents, requires one non-conflicting
+job/checksum relation, stream-validates bzip2/XML with no trailing bytes, and
+publishes neither inventory nor cohort before 18/18 artifacts plus six relation
+receipts verify. URLs, paths, validators, and raw metadata are redacted from
+operator projections. The separate six-member siteinfo2 namespace dependency
+is not admitted by this source lock.
 Persisted artifact v1
 metadata retains its existing availability enum; `partial` is a derived
 verification state for an interrupted content/metadata publication and is

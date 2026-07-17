@@ -180,9 +180,10 @@ reduced-motion modes preserve the same information.
 
 The separate Wiktionary panel reads
 `GET /v1/data-foundation/wiktionary-acquisition`. Its four readouts show exact
-six-member receipt closure, downloaded-byte lower bound versus the locked
-2,161,677,694 bytes, atomic cohort state, and the server-returned production
-readiness blockers. The browser validates all six ordered member IDs and drops
+18-member receipt closure, six edition-relation proofs, downloaded-byte lower
+bound versus the locked 2,161,846,753 bytes, atomic inventory/cohort state, and
+the server-returned production readiness blockers. The browser validates all
+six ordered groups and all three ordered artifact roles per group and drops
 any response that overclaims query, extraction, backup, promotion, or teaching
 authority. Rights copy keeps attribution, contributor-history, and ShareAlike
 obligations visible.

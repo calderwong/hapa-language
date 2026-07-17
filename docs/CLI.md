@@ -215,8 +215,9 @@ job of the same name; `jobs`, `show`, `cancel`, `resume`, `recover`, and
 Only `acquire` accepts
 `--network-authority allow_exact_locked_wikimedia_https`. There is no CLI flag
 for a URL, mirror, `latest` alias, filename, checksum, destination, or chunk
-size. A complete acquisition job proves only a verified six-member source-byte
-cohort: it does not extract, query, back up, promote, create Cards, or establish
+size. A complete acquisition job proves only a verified 18-member source-byte
+cohort plus six offline publisher relation proofs: it does not extract, query,
+back up, promote, create Cards, or establish
 teaching truth. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 
 Search and list cursors are opaque and bound to the exact query/filter set.

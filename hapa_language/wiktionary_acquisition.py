@@ -8,10 +8,12 @@ bytes remain non-queryable, unextracted, unbacked-up, and ineligible for Cards.
 
 from __future__ import annotations
 
+import bz2
 import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -20,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import xml.parsers.expat
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -34,8 +37,11 @@ from .wikidict_current_refresh import _important_usage_capacity
 SOURCE_LOCK_ID = "source-lock:wiktionary:core-six:20260701"
 SNAPSHOT_DATE = "20260701"
 LANGUAGES = tuple(CORE_LANGUAGES)
-EXPECTED_MEMBER_COUNT = 6
-EXPECTED_TOTAL_BYTES = 2_161_677_694
+EXPECTED_EDITION_COUNT = 6
+EXPECTED_MEMBER_COUNT = 18
+EXPECTED_XML_TOTAL_BYTES = 2_161_677_694
+EXPECTED_METADATA_TOTAL_BYTES = 169_059
+EXPECTED_TOTAL_BYTES = 2_161_846_753
 DEFAULT_CHUNK_BYTES = 1024 * 1024
 MAX_CHUNK_BYTES = 8 * 1024 * 1024
 DEFAULT_STEP_BYTES = 64 * 1024 * 1024
@@ -44,17 +50,24 @@ CAPACITY_TTL_SECONDS = 300
 NETWORK_NONE = "none"
 NETWORK_EXACT_WIKIMEDIA = "allow_exact_locked_wikimedia_https"
 
-MEMBER_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-member.v1"
-PARTIAL_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-partial.v1"
-QUARANTINE_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-quarantine.v1"
-COHORT_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-cohort.v1"
+MEMBER_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-member.v2"
+PARTIAL_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-partial.v2"
+QUARANTINE_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-quarantine.v2"
+RELATION_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-relation.v2"
+INVENTORY_SCHEMA = "hapa.language.wiktionary-acquisition-inventory.v2"
+COHORT_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-cohort.v2"
 CAPACITY_SCHEMA = "hapa.language.wiktionary-acquisition-capacity.v1"
-STATUS_SCHEMA = "hapa.language.wiktionary-acquisition-status.v1"
-READINESS_SCHEMA = "hapa.language.wiktionary-production-readiness.v1"
+STATUS_SCHEMA = "hapa.language.wiktionary-acquisition-status.v2"
+READINESS_SCHEMA = "hapa.language.wiktionary-production-readiness.v2"
 
 SHA1_RE = __import__("re").compile(r"[0-9a-f]{40}\Z")
 SHA256_RE = __import__("re").compile(r"[0-9a-f]{64}\Z")
-SAFE_MEMBER_RE = __import__("re").compile(r"wiktionary:[a-z]{2}:20260701:pages-articles\Z")
+SAFE_MEMBER_RE = re.compile(
+    r"wiktionary:[a-z]{2}:20260701:(?:dumpstatus|sha1sums|pages-articles)\Z"
+)
+ROLES = ("dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2")
+MAX_XML_EXPANDED_BYTES = 137_438_953_472
+LOCK_SHA256 = "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"
 
 
 class WiktionaryAcquisitionError(RuntimeError):
@@ -93,6 +106,14 @@ def _parse_time(value: Any) -> Optional[datetime]:
     except ValueError:
         return None
     return parsed.astimezone(timezone.utc)
+
+
+def _safe_validator(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 512
+        and all(0x20 <= ord(character) <= 0x7E for character in value)
+    )
 
 
 def _canonical_state_root(value: Union[str, Path], *, create: bool) -> Path:
@@ -258,8 +279,15 @@ class WiktionaryMemberSpec:
     filename: str
     source_url: str
     expected_bytes: int
-    publisher_sha1: str
+    role: str
     source_lock_sha256: str
+    relation_id: str
+    xml_filename: str
+    xml_source_url: str
+    xml_expected_bytes: int
+    publisher_sha1: str
+    dumpstatus_job: str
+    expected_sha256: Optional[str] = None
     synthetic_fixture: bool = False
 
     def as_dict(self) -> Dict[str, Any]:
@@ -270,8 +298,15 @@ class WiktionaryMemberSpec:
             "filename": self.filename,
             "source_url": self.source_url,
             "expected_bytes": self.expected_bytes,
+            "role": self.role,
             "publisher_sha1": self.publisher_sha1,
+            "expected_sha256": self.expected_sha256,
             "source_lock_sha256": self.source_lock_sha256,
+            "relation_id": self.relation_id,
+            "xml_filename": self.xml_filename,
+            "xml_source_url": self.xml_source_url,
+            "xml_expected_bytes": self.xml_expected_bytes,
+            "dumpstatus_job": self.dumpstatus_job,
             "synthetic_fixture": self.synthetic_fixture,
         }
 
@@ -282,33 +317,58 @@ class WiktionaryMemberSpec:
             not isinstance(self.expected_bytes, int)
             or isinstance(self.expected_bytes, bool)
             or not 0 < self.expected_bytes <= 8 * 1024 * 1024 * 1024
+            or self.role not in ROLES
             or SHA1_RE.fullmatch(self.publisher_sha1) is None
             or SHA256_RE.fullmatch(self.source_lock_sha256) is None
+            or not isinstance(self.xml_expected_bytes, int)
+            or isinstance(self.xml_expected_bytes, bool)
+            or not 0 < self.xml_expected_bytes <= 8 * 1024 * 1024 * 1024
             or "/" in self.filename
             or self.filename in {"", ".", ".."}
         ):
             _fail("member_spec_invalid", "member byte, checksum, or filename pin is invalid")
         if self.synthetic_fixture:
-            if not self.source_url.startswith("fixture://"):
+            if (
+                not self.source_url.startswith("fixture://")
+                or not self.xml_source_url.startswith("fixture://")
+                or self.expected_sha256 is not None
+                and SHA256_RE.fullmatch(self.expected_sha256) is None
+            ):
                 _fail("member_spec_invalid", "synthetic members require fixture URLs")
             return
-        expected_filename = "%s-%s-pages-articles.xml.bz2" % (
-            self.source_edition,
-            SNAPSHOT_DATE,
-        )
-        expected_url = "https://dumps.wikimedia.org/%s/%s/%s" % (
-            self.source_edition,
-            SNAPSHOT_DATE,
-            expected_filename,
-        )
+        xml_filename = "%s-%s-pages-articles.xml.bz2" % (self.source_edition, SNAPSHOT_DATE)
+        base = "https://dumps.wikimedia.org/%s/%s" % (self.source_edition, SNAPSHOT_DATE)
+        xml_url = "%s/%s" % (base, xml_filename)
+        suffix = {
+            "dumpstatus_json": "dumpstatus",
+            "publisher_sha1_manifest": "sha1sums",
+            "pages_articles_xml_bz2": "pages-articles",
+        }[self.role]
+        expected_filename = {
+            "dumpstatus_json": "dumpstatus.json",
+            "publisher_sha1_manifest": "%s-%s-sha1sums.txt" % (self.source_edition, SNAPSHOT_DATE),
+            "pages_articles_xml_bz2": xml_filename,
+        }[self.role]
+        expected_url = "%s/%s" % (base, expected_filename)
+        metadata = self.role != "pages_articles_xml_bz2"
         if (
             SAFE_MEMBER_RE.fullmatch(self.member_id) is None
-            or self.member_id != "wiktionary:%s:%s:pages-articles" % (self.language, SNAPSHOT_DATE)
+            or self.member_id
+            != "wiktionary:%s:%s:%s" % (self.language, SNAPSHOT_DATE, suffix)
+            or self.relation_id
+            != "wiktionary:%s:%s:pages-articles" % (self.language, SNAPSHOT_DATE)
             or self.filename != expected_filename
             or self.source_url != expected_url
             or "/latest/" in self.source_url
-            or self.source_lock_sha256
-            != "586087d73df7404df4a79408380b6e918cea089abcb9fb7e3ddb57beb744b647"
+            or self.xml_filename != xml_filename
+            or self.xml_source_url != xml_url
+            or self.xml_expected_bytes <= 0
+            or self.dumpstatus_job
+            != ("articlesdumprecombine" if self.language in {"en", "zh"} else "articlesdump")
+            or self.source_lock_sha256 != LOCK_SHA256
+            or metadata != (self.expected_sha256 is not None)
+            or metadata and SHA256_RE.fullmatch(str(self.expected_sha256)) is None
+            or not metadata and self.expected_sha256 is not None
         ):
             _fail("member_spec_invalid", "production member differs from the exact committed lock")
 
@@ -353,7 +413,12 @@ class StrictHTTPSTransport:
         self.timeout_seconds = timeout_seconds
         self._opener = urllib.request.build_opener(_RejectRedirects())
 
-    def open(self, url: str, offset: int) -> StrictHTTPSResponse:
+    def open(
+        self,
+        url: str,
+        offset: int,
+        validators: Optional[Mapping[str, str]] = None,
+    ) -> StrictHTTPSResponse:
         if not url.startswith("https://dumps.wikimedia.org/") or "/latest/" in url:
             _fail("transport_url_invalid", "transport URL is outside the exact lock", 409)
         request = urllib.request.Request(
@@ -366,6 +431,13 @@ class StrictHTTPSTransport:
         )
         if offset:
             request.add_header("Range", "bytes=%d-" % offset)
+            if not isinstance(validators, Mapping):
+                _fail("resume_validator_missing", "resume requires pinned validators", 409)
+            etag = validators.get("etag")
+            modified = validators.get("last_modified")
+            if not _safe_validator(etag) or not _safe_validator(modified):
+                _fail("resume_validator_invalid", "resume validators are invalid", 409)
+            request.add_header("If-Range", str(etag))
         try:
             response = self._opener.open(request, timeout=self.timeout_seconds)
         except WiktionaryAcquisitionError:
@@ -375,6 +447,186 @@ class StrictHTTPSTransport:
                 "fetch_failed", "exact locked HTTPS fetch failed", 503
             ) from exc
         return StrictHTTPSResponse(response)
+
+
+def _semantic_validation_claim(spec: WiktionaryMemberSpec) -> Dict[str, Any]:
+    return {
+        "role": spec.role,
+        "raw_bytes_retained": True,
+        "locked_length_verified": True,
+        "locked_sha256_verified": spec.expected_sha256 is not None,
+        "relation_revalidated_offline": False,
+        "xml_stream_integrity_verified": spec.role == "pages_articles_xml_bz2",
+    }
+
+
+def _transport_validators_valid(spec: WiktionaryMemberSpec, value: Any) -> bool:
+    if spec.role != "pages_articles_xml_bz2":
+        return value is None
+    return (
+        isinstance(value, Mapping)
+        and set(value) == {"etag", "last_modified"}
+        and _safe_validator(value.get("etag"))
+        and _safe_validator(value.get("last_modified"))
+    )
+
+
+def _read_descriptor_exact(descriptor: int, expected_bytes: int) -> bytes:
+    if expected_bytes > MAX_RECEIPT_BYTES:
+        _fail("metadata_oversize", "publisher metadata exceeds its closed bound", 409)
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    chunks: List[bytes] = []
+    remaining = expected_bytes + 1
+    while remaining > 0:
+        chunk = os.read(descriptor, min(65536, remaining))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    raw = b"".join(chunks)
+    if len(raw) != expected_bytes:
+        _fail("metadata_length_mismatch", "publisher metadata length drifted", 409)
+    return raw
+
+
+def _validate_dumpstatus_payload(spec: WiktionaryMemberSpec, raw: bytes) -> Dict[str, Any]:
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise WiktionaryAcquisitionError(
+            "dumpstatus_invalid", "raw dumpstatus JSON is invalid", 409
+        ) from exc
+    jobs = value.get("jobs") if isinstance(value, Mapping) else None
+    if not isinstance(jobs, Mapping):
+        _fail("dumpstatus_invalid", "raw dumpstatus jobs are unavailable", 409)
+    expected_hits: List[Tuple[str, Mapping[str, Any]]] = []
+    for job_name, job in jobs.items():
+        files = job.get("files") if isinstance(job, Mapping) else None
+        if not isinstance(files, Mapping):
+            continue
+        record = files.get(spec.xml_filename)
+        if isinstance(record, Mapping):
+            expected_hits.append((str(job_name), record))
+    if len(expected_hits) != 1 or expected_hits[0][0] != spec.dumpstatus_job:
+        _fail(
+            "dumpstatus_relation_conflict",
+            "XML must appear exactly once under its locked dumpstatus job",
+            409,
+        )
+    job = jobs.get(spec.dumpstatus_job)
+    record = expected_hits[0][1]
+    relative = "/%s/%s/%s" % (spec.source_edition, SNAPSHOT_DATE, spec.xml_filename)
+    expected_record_url = spec.xml_source_url if spec.synthetic_fixture else relative
+    if (
+        not isinstance(job, Mapping)
+        or job.get("status") != "done"
+        or record.get("size") != spec.xml_expected_bytes
+        or record.get("sha1") != spec.publisher_sha1
+        or record.get("url") != expected_record_url
+        or "?" in relative
+        or "#" in relative
+        or ".." in relative.split("/")
+        or not spec.synthetic_fixture
+        and "https://dumps.wikimedia.org" + relative != spec.xml_source_url
+    ):
+        _fail(
+            "dumpstatus_relation_invalid",
+            "raw dumpstatus does not bind the exact XML relation",
+            409,
+        )
+    return {
+        "job": spec.dumpstatus_job,
+        "status": "done",
+        "filename": spec.xml_filename,
+        "url": spec.xml_source_url,
+        "bytes": spec.xml_expected_bytes,
+        "publisher_sha1": spec.publisher_sha1,
+    }
+
+
+def _validate_sha1_manifest_payload(
+    spec: WiktionaryMemberSpec, raw: bytes
+) -> Dict[str, Any]:
+    try:
+        text = raw.decode("ascii")
+    except UnicodeError as exc:
+        raise WiktionaryAcquisitionError(
+            "sha1_manifest_invalid", "raw SHA-1 manifest is not ASCII", 409
+        ) from exc
+    hits: List[str] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"([0-9a-f]{40})[ \t]+\*?([^\s]+)", line)
+        if match is None:
+            continue
+        if match.group(2) == spec.xml_filename:
+            hits.append(match.group(1))
+    if hits != [spec.publisher_sha1]:
+        _fail(
+            "sha1_manifest_relation_invalid",
+            "raw SHA-1 manifest must contain one exact XML target",
+            409,
+        )
+    return {"filename": spec.xml_filename, "publisher_sha1": hits[0]}
+
+
+def _validate_metadata_descriptor(
+    spec: WiktionaryMemberSpec, descriptor: int
+) -> Dict[str, Any]:
+    raw = _read_descriptor_exact(descriptor, spec.expected_bytes)
+    if hashlib.sha256(raw).hexdigest() != spec.expected_sha256:
+        _fail("metadata_sha256_mismatch", "publisher metadata differs from its lock", 409)
+    if spec.role == "dumpstatus_json":
+        return _validate_dumpstatus_payload(spec, raw)
+    if spec.role == "publisher_sha1_manifest":
+        return _validate_sha1_manifest_payload(spec, raw)
+    _fail("metadata_role_invalid", "metadata validator received an XML member", 500)
+
+
+def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dict[str, Any]:
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    parser = xml.parsers.expat.ParserCreate()
+    root: List[str] = []
+    parser.StartElementHandler = lambda name, _attrs: root.append(name) if not root else None
+    decompressor = bz2.BZ2Decompressor()
+    expanded = 0
+    streams = 1
+    pending = b""
+    try:
+        while True:
+            if decompressor.eof:
+                pending = decompressor.unused_data + pending
+                if not pending:
+                    pending = os.read(descriptor, DEFAULT_CHUNK_BYTES)
+                if not pending:
+                    break
+                _fail("xml_trailing_data", "XML bzip2 object has trailing data", 409)
+            if decompressor.needs_input:
+                if not pending:
+                    pending = os.read(descriptor, DEFAULT_CHUNK_BYTES)
+                if not pending:
+                    _fail("xml_bzip2_truncated", "XML bzip2 stream is incomplete", 409)
+                feed = pending
+                pending = b""
+            else:
+                feed = b""
+            output = decompressor.decompress(feed, max_length=DEFAULT_CHUNK_BYTES)
+            if output:
+                expanded += len(output)
+                if expanded > MAX_XML_EXPANDED_BYTES:
+                    _fail("xml_expansion_oversize", "XML expansion exceeds its bound", 409)
+                parser.Parse(output, False)
+        parser.Parse(b"", True)
+    except (OSError, EOFError, ValueError, xml.parsers.expat.ExpatError) as exc:
+        if isinstance(exc, WiktionaryAcquisitionError):
+            raise
+        raise WiktionaryAcquisitionError(
+            "xml_stream_invalid", "XML bzip2 stream does not verify", 409
+        ) from exc
+    if root[:1] != ["mediawiki"]:
+        _fail("xml_root_invalid", "XML root is not MediaWiki", 409)
+    return {"bzip2_streams": streams, "expanded_bytes": expanded, "root": "mediawiki"}
 
 
 class WiktionaryStreamingVault:
@@ -398,22 +650,41 @@ class WiktionaryStreamingVault:
         if (
             len(normalized) != EXPECTED_MEMBER_COUNT
             or len({item.member_id for item in normalized}) != len(normalized)
-            or tuple(item.language for item in normalized) != LANGUAGES
+            or tuple(item.language for item in normalized)
+            != tuple(language for language in LANGUAGES for _role in ROLES)
+            or tuple(item.role for item in normalized) != ROLES * EXPECTED_EDITION_COUNT
         ):
             _fail(
                 "member_spec_invalid",
-                "member specs must be the ordered unique core-six closure",
+                "member specs must be the ordered unique 18-member custody closure",
             )
         for item in normalized:
             item.validate()
         self.specs = tuple(normalized)
-        self.specs_by_language = {item.language: item for item in normalized}
+        self.expected_total_bytes = sum(item.expected_bytes for item in normalized)
+        self.expected_metadata_bytes = sum(
+            item.expected_bytes
+            for item in normalized
+            if item.role != "pages_articles_xml_bz2"
+        )
+        self.expected_xml_bytes = sum(
+            item.expected_bytes
+            for item in normalized
+            if item.role == "pages_articles_xml_bz2"
+        )
+        self.specs_by_language = {
+            language: tuple(item for item in normalized if item.language == language)
+            for language in LANGUAGES
+        }
+        self.specs_by_id = {item.member_id: item for item in normalized}
         self.chunk_bytes = chunk_bytes
         self.state_root = _canonical_state_root(state_root, create=create)
         self.root = self.state_root / "wiktionary-acquisition"
         self.partials = self.root / "partials"
         self.objects = self.root / "objects" / "sha256"
         self.receipts = self.root / "receipts" / "members"
+        self.relations = self.root / "receipts" / "relations"
+        self.inventories = self.root / "inventories"
         self.quarantine = self.root / "quarantine"
         self.locks = self.root / "locks"
         self.cohorts = self.root / "cohorts"
@@ -430,6 +701,8 @@ class WiktionaryStreamingVault:
                 "objects/sha256",
                 "receipts",
                 "receipts/members",
+                "receipts/relations",
+                "inventories",
                 "quarantine",
                 "locks",
                 "cohorts",
@@ -449,6 +722,14 @@ class WiktionaryStreamingVault:
 
     def member_receipt_path(self, spec: WiktionaryMemberSpec) -> Path:
         return self.receipts / (self.spec_id(spec) + ".json")
+
+    def relation_receipt_path(self, language: str) -> Path:
+        if language not in LANGUAGES:
+            _fail("language_invalid", "language is outside the locked core six")
+        return self.relations / (language + "-" + self.specs[0].source_lock_sha256 + ".json")
+
+    def inventory_path(self) -> Path:
+        return self.inventories / ("inventory-" + self.specs[0].source_lock_sha256 + ".json")
 
     def object_path(self, digest: str) -> Path:
         if SHA256_RE.fullmatch(digest) is None:
@@ -521,12 +802,16 @@ class WiktionaryStreamingVault:
             "source_lock_id",
             "source_lock_sha256",
             "member",
+            "role",
             "expected_bytes",
             "observed_bytes",
+            "expected_sha256",
             "publisher_sha1",
             "observed_sha1",
             "local_sha256",
             "object_relpath",
+            "transport_validators",
+            "semantic_validation",
             "verified",
             "queryable",
             "extraction_eligible",
@@ -543,13 +828,22 @@ class WiktionaryStreamingVault:
             or value.get("source_lock_id") != SOURCE_LOCK_ID
             or value.get("source_lock_sha256") != spec.source_lock_sha256
             or value.get("member") != spec.as_dict()
+            or value.get("role") != spec.role
             or value.get("expected_bytes") != spec.expected_bytes
             or value.get("observed_bytes") != spec.expected_bytes
+            or value.get("expected_sha256") != spec.expected_sha256
             or value.get("publisher_sha1") != spec.publisher_sha1
-            or value.get("observed_sha1") != spec.publisher_sha1
+            or not isinstance(value.get("observed_sha1"), str)
+            or SHA1_RE.fullmatch(value["observed_sha1"]) is None
             or not isinstance(digest, str)
             or SHA256_RE.fullmatch(digest) is None
+            or spec.expected_sha256 is not None
+            and digest != spec.expected_sha256
+            or spec.role == "pages_articles_xml_bz2"
+            and value.get("observed_sha1") != spec.publisher_sha1
             or value.get("object_relpath") != "objects/sha256/%s/%s" % (digest[:2], digest)
+            or not _transport_validators_valid(spec, value.get("transport_validators"))
+            or value.get("semantic_validation") != _semantic_validation_claim(spec)
             or value.get("verified") is not True
             or value.get("queryable") is not False
             or value.get("extraction_eligible") is not False
@@ -563,8 +857,13 @@ class WiktionaryStreamingVault:
         observed_sha1, _observed_sha256 = self._object_facts(
             digest, spec.expected_bytes, deep=deep
         )
-        if deep and observed_sha1 != spec.publisher_sha1:
-            _fail("member_receipt_invalid", "object differs from publisher SHA-1", 503)
+        if deep:
+            if observed_sha1 != value["observed_sha1"]:
+                _fail("member_receipt_invalid", "object SHA-1 differs from its receipt", 503)
+            if spec.role == "pages_articles_xml_bz2" and observed_sha1 != spec.publisher_sha1:
+                _fail("member_receipt_invalid", "XML differs from publisher SHA-1", 503)
+            if spec.expected_sha256 is not None and digest != spec.expected_sha256:
+                _fail("member_receipt_invalid", "publisher metadata differs from its lock", 503)
         return value
 
     def _quarantine_partial(self, spec: WiktionaryMemberSpec, reason: str) -> None:
@@ -615,12 +914,68 @@ class WiktionaryStreamingVault:
         partial = self.partial_path(spec)
         descriptor = _open_regular(partial, os.O_RDWR | os.O_CREAT)
         started = time.monotonic()
+        validators: Optional[Dict[str, str]] = None
+        observed = 0
+        observed_sha1 = hashlib.sha1(b"").hexdigest()
+        observed_sha256 = hashlib.sha256(b"").hexdigest()
         try:
             observed, observed_sha1, observed_sha256 = _hash_descriptor(
                 descriptor, self.chunk_bytes
             )
             if observed > spec.expected_bytes:
                 _fail("partial_oversize", "partial exceeds the exact member length", 409)
+            if spec.role != "pages_articles_xml_bz2" and observed:
+                _fail(
+                    "metadata_resume_forbidden",
+                    "publisher metadata is acquired by one exact non-resumable GET",
+                    409,
+                )
+            if spec.role != "pages_articles_xml_bz2" and byte_budget < spec.expected_bytes:
+                _fail(
+                    "metadata_budget_too_small",
+                    "publisher metadata byte budget cannot cover its exact response",
+                    409,
+                )
+            partial_receipt_path = self.partial_receipt_path(spec)
+            if observed:
+                if not partial_receipt_path.exists() and not partial_receipt_path.is_symlink():
+                    _fail("partial_receipt_missing", "resumable XML lacks its validator receipt", 409)
+                prior = _read_json(partial_receipt_path)
+                expected_fields = {
+                    "schema",
+                    "source_lock_id",
+                    "source_lock_sha256",
+                    "member_id",
+                    "role",
+                    "expected_bytes",
+                    "observed_bytes",
+                    "observed_sha1",
+                    "observed_sha256",
+                    "transport_validators",
+                    "verified",
+                    "queryable",
+                    "truth_state",
+                    "receipt_sha256",
+                }
+                if (
+                    set(prior) != expected_fields
+                    or prior.get("schema") != PARTIAL_RECEIPT_SCHEMA
+                    or prior.get("source_lock_id") != SOURCE_LOCK_ID
+                    or prior.get("source_lock_sha256") != spec.source_lock_sha256
+                    or prior.get("member_id") != spec.member_id
+                    or prior.get("role") != spec.role
+                    or prior.get("expected_bytes") != spec.expected_bytes
+                    or prior.get("observed_bytes") != observed
+                    or prior.get("observed_sha1") != observed_sha1
+                    or prior.get("observed_sha256") != observed_sha256
+                    or not _transport_validators_valid(spec, prior.get("transport_validators"))
+                    or prior.get("verified") is not False
+                    or prior.get("queryable") is not False
+                    or prior.get("truth_state") != "partial"
+                    or prior.get("receipt_sha256") != _receipt_digest(prior)
+                ):
+                    _fail("partial_receipt_invalid", "resumable XML receipt drifted", 409)
+                validators = dict(prior["transport_validators"])
             sha1 = hashlib.sha1()
             sha256 = hashlib.sha256()
             os.lseek(descriptor, 0, os.SEEK_SET)
@@ -635,13 +990,36 @@ class WiktionaryStreamingVault:
             os.lseek(descriptor, 0, os.SEEK_END)
             remaining_budget = byte_budget
             if observed < spec.expected_bytes:
-                response = transport.open(spec.source_url, observed)
+                try:
+                    response = transport.open(spec.source_url, observed, validators)
+                except TypeError:
+                    if not spec.synthetic_fixture:
+                        raise
+                    response = transport.open(spec.source_url, observed)
                 try:
                     if getattr(response, "url", None) != spec.source_url:
                         _fail("redirect_or_url_drift", "final transport URL differs from the lock", 409)
                     status = getattr(response, "status", None)
                     if observed == 0 and status != 200:
                         _fail("http_status_invalid", "fresh acquisition requires status 200", 409)
+                    response_validators = {
+                        "etag": self._header(response, "ETag"),
+                        "last_modified": self._header(response, "Last-Modified"),
+                    }
+                    if spec.role == "pages_articles_xml_bz2":
+                        if not _transport_validators_valid(spec, response_validators):
+                            _fail(
+                                "resume_validator_invalid",
+                                "XML response lacks safe ETag and Last-Modified validators",
+                                409,
+                            )
+                        if validators is not None and response_validators != validators:
+                            _fail(
+                                "resume_validator_drift",
+                                "XML response validators changed during resume",
+                                409,
+                            )
+                        validators = {key: str(value) for key, value in response_validators.items()}
                     if observed > 0:
                         expected_range = "bytes %d-%d/%d" % (
                             observed,
@@ -654,15 +1032,14 @@ class WiktionaryStreamingVault:
                     if content_encoding is not None and content_encoding.casefold() not in {"", "identity"}:
                         _fail("content_encoding_invalid", "content encoding would change locked bytes", 409)
                     content_length = self._header(response, "Content-Length")
-                    if content_length is not None:
-                        try:
-                            length = int(content_length)
-                        except ValueError as exc:
-                            raise WiktionaryAcquisitionError(
-                                "content_length_invalid", "Content-Length is not numeric", 409
-                            ) from exc
-                        if length != spec.expected_bytes - observed:
-                            _fail("content_length_invalid", "Content-Length differs from exact remaining bytes", 409)
+                    try:
+                        length = int(str(content_length))
+                    except (TypeError, ValueError) as exc:
+                        raise WiktionaryAcquisitionError(
+                            "content_length_invalid", "Content-Length is required and numeric", 409
+                        ) from exc
+                    if length != spec.expected_bytes - observed:
+                        _fail("content_length_invalid", "Content-Length differs from exact remaining bytes", 409)
                     while observed < spec.expected_bytes and remaining_budget > 0:
                         request = min(
                             self.chunk_bytes,
@@ -691,13 +1068,23 @@ class WiktionaryStreamingVault:
             os.fsync(descriptor)
             observed_sha1 = sha1.hexdigest()
             observed_sha256 = sha256.hexdigest()
+            if observed == spec.expected_bytes:
+                if spec.role == "pages_articles_xml_bz2":
+                    if observed_sha1 != spec.publisher_sha1:
+                        _fail("publisher_sha1_mismatch", "XML differs from publisher SHA-1", 409)
+                    _validate_xml_descriptor(spec, descriptor)
+                else:
+                    _validate_metadata_descriptor(spec, descriptor)
         except Exception as exc:
+            if "sha1" in locals() and "sha256" in locals():
+                observed_sha1 = sha1.hexdigest()
+                observed_sha256 = sha256.hexdigest()
             try:
                 os.fsync(descriptor)
             except OSError:
                 pass
             reason = exc.code if isinstance(exc, WiktionaryAcquisitionError) else "acquisition_failed"
-            resumable = reason in {
+            resumable = spec.role == "pages_articles_xml_bz2" and reason in {
                 "fetch_failed",
                 "fetch_interrupted",
                 "fetch_deadline_exceeded",
@@ -706,6 +1093,28 @@ class WiktionaryStreamingVault:
             }
             os.close(descriptor)
             descriptor = -1
+            if resumable and observed and validators is not None:
+                basis = {
+                    "schema": PARTIAL_RECEIPT_SCHEMA,
+                    "source_lock_id": SOURCE_LOCK_ID,
+                    "source_lock_sha256": spec.source_lock_sha256,
+                    "member_id": spec.member_id,
+                    "role": spec.role,
+                    "expected_bytes": spec.expected_bytes,
+                    "observed_bytes": observed,
+                    "observed_sha1": observed_sha1,
+                    "observed_sha256": observed_sha256,
+                    "transport_validators": validators,
+                    "verified": False,
+                    "queryable": False,
+                    "truth_state": "partial",
+                }
+                _write_json_replace(
+                    self.partial_receipt_path(spec),
+                    {**basis, "receipt_sha256": _digest_json(basis)},
+                )
+            elif resumable:
+                resumable = False
             if not resumable:
                 self._quarantine_partial(spec, reason)
             raise
@@ -715,11 +1124,15 @@ class WiktionaryStreamingVault:
         if observed < spec.expected_bytes:
             basis = {
                 "schema": PARTIAL_RECEIPT_SCHEMA,
+                "source_lock_id": SOURCE_LOCK_ID,
+                "source_lock_sha256": spec.source_lock_sha256,
                 "member_id": spec.member_id,
+                "role": spec.role,
                 "expected_bytes": spec.expected_bytes,
                 "observed_bytes": observed,
                 "observed_sha1": observed_sha1,
                 "observed_sha256": observed_sha256,
+                "transport_validators": validators,
                 "verified": False,
                 "queryable": False,
                 "truth_state": "partial",
@@ -727,9 +1140,6 @@ class WiktionaryStreamingVault:
             partial_receipt = {**basis, "receipt_sha256": _digest_json(basis)}
             _write_json_replace(self.partial_receipt_path(spec), partial_receipt)
             return partial_receipt
-        if observed_sha1 != spec.publisher_sha1:
-            self._quarantine_partial(spec, "publisher_sha1_mismatch")
-            _fail("publisher_sha1_mismatch", "member differs from publisher SHA-1", 409)
         object_dir = self.objects / observed_sha256[:2]
         _private_directory(object_dir, create=True)
         target = object_dir / observed_sha256
@@ -744,8 +1154,10 @@ class WiktionaryStreamingVault:
             "source_lock_id": SOURCE_LOCK_ID,
             "source_lock_sha256": spec.source_lock_sha256,
             "member": spec.as_dict(),
+            "role": spec.role,
             "expected_bytes": spec.expected_bytes,
             "observed_bytes": observed,
+            "expected_sha256": spec.expected_sha256,
             "publisher_sha1": spec.publisher_sha1,
             "observed_sha1": observed_sha1,
             "local_sha256": observed_sha256,
@@ -753,6 +1165,8 @@ class WiktionaryStreamingVault:
                 observed_sha256[:2],
                 observed_sha256,
             ),
+            "transport_validators": validators,
+            "semantic_validation": _semantic_validation_claim(spec),
             "verified": True,
             "queryable": False,
             "extraction_eligible": False,
@@ -774,33 +1188,214 @@ class WiktionaryStreamingVault:
             pass
         return receipt
 
-    def seal_cohort(self) -> Dict[str, Any]:
-        self.ensure_roots()
+    def _member_row(
+        self, spec: WiktionaryMemberSpec, receipt: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        return {
+            "member_id": spec.member_id,
+            "relation_id": spec.relation_id,
+            "language": spec.language,
+            "role": spec.role,
+            "expected_bytes": spec.expected_bytes,
+            "expected_sha256": spec.expected_sha256,
+            "publisher_sha1": spec.publisher_sha1,
+            "local_sha256": receipt["local_sha256"],
+            "member_receipt_sha256": receipt["receipt_sha256"],
+        }
+
+    def _relation_basis(self, language: str, *, deep: bool) -> Dict[str, Any]:
+        specs = self.specs_by_language[language]
+        by_role = {item.role: item for item in specs}
+        receipts: Dict[str, Dict[str, Any]] = {}
+        rows = []
+        for spec in specs:
+            receipt = self.verified_member(spec, deep=deep)
+            if receipt is None:
+                _fail(
+                    "relation_incomplete",
+                    "all three exact edition artifacts must verify",
+                    409,
+                )
+            receipts[spec.role] = receipt
+            rows.append(self._member_row(spec, receipt))
+        dumpstatus = by_role["dumpstatus_json"]
+        sha1sums = by_role["publisher_sha1_manifest"]
+        xml = by_role["pages_articles_xml_bz2"]
+        dump_descriptor = _open_regular(
+            self.object_path(receipts[dumpstatus.role]["local_sha256"]), os.O_RDONLY
+        )
+        try:
+            dump_proof = _validate_metadata_descriptor(dumpstatus, dump_descriptor)
+        finally:
+            os.close(dump_descriptor)
+        sha_descriptor = _open_regular(
+            self.object_path(receipts[sha1sums.role]["local_sha256"]), os.O_RDONLY
+        )
+        try:
+            sha_proof = _validate_metadata_descriptor(sha1sums, sha_descriptor)
+        finally:
+            os.close(sha_descriptor)
+        if deep:
+            xml_descriptor = _open_regular(
+                self.object_path(receipts[xml.role]["local_sha256"]), os.O_RDONLY
+            )
+            try:
+                _validate_xml_descriptor(xml, xml_descriptor)
+            finally:
+                os.close(xml_descriptor)
+        expected_relation = {
+            "filename": xml.xml_filename,
+            "url": xml.xml_source_url,
+            "bytes": xml.xml_expected_bytes,
+            "publisher_sha1": xml.publisher_sha1,
+        }
+        if (
+            {key: dump_proof[key] for key in expected_relation} != expected_relation
+            or sha_proof
+            != {
+                "filename": xml.xml_filename,
+                "publisher_sha1": xml.publisher_sha1,
+            }
+        ):
+            _fail("relation_conflict", "publisher relation proofs conflict", 409)
+        return {
+            "schema": RELATION_RECEIPT_SCHEMA,
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "relation_id": xml.relation_id,
+            "language": language,
+            "dumpstatus_job": xml.dumpstatus_job,
+            "artifact_count": 3,
+            "artifacts": rows,
+            "relation_proof": {
+                "dumpstatus": dump_proof,
+                "sha1_manifest": sha_proof,
+                "xml": {
+                    "filename": xml.xml_filename,
+                    "url": xml.xml_source_url,
+                    "bytes": xml.xml_expected_bytes,
+                    "publisher_sha1": xml.publisher_sha1,
+                    "local_sha256": receipts[xml.role]["local_sha256"],
+                },
+            },
+            "offline_revalidated": True,
+            "xml_stream_integrity": {
+                "bzip2_streams_valid": True,
+                "xml_parse_valid": True,
+                "root": "mediawiki",
+                "trailing_data_rejected": True,
+            },
+            "verified": True,
+            "queryable": False,
+            "extraction_eligible": False,
+            "backup_verified": False,
+            "promotion_allowed": False,
+            "truth_boundary": _truth_boundary(),
+        }
+
+    def seal_relation(self, language: str) -> Dict[str, Any]:
+        basis = self._relation_basis(language, deep=True)
+        receipt = {**basis, "receipt_sha256": _digest_json(basis)}
+        path = self.relation_receipt_path(language)
+        try:
+            _write_json_exclusive(path, receipt)
+        except FileExistsError:
+            if self.verified_relation(language, deep=True) != receipt:
+                _fail("relation_receipt_conflict", "immutable relation receipt conflicts", 409)
+        return receipt
+
+    def verified_relation(
+        self, language: str, *, deep: bool
+    ) -> Optional[Dict[str, Any]]:
+        path = self.relation_receipt_path(language)
+        if not path.exists() and not path.is_symlink():
+            return None
+        value = _read_json(path)
+        basis = self._relation_basis(language, deep=deep)
+        if value != {**basis, "receipt_sha256": _digest_json(basis)}:
+            _fail("relation_receipt_invalid", "relation receipt does not verify", 503)
+        return value
+
+    def _inventory_basis(self, *, deep: bool) -> Dict[str, Any]:
         members = []
         for spec in self.specs:
-            receipt = self.verified_member(spec, deep=True)
+            receipt = self.verified_member(spec, deep=deep)
             if receipt is None:
-                _fail("cohort_incomplete", "all six exact members must verify before closure", 409)
-            members.append(
+                _fail("cohort_incomplete", "all 18 exact artifacts must verify", 409)
+            members.append(self._member_row(spec, receipt))
+        relations = []
+        for language in LANGUAGES:
+            relation = self.verified_relation(language, deep=deep)
+            if relation is None:
+                _fail("cohort_incomplete", "all six relation proofs must verify", 409)
+            relations.append(
                 {
-                    "member_id": spec.member_id,
-                    "language": spec.language,
-                    "expected_bytes": spec.expected_bytes,
-                    "publisher_sha1": spec.publisher_sha1,
-                    "local_sha256": receipt["local_sha256"],
-                    "member_receipt_sha256": receipt["receipt_sha256"],
+                    "relation_id": relation["relation_id"],
+                    "language": language,
+                    "receipt_sha256": relation["receipt_sha256"],
                 }
             )
+        return {
+            "schema": INVENTORY_SCHEMA,
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "snapshot_date": SNAPSHOT_DATE,
+            "member_count": 18,
+            "relation_count": 6,
+            "role_counts": {
+                "dumpstatus_json": 6,
+                "publisher_sha1_manifest": 6,
+                "pages_articles_xml_bz2": 6,
+            },
+            "metadata_total_bytes": self.expected_metadata_bytes,
+            "xml_total_bytes": self.expected_xml_bytes,
+            "expected_total_bytes": self.expected_total_bytes,
+            "members": members,
+            "relations": relations,
+            "closed_missing_extra_and_symlink_policy": True,
+            "offline_revalidated": True,
+            "queryable": False,
+            "extraction_eligible": False,
+        }
+
+    def seal_inventory(self) -> Dict[str, Any]:
+        basis = self._inventory_basis(deep=False)
+        inventory = {**basis, "inventory_sha256": _digest_json(basis)}
+        path = self.inventory_path()
+        try:
+            _write_json_exclusive(path, inventory)
+        except FileExistsError:
+            if self.verified_inventory(deep=True) != inventory:
+                _fail("inventory_conflict", "immutable inventory conflicts", 409)
+        return inventory
+
+    def verified_inventory(self, *, deep: bool) -> Optional[Dict[str, Any]]:
+        path = self.inventory_path()
+        if not path.exists() and not path.is_symlink():
+            return None
+        value = _read_json(path)
+        basis = self._inventory_basis(deep=deep)
+        if value != {**basis, "inventory_sha256": _digest_json(basis)}:
+            _fail("inventory_invalid", "18-member inventory does not verify", 503)
+        return value
+
+    def seal_cohort(self) -> Dict[str, Any]:
+        self.ensure_roots()
+        relations = [self.seal_relation(language) for language in LANGUAGES]
+        inventory = self.seal_inventory()
         basis = {
             "schema": COHORT_RECEIPT_SCHEMA,
             "source_lock_id": SOURCE_LOCK_ID,
             "source_lock_sha256": self.specs[0].source_lock_sha256,
             "snapshot_date": SNAPSHOT_DATE,
-            "member_count": len(members),
-            "expected_total_bytes": sum(item.expected_bytes for item in self.specs),
-            "observed_total_bytes": sum(item["expected_bytes"] for item in members),
-            "members": members,
-            "atomic_six_of_six_closure": len(members) == EXPECTED_MEMBER_COUNT,
+            "member_count": 18,
+            "relation_count": 6,
+            "expected_total_bytes": self.expected_total_bytes,
+            "observed_total_bytes": self.expected_total_bytes,
+            "inventory_sha256": inventory["inventory_sha256"],
+            "relation_receipt_sha256s": [row["receipt_sha256"] for row in relations],
+            "atomic_18_of_18_closure": True,
+            "offline_revalidated": True,
             "verified": True,
             "queryable": False,
             "extraction_eligible": False,
@@ -823,44 +1418,38 @@ class WiktionaryStreamingVault:
         if not path.exists() and not path.is_symlink():
             return None
         value = _read_json(path)
-        if (
-            value.get("schema") != COHORT_RECEIPT_SCHEMA
-            or value.get("source_lock_id") != SOURCE_LOCK_ID
-            or value.get("source_lock_sha256") != self.specs[0].source_lock_sha256
-            or value.get("snapshot_date") != SNAPSHOT_DATE
-            or value.get("member_count") != len(self.specs)
-            or value.get("expected_total_bytes") != sum(item.expected_bytes for item in self.specs)
-            or value.get("observed_total_bytes") != value.get("expected_total_bytes")
-            or value.get("atomic_six_of_six_closure") is not True
-            or value.get("verified") is not True
-            or value.get("queryable") is not False
-            or value.get("extraction_eligible") is not False
-            or value.get("backup_verified") is not False
-            or value.get("promotion_allowed") is not False
-            or value.get("rights") != _rights_boundary()
-            or value.get("truth_boundary") != _truth_boundary()
-            or value.get("receipt_sha256") != _receipt_digest(value)
-            or not isinstance(value.get("members"), list)
-            or len(value["members"]) != len(self.specs)
-        ):
+        inventory = self.verified_inventory(deep=deep)
+        if inventory is None:
+            _fail("cohort_receipt_invalid", "cohort inventory is unavailable", 503)
+        relations = []
+        for language in LANGUAGES:
+            relation = self.verified_relation(language, deep=False)
+            if relation is None:
+                _fail("cohort_receipt_invalid", "cohort relation is unavailable", 503)
+            relations.append(relation["receipt_sha256"])
+        basis = {
+            "schema": COHORT_RECEIPT_SCHEMA,
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "snapshot_date": SNAPSHOT_DATE,
+            "member_count": 18,
+            "relation_count": 6,
+            "expected_total_bytes": self.expected_total_bytes,
+            "observed_total_bytes": self.expected_total_bytes,
+            "inventory_sha256": inventory["inventory_sha256"],
+            "relation_receipt_sha256s": relations,
+            "atomic_18_of_18_closure": True,
+            "offline_revalidated": True,
+            "verified": True,
+            "queryable": False,
+            "extraction_eligible": False,
+            "backup_verified": False,
+            "promotion_allowed": False,
+            "rights": _rights_boundary(),
+            "truth_boundary": _truth_boundary(),
+        }
+        if value != {**basis, "receipt_sha256": _digest_json(basis)}:
             _fail("cohort_receipt_invalid", "cohort receipt does not verify", 503)
-        expected_rows = []
-        for spec in self.specs:
-            member = self.verified_member(spec, deep=deep)
-            if member is None:
-                _fail("cohort_receipt_invalid", "cohort member is unavailable", 503)
-            expected_rows.append(
-                {
-                    "member_id": spec.member_id,
-                    "language": spec.language,
-                    "expected_bytes": spec.expected_bytes,
-                    "publisher_sha1": spec.publisher_sha1,
-                    "local_sha256": member["local_sha256"],
-                    "member_receipt_sha256": member["receipt_sha256"],
-                }
-            )
-        if value["members"] != expected_rows:
-            _fail("cohort_receipt_invalid", "cohort member closure drifted", 503)
         return value
 
 
@@ -888,22 +1477,58 @@ def _truth_boundary() -> Dict[str, Any]:
 
 def _production_specs(lock: Mapping[str, Any]) -> Tuple[WiktionaryMemberSpec, ...]:
     digest = str(lock["manifest_sha256"])
-    specs = tuple(
-        WiktionaryMemberSpec(
-            member_id=str(row["member_id"]),
-            language=str(row["hapa_language"]),
-            source_edition=str(row["source_edition"]),
-            filename=str(row["filename"]),
-            source_url=str(row["url"]),
-            expected_bytes=int(row["expected_bytes"]),
-            publisher_sha1=str(row["publisher_sha1"]),
-            source_lock_sha256=digest,
+    rows: List[WiktionaryMemberSpec] = []
+    for row in lock["members"]:
+        language = str(row["hapa_language"])
+        common = {
+            "language": language,
+            "source_edition": str(row["source_edition"]),
+            "source_lock_sha256": digest,
+            "relation_id": str(row["member_id"]),
+            "xml_filename": str(row["filename"]),
+            "xml_source_url": str(row["url"]),
+            "xml_expected_bytes": int(row["expected_bytes"]),
+            "publisher_sha1": str(row["publisher_sha1"]),
+            "dumpstatus_job": str(row["dumpstatus_job"]),
+        }
+        rows.extend(
+            (
+                WiktionaryMemberSpec(
+                    member_id="wiktionary:%s:%s:dumpstatus" % (language, SNAPSHOT_DATE),
+                    filename="dumpstatus.json",
+                    source_url=str(row["dumpstatus_url"]),
+                    expected_bytes=int(row["dumpstatus_expected_bytes"]),
+                    role="dumpstatus_json",
+                    expected_sha256=str(row["dumpstatus_sha256"]),
+                    **common,
+                ),
+                WiktionaryMemberSpec(
+                    member_id="wiktionary:%s:%s:sha1sums" % (language, SNAPSHOT_DATE),
+                    filename="%s-%s-sha1sums.txt"
+                    % (row["source_edition"], SNAPSHOT_DATE),
+                    source_url=str(row["publisher_digest_url"]),
+                    expected_bytes=int(row["publisher_digest_expected_bytes"]),
+                    role="publisher_sha1_manifest",
+                    expected_sha256=str(row["publisher_digest_sha256"]),
+                    **common,
+                ),
+                WiktionaryMemberSpec(
+                    member_id=str(row["member_id"]),
+                    filename=str(row["filename"]),
+                    source_url=str(row["url"]),
+                    expected_bytes=int(row["expected_bytes"]),
+                    role="pages_articles_xml_bz2",
+                    expected_sha256=None,
+                    **common,
+                ),
+            )
         )
-        for row in lock["members"]
-    )
+    specs = tuple(rows)
     if (
         len(specs) != EXPECTED_MEMBER_COUNT
-        or tuple(item.language for item in specs) != LANGUAGES
+        or tuple(item.language for item in specs)
+        != tuple(language for language in LANGUAGES for _role in ROLES)
+        or tuple(item.role for item in specs) != ROLES * EXPECTED_EDITION_COUNT
         or sum(item.expected_bytes for item in specs) != EXPECTED_TOTAL_BYTES
     ):
         _fail("source_lock_invalid", "production source lock closure drifted", 503)
@@ -943,7 +1568,7 @@ def capacity_preflight(
     vault = WiktionaryStreamingVault(root, _production_specs(lock), create=True)
     caps = lock["capacity"]["caps_bytes"]
     peak = (
-        caps["compressed_source"] + caps["quarantine"] + MAX_CHUNK_BYTES
+        EXPECTED_TOTAL_BYTES + caps["quarantine"] + MAX_CHUNK_BYTES
         if phase in {"plan", "acquire"}
         else MAX_CHUNK_BYTES
     )
@@ -978,7 +1603,9 @@ def capacity_preflight(
     checks = {
         "state_root_owner_write_probe": writable,
         "source_lock_compressed_total_exact": lock["expected_total_bytes"]
-        == EXPECTED_TOTAL_BYTES,
+        == EXPECTED_TOTAL_BYTES
+        and lock["expected_xml_total_bytes"] == EXPECTED_XML_TOTAL_BYTES
+        and lock["custody"]["cohort_total_bytes"] == EXPECTED_TOTAL_BYTES,
         "immediately_free_preserves_untouched_reserve": usage.free >= reserve,
         "available_capacity_covers_phase_peak_plus_reserve": available >= required,
     }
@@ -1030,7 +1657,7 @@ def capacity_preflight(
 
 
 class WiktionaryAcquirer:
-    """Production facade over only the exact committed six-member lock."""
+    """Production facade over only the exact committed 18-member lock."""
 
     def __init__(
         self,
@@ -1069,9 +1696,37 @@ class WiktionaryAcquirer:
         allow_network: bool = False,
         byte_budget: int = DEFAULT_STEP_BYTES,
     ) -> Dict[str, Any]:
-        spec = self.vault.specs_by_language.get(language)
-        if spec is None:
+        specs = self.vault.specs_by_language.get(language)
+        if specs is None:
             _fail("language_invalid", "language is outside the locked core six")
+        spec = next(
+            (item for item in specs if self.vault.verified_member(item, deep=False) is None),
+            specs[-1],
+        )
+        return self.acquire_artifact(
+            spec.member_id,
+            allow_network=allow_network,
+            byte_budget=byte_budget,
+        )
+
+    def acquire_artifact(
+        self,
+        member_id: str,
+        *,
+        allow_network: bool = False,
+        byte_budget: int = DEFAULT_STEP_BYTES,
+    ) -> Dict[str, Any]:
+        spec = self.vault.specs_by_id.get(member_id)
+        if spec is None:
+            _fail("member_invalid", "member is outside the locked 18-member cohort")
+        if spec.role == "pages_articles_xml_bz2":
+            for dependency in self.vault.specs_by_language[spec.language][:2]:
+                if self.vault.verified_member(dependency, deep=True) is None:
+                    _fail(
+                        "publisher_metadata_required",
+                        "raw dumpstatus and SHA-1 manifest must verify before XML",
+                        409,
+                    )
         return self.vault.acquire(
             spec,
             self._transport(allow_network),
@@ -1084,11 +1739,11 @@ class WiktionaryAcquirer:
     def verify_cohort(self) -> Dict[str, Any]:
         receipt = self.vault.verified_cohort(deep=True)
         if receipt is None:
-            _fail("cohort_not_sealed", "atomic six-member cohort is not sealed", 409)
+            _fail("cohort_not_sealed", "atomic 18-member cohort is not sealed", 409)
         return receipt
 
     def status(self) -> Dict[str, Any]:
-        rows = []
+        artifact_rows: Dict[str, List[Dict[str, Any]]] = {language: [] for language in LANGUAGES}
         verified = 0
         partial = 0
         downloaded = 0
@@ -1120,17 +1775,55 @@ class WiktionaryAcquirer:
                 elif any(name.startswith(self.vault.spec_id(spec) + "-") for name in quarantine_names):
                     state = "quarantined"
                     quarantined += 1
-            rows.append(
+            artifact_rows[spec.language].append(
                 {
                     "member_id": spec.member_id,
-                    "language": spec.language,
-                    "source_edition": spec.source_edition,
+                    "role": spec.role,
                     "expected_bytes": spec.expected_bytes,
                     "acquisition_state": state,
                     "partial_bytes": partial_bytes,
                     "verified": receipt is not None,
                     "local_sha256": receipt.get("local_sha256") if receipt else None,
-                    "publisher_sha1_verified": receipt is not None,
+                    "path_disclosed": False,
+                    "url_disclosed": False,
+                }
+            )
+        rows = []
+        verified_relations = 0
+        for language in LANGUAGES:
+            specs = self.vault.specs_by_language[language]
+            artifacts = artifact_rows[language]
+            relation = self.vault.verified_relation(language, deep=False)
+            if relation is not None:
+                verified_relations += 1
+            states = {row["acquisition_state"] for row in artifacts}
+            grouped_state = (
+                "verified"
+                if relation is not None
+                else "quarantined"
+                if "quarantined" in states
+                else "partial"
+                if states != {"missing"}
+                else "missing"
+            )
+            xml_spec = specs[2]
+            rows.append(
+                {
+                    "relation_id": xml_spec.relation_id,
+                    "language": language,
+                    "source_edition": xml_spec.source_edition,
+                    "dumpstatus_job": xml_spec.dumpstatus_job,
+                    "expected_artifacts": 3,
+                    "verified_artifacts": sum(row["verified"] for row in artifacts),
+                    "relation_verified": relation is not None,
+                    "relation_receipt_sha256": (
+                        relation.get("receipt_sha256") if relation else None
+                    ),
+                    "expected_bytes": sum(item.expected_bytes for item in specs),
+                    "expected_xml_bytes": xml_spec.xml_expected_bytes,
+                    "partial_bytes": sum(row["partial_bytes"] for row in artifacts),
+                    "acquisition_state": grouped_state,
+                    "artifacts": artifacts,
                     "path_disclosed": False,
                     "url_disclosed": False,
                 }
@@ -1144,14 +1837,19 @@ class WiktionaryAcquirer:
             "source_lock_sha256": self.source_lock["manifest_sha256"],
             "snapshot_date": SNAPSHOT_DATE,
             "expected_members": len(self.specs),
+            "expected_relations": EXPECTED_EDITION_COUNT,
             "verified_members": verified,
+            "verified_relations": verified_relations,
             "partial_members": partial,
             "quarantined_members": quarantined,
             "missing_members": len(self.specs) - verified - partial - quarantined,
             "expected_total_bytes": EXPECTED_TOTAL_BYTES,
+            "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
+            "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
             "downloaded_bytes_lower_bound": downloaded,
             "cohort_sealed": cohort is not None,
             "cohort_receipt_sha256": cohort.get("receipt_sha256") if cohort else None,
+            "inventory_sha256": cohort.get("inventory_sha256") if cohort else None,
             "truth_state": (
                 "verified_source_cohort"
                 if cohort is not None
@@ -1187,7 +1885,7 @@ def production_readiness(
     gates = {
         "exact_source_lock_verified": True,
         "streaming_vault_implemented": True,
-        "atomic_six_member_cohort_present": cohort_present,
+        "atomic_18_member_6_relation_cohort_present": cohort_present,
         "exact_offline_wiktextract_toolchain_ready": toolchain_complete,
         "wiktionary_current_builder_ready": False,
         "fresh_phase_capacity_receipt_supplied_by_worker": False,
@@ -1214,13 +1912,19 @@ __all__ = [
     "CAPACITY_SCHEMA",
     "COHORT_RECEIPT_SCHEMA",
     "DEFAULT_STEP_BYTES",
+    "EXPECTED_EDITION_COUNT",
     "EXPECTED_MEMBER_COUNT",
+    "EXPECTED_METADATA_TOTAL_BYTES",
     "EXPECTED_TOTAL_BYTES",
+    "EXPECTED_XML_TOTAL_BYTES",
+    "INVENTORY_SCHEMA",
     "LANGUAGES",
+    "LOCK_SHA256",
     "MEMBER_RECEIPT_SCHEMA",
     "NETWORK_EXACT_WIKIMEDIA",
     "NETWORK_NONE",
     "PARTIAL_RECEIPT_SCHEMA",
+    "RELATION_RECEIPT_SCHEMA",
     "READINESS_SCHEMA",
     "SNAPSHOT_DATE",
     "SOURCE_LOCK_ID",
