@@ -79,6 +79,12 @@ class CleanWheelTests(unittest.TestCase):
                 wiktextract_launcher = archive.read(
                     "hapa_language/wiktextract_launcher.py"
                 )
+                wiktextract_boundary = archive.read(
+                    "hapa_language/wiktextract_fixture_boundary.py"
+                )
+                wiktextract_supervisor = archive.read(
+                    "hapa_language/wiktextract_supervisor.py"
+                )
             self.assertIn("Name: hapa-language", metadata)
             self.assertIn("Version: 0.1.0", metadata)
             self.assertIn("hapa-language = hapa_language.cli:main", entry_points)
@@ -97,15 +103,19 @@ class CleanWheelTests(unittest.TestCase):
                 for row in release_manifest["artifacts"]
                 if row.get("evidence_class") == "trusted_wiktextract_launcher"
             ]
-            self.assertEqual(len(launcher_rows), 1)
+            packaged_boundaries = {
+                "hapa_language/wiktextract_launcher.py": wiktextract_launcher,
+                "hapa_language/wiktextract_fixture_boundary.py": wiktextract_boundary,
+                "hapa_language/wiktextract_supervisor.py": wiktextract_supervisor,
+            }
             self.assertEqual(
-                launcher_rows[0]["path"],
-                "hapa_language/wiktextract_launcher.py",
+                {row["path"] for row in launcher_rows}, set(packaged_boundaries)
             )
-            self.assertEqual(
-                launcher_rows[0]["sha256"],
-                hashlib.sha256(wiktextract_launcher).hexdigest(),
-            )
+            for row in launcher_rows:
+                self.assertEqual(
+                    row["sha256"],
+                    hashlib.sha256(packaged_boundaries[row["path"]]).hexdigest(),
+                )
             manifest_rows = (ROOT / "package-assets.txt").read_text(
                 encoding="utf-8"
             ).splitlines()

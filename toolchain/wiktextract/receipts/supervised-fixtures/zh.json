@@ -14,9 +14,9 @@
   "override": null,
   "runtime": {
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
-    "harness_sha256": "f749421494221d6ac589bfef03abddcca2e2848f1b859c82afbc075fc94cbb22",
-    "supervisor_sha256": "08457641a6cd4c99c2ef78c53eb22a7c7d3f0f1fd15f963e09300694de324804",
-    "launcher_sha256": "8b7c84836bf6e7b77361dea3439801d31d3ed0029f4630cab9dec39c10b5e504",
+    "harness_sha256": "3086b4fc8342b3594a60bc93d949b0eae61b11e8ffdba67c1adde38163d6d3d9",
+    "supervisor_sha256": "1694e2bfb4401efc3266518fbec4d0a301e1b07e39bd80cf869aacdab70e3fdc",
+    "launcher_sha256": "fb710dd872718aff529344305543b41695ead3435b52c87ca48f9e41836e371c",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
     "environment_sha256": "17bf813bb7e21d262c99b3fe5e6610b4bbeb22b8fc33b71378706b5357debe58",
@@ -179,11 +179,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 70156288,
+    "peak_process_tree_rss_bytes": 68157440,
     "peak_process_count": 1,
     "peak_output_bytes": 123368,
-    "sample_count": 96,
-    "elapsed_ms": 5231,
+    "sample_count": 26,
+    "elapsed_ms": 1488,
     "extractor_returncode": 0
   },
   "termination": {

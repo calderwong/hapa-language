@@ -55,16 +55,22 @@ import. The launcher invokes the extractor beneath this sandbox profile:
 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)(deny process-fork)'
 ```
 
-Before importing checkout-owned harness or supervisor code, the launcher
-validates the externally pinned
+The launcher never imports checkout-owned harness or supervisor code. The
+release manifest binds the application-package launcher, fixture boundary, and
+supervisor. Before the package boundary can supervise an extractor, the
+launcher validates the externally pinned
 manifest digest from the self-digest-checked source lock and recursively scans
 every checkout descendant with `lstat` and no-follow descriptors. Regular
 files and real directories are the only accepted node types; file, directory,
 and broken symlinks, FIFOs, sockets, devices, missing/extra paths, and modified
 bytes all fail closed. The same full verification runs again after extraction.
-Only then does the launcher descriptor-copy the exact harness, supervisor,
-fixture, optional override, `words.zip`, runtime archive, lock, and 29 wheels
-into a fresh mode-0700 stage. Every copied file is mode 0600 and single-link.
+Only then does the launcher descriptor-copy the inert retained harness
+references, fixture, optional override, `words.zip`, runtime archive, lock, and
+29 wheels into a fresh mode-0700 stage. Every copied file is mode 0600 and
+single-link. Importing, reloading, resetting globals in, or directly calling a
+retained reference always fails closed. The trusted package fixture boundary
+independently repeats the full pinned checkout verification before calling the
+trusted package supervisor.
 
 The launcher safely reconstructs the retained CPython runtime and fixed
 site-packages tree without pip or caller-Python authority. Wheel `.data`
@@ -73,7 +79,8 @@ native payloads without an arm64 Mach-O slice fail with
 `sealed_runtime_environment_not_proven`. A staged `python -S` attestation binds
 `sys.executable`, `sys.prefix`, `sys.base_prefix`, exact `sys.path`, the sole
 site-packages root, all 29 distributions, and the 4,798-file environment
-inventory before execution.
+inventory. The exact expected sealed-environment object is required before and
+after execution.
 
 The harness accepts only the one path/length/SHA-256/manifest-role binding for
 each of the six retained derived page fixtures. The Italian override and tiny
@@ -83,8 +90,8 @@ eligible. The NLTK root is likewise bound to the exact `runtime_data`
 `corpora/words.zip` row. An unzipped `corpora/words` directory cannot outrank
 the governed ZIP: any such extra node, including a directory symlink, invalidates
 the checkout before the extractor starts. The launcher creates distinct,
-canonical, empty home, temporary, working, and output directories. The staged
-harness builds the exact
+canonical, empty home, temporary, working, and output directories. The trusted
+package fixture boundary builds the exact
 `python -m wiktextract.wiktwords --page ...` command, replaces the environment
 with the locked allowlist, staged-runtime-only `PATH`, staged-site-packages-only
 `PYTHONPATH`, and `-S`, and sets CPU, per-file, and descriptor limits. The
@@ -98,12 +105,15 @@ macOS does not enforce `RLIMIT_AS`. The outer supervisor instead uses native
 entire process tree. Fixture runs have a 1 GiB tree-RSS limit, 64 MiB aggregate
 output limit, and 300-second wall deadline. The extractor runs in a new process
 group; a breach freezes and terminates the group plus every recursively
-observed descendant. Failed runs remove partial output and retain only a typed,
-owner-private v3 receipt binding the exact fixture path, role, length, digest,
-optional override, and pre/post no-follow inventory policy. Two clean
-six-edition runs with this guard reproduce the raw and error goldens, including
-byte-identical non-English output. Two clean full-path runs
-also produced byte-identical output with a peak process count of one.
+observed descendant. Failed runs remove partial output and publish no receipt.
+Postflight hashes every staged file through an `O_NOFOLLOW` descriptor,
+compares descriptor facts before and after to the recorded device, inode, mode,
+link count, and size, and then rechecks path identity. The complete
+owner-private v3 receipt is validated internally before atomic publication. One
+fresh package-bound six-edition pass reproduced the raw and error goldens,
+including byte-identical non-English output from the two earlier clean
+acceptance passes. One fresh package-bound full-path run likewise reproduced
+the earlier byte-identical output with a peak process count of one.
 Adversarial tests prove recursive-child RSS, output, and deadline breaches,
 unsafe output-tree rejection, and twenty immediate-success runs that close the
 native observer's short-process exit race. A separate retained 100-run stress
@@ -112,11 +122,12 @@ ordinary test-suite run.
 
 After execution, the launcher rechecks every descriptor-staged byte, the
 runtime executable, and the complete no-follow runtime/environment inventory.
-It removes harness code, wheels, runtime, inputs, home, temporary, and working
-directories before writing a durable mode-0600 receipt. Cleanup failure never
-releases a success receipt. Receipt v3 requires exact runtime, launcher,
-harness, supervisor, sandbox, environment, command, limits, and golden output
-identities; a syntactically shaped digest is not accepted as evidence.
+It removes inert harness references, wheels, runtime, inputs, home, temporary,
+and working directories before writing a durable mode-0600 receipt. Cleanup
+failure never releases a success receipt. Receipt v3 requires exact runtime,
+launcher, package fixture boundary, package supervisor, sandbox, environment,
+command, limits, and golden output identities; a syntactically shaped digest
+is not accepted as evidence.
 
 The English vocabulary probe closes the exact 377,223-word effective set and
 its classification deltas. It retains stable cases, newly recognized words,
