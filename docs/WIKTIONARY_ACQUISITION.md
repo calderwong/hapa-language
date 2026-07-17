@@ -86,10 +86,13 @@ Each edition moves through this sequence:
    immutable member receipt.
 8. Rehash and reparse all three local artifacts without network access, then
    write one immutable edition-relation receipt.
-9. Take the cohort-wide exclusive lock, deep-revalidate all 18 artifacts,
-   every member receipt, all six relation receipts, and the closed inventory
-   immediately before cohort publication, publish the receipt, and re-read the
-   canonical published receipt before returning success.
+9. Take the cohort-wide exclusive lock. Build the inventory only from a deep
+   revalidation of all 18 artifacts and six relations, repeat the canonical
+   deep verification immediately before cohort publication, publish the cohort
+   receipt, and then repeat that same current-byte rehash plus metadata/XML
+   semantic verification through the canonical reader. A failed
+   post-publication pass removes the newly written cohort receipt before the
+   seal returns an error.
 10. Quarantine permanent URL, range, validator, encoding, length, parse, or
    digest failures. Only a validator-bound XML partial can survive a typed
    transient interruption; publisher metadata is never resumed.
@@ -169,8 +172,14 @@ canonical receipt structure and current object length without rehashing or
 reparsing the 2.16 GB cohort. It therefore reports `receipt_members`,
 `relation_receipts`, and `cohort_receipt_present`, while current
 `verified_members`, `verified_relations`, and `cohort_sealed` remain zero or
-false. Only the explicit `verify` worker performs a fresh deep integrity pass;
-receipt presence is never presented as current content integrity.
+false. The final `acquire` worker step completes from the deep seal returned by
+the canonical verifier rather than from that conservative status projection.
+Both successful `acquire` closure and explicit `verify` job results include a
+hash-bound `deep_verification` evidence object: 18 verified members, six
+verified relations, the cohort/inventory/relation receipt digests, current-byte
+rehash, publisher-metadata revalidation, XML reparse, publication-receipt
+revalidation, and an evidence digest. Receipt presence alone is never
+presented as current content integrity.
 
 ## Separate extraction dependency
 
