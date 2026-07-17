@@ -75,6 +75,30 @@ class CorpusQueryParityError(RuntimeError):
         self.code = code
 
 
+def _failure_code(error: BaseException) -> str:
+    value = getattr(error, "code", None)
+    return str(value) if isinstance(value, str) and value else type(error).__name__
+
+
+def _raise_cleanup_failure(
+    code: str,
+    message: str,
+    original: BaseException,
+    cleanup: BaseException,
+) -> None:
+    error = CorpusQueryParityError(
+        code,
+        "%s; original_error=%s; cleanup_error=%s"
+        % (message, _failure_code(original), _failure_code(cleanup)),
+    )
+    error.original_error_code = _failure_code(original)  # type: ignore[attr-defined]
+    error.cleanup_evidence = {  # type: ignore[attr-defined]
+        "status": "failed",
+        "cleanup_error": _failure_code(cleanup),
+    }
+    raise error from original
+
+
 def _fail(code: str, message: str) -> None:
     raise CorpusQueryParityError(code, message)
 
@@ -972,6 +996,17 @@ def run_query_production_parity(
         capacity_control_root
     )
     database = Path(os.path.abspath(os.fspath(Path(source_database_path).expanduser())))
+    acquisition_path = Path(
+        os.path.abspath(os.fspath(Path(acquisition_receipt_path).expanduser()))
+    )
+    authority_path = Path(
+        os.path.abspath(os.fspath(Path(seal_authority_path).expanduser()))
+    )
+    registry_authority_path = Path(
+        os.path.abspath(
+            os.fspath(Path(catalog_path if catalog_path is not None else registry_path).expanduser())  # type: ignore[arg-type]
+        )
+    )
     if _inside(selected_output, source_root) or _inside(source_root, selected_output):
         _fail("source_output_overlap", "source and output trees must be disjoint")
     if _inside(selected_capacity_control, source_root) or _inside(
@@ -990,14 +1025,33 @@ def run_query_production_parity(
         )
     if _inside(selected_output, database.parent) or _inside(database, selected_output):
         _fail("source_output_overlap", "selected database and output trees must be disjoint")
-    acquisition, acquisition_file = _read_json(Path(acquisition_receipt_path))
-    authority, authority_file = _read_json(Path(seal_authority_path))
+    for label, selected_input in (
+        ("database", database),
+        ("acquisition_receipt", acquisition_path),
+        ("seal_authority", authority_path),
+        ("catalog_or_registry", registry_authority_path),
+    ):
+        if _inside(selected_capacity_control, selected_input) or _inside(
+            selected_input, selected_capacity_control
+        ):
+            _fail(
+                "capacity_control_input_overlap",
+                "capacity coordination must be disjoint from the external %s input"
+                % label,
+            )
+        if _inside(selected_input, selected_output):
+            _fail(
+                "source_output_overlap",
+                "parity output contains the external %s input" % label,
+            )
+    acquisition, acquisition_file = _read_json(acquisition_path)
+    authority, authority_file = _read_json(authority_path)
     if catalog_path is not None:
-        catalog, registry_file = _read_json(Path(catalog_path))
+        catalog, registry_file = _read_json(registry_authority_path)
         registry = registry_from_catalog(catalog)
         registry_kind = "validated_source_catalog"
     else:
-        registry_value, registry_file = _read_json(Path(registry_path))  # type: ignore[arg-type]
+        registry_value, registry_file = _read_json(registry_authority_path)
         registry = validate_slice_registry(registry_value)
         registry_kind = "bounded_fixture_registry"
     operation_id = "hapa-language-query-parity-" + uuid.uuid4().hex
@@ -1048,6 +1102,7 @@ def run_query_production_parity(
     assert capacity_lease is not None
     receipts_root = selected_output / "query-parity-receipts"
     receipts_root_created = False
+    published_receipts: List[Path] = []
     source: Optional[ReadOnlyCorpusStore] = None
     try:
         workspace.mkdir(mode=0o700)
@@ -1103,12 +1158,20 @@ def run_query_production_parity(
         if source_before != source_after:
             _fail("source_changed", "source custody changed during parity run")
         workspace_cleanup = _cleanup_workspace(workspace, label="run_workspace")
+        # Read-only source custody is finalized before any output receipt is
+        # published.  A source-close failure therefore cannot leave a
+        # successful-looking receipt after the operation reports failure.
+        source.close()
+        source = None
         if seal_path.exists():
             existing, _ = _read_json(seal_path)
             if existing != regenerated:
                 _fail("seal_receipt_conflict", "persisted regenerated seal conflicts")
         else:
+            capacity_lease.check(force=True)
             _write_json_exclusive(seal_path, regenerated)
+            published_receipts.append(seal_path)
+            capacity_lease.check(force=True)
         basis = {
             "schema": PARITY_RECEIPT_SCHEMA,
             "operation_id": operation_id,
@@ -1175,36 +1238,88 @@ def run_query_production_parity(
             if existing != final:
                 _fail("parity_receipt_conflict", "persisted parity receipt conflicts")
         else:
+            capacity_lease.check(force=True)
             _write_json_exclusive(receipt_path, final)
+            published_receipts.append(receipt_path)
+            capacity_lease.check(force=True)
+        # Both names remain exactly reversible until the shared reservation
+        # release is durable.  A close failure enters the exception rollback
+        # below and removes only paths created by this operation.
+        try:
+            capacity_lease.close()
+        except CapacityReservationError as exc:
+            raise CorpusQueryParityError(exc.code, exc.message) from exc
         return {
             **final,
             "receipt_path": str(receipt_path),
             "regenerated_seal_path": str(seal_path),
         }
     except Exception as original:
+        cleanup_error: Optional[BaseException] = None
+        for published in reversed(published_receipts):
+            try:
+                if published.exists() or published.is_symlink():
+                    published.unlink()
+                if published.exists() or published.is_symlink():
+                    raise CorpusQueryParityError(
+                        "publication_rollback_incomplete",
+                        "parity receipt remains after rollback",
+                    )
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
         if workspace.is_symlink():
-            raise CorpusQueryParityError(
+            cleanup_error = cleanup_error or CorpusQueryParityError(
                 "cleanup_refused", "failed-run workspace changed into a symbolic link"
-            ) from original
-        if workspace.exists():
+            )
+        elif workspace.exists():
             try:
                 _cleanup_workspace(workspace, label="failed_run_workspace")
-            except Exception as cleanup_error:
-                raise cleanup_error from original
+            except Exception as workspace_cleanup_error:
+                if cleanup_error is None:
+                    cleanup_error = workspace_cleanup_error
         if receipts_root_created and receipts_root.exists():
-            _real_directory(receipts_root)
-            if not any(receipts_root.iterdir()):
-                receipts_root.rmdir()
+            try:
+                _real_directory(receipts_root)
+                if not any(receipts_root.iterdir()):
+                    receipts_root.rmdir()
+            except BaseException as root_cleanup_error:
+                if cleanup_error is None:
+                    cleanup_error = root_cleanup_error
+        if cleanup_error is not None:
+            _raise_cleanup_failure(
+                "parity_publication_rollback_failed",
+                "parity receipt publication could not be rolled back",
+                original,
+                cleanup_error,
+            )
         raise
     finally:
+        operation_error = sys.exc_info()[1]
+        finalization_error: Optional[BaseException] = None
         if source is not None:
-            source.close()
-        operation_failed = sys.exc_info()[0] is not None
+            try:
+                source.close()
+            except BaseException as cleanup:
+                finalization_error = cleanup
         try:
             capacity_lease.close()
-        except CapacityReservationError as exc:
-            if not operation_failed:
-                raise CorpusQueryParityError(exc.code, exc.message) from exc
+        except BaseException as cleanup:
+            if finalization_error is None:
+                finalization_error = cleanup
+        if finalization_error is not None:
+            if operation_error is None:
+                if isinstance(finalization_error, CapacityReservationError):
+                    raise CorpusQueryParityError(
+                        finalization_error.code, finalization_error.message
+                    ) from finalization_error
+                raise finalization_error
+            _raise_cleanup_failure(
+                "capacity_release_cleanup_failed",
+                "parity failure was followed by a finalization failure",
+                operation_error,
+                finalization_error,
+            )
 
 
 def _positive_int(value: str) -> int:

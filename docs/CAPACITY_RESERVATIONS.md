@@ -52,6 +52,11 @@ immediately free >= max(active/requested reserve)
 ```
 
 The reserve is one shared untouched floor, not multiplied once per worker.
+When the optional important-usage measurement is present,
+`estimated_reclaimable_bytes` is closed arithmetic, exactly
+`max(important_usage_available_bytes - immediately_free_bytes, 0)`; it is not
+an independent estimate that a caller may enlarge. Inconsistent measurements
+or admission receipts fail closed.
 
 ## Append-only custody and recovery
 
@@ -73,6 +78,15 @@ are explicit events. Closing a handle performs one final forced capacity and
 liveness check. A heartbeat or reserve failure is returned to the caller and
 recorded with a typed release reason; an already expired handle is recovered,
 not falsely recorded as a normal release.
+
+Close first stops the heartbeat and waits for it to terminate. It never
+reports success or appends a release while that thread can still renew or
+report a reserve breach. A bounded join failure leaves the handle and ledger
+active for explicit retry. A failed release append likewise does not mark the
+handle closed: retry re-reads ledger truth and either completes the release or
+observes an already-durable release after a torn caller response. If operation
+failure is followed by close/rollback failure, the raised error retains the
+original typed code and separate typed cleanup evidence.
 
 Denied admissions are also append-only evidence. They are not silently queued:
 the queue contract is `fail_closed_no_implicit_queue_explicit_retry_required`.
@@ -109,10 +123,22 @@ Reservation is an admission promise, not permission to trust a stale estimate.
   lease callback. A detected capacity failure preserves only a validator-bound
   resumable XML partial and cannot publish a verified object or member receipt.
 
+Network acquisition checks again immediately after every bounded transport
+read and before writing those bytes. Object rename, immutable receipt
+publication, quarantine rename, and quarantine receipt publication each have
+forced checks on both sides of the filesystem mutation. Successful objects,
+receipts, snapshots, backups, restores, and parity receipts remain reversible
+until the reservation close is durable; late close failure restores or removes
+only names created by that operation. Staging cleanup is strict and any failed
+rollback reports the original error together with typed cleanup evidence.
+
 The control root must be mutually disjoint from immutable sources, application
-state, mutable output, backup destinations, and restore targets. This is
-checked before a coordinator creates its ledger, so cleanup, replacement, or
-restore can never erase the capacity authority it depends on.
+state, mutable output, external databases, catalogs/registries, acquisition
+receipts, seal authorities, private annotation roots, backup destinations,
+backup bundles selected for restore, and restore targets. Every configured
+input and output is canonicalized and checked in both containment directions
+before a coordinator creates its ledger, so cleanup, replacement, or restore
+can never erase the capacity authority or source evidence it depends on.
 
 Acquisition and extraction implementations can use the generic
 `reserve_capacity(...)` hook. Current WikiDict and Wiktionary paths use the

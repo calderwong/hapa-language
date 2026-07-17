@@ -13,6 +13,7 @@ from unittest import mock
 from hapa_language.artifacts import ArtifactStore, _record_digest
 from hapa_language.backup import BackupManager
 from hapa_language.capacity_reservations import (
+    CapacityReservation,
     CapacityReservationCoordinator,
     CapacityReservationError,
 )
@@ -481,6 +482,81 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertFalse(target.exists())
 
+        external_control = root / "external-source-control"
+        external_control.mkdir()
+        nested_catalog = external_control / "wikidict.json"
+        nested_catalog.write_bytes(self.fixture.wikidict_catalog.read_bytes())
+        with self.assertRaises(FullDataBackupError) as source_overlap:
+            FullDataBackupManager(
+                self.fixture.state,
+                catalog_paths={
+                    "wikidict": nested_catalog,
+                    "evidence": self.fixture.evidence_catalog,
+                },
+                reserve_bytes=0,
+                max_logical_bytes=32 * 1024 * 1024,
+                capacity_control_root=external_control,
+            )
+        self.assertEqual(
+            source_overlap.exception.code, "capacity_control_source_overlap"
+        )
+
+        nested_receipts = external_control / "query-receipts"
+        nested_receipts.mkdir()
+        with self.assertRaises(FullDataBackupError) as receipt_overlap:
+            FullDataBackupManager(
+                self.fixture.state,
+                catalog_paths={
+                    "wikidict": self.fixture.wikidict_catalog,
+                    "evidence": self.fixture.evidence_catalog,
+                },
+                receipt_roots={"query": nested_receipts},
+                reserve_bytes=0,
+                max_logical_bytes=32 * 1024 * 1024,
+                capacity_control_root=external_control,
+            )
+        self.assertEqual(
+            receipt_overlap.exception.code, "capacity_control_source_overlap"
+        )
+
+        nested_private = external_control / "private-annotations"
+        nested_private.mkdir()
+        with self.assertRaises(FullDataBackupError) as private_overlap:
+            FullDataBackupManager(
+                self.fixture.state,
+                catalog_paths={
+                    "wikidict": self.fixture.wikidict_catalog,
+                    "evidence": self.fixture.evidence_catalog,
+                },
+                private_annotation_root=nested_private,
+                reserve_bytes=0,
+                max_logical_bytes=32 * 1024 * 1024,
+                capacity_control_root=external_control,
+            )
+        self.assertEqual(
+            private_overlap.exception.code, "capacity_control_source_overlap"
+        )
+
+        restore_control = Path(created["path"])
+        restore_bundle_manager = FullDataBackupManager(
+            self.fixture.state,
+            catalog_paths={
+                "wikidict": self.fixture.wikidict_catalog,
+                "evidence": self.fixture.evidence_catalog,
+            },
+            reserve_bytes=0,
+            max_logical_bytes=32 * 1024 * 1024,
+            capacity_control_root=restore_control,
+        )
+        with self.assertRaises(FullDataBackupError) as bundle_overlap:
+            restore_bundle_manager.restore(
+                created["path"], root / "bundle-overlap-target", offline=True
+            )
+        self.assertEqual(
+            bundle_overlap.exception.code,
+            "capacity_control_restore_bundle_overlap",
+        )
+
     def test_exact_bundle_and_destructive_network_disabled_restore(self):
         created = self.fixture.create("full-data")
         self.assertTrue(created["ok"])
@@ -524,6 +600,17 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertTrue(capacity["immediate_reserve_sufficient"])
         self.assertTrue(capacity["shared_reservation_recorded"])
         self.assertRegex(capacity["reservation_receipt_sha256"], r"^[0-9a-f]{64}$")
+        bound_reservation = capacity["reservation_receipt"]
+        self.assertEqual(
+            capacity["reservation_receipt_sha256"],
+            sha_json(
+                {
+                    key: value
+                    for key, value in bound_reservation.items()
+                    if key != "receipt_sha256"
+                }
+            ),
+        )
         scopes = {member["scope"] for member in manifest["members"]}
         self.assertTrue(
             {
@@ -850,6 +937,48 @@ class FullDataBackupTests(unittest.TestCase):
                         "artifact_lineage_mismatch",
                     },
                 )
+
+    def test_capacity_receipt_hash_is_not_accepted_without_exact_binding(self):
+        created = self.fixture.create("capacity-binding-tamper")
+        bundle = Path(created["path"])
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["capacity"]["reservation_receipt_sha256"] = "f" * 64
+        encoded = (canonical_json(manifest) + "\n").encode("utf-8")
+        manifest_path.write_bytes(encoded)
+        (bundle / "manifest.sha256").write_text(
+            hashlib.sha256(encoded).hexdigest() + "\n", encoding="ascii"
+        )
+        verified = self.fixture.manager.verify(bundle)
+        self.assertFalse(verified["ok"])
+        self.assertEqual(verified["errors"], [{"error": "capacity_claim_invalid"}])
+
+    def test_backup_publication_rolls_back_when_capacity_close_fails(self):
+        destination = Path(self.temporary.name) / "backup-close-failure"
+        real_close = CapacityReservation.close
+        calls = {"count": 0}
+
+        def fail_once(lease):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise CapacityReservationError(
+                    "capacity_ledger_write_failed", "fixture close failure"
+                )
+            return real_close(lease)
+
+        with mock.patch.object(CapacityReservation, "close", new=fail_once):
+            with self.assertRaises(CapacityReservationError) as failed:
+                self.fixture.manager.create(
+                    destination,
+                    operation_id="backup-close-failure",
+                    copy_strategy="byte_copy",
+                )
+        self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+        self.assertFalse(destination.exists())
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-stage-*")), []
+        )
+        self.assertEqual(calls["count"], 2)
 
     def test_capacity_idempotence_stale_cleanup_storage_truth_and_crash_cleanup(self):
         default_manager = FullDataBackupManager(
@@ -1371,6 +1500,53 @@ class FullDataBackupTests(unittest.TestCase):
                 )
             ),
             [],
+        )
+
+    def test_restore_capacity_close_failure_restores_displaced_target(self):
+        created = self.fixture.create("restore-close-failure-source")
+        target = Path(self.temporary.name) / "restore-close-failure-target"
+        target.mkdir()
+        marker = target / "owner-marker"
+        marker.write_bytes(b"preserve original until capacity close")
+
+        class CloseFailsOnceLease:
+            def __init__(self):
+                self.close_calls = 0
+
+            def start_auto_renew(self):
+                return self
+
+            def check(self, *, force=False):
+                return {"ok": True, "force": force}
+
+            def close(self):
+                self.close_calls += 1
+                if self.close_calls == 1:
+                    raise CapacityReservationError(
+                        "capacity_ledger_write_failed", "fixture close failure"
+                    )
+                return {"ok": True, "status": "released"}
+
+        lease = CloseFailsOnceLease()
+        with mock.patch(
+            "hapa_language.full_data_backup.CapacityReservationCoordinator"
+        ) as coordinator_type:
+            coordinator_type.return_value.acquire.return_value = lease
+            with self.assertRaises(CapacityReservationError) as failed:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+        self.assertEqual(
+            marker.read_bytes(), b"preserve original until capacity close"
+        )
+        self.assertEqual(lease.close_calls, 2)
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")),
+            [],
+        )
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
         )
 
     def test_restore_capacity_denial_and_runtime_abort_never_install(self):

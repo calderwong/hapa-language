@@ -567,7 +567,7 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
 
     def test_successful_backend_step_binds_shared_receipt_and_callbacks(self):
         state = self.state / "application-state-success"
-        state.mkdir()
+        state.mkdir(mode=0o700)
 
         class FixtureLease:
             def __init__(self):
@@ -635,18 +635,15 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         coordinator = FixtureCoordinator(lease)
         backend = WiktionaryAcquisitionJobBackend(
             state,
+            acquirer_factory=FixtureAcquirer,
             capacity_registry_root=self.state / "success-capacity-control",
             capacity_coordinator=coordinator,
         )
-        with mock.patch(
-            "hapa_language.wiktionary_acquisition_jobs.WiktionaryAcquirer",
-            FixtureAcquirer,
-        ):
-            step = backend.execute(
-                "acquire",
-                network_authority=NETWORK_EXACT_WIKIMEDIA,
-                checkpoint={},
-            )
+        step = backend.execute(
+            "acquire",
+            network_authority=NETWORK_EXACT_WIKIMEDIA,
+            checkpoint={},
+        )
         self.assertFalse(step.done)
         self.assertTrue(lease.closed)
         self.assertIn(False, lease.checks)

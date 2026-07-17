@@ -4,6 +4,7 @@ import stat
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -274,6 +275,122 @@ class CapacityReservationTests(unittest.TestCase):
             json.loads(ledger.read_text().splitlines()[-1])["reason"],
             "capacity_guard_failed",
         )
+
+    def test_measurement_reclaimable_arithmetic_is_closed(self):
+        inconsistent = capacity(total=1000, free=100, important=150)
+
+        def probe(path):
+            value = inconsistent(path)
+            value["estimated_reclaimable_bytes"] = 49
+            return value
+
+        with self.assertRaises(CapacityReservationError) as invalid:
+            self.acquire(self.coordinator(probe=probe))
+        self.assertEqual(invalid.exception.code, "capacity_measurement_invalid")
+
+    def test_release_write_failure_leaves_close_retryable_and_ledger_active(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="retryable-release")
+        real_release = coordinator.release
+        calls = {"count": 0}
+
+        def fail_once(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise CapacityReservationError(
+                    "capacity_ledger_write_failed", "fixture release append failed"
+                )
+            return real_release(*args, **kwargs)
+
+        with mock.patch.object(coordinator, "release", side_effect=fail_once):
+            with self.assertRaises(CapacityReservationError) as failed:
+                lease.close()
+            self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+            self.assertFalse(lease._closed)
+            self.assertEqual(
+                coordinator.status(self.target_a)["active_reservation_count"], 1
+            )
+            self.assertEqual(lease.close()["status"], "released")
+        self.assertEqual(
+            coordinator.status(self.target_a)["active_reservation_count"], 0
+        )
+
+    def test_torn_release_response_retries_to_already_closed_ledger_truth(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="torn-release-response")
+        real_release = coordinator.release
+        calls = {"count": 0}
+
+        def durable_then_error(*args, **kwargs):
+            calls["count"] += 1
+            result = real_release(*args, **kwargs)
+            if calls["count"] == 1:
+                raise CapacityReservationError(
+                    "capacity_ledger_write_failed",
+                    "fixture caller did not observe durable release",
+                )
+            return result
+
+        with mock.patch.object(
+            coordinator, "release", side_effect=durable_then_error
+        ):
+            with self.assertRaises(CapacityReservationError):
+                lease.close()
+            self.assertFalse(lease._closed)
+            self.assertEqual(
+                coordinator.status(self.target_a)["active_reservation_count"], 0
+            )
+            self.assertEqual(lease.close()["status"], "already_closed")
+        self.assertTrue(lease._closed)
+
+    def test_close_never_releases_while_heartbeat_is_alive(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="live-heartbeat")
+
+        class WedgedHeartbeat:
+            def is_alive(self):
+                return True
+
+            def join(self, timeout=None):
+                return None
+
+        lease._thread = WedgedHeartbeat()
+        with mock.patch(
+            "hapa_language.capacity_reservations.time.monotonic",
+            side_effect=[0.0, 31.0],
+        ), mock.patch.object(coordinator, "release") as release:
+            with self.assertRaises(CapacityReservationError) as alive:
+                lease.close()
+        self.assertEqual(
+            alive.exception.code, "capacity_reservation_heartbeat_join_timeout"
+        )
+        release.assert_not_called()
+        self.assertFalse(lease._closed)
+        lease._thread = None
+        lease.close()
+
+    def test_context_close_failure_preserves_body_error_and_cleanup_evidence(self):
+        lease = self.acquire(self.coordinator(), key="context-cleanup-evidence")
+        body_error = RuntimeError("fixture body failure")
+        with mock.patch.object(
+            lease,
+            "close",
+            side_effect=CapacityReservationError(
+                "capacity_ledger_write_failed", "fixture close failure"
+            ),
+        ):
+            with self.assertRaises(CapacityReservationError) as combined:
+                lease.__exit__(RuntimeError, body_error, None)
+        self.assertEqual(
+            combined.exception.code,
+            "capacity_reservation_close_failed_after_operation",
+        )
+        self.assertEqual(combined.exception.original_error_code, "RuntimeError")
+        self.assertEqual(
+            combined.exception.cleanup_evidence["cleanup_error"],
+            "capacity_ledger_write_failed",
+        )
+        lease.close()
 
     def test_close_surfaces_heartbeat_failure_and_release_recovers_expiry(self):
         coordinator = self.coordinator()
