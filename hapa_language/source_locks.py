@@ -58,7 +58,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "3724cff6d0c22010bc636b1c907e326e8184b7cb392678d0ec374e132b6c57ec"
+        "8485451f3deb69d7543878a276746fd046c5aab31ad44f16cf13362db38a1628"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -654,10 +654,10 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "d31a7a14cb833c48c94cf33d6a642403b8ef625d473d0d2ebbf0fa48c9a6c139"
+        == "40c7ec9be44ecdfc49c01c600ee23e765b8630a153dae7c84ee4a44b8d8d585c"
         and inventory["inventory_sha256"]
-        == "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e"
-        and inventory["artifact_count"] == 166
+        == "0492711500eb8b8351967c7ab5397bb00082f05f9cf990afe2e30b77b380309d"
+        and inventory["artifact_count"] == 174
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
         "toolchain_lock_inventory",
@@ -774,7 +774,7 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     execution = top["execution_profile"]
     _require(
         execution.get("fixture_status")
-        == "verified_twice_and_reverified_through_bounded_harness"
+        == "verified_twice_reverified_and_supervised_with_recursive_rss"
         and execution.get("production_status") == "blocked"
         and execution.get("controller_process_count") == 1
         and execution.get("worker_process_count") == 0
@@ -786,8 +786,18 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and execution.get("package_index_during_install") is False
         and "harness/run_fixture.py" in execution.get("command_template", "")
         and execution.get("input_and_output_cap_bytes") == 67108864
+        and execution.get("aggregate_output_limit_bytes") == 67108864
         and execution.get("cpu_soft_limit_seconds") == 300
+        and execution.get("wall_deadline_seconds") == 300
         and execution.get("open_file_soft_limit") == 256
+        and execution.get("process_tree_rss_limit_bytes") == 1073741824
+        and execution.get("process_tree_rss_supervisor_enforced") is True
+        and execution.get("process_tree_rss_sampling_backend")
+        == "macos_libproc_proc_listchildpids_proc_pidinfo"
+        and execution.get("process_tree_rss_poll_interval_ms") == 50
+        and execution.get("recursive_descendants_accounted") is True
+        and execution.get("isolated_process_group_terminated_on_breach") is True
+        and execution.get("partial_output_cleanup_on_failure") is True
         and execution.get("address_space_limit_enforced") is False
         and execution.get("japanese_entry_language_postfilter_required") is True
         and execution.get("environment")
@@ -1009,6 +1019,12 @@ def source_lock_status(
                 "wheel_count": toolchain["wheel_lock"]["runtime_wheel_count"],
                 "debt_codes": [row["code"] for row in toolchain["debts"]],
                 "fixture_execution_eligible": toolchain["fixture_execution_eligible"],
+                "fixture_process_tree_rss_enforced": toolchain["execution_profile"][
+                    "process_tree_rss_supervisor_enforced"
+                ],
+                "fixture_process_tree_rss_limit_bytes": toolchain[
+                    "execution_profile"
+                ]["process_tree_rss_limit_bytes"],
                 "production_execution_eligible": False,
                 "execution_eligible": False,
             },

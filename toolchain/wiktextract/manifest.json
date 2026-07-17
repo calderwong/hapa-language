@@ -1,12 +1,12 @@
 {
   "schema_version": "hapa.language.wiktextract-artifact-inventory.v1",
-  "sealed_at": "2026-07-17T05:24:45Z",
+  "sealed_at": "2026-07-17T06:13:11Z",
   "entries": [
     {
       "path": "README.md",
       "role": "custody_documentation",
-      "bytes": 3102,
-      "sha256": "089da859903cb8a486f19fb85b84a09470cf2e92b00b43e7e7e3cd3778c3df88"
+      "bytes": 4177,
+      "sha256": "047d3da39fb54200f4987a94a461292ad31b23b0ef3ac9aa589bc81723664b94"
     },
     {
       "path": "fixtures/adversarial/fixed-clock.wikitext",
@@ -25,6 +25,12 @@
       "role": "adversarial_fixture",
       "bytes": 43,
       "sha256": "317462b2be9afcfe263aaaf1e89fc5b536cbbbd8c40ca5f20bae6669739ecc5b"
+    },
+    {
+      "path": "fixtures/adversarial/supervisor-probe.py",
+      "role": "adversarial_fixture",
+      "bytes": 1481,
+      "sha256": "ba8f0f5f5957b0ae6ba883d7734c177e8772f9dcebe94e945ec262bd7cb8c876"
     },
     {
       "path": "fixtures/adversarial/unicode-nfc-nfd.json",
@@ -227,8 +233,14 @@
     {
       "path": "harness/run_fixture.py",
       "role": "execution_harness",
-      "bytes": 4321,
-      "sha256": "9af50c2c16d815a5c852dd3a90d2b8911a40139a900a4f1f0e69953520a39ffe"
+      "bytes": 14658,
+      "sha256": "24d8d0e8407fadcd93fad577ea031ee6e2bf1df617b4dafe1ba82d8113c6b940"
+    },
+    {
+      "path": "harness/supervisor.py",
+      "role": "execution_harness",
+      "bytes": 13862,
+      "sha256": "d9bb2632d3c7bb358cf2802ca1cd9b5c370fa1eaa316ad85eb0afb17386ec855"
     },
     {
       "path": "licenses/runtime/CPython-3.12.11-LICENSE.txt",
@@ -671,8 +683,8 @@
     {
       "path": "receipts/acceptance.json",
       "role": "acceptance_receipt",
-      "bytes": 4626,
-      "sha256": "001d1d1dd86491fe2e6950519673661d547b549e9263662c0c5acac2db6baf60"
+      "bytes": 7188,
+      "sha256": "d3816eb16e76ba5be7344f924b64092ff944e662fd7162ba83336218689c02a1"
     },
     {
       "path": "receipts/nltk-brown.json",
@@ -775,6 +787,42 @@
       "role": "acceptance_receipt",
       "bytes": 6944,
       "sha256": "348e18cb053b02fdc267fe342a5fe6e090595addd514eb68b80f8c46c55ae0c1"
+    },
+    {
+      "path": "receipts/supervised-fixtures/en.json",
+      "role": "acceptance_receipt",
+      "bytes": 2385,
+      "sha256": "1d77b31c64d00d9b5f1609cf5c7bc3132097368e392087573dacb7123686d9a2"
+    },
+    {
+      "path": "receipts/supervised-fixtures/it.json",
+      "role": "acceptance_receipt",
+      "bytes": 2383,
+      "sha256": "5f4936737692656f075a8b676e490e16b1eea77313593e3a92f8a8dc14b23556"
+    },
+    {
+      "path": "receipts/supervised-fixtures/ja.json",
+      "role": "acceptance_receipt",
+      "bytes": 2382,
+      "sha256": "f13a58a481872e7849bbe4153606c812f544ec03d1dc495dc08dcba6f13e353c"
+    },
+    {
+      "path": "receipts/supervised-fixtures/ko.json",
+      "role": "acceptance_receipt",
+      "bytes": 2382,
+      "sha256": "4699f4a72d9184819047153cf2a55d8f71e2136cd9d257b9fd781f7fbaa68415"
+    },
+    {
+      "path": "receipts/supervised-fixtures/vi.json",
+      "role": "acceptance_receipt",
+      "bytes": 2382,
+      "sha256": "521e7ac6e27a4e556157e2fff6c42373fe87dc0510819144a6c7e42610ef9e34"
+    },
+    {
+      "path": "receipts/supervised-fixtures/zh.json",
+      "role": "acceptance_receipt",
+      "bytes": 2383,
+      "sha256": "70eef99cf55d3c1a0100f4f1f3ff41ccb81cb0320cc0fbaddb0dee3964feabd4"
     },
     {
       "path": "receipts/wikitextprocessor-commit-api.json",
@@ -999,5 +1047,5 @@
       "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5"
     }
   ],
-  "inventory_sha256": "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e"
+  "inventory_sha256": "0492711500eb8b8351967c7ab5397bb00082f05f9cf990afe2e30b77b380309d"
 }

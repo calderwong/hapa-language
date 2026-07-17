@@ -145,17 +145,25 @@ passed.
 One licensed, revision-pinned real response and one disclosed adapted parser
 fixture are retained for each of `en`, `it`, `ja`, `zh`, `vi`, and `ko`.
 Controller-only `--page` execution runs with a fixed clock and environment,
-network and process forks denied, and CPU/file/descriptor limits. All six runs
-were stable and match canonical goldens. The canonicalizer enforces an exact
-64 MiB output boundary and hashes entry-language rejections; this is required
-because the pinned Japanese extractor does not honor the requested capture
-language. Edition-specific schema asymmetry is preserved rather than coerced.
+network and process forks denied, and CPU/file/descriptor limits. A macOS
+`libproc` supervisor now recursively sums controller and descendant RSS every
+50 ms, accounts all files beneath three dedicated empty output roots, and
+enforces a 1 GiB tree-RSS cap, 64 MiB aggregate-output cap, and 300-second wall
+deadline. Each run is isolated in a new process group; a breach terminates the
+group and recursively observed descendants and removes partial output. All six
+supervised runs were stable, stayed beneath the caps, and match canonical
+goldens. The largest observed fixture peak was 212,434,944 bytes. The
+canonicalizer hashes entry-language rejections; this is required because the
+pinned Japanese extractor does not honor the requested capture language.
+Edition-specific schema asymmetry is preserved rather than coerced.
 
 This closes **fixture execution only**. `fixture_execution_eligible` is true;
 the generic and production execution fields remain false. A production dated
 dump needs its exact template/module closure, backed-up source custody, and a
-bounded production-scale resource run. macOS rejects `RLIMIT_AS`, so no memory
-cap is claimed. The English extractor also needs the Brown corpus; its
+bounded production-scale resource run. macOS rejects `RLIMIT_AS`, so an
+address-space limit is still not claimed; the recursive RSS cap is enforced
+for the retained fixtures only and is not extrapolated to a full dump. The
+English extractor also needs the Brown corpus; its
 publisher marks use non-commercial, so commercial or unrestricted release
 requires an authentic Human decision or a rights-compatible replacement.
 These are typed blockers, not missing implementation disguised as success.
