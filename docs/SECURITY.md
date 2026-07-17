@@ -253,16 +253,22 @@ range/length/final-URL behavior, and replays local hashes before continuation.
 Offline closure reparses both publisher documents, requires one non-conflicting
 job/checksum relation, stream-validates bzip2/XML with no trailing bytes, and
 publishes neither inventory nor cohort before 18/18 artifacts plus six relation
-receipts verify. The final seal holds a cohort-wide exclusive lock and
-deep-revalidates every artifact/receipt/relation immediately before cohort
-publication, then deep-checks the result again. Owner-only mode, single-link
+receipts deep-verify. Inventory publication itself is built only from that
+deep basis. The final seal holds a cohort-wide exclusive lock, repeats the
+canonical deep check immediately before cohort publication, and after writing
+the cohort receipt repeats every current-byte hash and metadata/XML semantic
+check through the canonical reader. Any failure in that post-publication pass
+removes the newly written cohort receipt before returning failure. Owner-only mode, single-link
 files, checked directory identities, exact managed-namespace enumeration, and
 unknown/symlink rejection fail closed on local replacement or closure drift.
 Synthetic fixtures use a distinct lock/receipt schema and root; production
 binds the exact canonical lock digest and `synthetic: false`. Ordinary status
 reports receipt presence and current lengths, not current content integrity.
 URLs, paths, validators, and raw metadata are redacted from
-operator projections. The separate six-member siteinfo2 namespace dependency
+operator projections. Ordinary status remains receipt-and-length-only; a
+successful final acquisition step and every explicit verify job instead return
+closed, digest-bound deep evidence for all 18 members, six relations, and the
+cohort/inventory/relation receipts. The separate six-member siteinfo2 namespace dependency
 is not admitted by this source lock.
 Persisted artifact v1
 metadata retains its existing availability enum; `partial` is a derived

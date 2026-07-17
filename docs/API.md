@@ -208,6 +208,17 @@ measured. A real create inventories logical bytes, measures the destination
 volume independently, and records a typed rejection reason if either gate
 fails before staging. The API accepts no caller override for these bounds.
 
+Wiktionary acquisition status deliberately reports receipt presence and
+current length without a current content rehash, so its `cohort_sealed` field
+remains conservative even when a receipt exists. Durable `acquire` completion
+does not use that field: it consumes the canonical deep seal return. Successful
+`acquire` closure and `verify` job results each expose a closed,
+digest-bound `deep_verification` object with 18-member/six-relation counts,
+cohort, inventory, and ordered relation-receipt digests, current-byte rehash,
+publisher-metadata and XML semantic revalidation, post-publication receipt
+revalidation, and an evidence SHA-256. These results still claim no extraction,
+queryability, backup, promotion, Card creation, or teaching acceptance.
+
 `GET /v1/data-foundation/current-refresh` is the non-measuring inspection
 surface for the pinned `20260701` refresh. It does not run a capacity
 preflight, append a receipt, create a directory, repair lineage, use the

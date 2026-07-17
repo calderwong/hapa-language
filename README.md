@@ -50,7 +50,8 @@ capacity, and seals under one cohort-wide lock only after 18 artifacts, six
 offline relation proofs, exact managed-namespace enumeration, and a final
 all-member deep revalidation. Fixture locks/receipts use a distinct synthetic
 schema and root. Ordinary UI/API/CLI status reports receipt presence and
-current lengths; the explicit verify worker owns fresh deep integrity.
+current lengths; final acquisition closure and the explicit verify worker each
+return separate hash-bound evidence from a fresh canonical deep pass.
 The real 2,161,846,753-byte cohort (including 2,161,677,694 XML bytes) has not
 been admitted into local production custody; the documented 169,059-byte
 metadata recheck was bounded in-memory selection evidence and wrote no vault
