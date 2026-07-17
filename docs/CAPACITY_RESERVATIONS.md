@@ -143,18 +143,25 @@ read and before writing those bytes. Object rename, immutable receipt
 publication, quarantine rename, and quarantine receipt publication each have
 forced checks on both sides of the filesystem mutation. Successful objects,
 receipts, snapshots, backups, restores, and parity receipts remain reversible
-until the reservation close is durable; late close failure restores or removes
-only names created by that operation. Staging cleanup is strict and any failed
-rollback reports the original error together with typed cleanup evidence.
+until the reservation close is durable. Restore is intentionally retention-
+biased: late close, stage, install, audit, or rollback failure restores the
+verified old target when one exists, but never unlinks its append-only journal
+or recursively deletes a stage, failed installation, or quarantine by name.
+Those artifacts remain as typed manual cleanup evidence. Other protocols retain
+their own strict cleanup contracts, and any failed rollback reports the original
+error together with typed cleanup evidence.
 
-Restore replacement has one stricter exception: after a restore is durably
-committed, the displaced pre-existing target is retained as identity-bound
-manual cleanup debt rather than recursively deleted. This prevents a
-last-transition name replacement from being removed on filesystems without an
-atomic compare-and-delete primitive. Its measured allocated bytes, device/inode
-and manual-action requirement are returned in the restore receipt; those old
-bytes were already present in admission accounting, while the newly materialized
-closure remains the reserved increment.
+Restore replacement has one stricter rule across every state: recovery artifacts
+are retained as identity-bound manual cleanup debt rather than unlinked or
+recursively deleted after a separate identity check. This prevents a last-
+transition name replacement from being removed on filesystems without an atomic
+compare-and-delete primitive. Stable-rechecked apparent and allocated bytes,
+device/inode, journal identity, target semantics, and the manual-action/retry
+requirement are returned in the restore result or typed failure evidence. A
+displaced old target was already present in admission accounting; a retained
+stage or failed new installation is part of the newly materialized closure that
+was the reserved increment. Retention therefore adds no hidden peak claim, but
+it deliberately leaves allocated cleanup debt visible after the operation.
 
 The control root must be mutually disjoint from immutable sources, application
 state, mutable output, external databases, catalogs/registries, acquisition
