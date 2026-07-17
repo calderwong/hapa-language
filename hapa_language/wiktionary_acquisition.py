@@ -56,8 +56,26 @@ QUARANTINE_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-quarantine.v2"
 RELATION_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-relation.v2"
 INVENTORY_SCHEMA = "hapa.language.wiktionary-acquisition-inventory.v2"
 COHORT_RECEIPT_SCHEMA = "hapa.language.wiktionary-acquisition-cohort.v2"
+FIXTURE_MEMBER_RECEIPT_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-member.v1"
+)
+FIXTURE_PARTIAL_RECEIPT_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-partial.v1"
+)
+FIXTURE_QUARANTINE_RECEIPT_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-quarantine.v1"
+)
+FIXTURE_RELATION_RECEIPT_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-relation.v1"
+)
+FIXTURE_INVENTORY_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-inventory.v1"
+)
+FIXTURE_COHORT_RECEIPT_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-fixture-cohort.v1"
+)
 CAPACITY_SCHEMA = "hapa.language.wiktionary-acquisition-capacity.v1"
-STATUS_SCHEMA = "hapa.language.wiktionary-acquisition-status.v2"
+STATUS_SCHEMA = "hapa.language.wiktionary-acquisition-status.v3"
 READINESS_SCHEMA = "hapa.language.wiktionary-production-readiness.v2"
 
 SHA1_RE = __import__("re").compile(r"[0-9a-f]{40}\Z")
@@ -68,6 +86,23 @@ SAFE_MEMBER_RE = re.compile(
 ROLES = ("dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2")
 MAX_XML_EXPANDED_BYTES = 137_438_953_472
 LOCK_SHA256 = "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"
+SOURCE_LOCK_SCHEMA = "hapa.language.source-lock.v1"
+FIXTURE_SOURCE_LOCK_SCHEMA = "hapa.language.wiktionary-synthetic-fixture-lock.v1"
+FIXTURE_SOURCE_LOCK_ID = "fixture-lock:wiktionary:core-six:synthetic-v1"
+FIXTURE_LOCK_SHA256 = hashlib.sha256(
+    FIXTURE_SOURCE_LOCK_ID.encode("utf-8")
+).hexdigest()
+
+_MANAGED_DIRECTORIES = (
+    "partials",
+    "objects",
+    "receipts",
+    "inventories",
+    "quarantine",
+    "locks",
+    "cohorts",
+    "capacity-receipts",
+)
 
 
 class WiktionaryAcquisitionError(RuntimeError):
@@ -116,6 +151,112 @@ def _safe_validator(value: Any) -> bool:
     )
 
 
+def _identity(value: os.stat_result) -> Tuple[int, int]:
+    return int(value.st_dev), int(value.st_ino)
+
+
+def _stable_file_facts(value: os.stat_result) -> Tuple[int, ...]:
+    return (
+        int(value.st_dev),
+        int(value.st_ino),
+        int(value.st_mode),
+        int(value.st_nlink),
+        int(value.st_uid),
+        int(value.st_size),
+        int(value.st_mtime_ns),
+        int(value.st_ctime_ns),
+    )
+
+
+def _validate_private_directory_details(details: os.stat_result) -> None:
+    if (
+        not stat.S_ISDIR(details.st_mode)
+        or stat.S_IMODE(details.st_mode) != 0o700
+        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+    ):
+        _fail(
+            "unsafe_managed_path",
+            "managed directory must be real, owner-held, and mode 0700",
+            503,
+        )
+
+
+def _open_private_directory(path: Path) -> int:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    try:
+        descriptor = os.open(str(path), flags)
+    except OSError as exc:
+        raise WiktionaryAcquisitionError(
+            "unsafe_managed_path",
+            "managed directory is unsafe or unavailable",
+            503,
+        ) from exc
+    try:
+        details = os.fstat(descriptor)
+        _validate_private_directory_details(details)
+        path_details = path.lstat()
+        if stat.S_ISLNK(path_details.st_mode) or _identity(path_details) != _identity(details):
+            _fail(
+                "managed_path_replaced",
+                "managed directory identity changed during access",
+                503,
+            )
+    except Exception:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _revalidate_directory(path: Path, descriptor: int, before: os.stat_result) -> None:
+    after = os.fstat(descriptor)
+    _validate_private_directory_details(after)
+    try:
+        path_details = path.lstat()
+    except FileNotFoundError:
+        _fail(
+            "managed_path_replaced",
+            "managed directory disappeared during access",
+            503,
+        )
+    if (
+        _identity(before) != _identity(after)
+        or _identity(after) != _identity(path_details)
+        or stat.S_ISLNK(path_details.st_mode)
+    ):
+        _fail(
+            "managed_path_replaced",
+            "managed directory identity changed during access",
+            503,
+        )
+
+
+def _revalidate_regular(path: Path, descriptor: int, before: os.stat_result) -> None:
+    after = os.fstat(descriptor)
+    try:
+        path_details = path.lstat()
+    except FileNotFoundError:
+        _fail(
+            "managed_file_replaced",
+            "managed file disappeared during access",
+            503,
+        )
+    if (
+        _stable_file_facts(before) != _stable_file_facts(after)
+        or _identity(after) != _identity(path_details)
+        or stat.S_ISLNK(path_details.st_mode)
+    ):
+        _fail(
+            "managed_file_replaced",
+            "managed file identity or contents changed during access",
+            503,
+        )
+
+
 def _canonical_state_root(value: Union[str, Path], *, create: bool) -> Path:
     raw = os.path.abspath(os.fspath(Path(value).expanduser()))
     if raw == os.path.sep:
@@ -128,8 +269,9 @@ def _canonical_state_root(value: Union[str, Path], *, create: bool) -> Path:
     if details is not None and stat.S_ISLNK(details.st_mode):
         _fail("unsafe_state_root", "state root cannot be a symbolic link", 503)
     path = Path(os.path.realpath(str(requested.parent))) / requested.name
-    if create:
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create and details is None:
+        path.mkdir(mode=0o700, parents=True, exist_ok=False)
+        os.chmod(str(path), 0o700)
     try:
         details = path.lstat()
     except FileNotFoundError:
@@ -137,11 +279,16 @@ def _canonical_state_root(value: Union[str, Path], *, create: bool) -> Path:
     if (
         stat.S_ISLNK(details.st_mode)
         or not stat.S_ISDIR(details.st_mode)
+        or stat.S_IMODE(details.st_mode) != 0o700
         or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
     ):
-        _fail("unsafe_state_root", "state root must be a real owner-held directory", 503)
-    if create:
-        os.chmod(str(path), 0o700)
+        _fail(
+            "unsafe_state_root",
+            "state root must be a real owner-held mode-0700 directory",
+            503,
+        )
+    descriptor = _open_private_directory(path)
+    os.close(descriptor)
     return path
 
 
@@ -151,16 +298,28 @@ def _private_directory(path: Path, *, create: bool) -> bool:
     except FileNotFoundError:
         if not create:
             return False
-        path.mkdir(mode=0o700, parents=True, exist_ok=False)
+        parent = _open_private_directory(path.parent)
+        before = os.fstat(parent)
+        try:
+            os.mkdir(path.name, mode=0o700, dir_fd=parent)
+            os.chmod(path.name, 0o700, dir_fd=parent, follow_symlinks=False)
+            _revalidate_directory(path.parent, parent, before)
+        finally:
+            os.close(parent)
         details = path.lstat()
     if (
         stat.S_ISLNK(details.st_mode)
         or not stat.S_ISDIR(details.st_mode)
+        or stat.S_IMODE(details.st_mode) != 0o700
         or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
     ):
-        _fail("unsafe_managed_path", "managed path must be a real owner-held directory", 503)
-    if create:
-        os.chmod(str(path), 0o700)
+        _fail(
+            "unsafe_managed_path",
+            "managed path must be a real owner-held mode-0700 directory",
+            503,
+        )
+    descriptor = _open_private_directory(path)
+    os.close(descriptor)
     return True
 
 
@@ -177,26 +336,39 @@ def _ensure_tree(root: Path, relatives: Sequence[str]) -> None:
 
 def _open_regular(path: Path, flags: int, mode: int = 0o600) -> int:
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    parent = _open_private_directory(path.parent)
+    parent_before = os.fstat(parent)
     try:
-        descriptor = os.open(str(path), flags, mode)
+        descriptor = os.open(path.name, flags, mode, dir_fd=parent)
     except FileExistsError:
+        os.close(parent)
         raise
     except OSError as exc:
+        os.close(parent)
         raise WiktionaryAcquisitionError(
             "unsafe_managed_file", "managed file is unsafe or unavailable", 503
         ) from exc
-    details = os.fstat(descriptor)
-    if (
-        not stat.S_ISREG(details.st_mode)
-        or details.st_nlink != 1
-        or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
-    ):
+    try:
+        details = os.fstat(descriptor)
+        relative = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(details.st_mode)
+            or details.st_nlink != 1
+            or stat.S_IMODE(details.st_mode) != 0o600
+            or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+            or _identity(details) != _identity(relative)
+        ):
+            _fail(
+                "unsafe_managed_file",
+                "managed file must be owner-held, mode 0600, regular, and single-link",
+                503,
+            )
+        _revalidate_directory(path.parent, parent, parent_before)
+    except Exception:
         os.close(descriptor)
-        _fail(
-            "unsafe_managed_file",
-            "managed file must be owner-held, regular, and single-link",
-            503,
-        )
+        os.close(parent)
+        raise
+    os.close(parent)
     return descriptor
 
 
@@ -213,18 +385,92 @@ def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
     encoded = (canonical_json(value) + "\n").encode("utf-8")
     if len(encoded) > MAX_RECEIPT_BYTES:
         _fail("receipt_oversize", "receipt exceeds its closed byte ceiling", 503)
-    descriptor = _open_regular(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    descriptor = _open_regular(path, os.O_RDWR | os.O_CREAT | os.O_EXCL)
     try:
         _write_all(descriptor, encoded)
         os.fsync(descriptor)
+        total, _sha1, sha256 = _hash_descriptor(descriptor, DEFAULT_CHUNK_BYTES)
+        if total != len(encoded) or sha256 != hashlib.sha256(encoded).hexdigest():
+            _fail(
+                "receipt_publication_failed",
+                "published receipt bytes differ from the canonical record",
+                503,
+            )
+        final_details = os.fstat(descriptor)
+        _revalidate_regular(path, descriptor, final_details)
     finally:
         os.close(descriptor)
+
+
+def _guarded_replace(source: Path, target: Path) -> None:
+    source_parent = _open_private_directory(source.parent)
+    target_parent = (
+        source_parent
+        if source.parent == target.parent
+        else _open_private_directory(target.parent)
+    )
+    source_parent_before = os.fstat(source_parent)
+    target_parent_before = os.fstat(target_parent)
+    try:
+        source_details = os.stat(
+            source.name, dir_fd=source_parent, follow_symlinks=False
+        )
+        if stat.S_ISLNK(source_details.st_mode):
+            _fail("unsafe_managed_file", "replacement source cannot be a symlink", 503)
+        try:
+            target_details = os.stat(
+                target.name, dir_fd=target_parent, follow_symlinks=False
+            )
+        except FileNotFoundError:
+            target_details = None
+        if target_details is not None and stat.S_ISLNK(target_details.st_mode):
+            _fail("unsafe_managed_file", "replacement target cannot be a symlink", 503)
+        os.replace(
+            source.name,
+            target.name,
+            src_dir_fd=source_parent,
+            dst_dir_fd=target_parent,
+        )
+        published = os.stat(
+            target.name, dir_fd=target_parent, follow_symlinks=False
+        )
+        if _identity(published) != _identity(source_details):
+            _fail(
+                "managed_file_replaced",
+                "published file identity differs from the staged file",
+                503,
+            )
+        _revalidate_directory(source.parent, source_parent, source_parent_before)
+        if target_parent is not source_parent:
+            _revalidate_directory(target.parent, target_parent, target_parent_before)
+    finally:
+        if target_parent is not source_parent:
+            os.close(target_parent)
+        os.close(source_parent)
+
+
+def _guarded_unlink(path: Path, *, missing_ok: bool = False) -> None:
+    parent = _open_private_directory(path.parent)
+    before = os.fstat(parent)
+    try:
+        try:
+            details = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            if missing_ok:
+                return
+            raise
+        if stat.S_ISLNK(details.st_mode):
+            _fail("unsafe_managed_file", "managed symlink cannot be unlinked implicitly", 503)
+        os.unlink(path.name, dir_fd=parent)
+        _revalidate_directory(path.parent, parent, before)
+    finally:
+        os.close(parent)
 
 
 def _write_json_replace(path: Path, value: Mapping[str, Any]) -> None:
     temporary = path.parent / (".incoming-" + uuid.uuid4().hex)
     _write_json_exclusive(temporary, value)
-    os.replace(str(temporary), str(path))
+    _guarded_replace(temporary, path)
 
 
 def _read_json(path: Path) -> Dict[str, Any]:
@@ -245,6 +491,7 @@ def _read_json(path: Path) -> Dict[str, Any]:
         if len(raw) > MAX_RECEIPT_BYTES:
             _fail("receipt_invalid", "managed receipt is oversized", 503)
         value = json.loads(raw.decode("utf-8"))
+        _revalidate_regular(path, descriptor, details)
     except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
         raise WiktionaryAcquisitionError(
             "receipt_invalid", "managed receipt does not verify", 503
@@ -257,6 +504,7 @@ def _read_json(path: Path) -> Dict[str, Any]:
 
 
 def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
+    before = os.fstat(descriptor)
     os.lseek(descriptor, 0, os.SEEK_SET)
     sha1 = hashlib.sha1()
     sha256 = hashlib.sha256()
@@ -268,6 +516,13 @@ def _hash_descriptor(descriptor: int, chunk_bytes: int) -> Tuple[int, str, str]:
         total += len(chunk)
         sha1.update(chunk)
         sha256.update(chunk)
+    after = os.fstat(descriptor)
+    if _stable_file_facts(before) != _stable_file_facts(after):
+        _fail(
+            "managed_file_replaced",
+            "managed file contents changed while hashing",
+            503,
+        )
     return total, sha1.hexdigest(), sha256.hexdigest()
 
 
@@ -287,6 +542,8 @@ class WiktionaryMemberSpec:
     xml_expected_bytes: int
     publisher_sha1: str
     dumpstatus_job: str
+    source_lock_id: str
+    source_lock_schema: str
     expected_sha256: Optional[str] = None
     synthetic_fixture: bool = False
 
@@ -302,6 +559,8 @@ class WiktionaryMemberSpec:
             "publisher_sha1": self.publisher_sha1,
             "expected_sha256": self.expected_sha256,
             "source_lock_sha256": self.source_lock_sha256,
+            "source_lock_id": self.source_lock_id,
+            "source_lock_schema": self.source_lock_schema,
             "relation_id": self.relation_id,
             "xml_filename": self.xml_filename,
             "xml_source_url": self.xml_source_url,
@@ -328,11 +587,18 @@ class WiktionaryMemberSpec:
         ):
             _fail("member_spec_invalid", "member byte, checksum, or filename pin is invalid")
         if self.synthetic_fixture:
+            metadata = self.role != "pages_articles_xml_bz2"
             if (
-                not self.source_url.startswith("fixture://")
+                self.source_lock_id != FIXTURE_SOURCE_LOCK_ID
+                or self.source_lock_schema != FIXTURE_SOURCE_LOCK_SCHEMA
+                or self.source_lock_sha256 != FIXTURE_LOCK_SHA256
+                or not self.source_url.startswith("fixture://")
                 or not self.xml_source_url.startswith("fixture://")
-                or self.expected_sha256 is not None
-                and SHA256_RE.fullmatch(self.expected_sha256) is None
+                or metadata != (self.expected_sha256 is not None)
+                or metadata
+                and SHA256_RE.fullmatch(str(self.expected_sha256)) is None
+                or not metadata
+                and self.expected_sha256 is not None
             ):
                 _fail("member_spec_invalid", "synthetic members require fixture URLs")
             return
@@ -365,6 +631,8 @@ class WiktionaryMemberSpec:
             or self.xml_expected_bytes <= 0
             or self.dumpstatus_job
             != ("articlesdumprecombine" if self.language in {"en", "zh"} else "articlesdump")
+            or self.source_lock_id != SOURCE_LOCK_ID
+            or self.source_lock_schema != SOURCE_LOCK_SCHEMA
             or self.source_lock_sha256 != LOCK_SHA256
             or metadata != (self.expected_sha256 is not None)
             or metadata and SHA256_RE.fullmatch(str(self.expected_sha256)) is None
@@ -474,6 +742,7 @@ def _transport_validators_valid(spec: WiktionaryMemberSpec, value: Any) -> bool:
 def _read_descriptor_exact(descriptor: int, expected_bytes: int) -> bytes:
     if expected_bytes > MAX_RECEIPT_BYTES:
         _fail("metadata_oversize", "publisher metadata exceeds its closed bound", 409)
+    before = os.fstat(descriptor)
     os.lseek(descriptor, 0, os.SEEK_SET)
     chunks: List[bytes] = []
     remaining = expected_bytes + 1
@@ -484,6 +753,13 @@ def _read_descriptor_exact(descriptor: int, expected_bytes: int) -> bytes:
         chunks.append(chunk)
         remaining -= len(chunk)
     raw = b"".join(chunks)
+    after = os.fstat(descriptor)
+    if _stable_file_facts(before) != _stable_file_facts(after):
+        _fail(
+            "managed_file_replaced",
+            "managed metadata changed while validating",
+            503,
+        )
     if len(raw) != expected_bytes:
         _fail("metadata_length_mismatch", "publisher metadata length drifted", 409)
     return raw
@@ -585,6 +861,7 @@ def _validate_metadata_descriptor(
 
 
 def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dict[str, Any]:
+    before = os.fstat(descriptor)
     os.lseek(descriptor, 0, os.SEEK_SET)
     parser = xml.parsers.expat.ParserCreate()
     root: List[str] = []
@@ -626,6 +903,13 @@ def _validate_xml_descriptor(spec: WiktionaryMemberSpec, descriptor: int) -> Dic
         ) from exc
     if root[:1] != ["mediawiki"]:
         _fail("xml_root_invalid", "XML root is not MediaWiki", 409)
+    after = os.fstat(descriptor)
+    if _stable_file_facts(before) != _stable_file_facts(after):
+        _fail(
+            "managed_file_replaced",
+            "managed XML changed while validating",
+            503,
+        )
     return {"bzip2_streams": streams, "expanded_bytes": expanded, "root": "mediawiki"}
 
 
@@ -660,6 +944,40 @@ class WiktionaryStreamingVault:
             )
         for item in normalized:
             item.validate()
+        identities = {
+            (
+                item.source_lock_id,
+                item.source_lock_schema,
+                item.source_lock_sha256,
+                item.synthetic_fixture,
+            )
+            for item in normalized
+        }
+        if len(identities) != 1:
+            _fail(
+                "member_spec_invalid",
+                "member specs cannot mix production and synthetic lock identities",
+            )
+        (
+            self.source_lock_id,
+            self.source_lock_schema,
+            self.source_lock_sha256,
+            self.synthetic_fixture,
+        ) = next(iter(identities))
+        if self.synthetic_fixture:
+            self.member_receipt_schema = FIXTURE_MEMBER_RECEIPT_SCHEMA
+            self.partial_receipt_schema = FIXTURE_PARTIAL_RECEIPT_SCHEMA
+            self.quarantine_receipt_schema = FIXTURE_QUARANTINE_RECEIPT_SCHEMA
+            self.relation_receipt_schema = FIXTURE_RELATION_RECEIPT_SCHEMA
+            self.inventory_schema = FIXTURE_INVENTORY_SCHEMA
+            self.cohort_receipt_schema = FIXTURE_COHORT_RECEIPT_SCHEMA
+        else:
+            self.member_receipt_schema = MEMBER_RECEIPT_SCHEMA
+            self.partial_receipt_schema = PARTIAL_RECEIPT_SCHEMA
+            self.quarantine_receipt_schema = QUARANTINE_RECEIPT_SCHEMA
+            self.relation_receipt_schema = RELATION_RECEIPT_SCHEMA
+            self.inventory_schema = INVENTORY_SCHEMA
+            self.cohort_receipt_schema = COHORT_RECEIPT_SCHEMA
         self.specs = tuple(normalized)
         self.expected_total_bytes = sum(item.expected_bytes for item in normalized)
         self.expected_metadata_bytes = sum(
@@ -679,7 +997,11 @@ class WiktionaryStreamingVault:
         self.specs_by_id = {item.member_id: item for item in normalized}
         self.chunk_bytes = chunk_bytes
         self.state_root = _canonical_state_root(state_root, create=create)
-        self.root = self.state_root / "wiktionary-acquisition"
+        self.root = self.state_root / (
+            "wiktionary-acquisition-fixtures"
+            if self.synthetic_fixture
+            else "wiktionary-acquisition"
+        )
         self.partials = self.root / "partials"
         self.objects = self.root / "objects" / "sha256"
         self.receipts = self.root / "receipts" / "members"
@@ -726,10 +1048,10 @@ class WiktionaryStreamingVault:
     def relation_receipt_path(self, language: str) -> Path:
         if language not in LANGUAGES:
             _fail("language_invalid", "language is outside the locked core six")
-        return self.relations / (language + "-" + self.specs[0].source_lock_sha256 + ".json")
+        return self.relations / (language + "-" + self.source_lock_sha256 + ".json")
 
     def inventory_path(self) -> Path:
-        return self.inventories / ("inventory-" + self.specs[0].source_lock_sha256 + ".json")
+        return self.inventories / ("inventory-" + self.source_lock_sha256 + ".json")
 
     def object_path(self, digest: str) -> Path:
         if SHA256_RE.fullmatch(digest) is None:
@@ -737,8 +1059,18 @@ class WiktionaryStreamingVault:
         return self.objects / digest[:2] / digest
 
     def cohort_receipt_path(self) -> Path:
-        digest = self.specs[0].source_lock_sha256
-        return self.cohorts / ("cohort-" + digest + ".json")
+        return self.cohorts / ("cohort-" + self.source_lock_sha256 + ".json")
+
+    def cohort_lock_path(self) -> Path:
+        return self.locks / ("cohort-" + self.source_lock_sha256 + ".lock")
+
+    def _receipt_identity(self) -> Dict[str, Any]:
+        return {
+            "source_lock_id": self.source_lock_id,
+            "source_lock_schema": self.source_lock_schema,
+            "source_lock_sha256": self.source_lock_sha256,
+            "synthetic": self.synthetic_fixture,
+        }
 
     @contextmanager
     def _spec_lock(self, spec: WiktionaryMemberSpec) -> Iterator[None]:
@@ -754,6 +1086,225 @@ class WiktionaryStreamingVault:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
             finally:
                 os.close(descriptor)
+
+    @contextmanager
+    def _cohort_lock(self, *, exclusive: bool) -> Iterator[None]:
+        self.ensure_roots()
+        descriptor = _open_regular(
+            self.cohort_lock_path(), os.O_RDWR | os.O_CREAT
+        )
+        try:
+            fcntl.flock(
+                descriptor,
+                fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH,
+            )
+            yield
+        finally:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            finally:
+                os.close(descriptor)
+
+    @staticmethod
+    def _directory_entries(path: Path) -> Dict[str, os.stat_result]:
+        descriptor = _open_private_directory(path)
+        before = os.fstat(descriptor)
+        try:
+            names = os.listdir(descriptor)
+            if len(names) != len(set(names)):
+                _fail("managed_closure_invalid", "directory enumeration repeated a name", 503)
+            entries = {
+                name: os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+                for name in names
+            }
+            if any(stat.S_ISLNK(details.st_mode) for details in entries.values()):
+                _fail(
+                    "managed_closure_symlink",
+                    "managed closure contains a symbolic link",
+                    503,
+                )
+            _revalidate_directory(path, descriptor, before)
+            return entries
+        finally:
+            os.close(descriptor)
+
+    @classmethod
+    def _exact_files(cls, path: Path, expected: Sequence[str]) -> None:
+        entries = cls._directory_entries(path)
+        if set(entries) != set(expected):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "managed closure has a missing or unknown file",
+                503,
+            )
+        for name, details in entries.items():
+            if not stat.S_ISREG(details.st_mode):
+                _fail(
+                    "managed_closure_invalid",
+                    "managed closure expected a regular file",
+                    503,
+                )
+            descriptor = _open_regular(path / name, os.O_RDONLY)
+            os.close(descriptor)
+
+    def _validate_capacity_namespace(self) -> None:
+        entries = self._directory_entries(self.capacity_receipts)
+        if self.synthetic_fixture and entries:
+            _fail(
+                "managed_closure_extra_or_missing",
+                "synthetic fixture vault cannot contain production capacity receipts",
+                503,
+            )
+        for name, details in entries.items():
+            match = re.fullmatch(r"capacity-([0-9a-f]{64})\.json", name)
+            if match is None or not stat.S_ISREG(details.st_mode):
+                _fail(
+                    "managed_closure_extra_or_missing",
+                    "capacity namespace contains an unknown entry",
+                    503,
+                )
+            value = _read_json(self.capacity_receipts / name)
+            if (
+                set(value)
+                != {
+                    "schema",
+                    "phase",
+                    "source_lock_id",
+                    "source_lock_schema",
+                    "source_lock_sha256",
+                    "synthetic",
+                    "append_only_observation",
+                    "path_disclosed",
+                    "filesystem_device",
+                    "volume_total_bytes",
+                    "immediately_free_bytes",
+                    "important_usage_available_bytes",
+                    "estimated_reclaimable_bytes",
+                    "important_usage_measurement",
+                    "build_peak_bytes",
+                    "untouched_reserve_bytes",
+                    "required_free_bytes",
+                    "available_for_start_bytes",
+                    "capacity_basis",
+                    "measured_at",
+                    "expires_at",
+                    "receipt_ttl_seconds",
+                    "checks",
+                    "ok",
+                    "result",
+                    "claim_limit",
+                    "receipt_sha256",
+                }
+                or value.get("schema") != CAPACITY_SCHEMA
+                or value.get("source_lock_id") != SOURCE_LOCK_ID
+                or value.get("source_lock_schema") != SOURCE_LOCK_SCHEMA
+                or value.get("source_lock_sha256") != LOCK_SHA256
+                or value.get("synthetic") is not False
+                or value.get("receipt_sha256") != match.group(1)
+                or value.get("receipt_sha256") != _receipt_digest(value)
+            ):
+                _fail(
+                    "managed_closure_invalid",
+                    "capacity namespace receipt does not verify",
+                    503,
+                )
+
+    def _managed_closure(
+        self, member_receipts: Sequence[Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        root_entries = self._directory_entries(self.root)
+        if set(root_entries) != set(_MANAGED_DIRECTORIES):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "vault root contains a missing or unknown namespace",
+                503,
+            )
+        if any(not stat.S_ISDIR(details.st_mode) for details in root_entries.values()):
+            _fail(
+                "managed_closure_invalid",
+                "vault root namespaces must be real directories",
+                503,
+            )
+
+        receipts_entries = self._directory_entries(self.root / "receipts")
+        if set(receipts_entries) != {"members", "relations"} or any(
+            not stat.S_ISDIR(details.st_mode) for details in receipts_entries.values()
+        ):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "receipt namespace is not the exact members/relations closure",
+                503,
+            )
+
+        member_names = [self.member_receipt_path(spec).name for spec in self.specs]
+        relation_names = [self.relation_receipt_path(language).name for language in LANGUAGES]
+        self._exact_files(self.receipts, member_names)
+        self._exact_files(self.relations, relation_names)
+        self._exact_files(self.partials, ())
+        self._exact_files(self.quarantine, ())
+
+        expected_lock_names = {
+            self.spec_id(spec) + ".lock" for spec in self.specs
+        } | {self.cohort_lock_path().name}
+        self._exact_files(self.locks, tuple(sorted(expected_lock_names)))
+
+        inventory_names = set(self._directory_entries(self.inventories))
+        if inventory_names not in (set(), {self.inventory_path().name}):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "inventory namespace contains an unknown entry",
+                503,
+            )
+        if inventory_names:
+            self._exact_files(self.inventories, (self.inventory_path().name,))
+        cohort_names = set(self._directory_entries(self.cohorts))
+        if cohort_names not in (set(), {self.cohort_receipt_path().name}):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "cohort namespace contains an unknown entry",
+                503,
+            )
+        if cohort_names:
+            self._exact_files(self.cohorts, (self.cohort_receipt_path().name,))
+
+        object_root_entries = self._directory_entries(self.root / "objects")
+        if set(object_root_entries) != {"sha256"} or not stat.S_ISDIR(
+            object_root_entries["sha256"].st_mode
+        ):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "object namespace is not the exact SHA-256 closure",
+                503,
+            )
+        expected_objects = {str(row["local_sha256"]) for row in member_receipts}
+        expected_prefixes = {digest[:2] for digest in expected_objects}
+        prefix_entries = self._directory_entries(self.objects)
+        if set(prefix_entries) != expected_prefixes or any(
+            not stat.S_ISDIR(details.st_mode) for details in prefix_entries.values()
+        ):
+            _fail(
+                "managed_closure_extra_or_missing",
+                "object CAS contains a missing or unknown prefix",
+                503,
+            )
+        for prefix in sorted(expected_prefixes):
+            self._exact_files(
+                self.objects / prefix,
+                tuple(sorted(digest for digest in expected_objects if digest[:2] == prefix)),
+            )
+        self._validate_capacity_namespace()
+        return {
+            "policy": "closed_managed_vault_v1",
+            "artifact_identity_count": EXPECTED_MEMBER_COUNT,
+            "object_reference_count": EXPECTED_MEMBER_COUNT,
+            "unique_cas_object_count": len(expected_objects),
+            "cas_deduplication_by_digest": True,
+            "unknown_entry_count": 0,
+            "symlink_count": 0,
+            "partial_entry_count": 0,
+            "quarantine_entry_count": 0,
+            "self_receipt_namespaces": "zero_before_atomic_publish_exact_one_after",
+        }
 
     @staticmethod
     def _header(response: Any, name: str) -> Optional[str]:
@@ -784,7 +1335,9 @@ class WiktionaryStreamingVault:
                 total, sha1, sha256 = _hash_descriptor(descriptor, self.chunk_bytes)
                 if total != expected_bytes or sha256 != digest:
                     _fail("object_integrity_failed", "object content address does not verify", 503)
+                _revalidate_regular(path, descriptor, details)
                 return sha1, sha256
+            _revalidate_regular(path, descriptor, details)
         finally:
             os.close(descriptor)
         return "not_recomputed", digest
@@ -800,7 +1353,9 @@ class WiktionaryStreamingVault:
         expected_fields = {
             "schema",
             "source_lock_id",
+            "source_lock_schema",
             "source_lock_sha256",
+            "synthetic",
             "member",
             "role",
             "expected_bytes",
@@ -824,9 +1379,11 @@ class WiktionaryStreamingVault:
         digest = value.get("local_sha256")
         if (
             set(value) != expected_fields
-            or value.get("schema") != MEMBER_RECEIPT_SCHEMA
-            or value.get("source_lock_id") != SOURCE_LOCK_ID
-            or value.get("source_lock_sha256") != spec.source_lock_sha256
+            or value.get("schema") != self.member_receipt_schema
+            or value.get("source_lock_id") != self.source_lock_id
+            or value.get("source_lock_schema") != self.source_lock_schema
+            or value.get("source_lock_sha256") != self.source_lock_sha256
+            or value.get("synthetic") is not self.synthetic_fixture
             or value.get("member") != spec.as_dict()
             or value.get("role") != spec.role
             or value.get("expected_bytes") != spec.expected_bytes
@@ -874,11 +1431,12 @@ class WiktionaryStreamingVault:
         target = self.quarantine / (
             self.spec_id(spec) + "-" + uuid.uuid4().hex + ".partial"
         )
-        os.replace(str(partial), str(target))
+        _guarded_replace(partial, target)
         if partial_receipt.exists() and not partial_receipt.is_symlink():
-            os.replace(str(partial_receipt), str(target) + ".prior.json")
+            _guarded_replace(partial_receipt, Path(str(target) + ".prior.json"))
         basis = {
-            "schema": QUARANTINE_RECEIPT_SCHEMA,
+            "schema": self.quarantine_receipt_schema,
+            **self._receipt_identity(),
             "member_id": spec.member_id,
             "reason": reason,
             "truth_state": "quarantined",
@@ -902,11 +1460,12 @@ class WiktionaryStreamingVault:
             or not 1 <= byte_budget <= 512 * 1024 * 1024
         ):
             _fail("byte_budget_invalid", "worker byte budget is outside its bound")
-        with self._spec_lock(spec):
-            existing = self.verified_member(spec, deep=True)
-            if existing is not None:
-                return existing
-            return self._acquire_locked(spec, transport, byte_budget)
+        with self._cohort_lock(exclusive=False):
+            with self._spec_lock(spec):
+                existing = self.verified_member(spec, deep=True)
+                if existing is not None:
+                    return existing
+                return self._acquire_locked(spec, transport, byte_budget)
 
     def _acquire_locked(
         self, spec: WiktionaryMemberSpec, transport: Any, byte_budget: int
@@ -944,7 +1503,9 @@ class WiktionaryStreamingVault:
                 expected_fields = {
                     "schema",
                     "source_lock_id",
+                    "source_lock_schema",
                     "source_lock_sha256",
+                    "synthetic",
                     "member_id",
                     "role",
                     "expected_bytes",
@@ -959,9 +1520,11 @@ class WiktionaryStreamingVault:
                 }
                 if (
                     set(prior) != expected_fields
-                    or prior.get("schema") != PARTIAL_RECEIPT_SCHEMA
-                    or prior.get("source_lock_id") != SOURCE_LOCK_ID
-                    or prior.get("source_lock_sha256") != spec.source_lock_sha256
+                    or prior.get("schema") != self.partial_receipt_schema
+                    or prior.get("source_lock_id") != self.source_lock_id
+                    or prior.get("source_lock_schema") != self.source_lock_schema
+                    or prior.get("source_lock_sha256") != self.source_lock_sha256
+                    or prior.get("synthetic") is not self.synthetic_fixture
                     or prior.get("member_id") != spec.member_id
                     or prior.get("role") != spec.role
                     or prior.get("expected_bytes") != spec.expected_bytes
@@ -1095,9 +1658,8 @@ class WiktionaryStreamingVault:
             descriptor = -1
             if resumable and observed and validators is not None:
                 basis = {
-                    "schema": PARTIAL_RECEIPT_SCHEMA,
-                    "source_lock_id": SOURCE_LOCK_ID,
-                    "source_lock_sha256": spec.source_lock_sha256,
+                    "schema": self.partial_receipt_schema,
+                    **self._receipt_identity(),
                     "member_id": spec.member_id,
                     "role": spec.role,
                     "expected_bytes": spec.expected_bytes,
@@ -1123,9 +1685,8 @@ class WiktionaryStreamingVault:
                 os.close(descriptor)
         if observed < spec.expected_bytes:
             basis = {
-                "schema": PARTIAL_RECEIPT_SCHEMA,
-                "source_lock_id": SOURCE_LOCK_ID,
-                "source_lock_sha256": spec.source_lock_sha256,
+                "schema": self.partial_receipt_schema,
+                **self._receipt_identity(),
                 "member_id": spec.member_id,
                 "role": spec.role,
                 "expected_bytes": spec.expected_bytes,
@@ -1145,14 +1706,21 @@ class WiktionaryStreamingVault:
         target = object_dir / observed_sha256
         if target.exists() or target.is_symlink():
             self._object_facts(observed_sha256, spec.expected_bytes, deep=True)
-            partial.unlink()
+            _guarded_unlink(partial)
         else:
-            os.replace(str(partial), str(target))
-            os.chmod(str(target), 0o600)
+            _guarded_replace(partial, target)
+        published_sha1, _published_sha256 = self._object_facts(
+            observed_sha256, spec.expected_bytes, deep=True
+        )
+        if published_sha1 != observed_sha1:
+            _fail(
+                "object_publication_failed",
+                "published object differs from the verified staging bytes",
+                503,
+            )
         basis = {
-            "schema": MEMBER_RECEIPT_SCHEMA,
-            "source_lock_id": SOURCE_LOCK_ID,
-            "source_lock_sha256": spec.source_lock_sha256,
+            "schema": self.member_receipt_schema,
+            **self._receipt_identity(),
             "member": spec.as_dict(),
             "role": spec.role,
             "expected_bytes": spec.expected_bytes,
@@ -1182,10 +1750,7 @@ class WiktionaryStreamingVault:
         except FileExistsError:
             if self.verified_member(spec, deep=True) != receipt:
                 _fail("member_receipt_conflict", "immutable member receipt conflicts", 409)
-        try:
-            self.partial_receipt_path(spec).unlink()
-        except FileNotFoundError:
-            pass
+        _guarded_unlink(self.partial_receipt_path(spec), missing_ok=True)
         return receipt
 
     def _member_row(
@@ -1221,26 +1786,42 @@ class WiktionaryStreamingVault:
         dumpstatus = by_role["dumpstatus_json"]
         sha1sums = by_role["publisher_sha1_manifest"]
         xml = by_role["pages_articles_xml_bz2"]
-        dump_descriptor = _open_regular(
-            self.object_path(receipts[dumpstatus.role]["local_sha256"]), os.O_RDONLY
-        )
+        dump_path = self.object_path(receipts[dumpstatus.role]["local_sha256"])
+        dump_descriptor = _open_regular(dump_path, os.O_RDONLY)
         try:
+            dump_details = os.fstat(dump_descriptor)
             dump_proof = _validate_metadata_descriptor(dumpstatus, dump_descriptor)
+            _revalidate_regular(dump_path, dump_descriptor, dump_details)
         finally:
             os.close(dump_descriptor)
-        sha_descriptor = _open_regular(
-            self.object_path(receipts[sha1sums.role]["local_sha256"]), os.O_RDONLY
-        )
+        sha_path = self.object_path(receipts[sha1sums.role]["local_sha256"])
+        sha_descriptor = _open_regular(sha_path, os.O_RDONLY)
         try:
+            sha_details = os.fstat(sha_descriptor)
             sha_proof = _validate_metadata_descriptor(sha1sums, sha_descriptor)
+            _revalidate_regular(sha_path, sha_descriptor, sha_details)
         finally:
             os.close(sha_descriptor)
         if deep:
-            xml_descriptor = _open_regular(
-                self.object_path(receipts[xml.role]["local_sha256"]), os.O_RDONLY
-            )
+            xml_path = self.object_path(receipts[xml.role]["local_sha256"])
+            xml_descriptor = _open_regular(xml_path, os.O_RDONLY)
             try:
+                xml_details = os.fstat(xml_descriptor)
+                total, observed_sha1, observed_sha256 = _hash_descriptor(
+                    xml_descriptor, self.chunk_bytes
+                )
+                if (
+                    total != xml.expected_bytes
+                    or observed_sha1 != xml.publisher_sha1
+                    or observed_sha256 != receipts[xml.role]["local_sha256"]
+                ):
+                    _fail(
+                        "object_integrity_failed",
+                        "XML relation object differs from its exact receipt",
+                        503,
+                    )
                 _validate_xml_descriptor(xml, xml_descriptor)
+                _revalidate_regular(xml_path, xml_descriptor, xml_details)
             finally:
                 os.close(xml_descriptor)
         expected_relation = {
@@ -1259,9 +1840,8 @@ class WiktionaryStreamingVault:
         ):
             _fail("relation_conflict", "publisher relation proofs conflict", 409)
         return {
-            "schema": RELATION_RECEIPT_SCHEMA,
-            "source_lock_id": SOURCE_LOCK_ID,
-            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "schema": self.relation_receipt_schema,
+            **self._receipt_identity(),
             "relation_id": xml.relation_id,
             "language": language,
             "dumpstatus_job": xml.dumpstatus_job,
@@ -1293,7 +1873,7 @@ class WiktionaryStreamingVault:
             "truth_boundary": _truth_boundary(),
         }
 
-    def seal_relation(self, language: str) -> Dict[str, Any]:
+    def _seal_relation_unlocked(self, language: str) -> Dict[str, Any]:
         basis = self._relation_basis(language, deep=True)
         receipt = {**basis, "receipt_sha256": _digest_json(basis)}
         path = self.relation_receipt_path(language)
@@ -1303,6 +1883,10 @@ class WiktionaryStreamingVault:
             if self.verified_relation(language, deep=True) != receipt:
                 _fail("relation_receipt_conflict", "immutable relation receipt conflicts", 409)
         return receipt
+
+    def seal_relation(self, language: str) -> Dict[str, Any]:
+        with self._cohort_lock(exclusive=False):
+            return self._seal_relation_unlocked(language)
 
     def verified_relation(
         self, language: str, *, deep: bool
@@ -1318,11 +1902,16 @@ class WiktionaryStreamingVault:
 
     def _inventory_basis(self, *, deep: bool) -> Dict[str, Any]:
         members = []
+        member_receipts = []
         for spec in self.specs:
-            receipt = self.verified_member(spec, deep=deep)
+            # Deep relation verification below covers every member exactly in
+            # its three-artifact edition relation.  This first pass binds the
+            # inventory rows without redundantly decompressing all XML twice.
+            receipt = self.verified_member(spec, deep=False)
             if receipt is None:
                 _fail("cohort_incomplete", "all 18 exact artifacts must verify", 409)
             members.append(self._member_row(spec, receipt))
+            member_receipts.append(receipt)
         relations = []
         for language in LANGUAGES:
             relation = self.verified_relation(language, deep=deep)
@@ -1336,9 +1925,8 @@ class WiktionaryStreamingVault:
                 }
             )
         return {
-            "schema": INVENTORY_SCHEMA,
-            "source_lock_id": SOURCE_LOCK_ID,
-            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "schema": self.inventory_schema,
+            **self._receipt_identity(),
             "snapshot_date": SNAPSHOT_DATE,
             "member_count": 18,
             "relation_count": 6,
@@ -1353,12 +1941,13 @@ class WiktionaryStreamingVault:
             "members": members,
             "relations": relations,
             "closed_missing_extra_and_symlink_policy": True,
+            "managed_closure": self._managed_closure(member_receipts),
             "offline_revalidated": True,
             "queryable": False,
             "extraction_eligible": False,
         }
 
-    def seal_inventory(self) -> Dict[str, Any]:
+    def _seal_inventory_unlocked(self) -> Dict[str, Any]:
         basis = self._inventory_basis(deep=False)
         inventory = {**basis, "inventory_sha256": _digest_json(basis)}
         path = self.inventory_path()
@@ -1368,6 +1957,10 @@ class WiktionaryStreamingVault:
             if self.verified_inventory(deep=True) != inventory:
                 _fail("inventory_conflict", "immutable inventory conflicts", 409)
         return inventory
+
+    def seal_inventory(self) -> Dict[str, Any]:
+        with self._cohort_lock(exclusive=False):
+            return self._seal_inventory_unlocked()
 
     def verified_inventory(self, *, deep: bool) -> Optional[Dict[str, Any]]:
         path = self.inventory_path()
@@ -1381,37 +1974,57 @@ class WiktionaryStreamingVault:
 
     def seal_cohort(self) -> Dict[str, Any]:
         self.ensure_roots()
-        relations = [self.seal_relation(language) for language in LANGUAGES]
-        inventory = self.seal_inventory()
-        basis = {
-            "schema": COHORT_RECEIPT_SCHEMA,
-            "source_lock_id": SOURCE_LOCK_ID,
-            "source_lock_sha256": self.specs[0].source_lock_sha256,
-            "snapshot_date": SNAPSHOT_DATE,
-            "member_count": 18,
-            "relation_count": 6,
-            "expected_total_bytes": self.expected_total_bytes,
-            "observed_total_bytes": self.expected_total_bytes,
-            "inventory_sha256": inventory["inventory_sha256"],
-            "relation_receipt_sha256s": [row["receipt_sha256"] for row in relations],
-            "atomic_18_of_18_closure": True,
-            "offline_revalidated": True,
-            "verified": True,
-            "queryable": False,
-            "extraction_eligible": False,
-            "backup_verified": False,
-            "promotion_allowed": False,
-            "rights": _rights_boundary(),
-            "truth_boundary": _truth_boundary(),
-        }
-        receipt = {**basis, "receipt_sha256": _digest_json(basis)}
-        path = self.cohort_receipt_path()
-        try:
-            _write_json_exclusive(path, receipt)
-        except FileExistsError:
-            if self.verified_cohort(deep=True) != receipt:
-                _fail("cohort_receipt_conflict", "immutable cohort receipt conflicts", 409)
-        return receipt
+        with self._cohort_lock(exclusive=True):
+            [self._seal_relation_unlocked(language) for language in LANGUAGES]
+            self._seal_inventory_unlocked()
+
+            # Final publication barrier: re-open and deep-validate every
+            # object, member receipt, relation receipt, and the inventory
+            # while the cohort-wide exclusive lock excludes cooperative
+            # acquisition mutation.
+            inventory = self.verified_inventory(deep=True)
+            if inventory is None:
+                _fail("cohort_incomplete", "cohort inventory is unavailable", 409)
+            basis = {
+                "schema": self.cohort_receipt_schema,
+                **self._receipt_identity(),
+                "snapshot_date": SNAPSHOT_DATE,
+                "member_count": 18,
+                "relation_count": 6,
+                "expected_total_bytes": self.expected_total_bytes,
+                "observed_total_bytes": self.expected_total_bytes,
+                "inventory_sha256": inventory["inventory_sha256"],
+                "relation_receipt_sha256s": [
+                    row["receipt_sha256"] for row in inventory["relations"]
+                ],
+                "atomic_18_of_18_closure": True,
+                "offline_revalidated": True,
+                "verified": True,
+                "queryable": False,
+                "extraction_eligible": False,
+                "backup_verified": False,
+                "promotion_allowed": False,
+                "rights": _rights_boundary(),
+                "truth_boundary": _truth_boundary(),
+            }
+            receipt = {**basis, "receipt_sha256": _digest_json(basis)}
+            path = self.cohort_receipt_path()
+            try:
+                _write_json_exclusive(path, receipt)
+            except FileExistsError:
+                if self.verified_cohort(deep=True) != receipt:
+                    _fail(
+                        "cohort_receipt_conflict",
+                        "immutable cohort receipt conflicts",
+                        409,
+                    )
+            if self.verified_cohort(deep=False) != receipt:
+                _fail(
+                    "cohort_publication_revalidation_failed",
+                    "published cohort did not survive immediate deep revalidation",
+                    503,
+                )
+            return receipt
 
     def verified_cohort(self, *, deep: bool) -> Optional[Dict[str, Any]]:
         path = self.cohort_receipt_path()
@@ -1423,14 +2036,13 @@ class WiktionaryStreamingVault:
             _fail("cohort_receipt_invalid", "cohort inventory is unavailable", 503)
         relations = []
         for language in LANGUAGES:
-            relation = self.verified_relation(language, deep=False)
+            relation = self.verified_relation(language, deep=deep)
             if relation is None:
                 _fail("cohort_receipt_invalid", "cohort relation is unavailable", 503)
             relations.append(relation["receipt_sha256"])
         basis = {
-            "schema": COHORT_RECEIPT_SCHEMA,
-            "source_lock_id": SOURCE_LOCK_ID,
-            "source_lock_sha256": self.specs[0].source_lock_sha256,
+            "schema": self.cohort_receipt_schema,
+            **self._receipt_identity(),
             "snapshot_date": SNAPSHOT_DATE,
             "member_count": 18,
             "relation_count": 6,
@@ -1484,6 +2096,8 @@ def _production_specs(lock: Mapping[str, Any]) -> Tuple[WiktionaryMemberSpec, ..
             "language": language,
             "source_edition": str(row["source_edition"]),
             "source_lock_sha256": digest,
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_schema": SOURCE_LOCK_SCHEMA,
             "relation_id": str(row["member_id"]),
             "xml_filename": str(row["filename"]),
             "xml_source_url": str(row["url"]),
@@ -1595,10 +2209,7 @@ def capacity_preflight(
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-        try:
-            probe.unlink()
-        except FileNotFoundError:
-            pass
+        _guarded_unlink(probe, missing_ok=True)
     required = peak + reserve
     checks = {
         "state_root_owner_write_probe": writable,
@@ -1614,7 +2225,9 @@ def capacity_preflight(
         "schema": CAPACITY_SCHEMA,
         "phase": phase,
         "source_lock_id": SOURCE_LOCK_ID,
+        "source_lock_schema": SOURCE_LOCK_SCHEMA,
         "source_lock_sha256": lock["manifest_sha256"],
+        "synthetic": False,
         "append_only_observation": True,
         "path_disclosed": False,
         "filesystem_device": int(os.stat(str(root)).st_dev),
@@ -1744,7 +2357,7 @@ class WiktionaryAcquirer:
 
     def status(self) -> Dict[str, Any]:
         artifact_rows: Dict[str, List[Dict[str, Any]]] = {language: [] for language in LANGUAGES}
-        verified = 0
+        receipt_members = 0
         partial = 0
         downloaded = 0
         quarantined = 0
@@ -1757,8 +2370,9 @@ class WiktionaryAcquirer:
             partial_bytes = 0
             state = "verified" if receipt is not None else "missing"
             if receipt is not None:
-                verified += 1
+                receipt_members += 1
                 downloaded += spec.expected_bytes
+                state = "receipt_present"
             else:
                 path = self.vault.partial_path(spec)
                 if path.exists() or path.is_symlink():
@@ -1782,23 +2396,27 @@ class WiktionaryAcquirer:
                     "expected_bytes": spec.expected_bytes,
                     "acquisition_state": state,
                     "partial_bytes": partial_bytes,
-                    "verified": receipt is not None,
+                    "receipt_present": receipt is not None,
+                    "verified": False,
+                    "current_integrity": (
+                        "not_recomputed" if receipt is not None else "not_available"
+                    ),
                     "local_sha256": receipt.get("local_sha256") if receipt else None,
                     "path_disclosed": False,
                     "url_disclosed": False,
                 }
             )
         rows = []
-        verified_relations = 0
+        relation_receipts = 0
         for language in LANGUAGES:
             specs = self.vault.specs_by_language[language]
             artifacts = artifact_rows[language]
             relation = self.vault.verified_relation(language, deep=False)
             if relation is not None:
-                verified_relations += 1
+                relation_receipts += 1
             states = {row["acquisition_state"] for row in artifacts}
             grouped_state = (
-                "verified"
+                "receipt_present"
                 if relation is not None
                 else "quarantined"
                 if "quarantined" in states
@@ -1814,8 +2432,13 @@ class WiktionaryAcquirer:
                     "source_edition": xml_spec.source_edition,
                     "dumpstatus_job": xml_spec.dumpstatus_job,
                     "expected_artifacts": 3,
-                    "verified_artifacts": sum(row["verified"] for row in artifacts),
-                    "relation_verified": relation is not None,
+                    "receipt_artifacts": sum(row["receipt_present"] for row in artifacts),
+                    "verified_artifacts": 0,
+                    "relation_receipt_present": relation is not None,
+                    "relation_verified": False,
+                    "current_integrity": (
+                        "not_recomputed" if relation is not None else "not_available"
+                    ),
                     "relation_receipt_sha256": (
                         relation.get("receipt_sha256") if relation else None
                     ),
@@ -1828,8 +2451,8 @@ class WiktionaryAcquirer:
                     "url_disclosed": False,
                 }
             )
-        cohort = self.vault.verified_cohort(deep=False)
-        readiness = production_readiness(self, cohort_present=cohort is not None)
+        cohort_receipt = self.vault.verified_cohort(deep=False)
+        readiness = production_readiness(self, cohort_present=False)
         basis = {
             "ok": True,
             "schema_version": STATUS_SCHEMA,
@@ -1838,21 +2461,29 @@ class WiktionaryAcquirer:
             "snapshot_date": SNAPSHOT_DATE,
             "expected_members": len(self.specs),
             "expected_relations": EXPECTED_EDITION_COUNT,
-            "verified_members": verified,
-            "verified_relations": verified_relations,
+            "receipt_members": receipt_members,
+            "relation_receipts": relation_receipts,
+            "verified_members": 0,
+            "verified_relations": 0,
             "partial_members": partial,
             "quarantined_members": quarantined,
-            "missing_members": len(self.specs) - verified - partial - quarantined,
+            "missing_members": len(self.specs) - receipt_members - partial - quarantined,
             "expected_total_bytes": EXPECTED_TOTAL_BYTES,
             "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
             "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
             "downloaded_bytes_lower_bound": downloaded,
-            "cohort_sealed": cohort is not None,
-            "cohort_receipt_sha256": cohort.get("receipt_sha256") if cohort else None,
-            "inventory_sha256": cohort.get("inventory_sha256") if cohort else None,
+            "cohort_receipt_present": cohort_receipt is not None,
+            "cohort_sealed": False,
+            "cohort_receipt_sha256": (
+                cohort_receipt.get("receipt_sha256") if cohort_receipt else None
+            ),
+            "inventory_sha256": (
+                cohort_receipt.get("inventory_sha256") if cohort_receipt else None
+            ),
+            "integrity_evaluation": "receipt_and_length_only_no_current_content_rehash",
             "truth_state": (
-                "verified_source_cohort"
-                if cohort is not None
+                "cohort_receipt_present_current_integrity_not_recomputed"
+                if cohort_receipt is not None
                 else "partial"
                 if downloaded or quarantined
                 else "not_started"
@@ -1917,6 +2548,13 @@ __all__ = [
     "EXPECTED_METADATA_TOTAL_BYTES",
     "EXPECTED_TOTAL_BYTES",
     "EXPECTED_XML_TOTAL_BYTES",
+    "FIXTURE_COHORT_RECEIPT_SCHEMA",
+    "FIXTURE_INVENTORY_SCHEMA",
+    "FIXTURE_LOCK_SHA256",
+    "FIXTURE_MEMBER_RECEIPT_SCHEMA",
+    "FIXTURE_RELATION_RECEIPT_SCHEMA",
+    "FIXTURE_SOURCE_LOCK_ID",
+    "FIXTURE_SOURCE_LOCK_SCHEMA",
     "INVENTORY_SCHEMA",
     "LANGUAGES",
     "LOCK_SHA256",

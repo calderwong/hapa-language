@@ -86,20 +86,42 @@ Each edition moves through this sequence:
    immutable member receipt.
 8. Rehash and reparse all three local artifacts without network access, then
    write one immutable edition-relation receipt.
-9. Quarantine permanent URL, range, validator, encoding, length, parse, or
+9. Take the cohort-wide exclusive lock, deep-revalidate all 18 artifacts,
+   every member receipt, all six relation receipts, and the closed inventory
+   immediately before cohort publication, publish the receipt, and re-read the
+   canonical published receipt before returning success.
+10. Quarantine permanent URL, range, validator, encoding, length, parse, or
    digest failures. Only a validator-bound XML partial can survive a typed
    transient interruption; publisher metadata is never resumed.
 
 The vault chooses every path below the application state root. Managed paths
-must be real, owner-held, non-symlink, single-link files and directories.
+must be real and owner-held. Directories are mode `0700`; files are regular,
+mode `0600`, and single-link. Opens and publications are anchored to checked
+directory descriptors and revalidate inode/content identity across each
+operation. The cohort lock excludes cooperative acquisition mutation while
+the final deep barrier runs; hostile same-account process isolation is still
+outside the prototype claim.
 Status, API, CLI, and browser projections never disclose object paths or URLs.
 
 No inventory or cohort receipt exists until all 18 artifacts and all six
-relation proofs deep-verify in the same source-lock closure. The closed
-inventory binds each object's local SHA-256 and every member/relation receipt
-digest. The atomic 18-of-18 cohort remains `queryable: false`,
+relation proofs deep-verify in the same source-lock closure. Before sealing,
+the vault enumerates its exact managed namespaces and rejects every unknown,
+missing, or symlinked active-custody entry. Partials and quarantine must be
+empty. The object set is the exact set of receipt-referenced SHA-256 values;
+multiple artifact identities may correctly reference one CAS object, so CAS
+deduplication is not misreported as a missing artifact. The closed inventory
+binds each object's local SHA-256, every member/relation receipt digest, and
+the zero-extra/zero-symlink enumeration result. The atomic 18-of-18 cohort
+remains `queryable: false`,
 `extraction_eligible: false`, `backup_verified: false`,
 `promotion_allowed: false`, and not accepted for teaching or Card creation.
+
+Synthetic tests have a different fixture lock ID, fixture lock schema, receipt
+schema family, explicit `synthetic: true` marker, and
+`wiktionary-acquisition-fixtures` storage root. Production receipts bind the
+exact canonical source-lock digest and `synthetic: false`. Production status,
+jobs, API, CLI, and browser surfaces open only the production root and cannot
+admit fixture receipts.
 
 ## Capacity permission
 
@@ -141,6 +163,14 @@ and exception details are not returned.
 Browser mutations require the automatic same-origin session, CSRF token, and
 idempotency header. HTTP submit only acknowledges durable enqueue; the leased
 worker owns the long operation.
+
+The ordinary status projection is deliberately cheap and read-only: it checks
+canonical receipt structure and current object length without rehashing or
+reparsing the 2.16 GB cohort. It therefore reports `receipt_members`,
+`relation_receipts`, and `cohort_receipt_present`, while current
+`verified_members`, `verified_relations`, and `cohort_sealed` remain zero or
+false. Only the explicit `verify` worker performs a fresh deep integrity pass;
+receipt presence is never presented as current content integrity.
 
 ## Separate extraction dependency
 

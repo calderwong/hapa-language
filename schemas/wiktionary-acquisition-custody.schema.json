@@ -15,7 +15,7 @@
     "nullableDigest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
     "role": {"enum": ["dumpstatus_json", "publisher_sha1_manifest", "pages_articles_xml_bz2"]},
     "language": {"enum": ["en", "it", "ja", "zh", "vi", "ko"]},
-    "state": {"enum": ["missing", "partial", "quarantined", "verified"]},
+    "state": {"enum": ["missing", "partial", "quarantined", "receipt_present"]},
     "transportValidators": {
       "oneOf": [
         {"type": "null"},
@@ -46,7 +46,7 @@
     "memberSpec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["member_id", "language", "source_edition", "filename", "source_url", "expected_bytes", "role", "publisher_sha1", "expected_sha256", "source_lock_sha256", "relation_id", "xml_filename", "xml_source_url", "xml_expected_bytes", "dumpstatus_job", "synthetic_fixture"],
+      "required": ["member_id", "language", "source_edition", "filename", "source_url", "expected_bytes", "role", "publisher_sha1", "expected_sha256", "source_lock_sha256", "source_lock_id", "source_lock_schema", "relation_id", "xml_filename", "xml_source_url", "xml_expected_bytes", "dumpstatus_job", "synthetic_fixture"],
       "properties": {
         "member_id": {"type": "string", "minLength": 1},
         "language": {"$ref": "#/$defs/language"},
@@ -57,13 +57,15 @@
         "role": {"$ref": "#/$defs/role"},
         "publisher_sha1": {"$ref": "#/$defs/sha1"},
         "expected_sha256": {"$ref": "#/$defs/nullableDigest"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
+        "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
+        "source_lock_schema": {"const": "hapa.language.source-lock.v1"},
         "relation_id": {"type": "string", "minLength": 1},
         "xml_filename": {"type": "string", "minLength": 1},
         "xml_source_url": {"type": "string", "minLength": 1},
         "xml_expected_bytes": {"type": "integer", "minimum": 1},
         "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
-        "synthetic_fixture": {"type": "boolean"}
+        "synthetic_fixture": {"const": false}
       }
     },
     "rights": {
@@ -111,11 +113,13 @@
     "memberReceipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "source_lock_id", "source_lock_sha256", "member", "role", "expected_bytes", "observed_bytes", "expected_sha256", "publisher_sha1", "observed_sha1", "local_sha256", "object_relpath", "transport_validators", "semantic_validation", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
+      "required": ["schema", "source_lock_id", "source_lock_schema", "source_lock_sha256", "synthetic", "member", "role", "expected_bytes", "observed_bytes", "expected_sha256", "publisher_sha1", "observed_sha1", "local_sha256", "object_relpath", "transport_validators", "semantic_validation", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
       "properties": {
         "schema": {"const": "hapa.language.wiktionary-acquisition-member.v2"},
         "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_schema": {"const": "hapa.language.source-lock.v1"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
+        "synthetic": {"const": false},
         "member": {"$ref": "#/$defs/memberSpec"},
         "role": {"$ref": "#/$defs/role"},
         "expected_bytes": {"type": "integer", "minimum": 1},
@@ -195,11 +199,13 @@
     "relationReceipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "source_lock_id", "source_lock_sha256", "relation_id", "language", "dumpstatus_job", "artifact_count", "artifacts", "relation_proof", "offline_revalidated", "xml_stream_integrity", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "truth_boundary", "receipt_sha256"],
+      "required": ["schema", "source_lock_id", "source_lock_schema", "source_lock_sha256", "synthetic", "relation_id", "language", "dumpstatus_job", "artifact_count", "artifacts", "relation_proof", "offline_revalidated", "xml_stream_integrity", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "truth_boundary", "receipt_sha256"],
       "properties": {
         "schema": {"const": "hapa.language.wiktionary-acquisition-relation.v2"},
         "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_schema": {"const": "hapa.language.source-lock.v1"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
+        "synthetic": {"const": false},
         "relation_id": {"type": "string", "minLength": 1},
         "language": {"$ref": "#/$defs/language"},
         "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
@@ -237,14 +243,33 @@
         "receipt_sha256": {"$ref": "#/$defs/digest"}
       }
     },
+    "managedClosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "artifact_identity_count", "object_reference_count", "unique_cas_object_count", "cas_deduplication_by_digest", "unknown_entry_count", "symlink_count", "partial_entry_count", "quarantine_entry_count", "self_receipt_namespaces"],
+      "properties": {
+        "policy": {"const": "closed_managed_vault_v1"},
+        "artifact_identity_count": {"const": 18},
+        "object_reference_count": {"const": 18},
+        "unique_cas_object_count": {"type": "integer", "minimum": 1, "maximum": 18},
+        "cas_deduplication_by_digest": {"const": true},
+        "unknown_entry_count": {"const": 0},
+        "symlink_count": {"const": 0},
+        "partial_entry_count": {"const": 0},
+        "quarantine_entry_count": {"const": 0},
+        "self_receipt_namespaces": {"const": "zero_before_atomic_publish_exact_one_after"}
+      }
+    },
     "inventory": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "source_lock_id", "source_lock_sha256", "snapshot_date", "member_count", "relation_count", "role_counts", "metadata_total_bytes", "xml_total_bytes", "expected_total_bytes", "members", "relations", "closed_missing_extra_and_symlink_policy", "offline_revalidated", "queryable", "extraction_eligible", "inventory_sha256"],
+      "required": ["schema", "source_lock_id", "source_lock_schema", "source_lock_sha256", "synthetic", "snapshot_date", "member_count", "relation_count", "role_counts", "metadata_total_bytes", "xml_total_bytes", "expected_total_bytes", "members", "relations", "closed_missing_extra_and_symlink_policy", "managed_closure", "offline_revalidated", "queryable", "extraction_eligible", "inventory_sha256"],
       "properties": {
         "schema": {"const": "hapa.language.wiktionary-acquisition-inventory.v2"},
         "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_schema": {"const": "hapa.language.source-lock.v1"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
+        "synthetic": {"const": false},
         "snapshot_date": {"const": "20260701"},
         "member_count": {"const": 18},
         "relation_count": {"const": 6},
@@ -255,6 +280,7 @@
         "members": {"type": "array", "minItems": 18, "maxItems": 18, "items": {"$ref": "#/$defs/memberRow"}},
         "relations": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"$ref": "#/$defs/relationRow"}},
         "closed_missing_extra_and_symlink_policy": {"const": true},
+        "managed_closure": {"$ref": "#/$defs/managedClosure"},
         "offline_revalidated": {"const": true},
         "queryable": {"const": false},
         "extraction_eligible": {"const": false},
@@ -264,11 +290,13 @@
     "cohortReceipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "source_lock_id", "source_lock_sha256", "snapshot_date", "member_count", "relation_count", "expected_total_bytes", "observed_total_bytes", "inventory_sha256", "relation_receipt_sha256s", "atomic_18_of_18_closure", "offline_revalidated", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
+      "required": ["schema", "source_lock_id", "source_lock_schema", "source_lock_sha256", "synthetic", "snapshot_date", "member_count", "relation_count", "expected_total_bytes", "observed_total_bytes", "inventory_sha256", "relation_receipt_sha256s", "atomic_18_of_18_closure", "offline_revalidated", "verified", "queryable", "extraction_eligible", "backup_verified", "promotion_allowed", "rights", "truth_boundary", "receipt_sha256"],
       "properties": {
         "schema": {"const": "hapa.language.wiktionary-acquisition-cohort.v2"},
         "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_schema": {"const": "hapa.language.source-lock.v1"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
+        "synthetic": {"const": false},
         "snapshot_date": {"const": "20260701"},
         "member_count": {"const": 18},
         "relation_count": {"const": 6},
@@ -291,14 +319,16 @@
     "statusArtifact": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["member_id", "role", "expected_bytes", "acquisition_state", "partial_bytes", "verified", "local_sha256", "path_disclosed", "url_disclosed"],
+      "required": ["member_id", "role", "expected_bytes", "acquisition_state", "partial_bytes", "receipt_present", "verified", "current_integrity", "local_sha256", "path_disclosed", "url_disclosed"],
       "properties": {
         "member_id": {"type": "string", "minLength": 1},
         "role": {"$ref": "#/$defs/role"},
         "expected_bytes": {"type": "integer", "minimum": 1},
         "acquisition_state": {"$ref": "#/$defs/state"},
         "partial_bytes": {"type": "integer", "minimum": 0},
-        "verified": {"type": "boolean"},
+        "receipt_present": {"type": "boolean"},
+        "verified": {"const": false},
+        "current_integrity": {"enum": ["not_available", "not_recomputed"]},
         "local_sha256": {"$ref": "#/$defs/nullableDigest"},
         "path_disclosed": {"const": false},
         "url_disclosed": {"const": false}
@@ -307,15 +337,18 @@
     "statusRelation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["relation_id", "language", "source_edition", "dumpstatus_job", "expected_artifacts", "verified_artifacts", "relation_verified", "relation_receipt_sha256", "expected_bytes", "expected_xml_bytes", "partial_bytes", "acquisition_state", "artifacts", "path_disclosed", "url_disclosed"],
+      "required": ["relation_id", "language", "source_edition", "dumpstatus_job", "expected_artifacts", "receipt_artifacts", "verified_artifacts", "relation_receipt_present", "relation_verified", "current_integrity", "relation_receipt_sha256", "expected_bytes", "expected_xml_bytes", "partial_bytes", "acquisition_state", "artifacts", "path_disclosed", "url_disclosed"],
       "properties": {
         "relation_id": {"type": "string", "minLength": 1},
         "language": {"$ref": "#/$defs/language"},
         "source_edition": {"type": "string", "pattern": "^[a-z]+wiktionary$"},
         "dumpstatus_job": {"enum": ["articlesdump", "articlesdumprecombine"]},
         "expected_artifacts": {"const": 3},
-        "verified_artifacts": {"type": "integer", "minimum": 0, "maximum": 3},
-        "relation_verified": {"type": "boolean"},
+        "receipt_artifacts": {"type": "integer", "minimum": 0, "maximum": 3},
+        "verified_artifacts": {"const": 0},
+        "relation_receipt_present": {"type": "boolean"},
+        "relation_verified": {"const": false},
+        "current_integrity": {"enum": ["not_available", "not_recomputed"]},
         "relation_receipt_sha256": {"$ref": "#/$defs/nullableDigest"},
         "expected_bytes": {"type": "integer", "minimum": 1},
         "expected_xml_bytes": {"type": "integer", "minimum": 1},
@@ -362,17 +395,19 @@
     "status": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ok", "schema_version", "source_lock_id", "source_lock_sha256", "snapshot_date", "expected_members", "expected_relations", "verified_members", "verified_relations", "partial_members", "quarantined_members", "missing_members", "expected_total_bytes", "expected_metadata_bytes", "expected_xml_bytes", "downloaded_bytes_lower_bound", "cohort_sealed", "cohort_receipt_sha256", "inventory_sha256", "truth_state", "network_used_by_status", "state_mutated_by_status", "read_only", "queryable", "extraction_performed", "backup_verified", "promotion_allowed", "members", "rights", "truth_boundary", "production_readiness", "status_sha256"],
+      "required": ["ok", "schema_version", "source_lock_id", "source_lock_sha256", "snapshot_date", "expected_members", "expected_relations", "receipt_members", "relation_receipts", "verified_members", "verified_relations", "partial_members", "quarantined_members", "missing_members", "expected_total_bytes", "expected_metadata_bytes", "expected_xml_bytes", "downloaded_bytes_lower_bound", "cohort_receipt_present", "cohort_sealed", "cohort_receipt_sha256", "inventory_sha256", "integrity_evaluation", "truth_state", "network_used_by_status", "state_mutated_by_status", "read_only", "queryable", "extraction_performed", "backup_verified", "promotion_allowed", "members", "rights", "truth_boundary", "production_readiness", "status_sha256"],
       "properties": {
         "ok": {"const": true},
-        "schema_version": {"const": "hapa.language.wiktionary-acquisition-status.v2"},
+        "schema_version": {"const": "hapa.language.wiktionary-acquisition-status.v3"},
         "source_lock_id": {"const": "source-lock:wiktionary:core-six:20260701"},
-        "source_lock_sha256": {"$ref": "#/$defs/digest"},
+        "source_lock_sha256": {"const": "a8d0ecaf424ab7ea2485aa4b8f759e53820c652920d3a830b9d45fb5d539320d"},
         "snapshot_date": {"const": "20260701"},
         "expected_members": {"const": 18},
         "expected_relations": {"const": 6},
-        "verified_members": {"type": "integer", "minimum": 0, "maximum": 18},
-        "verified_relations": {"type": "integer", "minimum": 0, "maximum": 6},
+        "receipt_members": {"type": "integer", "minimum": 0, "maximum": 18},
+        "relation_receipts": {"type": "integer", "minimum": 0, "maximum": 6},
+        "verified_members": {"const": 0},
+        "verified_relations": {"const": 0},
         "partial_members": {"type": "integer", "minimum": 0, "maximum": 18},
         "quarantined_members": {"type": "integer", "minimum": 0, "maximum": 18},
         "missing_members": {"type": "integer", "minimum": 0, "maximum": 18},
@@ -380,10 +415,12 @@
         "expected_metadata_bytes": {"const": 169059},
         "expected_xml_bytes": {"const": 2161677694},
         "downloaded_bytes_lower_bound": {"type": "integer", "minimum": 0, "maximum": 2161846753},
-        "cohort_sealed": {"type": "boolean"},
+        "cohort_receipt_present": {"type": "boolean"},
+        "cohort_sealed": {"const": false},
         "cohort_receipt_sha256": {"$ref": "#/$defs/nullableDigest"},
         "inventory_sha256": {"$ref": "#/$defs/nullableDigest"},
-        "truth_state": {"enum": ["not_started", "partial", "verified_source_cohort"]},
+        "integrity_evaluation": {"const": "receipt_and_length_only_no_current_content_rehash"},
+        "truth_state": {"enum": ["not_started", "partial", "cohort_receipt_present_current_integrity_not_recomputed"]},
         "network_used_by_status": {"const": false},
         "state_mutated_by_status": {"const": false},
         "read_only": {"const": true},
