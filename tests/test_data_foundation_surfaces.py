@@ -151,6 +151,7 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         routes = {(item["method"], item["path"]): item for item in self.service.routes()["routes"]}
         for route in (
             ("GET", "/v1/data-foundation/status"),
+            ("GET", "/v1/data-foundation/current-refresh"),
             ("GET", "/v1/lexicon/search"),
             ("GET", "/v1/opportunities"),
             ("POST", "/v1/opportunities/discover"),

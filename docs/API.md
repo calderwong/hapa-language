@@ -143,6 +143,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | POST | `/v1/backup/verify` | bearer or session + CSRF | no | available |
 | POST | `/v1/backup/restore` | bearer or session + CSRF | no (`dry_run: true`) | available, live databases unchanged |
 | GET | `/v1/data-foundation/status` | bearer or session | no | available; local corpus/custody/science truth |
+| GET | `/v1/data-foundation/current-refresh` | bearer or session | no | available; pure read-only current-refresh custody and gate projection |
 | GET | `/v1/data-foundation/catalog` | bearer or session | no | available; validated, minimized source metadata |
 | GET | `/v1/data-foundation/jobs?limit=…` | bearer or session | no | available; bounded redacted summaries |
 | GET | `/v1/lexicon/search?q=…&language=…` | bearer or session | no | available; bounded local exact/prefix query |
@@ -179,6 +180,33 @@ the immutable receipt digest. A dated failed receipt remains audit evidence but
 does not remain a current blocker after expiry. Optional macOS capacity is never
 fabricated; unavailable providers fall back to the conservative immediately-
 free gate.
+
+`GET /v1/data-foundation/current-refresh` is the non-measuring inspection
+surface for the pinned `20260701` refresh. It does not run a capacity
+preflight, append a receipt, create a directory, repair lineage, use the
+network, acquire bytes, build, activate, or roll back. Its response reports:
+
+- the latest immutable capacity receipt and whether it is `live`, `expired`,
+  `not_yet_valid`, `wrong_target`, or `missing`;
+- exact verified, partial, missing, downloaded, and remaining byte progress
+  across the locked 24 acquisition records;
+- production, synthetic, and unsealed staged-snapshot inventory;
+- the verified active and previous lineage pointer state; and
+- closed acquisition, build, activation, and rollback gates with reason codes.
+
+Verified acquisition objects are rehashed locally with SHA-1 and SHA-256.
+Staged-snapshot inventory validates the receipt, content-addressed directory,
+and database byte size, but does not deep-hash the potentially large SQLite
+database on this status read; the response states that claim limit explicitly.
+Therefore a staged or active-pointer match never satisfies the build,
+activation, rollback, or production-current-coverage claim: those gates retain
+an explicit deep-verification reason code. Capacity actionability is bound to
+both the measured state-root path and filesystem device, so a valid receipt
+copied or restored elsewhere becomes nonactionable `wrong_target` evidence.
+Unsafe paths, malformed or conflicting receipts, object drift, and invalid
+lineage proofs fail closed. This GET route exposes no mutation control and does
+not claim lexical equivalence, current production coverage without a bound
+active pointer, or teaching acceptance.
 
 `GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
 `target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-

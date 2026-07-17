@@ -1619,6 +1619,160 @@
     };
   }
 
+  function currentRefresh(value) {
+    const source = object(value);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.wikidict-current-refresh-status.v1" ||
+      source.snapshot_date !== "20260701" ||
+      source.read_only !== true ||
+      source.state_mutated !== false ||
+      source.network_used !== false ||
+      source.mutation_surfaces_exposed !== false ||
+      source.production_current_coverage_claimed !== false ||
+      source.lexical_equivalence_claimed !== false ||
+      source.accepted_for_teaching !== false
+    ) return null;
+    const capacity = object(source.capacity);
+    const acquisition = object(source.acquisition);
+    const snapshots = object(source.snapshots);
+    const lineage = object(source.lineage);
+    const gates = object(source.gates);
+    const truthStatus = text(source.truth_status, null, 96);
+    if (!new Set(["current_debt", "partial", "current_staged"]).has(truthStatus)) return null;
+    const normalizeGate = (value) => {
+      const gate = object(value);
+      const status = text(gate.status, null, 64);
+      const ready = optionalBoolean(gate.ready);
+      const reasonCodes = portableIds(gate.reason_codes);
+      if (!new Set(["ready", "satisfied", "blocked"]).has(status)) return null;
+      if (ready !== new Set(["ready", "satisfied"]).has(status)) return null;
+      if (status === "blocked" && !reasonCodes.length) return null;
+      return {
+        status,
+        ready,
+        reasonCodes
+      };
+    };
+    const normalizedGates = {
+      acquisition: normalizeGate(gates.acquisition),
+      build: normalizeGate(gates.build),
+      activation: normalizeGate(gates.activation),
+      rollback: normalizeGate(gates.rollback)
+    };
+    if (Object.values(normalizedGates).some((gate) => !gate)) return null;
+    const expectedRecords = optionalInteger(acquisition.expected_records);
+    const verifiedRecords = optionalInteger(acquisition.verified_records);
+    const partialRecords = optionalInteger(acquisition.partial_records);
+    const missingRecords = optionalInteger(acquisition.missing_records);
+    const expectedBytes = optionalInteger(acquisition.expected_bytes);
+    const verifiedBytes = optionalInteger(acquisition.verified_bytes);
+    const partialBytes = optionalInteger(acquisition.partial_bytes);
+    const downloadedBytes = optionalInteger(acquisition.downloaded_bytes);
+    const remainingBytes = optionalInteger(acquisition.remaining_bytes);
+    const downloadBasisPoints = optionalInteger(acquisition.download_basis_points);
+    const complete = optionalBoolean(acquisition.complete);
+    if (
+      expectedRecords !== 24 ||
+      verifiedRecords == null || partialRecords == null || missingRecords == null ||
+      verifiedRecords + partialRecords + missingRecords !== expectedRecords ||
+      expectedBytes == null || expectedBytes <= 0 || verifiedBytes == null || partialBytes == null ||
+      downloadedBytes !== verifiedBytes + partialBytes ||
+      remainingBytes == null || downloadedBytes + remainingBytes !== expectedBytes ||
+      downloadBasisPoints !== Math.floor(downloadedBytes * 10000 / expectedBytes) ||
+      complete !== (verifiedRecords === 24 && partialRecords === 0 && missingRecords === 0 && verifiedBytes === expectedBytes && partialBytes === 0)
+    ) return null;
+    const snapshotItems = (Array.isArray(snapshots.items) ? snapshots.items : []).flatMap((value) => {
+      const item = object(value);
+      const id = text(item.snapshot_id, null, 512);
+      const digest = text(item.semantic_digest, null, 64);
+      const registrationState = text(object(item.registration).state, null, 64);
+      if (
+        !id || !PORTABLE_ID.test(id) || !/^[0-9a-f]{64}$/.test(digest || "") ||
+        item.synthetic_fixture !== true && item.synthetic_fixture !== false ||
+        item.truth_state !== "current_staged" ||
+        optionalInteger(item.database_bytes) == null ||
+        !new Set(["missing", "recovery_required", "self_digest_only", "metadata_bound_shallow"]).has(registrationState) ||
+        item.deep_database_verification_performed !== false
+      ) return [];
+      return [{
+        id,
+        digest,
+        synthetic: item.synthetic_fixture,
+        truthStatus: "current_staged",
+        databaseBytes: item.database_bytes,
+        registrationState,
+        deepVerified: false
+      }];
+    });
+    const snapshotCount = optionalInteger(snapshots.count);
+    const productionCount = optionalInteger(snapshots.production_count);
+    const syntheticCount = optionalInteger(snapshots.synthetic_count);
+    const unsealedStageCount = optionalInteger(snapshots.unsealed_stage_count);
+    if (
+      snapshotCount == null || productionCount == null || syntheticCount == null || unsealedStageCount == null ||
+      snapshotCount !== productionCount + syntheticCount || snapshotItems.length !== snapshotCount ||
+      snapshotItems.filter((item) => item.synthetic).length !== syntheticCount
+    ) return null;
+    const receiptState = text(capacity.receipt_state, null, 64);
+    const capacityStatus = text(capacity.status, null, 96);
+    const actionable = optionalBoolean(capacity.actionable);
+    const receiptDigest = /^[0-9a-f]{64}$/.test(capacity.receipt_sha256 || "") ? capacity.receipt_sha256 : null;
+    if (!new Set(["missing", "live", "expired", "not_yet_valid", "wrong_target"]).has(receiptState)) return null;
+    if (!new Set(["missing", "capacity_not_measured", "capacity_ready_for_attempt_only", "capacity_blocked", "capacity_wrong_target"]).has(capacityStatus)) return null;
+    if (actionable == null || (actionable && receiptState !== "live")) return null;
+    if ((receiptState === "missing") !== (receiptDigest === null)) return null;
+    const lineageState = text(lineage.state, null, 64);
+    const activeSnapshotId = text(lineage.active_snapshot_id, null, 512);
+    const previousSnapshotId = text(lineage.previous_snapshot_id, null, 512);
+    const lineageReasonCode = text(lineage.reason_code, null, 128);
+    const currentSnapshotActive = optionalBoolean(lineage.current_snapshot_active);
+    if (!new Set(["absent", "recovery_required", "active"]).has(lineageState)) return null;
+    if (activeSnapshotId && !PORTABLE_ID.test(activeSnapshotId)) return null;
+    if (previousSnapshotId && !PORTABLE_ID.test(previousSnapshotId)) return null;
+    if (lineageReasonCode && !PORTABLE_ID.test(lineageReasonCode)) return null;
+    if (lineageState === "active" && !activeSnapshotId) return null;
+    if (currentSnapshotActive == null) return null;
+    return {
+      truthStatus,
+      snapshotDate: "20260701",
+      capacity: {
+        status: capacityStatus,
+        receiptState,
+        actionable,
+        measuredAt: text(capacity.measured_at, null, 64),
+        expiresAt: text(capacity.expires_at, null, 64),
+        receiptDigest
+      },
+      acquisition: {
+        expectedRecords, verifiedRecords, partialRecords, missingRecords,
+        expectedBytes, verifiedBytes, partialBytes, downloadedBytes,
+        remainingBytes, downloadBasisPoints, complete
+      },
+      snapshots: {
+        count: snapshotCount,
+        productionCount,
+        syntheticCount,
+        unsealedStageCount,
+        items: snapshotItems
+      },
+      lineage: {
+        state: lineageState,
+        activeSnapshotId,
+        previousSnapshotId,
+        reasonCode: lineageReasonCode,
+        activatedAt: text(lineage.activated_at, null, 64),
+        currentSnapshotActive
+      },
+      gates: normalizedGates,
+      readOnly: true,
+      stateMutated: false,
+      networkUsed: false,
+      mutationSurfacesExposed: false,
+      acceptedForTeaching: false
+    };
+  }
+
   function normalizeScore(value) {
     const source = object(value);
     if (!Object.keys(source).length) return null;
@@ -1816,7 +1970,7 @@
     };
   }
 
-  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, detail, filter, listing, receipt, status });
+  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, currentRefresh, detail, filter, listing, receipt, status });
 })(typeof window === "undefined" ? globalThis : window);
 
 (function () {
@@ -1863,6 +2017,7 @@
     recommendationPolicy: "/v1/recommendations/policy",
     recommendationPreview: "/v1/recommendations/preview",
     dataFoundationStatus: "/v1/data-foundation/status",
+    dataFoundationCurrentRefresh: "/v1/data-foundation/current-refresh",
     opportunities: "/v1/opportunities",
     opportunityDetailTemplate: "/v1/opportunities/{opportunity_id}",
     opportunityTriageTemplate: "/v1/opportunities/{opportunity_id}/triage",
@@ -2057,6 +2212,10 @@
     dataFoundationLoaded: false,
     dataFoundationFailed: false,
     dataFoundationRequestSerial: 0,
+    currentRefresh: null,
+    currentRefreshLoaded: false,
+    currentRefreshFailed: false,
+    currentRefreshRequestSerial: 0,
     opportunityListing: null,
     opportunities: [],
     visibleOpportunities: [],
@@ -2369,6 +2528,7 @@
     updateProfileControls(profile);
     const active = location.hash.slice(1);
     if (active === "data-foundation" && !state.dataFoundationLoaded) refreshDataFoundation(true);
+    if (active === "data-foundation" && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
     if (active === "opportunities" && !state.opportunityLoaded) refreshOpportunities(true, true);
   }
 
@@ -2388,6 +2548,7 @@
     });
     if (next === "card-plane" && state.authorized) refreshCardPlane(true);
     if (next === "data-foundation" && state.authorized && !state.dataFoundationLoaded) refreshDataFoundation(true);
+    if (next === "data-foundation" && state.authorized && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
     if (next === "opportunities" && state.authorized && !state.opportunityLoaded) refreshOpportunities(true, true);
     if (focusMain) byId("main-content").focus({ preventScroll: true });
   }
@@ -2483,6 +2644,113 @@
       control.type = "button";
       control.addEventListener("click", () => refreshDataFoundation(false));
       root.append(control);
+    }
+  }
+
+  function currentRefreshPanelState(kind, copy) {
+    const badge = byId("current-refresh-state");
+    const symbols = { loading: "◌", ready: "◆", partial: "◐", stale: "↻", error: "!", unauthorized: "×", offline: "◇", unavailable: "○" };
+    badge.dataset.state = kind;
+    badge.textContent = (symbols[kind] || "○") + " " + copy;
+  }
+
+  function compactRefreshId(value) {
+    const text = String(value || "");
+    return text.length > 42 ? text.slice(0, 24) + "…" + text.slice(-12) : text;
+  }
+
+  function renderCurrentRefresh(model, kind, stateCopy) {
+    state.currentRefresh = model;
+    currentRefreshPanelState(kind || (model ? foundationTruthKind(model) : "unavailable"), stateCopy || (model ? humanize(model.truthStatus) : "Unavailable"));
+    setText("current-refresh-records", model ? formatFoundationCount(model.acquisition.verifiedRecords) + " / " + formatFoundationCount(model.acquisition.expectedRecords) + " verified" : "— / 24 verified");
+    setText(
+      "current-refresh-bytes",
+      model
+        ? formatFoundationBytes(model.acquisition.verifiedBytes) + " verified + " + formatFoundationBytes(model.acquisition.partialBytes) + " partial of " + formatFoundationBytes(model.acquisition.expectedBytes)
+        : "Byte progress unavailable"
+    );
+    const progress = byId("current-refresh-progress");
+    progress.max = model && model.acquisition.expectedBytes > 0 ? model.acquisition.expectedBytes : 1;
+    progress.value = model ? Math.min(model.acquisition.downloadedBytes || 0, progress.max) : 0;
+    setText("current-refresh-capacity", model ? humanize(model.capacity.receiptState) : "Unavailable");
+    setText(
+      "current-refresh-capacity-time",
+      model
+        ? humanize(model.capacity.status) + " · measured " + (model.capacity.measuredAt || "not returned") + " · expires " + (model.capacity.expiresAt || "not returned")
+        : "No immutable observation returned"
+    );
+    setText("current-refresh-snapshots", model ? formatFoundationCount(model.snapshots.productionCount) + " production staged" : "—");
+    setText(
+      "current-refresh-snapshot-copy",
+      model
+        ? formatFoundationCount(model.snapshots.syntheticCount) + " synthetic · " + formatFoundationCount(model.snapshots.unsealedStageCount) + " unsealed stages · deep verification stays separate"
+        : "Inventory unavailable"
+    );
+    setText("current-refresh-lineage", model ? humanize(model.lineage.state) : "Unavailable");
+    setText(
+      "current-refresh-lineage-copy",
+      model
+        ? (model.lineage.activeSnapshotId ? "Active " + compactRefreshId(model.lineage.activeSnapshotId) : "No active snapshot") + " · " + (model.lineage.previousSnapshotId ? "previous " + compactRefreshId(model.lineage.previousSnapshotId) : "no previous snapshot")
+        : "No active or previous snapshot inferred"
+    );
+    if (model) {
+      const labels = { acquisition: "Acquisition", build: "Build", activation: "Activation", rollback: "Rollback" };
+      const rows = Object.keys(labels).map((key) => {
+        const gate = model.gates[key];
+        const reasons = gate.reasonCodes.length ? " — " + gate.reasonCodes.map(humanize).join(", ") : "";
+        return labels[key] + " " + humanize(gate.status) + reasons;
+      });
+      setText("current-refresh-gates", rows.join(" · "));
+      setText(
+        "current-refresh-boundary",
+        model.readOnly && model.stateMutated === false && model.networkUsed === false && model.mutationSurfacesExposed === false
+          ? "Verified read-only projection. This status request did not measure capacity, use the network, mutate state, expose acquisition/build controls, or create teaching authority."
+          : "The complete read-only boundary was not returned; no operation or current-data authority is inferred."
+      );
+    } else {
+      setText("current-refresh-gates", "Acquisition, build, activation, and rollback gates unavailable.");
+      setText("current-refresh-boundary", "Read-only projection unavailable. No capacity, acquisition, snapshot, lineage, or gate state is inferred.");
+    }
+  }
+
+  async function refreshCurrentRefresh(silent) {
+    const api = dataFoundationApi();
+    const serial = ++state.currentRefreshRequestSerial;
+    const control = byId("current-refresh-refresh");
+    control.disabled = true;
+    control.setAttribute("aria-busy", "true");
+    if (!silent || !state.currentRefreshLoaded) currentRefreshPanelState("loading", "Loading current refresh");
+    try {
+      if (!state.authorized) {
+        state.currentRefreshLoaded = true;
+        state.currentRefreshFailed = true;
+        renderCurrentRefresh(null, "unauthorized", "Unauthorized");
+        return;
+      }
+      if (!api || typeof api.currentRefresh !== "function" || !dataRouteAvailable("GET", ROUTES.dataFoundationCurrentRefresh, ROUTES.dataFoundationCurrentRefresh)) {
+        state.currentRefreshLoaded = true;
+        state.currentRefreshFailed = true;
+        renderCurrentRefresh(null, "unavailable", "Route unavailable");
+        return;
+      }
+      const model = api.currentRefresh(await requestJson(ROUTES.dataFoundationCurrentRefresh));
+      if (serial !== state.currentRefreshRequestSerial) return;
+      if (!model) throw new Error("current_refresh_contract_invalid");
+      state.currentRefreshLoaded = true;
+      state.currentRefreshFailed = false;
+      renderCurrentRefresh(model);
+    } catch (error) {
+      if (serial !== state.currentRefreshRequestSerial) return;
+      state.currentRefreshLoaded = true;
+      state.currentRefreshFailed = true;
+      const unauthorized = error.status === 401 || error.status === 403;
+      const offline = !navigator.onLine;
+      renderCurrentRefresh(null, unauthorized ? "unauthorized" : offline ? "offline" : "error", unauthorized ? "Unauthorized" : offline ? "Offline" : "Unavailable");
+    } finally {
+      if (serial === state.currentRefreshRequestSerial) {
+        control.disabled = !state.authorized;
+        control.removeAttribute("aria-busy");
+      }
     }
   }
 
@@ -7118,6 +7386,10 @@
     state.dataFoundationLoaded = true;
     state.dataFoundationFailed = true;
     state.dataFoundationRequestSerial += 1;
+    state.currentRefresh = null;
+    state.currentRefreshLoaded = true;
+    state.currentRefreshFailed = true;
+    state.currentRefreshRequestSerial += 1;
     state.opportunityListing = null;
     state.opportunities = [];
     state.visibleOpportunities = [];
@@ -9237,6 +9509,7 @@
     updateConflictAvailability();
     updateRecoveryActions();
     byId("data-foundation-refresh").disabled = !state.authorized;
+    byId("current-refresh-refresh").disabled = !state.authorized;
     byId("opportunity-refresh").disabled = !state.authorized;
     updateOpportunityActions();
     const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
@@ -9656,6 +9929,7 @@
     renderCardPlaneDeliveryEligibility(null, true);
     renderDataFoundation(null);
     dataFoundationState("unauthorized", "Data foundation unauthorized", "Reconnect through the automatic same-origin session. No corpus, snapshot, disk, backup, or job state is inferred.", false);
+    renderCurrentRefresh(null, "unauthorized", "Unauthorized");
     resetOpportunityWorkbench("unauthorized", "Reconnect through the automatic same-origin session. No opportunity detail is inferred.");
     opportunityCollectionState("unauthorized", "Opportunity Lab unauthorized", "Reconnect through the automatic same-origin session. No candidate or resource-gap state is inferred.", false);
     showSessionConnection(
@@ -9686,6 +9960,8 @@
       hideSessionConnection();
       state.dataFoundationLoaded = false;
       state.dataFoundationFailed = false;
+      state.currentRefreshLoaded = false;
+      state.currentRefreshFailed = false;
       state.opportunityLoaded = false;
       state.opportunityFailed = false;
       updateStatus(results[0]);
@@ -9807,6 +10083,7 @@
 
   function bindActions() {
     byId("data-foundation-refresh").addEventListener("click", () => refreshDataFoundation(false));
+    byId("current-refresh-refresh").addEventListener("click", () => refreshCurrentRefresh(false));
     byId("opportunity-refresh").addEventListener("click", () => refreshOpportunities(false, true));
     ["opportunity-source-filter", "opportunity-target-filter", "opportunity-method-filter", "opportunity-domain-filter", "opportunity-status-filter"].forEach((id) => byId(id).addEventListener("change", renderOpportunityList));
     byId("opportunity-clear-filters").addEventListener("click", () => {
@@ -10167,6 +10444,7 @@
         runtime("offline", "Offline · local only");
         if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
         dataFoundationState("offline", "Data foundation offline", "Previously rendered values, if any, are not presented as a current protected read. Retry when the local service is reachable.", false);
+        renderCurrentRefresh(null, "offline", "Offline");
         opportunityCollectionState("offline", "Opportunity Lab offline", "Previously rendered candidates, if any, are not presented as a current protected projection. Mutations are paused.", false);
       } else syncVoiceUi();
       updateGovernanceAvailability();

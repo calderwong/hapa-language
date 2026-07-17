@@ -1069,6 +1069,14 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .data-foundation-readouts .hapa-readout { min-width: 0; display: grid; align-content: start; gap: .24rem; padding: .85rem; border: 1px solid var(--hapa-line); border-radius: var(--hapa-radius-control); background: rgba(9,17,31,.68); }
 .data-foundation-readouts strong { overflow-wrap: anywhere; font-size: clamp(.9rem,1.5vw,1.25rem); }
 .data-foundation-readouts small { min-height: 2.6em; color: var(--hapa-faint); font: .59rem/1.45 var(--hapa-mono); }
+.current-refresh-panel { margin-bottom: 1rem; }
+.current-refresh-readouts { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .65rem; }
+.current-refresh-readouts > div { min-width: 0; display: grid; gap: .18rem; padding: .72rem; border: 1px solid var(--hapa-line); border-radius: var(--hapa-radius-control); background: rgba(9,17,31,.56); }
+.current-refresh-readouts span { color: var(--hapa-faint); font: .62rem/1.35 var(--hapa-mono); text-transform: uppercase; letter-spacing: .08em; }
+.current-refresh-readouts strong { overflow-wrap: anywhere; }
+.current-refresh-readouts small { color: var(--hapa-muted); font: .6rem/1.45 var(--hapa-mono); }
+.current-refresh-panel progress { width: 100%; margin-top: .7rem; accent-color: var(--hapa-neon-cyan); }
+.current-refresh-gates { margin: .55rem 0 0; overflow-wrap: anywhere; }
 .language-custody-panel { padding: 1rem; }
 .language-custody-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .7rem; margin-top: .9rem; }
 .language-custody-card { min-width: 0; min-height: 205px; display: flex; flex-direction: column; gap: .65rem; padding: .85rem; --hc-accent: var(--hapa-type-resource); }
@@ -1154,6 +1162,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 
 @media (max-width: 1120px) {
   .data-foundation-readouts { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .current-refresh-readouts { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .language-custody-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .opportunity-filter-bar { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .opportunity-console { grid-template-columns: minmax(280px,.66fr) minmax(440px,1.34fr); }
@@ -1264,6 +1273,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   #runtime-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .view { padding: 1.25rem .85rem 2rem; }
   .data-foundation-readouts, .language-custody-grid { grid-template-columns: 1fr; }
+  .current-refresh-readouts { grid-template-columns: 1fr; }
   .opportunity-filter-bar, .opportunity-action-fields, .opportunity-draft-inputs > div, .opportunity-action-buttons, .opportunity-fact-grid, .opportunity-receipt-facts, .opportunity-value-factors { grid-template-columns: 1fr; }
   .opportunity-draft-inputs label:first-child, .opportunity-dry-run { grid-column: auto; }
   .opportunity-filter-bar .hapa-button, .opportunity-action-buttons .hapa-button { width: 100%; }
@@ -1387,7 +1397,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .recovery-fact-grid div, .recovery-truth-grid div, .recovery-list-item, .recovery-stale-gate, .toast, .toast-dismiss { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .recovery-list-item[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
   .docs-record[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
-  .opportunity-authority-banner, .opportunity-filter-bar, .opportunity-list-item, .opportunity-gap, .opportunity-detail-section, .opportunity-fact-grid > div, .opportunity-receipt-facts > div, .opportunity-value-factors > div, .opportunity-action-state, .data-foundation-readouts .hapa-readout, .data-job-record { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .opportunity-authority-banner, .opportunity-filter-bar, .opportunity-list-item, .opportunity-gap, .opportunity-detail-section, .opportunity-fact-grid > div, .opportunity-receipt-facts > div, .opportunity-value-factors > div, .opportunity-action-state, .data-foundation-readouts .hapa-readout, .current-refresh-readouts > div, .data-job-record { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .opportunity-list-item[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
   .language-custody-badges .status-badge, .opportunity-detail-authority .status-badge { border: 1px solid CanvasText; }
   .hapa-button.danger { color: ButtonText; background: ButtonFace; border: 2px solid CanvasText; }

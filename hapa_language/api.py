@@ -594,6 +594,10 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.status())
         elif path == "/v1/data-foundation/status":
             self._write_json(200, self.app_server.service.data_foundation_status())
+        elif path == "/v1/data-foundation/current-refresh":
+            self._write_json(
+                200, self.app_server.service.data_foundation_current_refresh()
+            )
         elif path == "/v1/data-foundation/catalog":
             self._write_json(200, self.app_server.service.data_foundation_catalog())
         elif path == "/v1/data-foundation/jobs":

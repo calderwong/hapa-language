@@ -6,7 +6,7 @@ Authority: read surfaces and local-private candidate workflow only
 
 ## Purpose
 
-The Data Foundation view answers a nontechnical question: *what language data is actually safe and available on this machine?* It reports the six initial WikiDict languages, corpus/query state, direction coverage, current-refresh capacity, backup truth, managed jobs, and opportunity-science state from one protected response.
+The Data Foundation view answers a nontechnical question: *what language data is actually safe and available on this machine?* Its primary protected response reports the six initial WikiDict languages, corpus/query state, direction coverage, freshly measured current-refresh capacity, backup truth, managed jobs, and opportunity-science state. An independent protected read projects existing current-refresh acquisition, snapshot, lineage, and gate evidence without measuring or mutating it.
 
 The Opportunity Lab is a resident master/detail workbench for expression-opportunity hypotheses. It keeps scientific confidence separate from learning value and exposes evidence, counterevidence, realization class, calibration, value factors, uncertainty, review cost, hard gates, typed obligations, lineage, decisions, Card-marker receipts, and candidate-draft state.
 
@@ -90,6 +90,38 @@ reserve separately, and displays the measurement and expiry times. A null
 important-usage value is rendered as unavailable rather than zero. Capacity is
 a short-lived permission observation; it is neither snapshot proof nor a
 permanent blocker.
+
+### Current refresh
+
+`GET /v1/data-foundation/current-refresh`
+
+The compact WikiDict current-refresh panel is an independent protected read.
+It shows the pinned snapshot date and truth state, verified records out of the
+locked 24-record acquisition closure, downloaded and expected bytes, latest
+capacity-receipt freshness and timestamps, production/synthetic/unsealed
+snapshot counts, active and previous lineage IDs, and acquisition/build/
+activation/rollback gate status with reason codes.
+
+The browser consumes only the server's closed projection. It does not measure
+capacity, calculate missing bytes, validate receipts, infer readiness, or
+repair state in JavaScript. Unknown fields are dropped. If the current-refresh
+route is unavailable, that panel fails closed without erasing a separately
+valid historical Data Foundation response.
+
+`Refresh read-only status` requests only this projection. It is deliberately
+separate from `Refresh local truth`, whose older Data Foundation status
+contract performs and appends a fresh capacity preflight. Initial view loading
+may request both independent panels; neither response is presented as the
+other one's evidence.
+
+This panel is status-only. It has no download, build, activation, rollback, or
+lineage-repair control. The server response declares `network_used: false`,
+`state_mutated: false`, `read_only: true`, and
+`mutation_surfaces_exposed: false`. Its snapshot inventory is explicitly
+receipt/content-address/byte-size verification, not a deep database verification
+or a lexical or teaching claim. Build, activation, rollback, and
+production-current coverage therefore stay blocked rather than being inferred
+from a same-size database or active-pointer ID alone.
 
 ### Opportunity list and detail
 
@@ -243,7 +275,7 @@ Focused checks:
 
 ```sh
 node --check web/app.js
-python3 -m unittest tests.test_data_foundation_ui
+python3 -m unittest tests.test_current_refresh_surfaces tests.test_data_foundation_ui
 python3 -m unittest \
   tests.test_ui_static \
   tests.test_design_accessibility \

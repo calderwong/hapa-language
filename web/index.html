@@ -937,6 +937,22 @@
           <article class="hapa-readout"><span>Opportunity science</span><strong id="data-foundation-science-state">Unavailable</strong><small id="data-foundation-science-copy">Candidate and calibration counts not returned</small></article>
         </section>
 
+        <section class="hapa-panel current-refresh-panel" data-variant="notch" aria-labelledby="current-refresh-title">
+          <div class="panel-heading">
+            <div><p class="micro-label">Pinned 20260701 custody</p><h3 id="current-refresh-title">WikiDict current refresh</h3></div>
+            <div class="button-row"><span class="status-badge" id="current-refresh-state" data-state="unavailable" role="status" aria-live="polite">○ Awaiting protected status</span><button class="hapa-button secondary" id="current-refresh-refresh" type="button" disabled>Refresh read-only status</button></div>
+          </div>
+          <p class="operator-note" id="current-refresh-boundary">Read-only projection. It never measures capacity, downloads, builds, repairs lineage, activates, or rolls back.</p>
+          <div class="current-refresh-readouts" aria-label="Current refresh readouts">
+            <div><span>Acquisition closure</span><strong id="current-refresh-records">— / 24 verified</strong><small id="current-refresh-bytes">Byte progress unavailable</small></div>
+            <div><span>Capacity receipt</span><strong id="current-refresh-capacity">Unavailable</strong><small id="current-refresh-capacity-time">No immutable observation returned</small></div>
+            <div><span>Staged snapshots</span><strong id="current-refresh-snapshots">—</strong><small id="current-refresh-snapshot-copy">Inventory unavailable</small></div>
+            <div><span>Lineage pointer</span><strong id="current-refresh-lineage">Unavailable</strong><small id="current-refresh-lineage-copy">No active or previous snapshot inferred</small></div>
+          </div>
+          <progress id="current-refresh-progress" max="1" value="0" aria-label="Current refresh downloaded byte progress"></progress>
+          <p class="operator-note current-refresh-gates" id="current-refresh-gates">Acquisition, build, activation, and rollback gates unavailable.</p>
+        </section>
+
         <section class="hapa-panel language-custody-panel" data-variant="notch" aria-labelledby="language-custody-title">
           <div class="panel-heading"><div><p class="micro-label">Six-language custody</p><h3 id="language-custody-title">English, Italian, Japanese, Chinese, Vietnamese, and Korean</h3></div><span class="count-chip" id="data-foundation-language-count">0 / 6 verified</span></div>
           <p class="operator-note">A language can be local and historical without being current. Partial, stale, current-debt, and quarantined are visible states, not hidden failures.</p>

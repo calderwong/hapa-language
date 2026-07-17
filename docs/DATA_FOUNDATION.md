@@ -61,6 +61,20 @@ observation is now expired and cannot represent current capacity. The v2 live
 preflight appends a fresh expiring receipt before production work. No current
 snapshot bytes or freshness claim have been fabricated.
 
+The API, CLI, and browser also expose a separate fail-closed current-refresh
+projection. `GET /v1/data-foundation/current-refresh` and `data current status`
+read the latest existing capacity receipt without measuring again, show exact
+24-record acquisition and byte progress, inventory staged snapshots, verify the
+active/previous lineage pointer, and return acquisition/build/activation/
+rollback reason codes. The read creates no directory or receipt, uses no
+network, and exposes no acquisition or lifecycle mutation. Verified source
+objects are deeply rehashed; staged databases retain the explicitly narrower
+receipt/content-address/byte-size inventory claim until their dedicated deep
+verification gate runs. A shallow staged inventory or active-pointer match
+never claims production-current coverage or satisfies an integrity-dependent
+build, activation, or rollback gate. The browser gives this projection its own
+read-only refresh control, separate from the measuring Data Foundation status.
+
 ## Why the Opportunity Lab currently shows no production candidates
 
 WikiDict supplies historical interwiki-title alignment and monolingual title
@@ -159,6 +173,7 @@ export HAPA_LANGUAGE_STATE_ROOT=/path/to/hapa-language-state
 python3 -m hapa_language doctor
 python3 -m hapa_language init
 python3 -m hapa_language data status
+python3 -m hapa_language data current status
 python3 -m hapa_language data catalog
 python3 -m hapa_language opportunities list
 python3 -m hapa_language launch --open

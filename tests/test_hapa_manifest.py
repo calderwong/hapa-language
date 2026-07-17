@@ -232,7 +232,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         route_pairs = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
         self.assertEqual(value["parity"]["api_cli_route_count"], len(route_pairs))
-        self.assertEqual(value["parity"]["api_cli_route_count"], 92)
+        self.assertEqual(value["parity"]["api_cli_route_count"], 93)
         for key, route in {
             "health": ("GET", "/health"),
             "capabilities": ("GET", "/capabilities"),
@@ -245,7 +245,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         leaves = cli_leaf_commands()
         self.assertEqual(value["parity"]["cli_leaf_command_count"], len(leaves))
-        self.assertEqual(len(leaves), 96)
+        self.assertEqual(len(leaves), 97)
         for field in ("health", "capabilities", "smoke"):
             parsed = parse_documented_cli(value["cli"][field])
             self.assertEqual(parsed.command, field)

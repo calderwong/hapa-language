@@ -93,6 +93,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     data_actions = data.add_subparsers(dest="data_action", required=True)
     data_actions.add_parser("status", help="show corpus, custody, and science truth states")
+    data_current = data_actions.add_parser(
+        "current", help="inspect the locked WikiDict current-refresh state"
+    )
+    data_current_actions = data_current.add_subparsers(
+        dest="data_current_action", required=True
+    )
+    data_current_actions.add_parser(
+        "status", help="show read-only capacity, acquisition, snapshot, and lineage truth"
+    )
     data_actions.add_parser("catalog", help="show validated local source catalog summaries")
     data_jobs = data_actions.add_parser("jobs", help="list redacted managed job summaries")
     data_jobs.add_argument("--limit", type=int, default=50)
@@ -1002,6 +1011,21 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
 
         action = getattr(lifecycle, args.server_action)
         return action(args.state_root)
+    if command == "data" and args.data_action == "current":
+        from .constants import state_root as default_state_root
+        from .current_refresh_projection import (
+            CurrentRefreshProjectionError,
+            project_current_refresh,
+        )
+
+        try:
+            return project_current_refresh(args.state_root or default_state_root())
+        except CurrentRefreshProjectionError as exc:
+            raise CliError(
+                exc.code,
+                "current-refresh projection could not be verified",
+                503,
+            ) from exc
 
     service = _service(args)
     if command == "status":

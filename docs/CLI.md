@@ -90,6 +90,7 @@ upload, or arbitrary backup path.
 
 ```sh
 hapa-language --state-root ~/.hapa-language data status
+hapa-language --state-root ~/.hapa-language data current status
 hapa-language --state-root ~/.hapa-language data catalog
 hapa-language --state-root ~/.hapa-language data jobs --limit 25
 hapa-language --state-root ~/.hapa-language data search casa \
@@ -114,6 +115,19 @@ optional macOS important-usage/reclaimable capacity, build peak, untouched
 reserve, measurement time, and five-minute expiry. An unavailable optional
 provider is explicit and uses the conservative immediately-free fallback. The
 command does not download, import, activate, back up, or delete anything.
+
+`data current status` calls the pure read-only current-refresh projection. It
+does **not** perform that fresh measurement or append a capacity receipt. It
+inspects only existing immutable capacity, acquisition, staged-snapshot, and
+lineage evidence; returns exact 24-record and byte progress plus closed gate
+reason codes; uses no network; and exposes no acquisition, build, activation,
+rollback, or repair command. Repeating it against unchanged bytes leaves the
+state tree unchanged; this command dispatches directly to the projection and
+does not initialize the writable application stores. Acquisition objects receive a deep local digest recheck;
+the staged SQLite inventory is deliberately limited to its receipt, content
+address, and byte size and reports that limitation in JSON. Consequently,
+snapshot-integrity-dependent gates remain blocked until a dedicated deep
+verification action supplies that proof.
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).

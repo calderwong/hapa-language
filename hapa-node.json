@@ -95,8 +95,8 @@
   "parity": {
     "status": "verified_with_declared_surface_exceptions",
     "api_cli": "verified",
-    "api_cli_route_count": 92,
-    "cli_leaf_command_count": 96,
+    "api_cli_route_count": 93,
+    "cli_leaf_command_count": 97,
     "browser": "verified_bounded_static_model_live_reaudit_blocked",
     "matrix": "docs/FEATURE_PARITY.md",
     "exceptions": [

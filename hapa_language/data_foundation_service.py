@@ -28,6 +28,10 @@ from .card_forge import (
     validate_card_opportunity_marker,
 )
 from .corpus import CorpusError, CorpusStore
+from .current_refresh_projection import (
+    CurrentRefreshProjectionError,
+    project_current_refresh,
+)
 from .evidence_catalog import validate_evidence_source_catalog
 from .events import canonical_json
 from .full_data_backup import FullDataBackupError, FullDataBackupManager
@@ -532,6 +536,11 @@ class DataFoundationService:
         }
         result["status_sha256"] = _digest(result)
         return result
+
+    def current_refresh_status(self) -> Dict[str, Any]:
+        """Inspect current-refresh custody without measuring or mutating state."""
+
+        return project_current_refresh(self.state_root)
 
     def catalog(self) -> Dict[str, Any]:
         wiki, evidence = self._catalogs()
@@ -1916,6 +1925,12 @@ def translate_data_foundation_error(exc: Exception) -> DataFoundationError:
 
     if isinstance(exc, DataFoundationError):
         return exc
+    if isinstance(exc, CurrentRefreshProjectionError):
+        return DataFoundationError(
+            exc.code,
+            "current-refresh projection could not be verified",
+            503,
+        )
     if isinstance(exc, OpportunityRegistryError):
         status = 409 if exc.code in {"compare_and_set", "idempotency_conflict", "projection_pending"} else 400
         return DataFoundationError(exc.code, "opportunity triage operation failed", status)

@@ -32,6 +32,9 @@ class DataFoundationUiTests(unittest.TestCase):
             'id="opportunities" data-view="opportunities"',
             'id="data-foundation-state" role="status" aria-live="polite"',
             'id="data-foundation-languages" role="list"',
+            'id="current-refresh-state" data-state="unavailable" role="status" aria-live="polite"',
+            'id="current-refresh-refresh" type="button" disabled',
+            'id="current-refresh-progress" max="1" value="0"',
             'id="opportunity-list" role="listbox" tabindex="0"',
             'id="opportunity-detail" tabindex="-1"',
             'id="opportunity-action-state" role="status" aria-live="polite"',
@@ -55,6 +58,7 @@ class DataFoundationUiTests(unittest.TestCase):
             "same-device copy", "not protection from device loss", "immediately free",
             "important-use/reclaimable unavailable", "build peak", "expires",
             "capacity is a short-lived observation",
+            "read-only projection", "acquisition closure", "lineage pointer",
         ):
             self.assertIn(phrase, combined)
         self.assertIn('id="data-foundation-physical-rows">—</strong>', HTML)
@@ -87,6 +91,7 @@ class DataFoundationUiTests(unittest.TestCase):
     def test_exact_protected_routes_csrf_and_idempotency_are_wired_without_browser_bearer(self):
         for route in (
             "/v1/data-foundation/status", "/v1/opportunities",
+            "/v1/data-foundation/current-refresh",
             "/v1/opportunities/{opportunity_id}",
             "/v1/opportunities/{opportunity_id}/triage",
             "/v1/opportunities/{opportunity_id}/mark",
@@ -158,6 +163,18 @@ const status = HapaDataFoundation.status({
   opportunity_science:{status:"resource_debt",candidate_count:0,resource_gap_count:30,calibration_status:"pair_uncalibrated"},
   candidate_only:true,accepted_for_teaching:false,raw_attempt:"DROP"
 });
+const currentRefreshPayload = {
+  ok:true,schema_version:"hapa.language.wikidict-current-refresh-status.v1",truth_status:"partial",snapshot_date:"20260701",
+  capacity:{status:"capacity_ready_for_attempt_only",receipt_state:"live",actionable:true,measured_at:"2026-07-16T20:00:00.000Z",expires_at:"2026-07-16T20:05:00.000Z",receipt_sha256:d,private_path:"DROP"},
+  acquisition:{expected_records:24,verified_records:7,partial_records:1,missing_records:16,expected_bytes:1000,verified_bytes:500,partial_bytes:50,downloaded_bytes:550,remaining_bytes:450,download_basis_points:5500,complete:false,records:[{source_url:"DROP"}]},
+  snapshots:{count:1,production_count:1,synthetic_count:0,unsealed_stage_count:0,items:[{snapshot_id:"urn:hapa:language:wikidict-current-snapshot:sha256:"+d,semantic_digest:d,synthetic_fixture:false,truth_state:"current_staged",database_bytes:200,registration:{state:"missing"},deep_database_verification_performed:false,provider_path:"DROP"}]},
+  lineage:{state:"absent",active_snapshot_id:null,previous_snapshot_id:null,reason_code:null,activated_at:null,current_snapshot_active:false,private_pointer:"DROP"},
+  gates:{acquisition:{status:"ready",ready:true,reason_codes:[]},build:{status:"blocked",ready:false,reason_codes:["acquisition_closure_incomplete"]},activation:{status:"blocked",ready:false,reason_codes:["snapshot_registration_required"]},rollback:{status:"blocked",ready:false,reason_codes:["active_snapshot_missing"]}},
+  read_only:true,state_mutated:false,network_used:false,mutation_surfaces_exposed:false,production_current_coverage_claimed:false,lexical_equivalence_claimed:false,accepted_for_teaching:false,private_note:"DROP"
+};
+const currentRefresh = HapaDataFoundation.currentRefresh(currentRefreshPayload);
+const invalidCurrentRefresh = HapaDataFoundation.currentRefresh({schema_version:"hapa.language.wikidict-current-refresh-status.v1",read_only:true,state_mutated:true,network_used:false,mutation_surfaces_exposed:false,accepted_for_teaching:false});
+const invalidCurrentRefreshMath = HapaDataFoundation.currentRefresh({...currentRefreshPayload,acquisition:{...currentRefreshPayload.acquisition,remaining_bytes:451}});
 const score = {calibration_status:"pair_calibrated",scientific_confidence_basis_points:7000,total_basis_points:6500,positive_basis_points:7000,penalty_basis_points:1000,uncertainty_basis_points:2000,rank_eligible:true,route:"opportunity_review",components:{functional_leverage:8000,uncertainty:2000,review_cost:3000},hard_gates:{provenance_verified:true,rights_cleared:true,integrity_verified:true,resource_complete:true,duplicate_of:null,superseded_by:null},exclusion_reason_codes:[],blocking_counterevidence:false,score_sha256:d};
 const candidate = {opportunity_id:"opportunity:en-it:one",source_language:"en",target_language:"it",source_lexical_sense_id:"sense:en:one",target_realization:"free_paraphrase",method:"direct_asymmetry",method_version:"v1",domain:"daily",truth_status:"lexical_gap_hypothesis",review_status:"bilingual_review_complete",candidate_only:true,accepted_for_teaching:false,publication_status:"not_published",lexical_evidence_ids:["evidence:lex:1"],usage_evidence_ids:["evidence:usage:1"],counterevidence_ids:["evidence:counter:1"],evidence_obligations:[],signal_ids:["signal:1"],snapshot_ids:["snapshot:1"],evidence_sha256:d,lineage_sha256:d,score,private_note:"DROP"};
 const gap = {opportunity_id:"opportunity:vi-ko:gap",source_language:"vi",target_language:"ko",source_lexical_sense_id:"resource:vi-ko",target_realization:"unavailable",method:"resource_inventory",domain:"general",truth_status:"resource_gap",review_status:"data_repair_required",candidate_only:true,accepted_for_teaching:false,publication_status:"not_published",lexical_evidence_ids:[],usage_evidence_ids:[],counterevidence_ids:[],evidence_obligations:["obligation:acquire"],signal_ids:[],snapshot_ids:[],evidence_sha256:d,lineage_sha256:d,score:{...score,calibration_status:"pair_uncalibrated",rank_eligible:false,route:"data_repair",hard_gates:{...score.hard_gates,resource_complete:false}}};
@@ -165,7 +182,7 @@ const listing = HapaDataFoundation.listing({schema_version:"hapa.language.opport
 const detail = HapaDataFoundation.detail({schema_version:"hapa.language.opportunity-detail.v1",opportunity:candidate,score,current_decision:null,decision_history:[],marker_receipt:{marker_id:"marker:one",route:"card_candidate_drafting",gate_results:{rights:{passed:true,reason_codes:[]},calibration:{passed:true,reason_codes:[]}},missing_content:[],marking_allowed:true,drafting_allowed:true,reason_codes:[],candidate_only:true,accepted_for_teaching:false,publication_status:"not_published"},candidate_only:true,accepted_for_teaching:false});
 const gapDetail = HapaDataFoundation.detail({opportunity:gap,score:gap.score,current_decision:null,decision_history:[],marker_receipt:null,forge:{marking_allowed:false,drafting_allowed:false,route:"data_repair",reason_codes:["reason:resource_gap"]},candidate_only:true,accepted_for_teaching:false});
 const unsafe = HapaDataFoundation.detail({opportunity:{...candidate,accepted_for_teaching:true},score,current_decision:null,decision_history:[],marker_receipt:null,candidate_only:true,accepted_for_teaching:true});
-process.stdout.write(JSON.stringify({status,listing,detail,gapDetail,
+process.stdout.write(JSON.stringify({status,currentRefresh,invalidCurrentRefresh,invalidCurrentRefreshMath,listing,detail,gapDetail,
   filterDirection:HapaDataFoundation.filter(listing.opportunities,{source:"en",target:"it",method:"all",domain:"all",status:"all"}).length,
   filterStatus:HapaDataFoundation.filter(listing.opportunities,{source:"all",target:"all",method:"all",domain:"all",status:"resource_gap"}).length,
   candidateGates:HapaDataFoundation.actionGates(detail,"shortlist"),
@@ -187,6 +204,14 @@ process.stdout.write(JSON.stringify({status,listing,detail,gapDetail,
         self.assertEqual(value["status"]["disk"]["buildPeakBytes"], 120)
         self.assertEqual(value["status"]["disk"]["untouchedReserveBytes"], 80)
         self.assertEqual(value["status"]["disk"]["receiptDigest"], "a" * 64)
+        self.assertEqual(value["currentRefresh"]["acquisition"]["verifiedRecords"], 7)
+        self.assertEqual(value["currentRefresh"]["capacity"]["receiptState"], "live")
+        self.assertEqual(value["currentRefresh"]["snapshots"]["productionCount"], 1)
+        self.assertEqual(value["currentRefresh"]["gates"]["build"]["reasonCodes"], ["acquisition_closure_incomplete"])
+        self.assertTrue(value["currentRefresh"]["readOnly"])
+        self.assertFalse(value["currentRefresh"]["stateMutated"])
+        self.assertIsNone(value["invalidCurrentRefresh"])
+        self.assertIsNone(value["invalidCurrentRefreshMath"])
         self.assertNotIn("DROP", json.dumps(value, sort_keys=True))
         self.assertEqual(value["filterDirection"], 1)
         self.assertEqual(value["filterStatus"], 1)

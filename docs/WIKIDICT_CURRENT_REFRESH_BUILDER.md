@@ -9,10 +9,10 @@ Implementation: `hapa_language/wikidict_current_refresh.py`.
 
 Focused verification: `tests/test_wikidict_current_refresh.py`.
 
-Integration boundary: this bounded Card adds the Python data API below. It does
-not add or modify the shared `hapa-language` CLI, HTTP service routes, or UI.
-Those surfaces must be wired by their integration Cards and must preserve the
-same capacity and truth gates; their absence is not represented as complete.
+Integration boundary: the builder and acquisition owners remain Python-only
+mutation surfaces. The shared HTTP service, CLI, and browser expose a separate
+pure read-only projection for inspection; they do not expose acquisition,
+build, activation, rollback, or lineage-repair controls.
 
 ## Claim boundary
 
@@ -127,6 +127,28 @@ manifest = locked_manifest()
 capacity = capacity_preflight(state)
 acquisition = CurrentDumpAcquirer(state).status()
 ```
+
+For public status inspection, prefer the projection surface:
+
+```sh
+python3 -m hapa_language data current status
+```
+
+Its API equivalent is `GET /v1/data-foundation/current-refresh`. Both inspect
+only already-present immutable receipts and bytes. They do not call
+`capacity_preflight`, construct mutation-owning acquisition/builder/lineage
+helpers, create managed paths, recover mirrors, or use the network. The
+projection deeply rechecks finalized acquisition objects, reports partial byte
+progress, inventories staged snapshot receipts/content addresses/byte sizes,
+verifies active and previous lineage registrations, and emits closed gate
+reason codes. Staged database hashing remains a dedicated verification action
+and is truthfully not claimed by this lightweight status projection. Until it
+runs, staged inventory and active-pointer identity cannot satisfy build,
+activation, rollback, or production-current-coverage truth. Capacity receipts
+are also bound to the measured root and filesystem device; copied receipts are
+nonactionable on another target. The CLI dispatches this command without
+initializing writable application stores, and the browser exposes a dedicated
+current-only refresh action.
 
 ## Staged acquisition
 
@@ -298,7 +320,9 @@ progress-handler RSS abort, deterministic receipt arrival order, all 30
 six-language edges, measured vi–ko directions, semantic/path/count rederivation,
 receipt/database tampering, and network-disabled fixture rebuild/query.
 
-The synthetic proof is parser and custody parity only. Before any production
-snapshot can become `current_active`, separate Cards must still provide and
-verify production acquisition, performance evidence, backup-v3, restore,
-compare-and-swap activation, rollback, and UI/API/CLI truth-state exposure.
+The synthetic proof is parser and custody parity only. The read-only
+UI/API/CLI truth-state projection is now implemented, but it does not satisfy
+or expose any mutation. Before any production snapshot can become
+`current_active`, separate Cards must still provide and verify production
+acquisition, performance evidence, backup-v3, restore, compare-and-swap
+activation, and rollback.

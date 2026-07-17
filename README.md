@@ -27,6 +27,12 @@ are local. The real title/search plane remains empty and QA-gated; independent
 lexical/usage evidence, the not-yet-acquired current refresh, and independent-
 device protection remain visible resource debt. Capacity is now a live,
 append-only, expiring preflight rather than a permanent dated blocker.
+The API, CLI (`data current status`), and Data Foundation panel now share a
+pure read-only projection of existing current-refresh capacity, 24-record byte
+progress, staged snapshots, lineage, and closed gate reason codes; inspection
+does not initialize writable stores, measure, download, build, activate,
+repair, or mutate state. Shallow snapshot inventory never becomes a current-
+coverage or lifecycle-integrity claim.
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
 The Today screen now obtains its mission from a deterministic, non-storing
