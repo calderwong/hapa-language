@@ -63,6 +63,8 @@ outbox/second-brain/hapa-language-data-foundation-2026-07-16.json
 outbox/wiki/hapa-language-data-foundation-2026-07-16.md
 release/manifest.json
 release/manifest.sha256
+release/wiktextract-boundary-manifest.json
+release/wiktextract-boundary-manifest.sha256
 web/app.js
 web/index.html
 web/styles.css

@@ -33,6 +33,11 @@ must not be used to verify the changed documentation or node manifest. The
 receipts above are a separate bounded milestone record. They do not seal the
 M7–M9 release while the staged board still has blocked Cards.
 
+That historical packet also has no authority over the current Wiktextract
+executable boundary. Current launcher, fixture-boundary, and supervisor custody
+is scoped separately by `release/wiktextract-boundary-manifest.json` and its
+SHA-256 sidecar.
+
 ## Historical scale oracle
 
 The deep audit opens the corpus with SQLite `mode=ro` and `query_only=ON`. It

@@ -76,6 +76,12 @@ class CleanWheelTests(unittest.TestCase):
                 release_digest = archive.read(
                     "hapa_language/_assets/release/manifest.sha256"
                 ).decode("ascii").split()[0]
+                boundary_custody_bytes = archive.read(
+                    "hapa_language/_assets/release/wiktextract-boundary-manifest.json"
+                )
+                boundary_custody_digest = archive.read(
+                    "hapa_language/_assets/release/wiktextract-boundary-manifest.sha256"
+                ).decode("ascii").split()[0]
                 wiktextract_launcher = archive.read(
                     "hapa_language/wiktextract_launcher.py"
                 )
@@ -98,11 +104,51 @@ class CleanWheelTests(unittest.TestCase):
                 release_manifest["verification"]["final_full_suite"]["status"],
                 "passed",
             )
-            launcher_rows = [
-                row
-                for row in release_manifest["artifacts"]
-                if row.get("evidence_class") == "trusted_wiktextract_launcher"
-            ]
+            self.assertEqual(
+                release_manifest["authority_scope"],
+                "dated_prototype_evidence_index_not_current_executable_custody",
+            )
+            self.assertEqual(
+                release_manifest["artifact_path_semantics"],
+                "dated_evidence_labels_only_not_current_worktree_assertions",
+            )
+            self.assertEqual(
+                release_manifest["current_executable_custody"],
+                "release/wiktextract-boundary-manifest.json",
+            )
+            self.assertFalse(
+                any(
+                    row.get("evidence_class") == "trusted_wiktextract_launcher"
+                    for row in release_manifest["artifacts"]
+                )
+            )
+            self.assertEqual(
+                hashlib.sha256(boundary_custody_bytes).hexdigest(),
+                boundary_custody_digest,
+            )
+            boundary_custody = json.loads(boundary_custody_bytes)
+            self.assertEqual(
+                set(boundary_custody),
+                {
+                    "schema_version",
+                    "authority_scope",
+                    "historical_release_packet",
+                    "artifacts",
+                },
+            )
+            self.assertEqual(
+                boundary_custody["schema_version"],
+                "hapa.language.wiktextract-boundary-custody.v1",
+            )
+            self.assertEqual(
+                boundary_custody["authority_scope"],
+                "current_application_package_wiktextract_executable_boundary",
+            )
+            self.assertEqual(
+                boundary_custody["historical_release_packet"],
+                "manifest.json_is_dated_evidence_only_not_executable_custody",
+            )
+            launcher_rows = boundary_custody["artifacts"]
             packaged_boundaries = {
                 "hapa_language/wiktextract_launcher.py": wiktextract_launcher,
                 "hapa_language/wiktextract_fixture_boundary.py": wiktextract_boundary,
@@ -112,6 +158,10 @@ class CleanWheelTests(unittest.TestCase):
                 {row["path"] for row in launcher_rows}, set(packaged_boundaries)
             )
             for row in launcher_rows:
+                self.assertEqual(
+                    set(row), {"path", "sha256", "authority"}
+                )
+                self.assertEqual(row["authority"], "current_executable_boundary")
                 self.assertEqual(
                     row["sha256"],
                     hashlib.sha256(packaged_boundaries[row["path"]]).hexdigest(),
@@ -144,6 +194,8 @@ class CleanWheelTests(unittest.TestCase):
                 "hapa_language/_assets/docs/RELEASE_EVIDENCE.md",
                 "hapa_language/_assets/release/manifest.json",
                 "hapa_language/_assets/release/manifest.sha256",
+                "hapa_language/_assets/release/wiktextract-boundary-manifest.json",
+                "hapa_language/_assets/release/wiktextract-boundary-manifest.sha256",
                 "hapa_language/_assets/hapa-node.json",
                 "hapa_language/_assets/sidecar/package-lock.json",
                 "hapa_language/_assets/sidecar/identity.mjs",

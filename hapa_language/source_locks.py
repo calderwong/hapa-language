@@ -62,7 +62,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "50afea4aea47b04aa22748b876b33ad4d3705449294de360acc4eb6cf9154fb9"
+        "ceb3290922e41bb0910155bd2b2697395a295255ae7fd3e342037ced2d31e22f"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -806,9 +806,9 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "9c2278caf8c09374a70917bdc0daeb199deca7b0e84c4075e3b48416eedada59"
+        == "9f1f9860324adae2aaf335e6f505dd4fc5a7b3ce26d2085d8c9f73a00493a2ea"
         and inventory["inventory_sha256"]
-        == "7d7d924e630139776a6a2f5924e3cb81b4b94009de3544ba9a98379ed92ea855"
+        == "95f9155c52cbb37be4c1b8e2dffbd2e48502800f2b7271202e3affe42b924197"
         and inventory["artifact_count"] == 184
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
@@ -947,9 +947,13 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         == "hapa_language.wiktextract_fixture_boundary"
         and execution.get("trusted_supervisor")
         == "hapa_language.wiktextract_supervisor"
-        and execution.get("launcher_release_manifest_bound") is True
-        and execution.get("complete_execution_boundary_release_manifest_bound")
+        and execution.get("launcher_current_boundary_custody_manifest_bound") is True
+        and execution.get(
+            "complete_execution_boundary_current_custody_manifest_bound"
+        )
         is True
+        and execution.get("historical_release_packet_executable_authority")
+        is False
         and execution.get("direct_harness_execution_allowed") is False
         and execution.get("checkout_owned_executable_code_imported") is False
         and execution.get("mutable_module_global_launch_capability_absent") is True
@@ -981,7 +985,9 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         is True
         and execution.get("descriptor_postflight_no_follow_fd_hash_and_path_identity")
         is True
-        and execution.get("complete_receipt_validated_before_atomic_publication")
+        and execution.get(
+            "complete_receipt_validated_before_intent_receipt_commit_publication"
+        )
         is True
         and execution.get("closed_output_directory_before_receipt_publication")
         is True
@@ -994,20 +1000,29 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         is True
         and execution.get("claimed_outputs_rechecked_across_receipt_publication")
         is True
-        and execution.get("receipt_publication_atomic_no_clobber_hard_link")
+        and execution.get("receipt_control_files_direct_final_name_no_clobber")
         is True
         and execution.get(
-            "receipt_device_inode_mode_link_count_length_sha256_bound"
+            "receipt_control_files_device_inode_mode_link_count_length_sha256_verified"
         )
         is True
-        and execution.get("receipt_publication_directory_fsync_required") is True
         and execution.get(
-            "postpublication_failure_uses_bound_durable_receipt_cleanup"
+            "receipt_control_file_and_directory_fsync_each_transition"
         )
         is True
-        and execution.get("unknown_or_replaced_receipt_never_unlinked_by_cleanup")
+        and execution.get("commit_binds_directory_intent_receipt_and_outputs")
         is True
-        and execution.get("stage_cleanup_gates_durable_receipt") is True
+        and execution.get("committed_publication_reverified_before_success")
+        is True
+        and execution.get(
+            "committed_publication_recovery_reverifies_after_directory_fsync"
+        )
+        is True
+        and execution.get("publication_failure_preserves_transaction_for_recovery")
+        is True
+        and execution.get("receipt_protocol_has_no_unlink_rename_or_replace")
+        is True
+        and execution.get("stage_cleanup_gates_publication_transaction") is True
         and execution.get("network_during_install") is False
         and execution.get("network_during_extraction") is False
         and execution.get("package_index_during_install") is False

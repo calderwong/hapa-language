@@ -5,7 +5,7 @@ checkout-owned executable code.  It then descriptor-copies every executable
 or input byte into a new private stage, reconstructs the closed interpreter
 and wheel environment, directly spawns the package boundary in a fresh
 isolated interpreter, and releases a durable receipt only after postflight
-verification and fail-closed stage cleanup.
+verification and an exact non-destructive intention/commit transaction.
 
 The trust boundary assumes this release-bound launcher process, its
 interpreter, the standard library, and the operating-system process boundary
@@ -92,6 +92,20 @@ CHILD_RESPONSE_SCHEMA = "hapa.language.wiktextract-fixture-child-response.v1"
 MAX_CHILD_REQUEST_BYTES = 1_048_576
 MAX_CHILD_RESPONSE_BYTES = 65_536
 CHILD_WALL_DEADLINE_SECONDS = 360
+BOUNDARY_CUSTODY_SCHEMA = "hapa.language.wiktextract-boundary-custody.v1"
+BOUNDARY_CUSTODY_MANIFEST = "wiktextract-boundary-manifest.json"
+BOUNDARY_CUSTODY_SIDECAR = "wiktextract-boundary-manifest.sha256"
+BOUNDARY_CUSTODY_PATHS = (
+    "hapa_language/wiktextract_launcher.py",
+    "hapa_language/wiktextract_fixture_boundary.py",
+    "hapa_language/wiktextract_supervisor.py",
+)
+RECEIPT_INTENT_SCHEMA = "hapa.language.wiktextract-receipt-intent.v1"
+RECEIPT_COMMIT_SCHEMA = "hapa.language.wiktextract-receipt-commit.v1"
+RECEIPT_INTENT_NAME = "receipt.intent.json"
+RECEIPT_NAME = "receipt.json"
+RECEIPT_COMMIT_NAME = "receipt.commit.json"
+MAX_PUBLICATION_FILE_BYTES = 131_072
 
 
 class WiktextractLaunchError(RuntimeError):
@@ -719,8 +733,8 @@ def _release_root() -> Path:
 
 def _verify_launcher_release_custody() -> Dict[str, str]:
     root = _release_root()
-    manifest_path = root / "manifest.json"
-    sidecar_path = root / "manifest.sha256"
+    manifest_path = root / BOUNDARY_CUSTODY_MANIFEST
+    sidecar_path = root / BOUNDARY_CUSTODY_SIDECAR
     try:
         raw = manifest_path.read_bytes()
         sidecar = sidecar_path.read_text(encoding="ascii").split()[0]
@@ -732,7 +746,7 @@ def _verify_launcher_release_custody() -> Dict[str, str]:
     if _sha256_bytes(raw) != sidecar:
         _fail("wiktextract_launcher_custody_unverified", "release manifest sidecar differs")
     package_root = Path(__file__).resolve(strict=True).parent
-    required = {
+    required: Dict[str, Path] = {
         "hapa_language/wiktextract_launcher.py": Path(__file__).resolve(strict=True),
         "hapa_language/wiktextract_fixture_boundary.py": (
             package_root / "wiktextract_fixture_boundary.py"
@@ -741,15 +755,32 @@ def _verify_launcher_release_custody() -> Dict[str, str]:
             package_root / "wiktextract_supervisor.py"
         ).resolve(strict=True),
     }
+    if (
+        not isinstance(value, Mapping)
+        or set(value)
+        != {"schema_version", "authority_scope", "historical_release_packet", "artifacts"}
+        or value.get("schema_version") != BOUNDARY_CUSTODY_SCHEMA
+        or value.get("authority_scope")
+        != "current_application_package_wiktextract_executable_boundary"
+        or value.get("historical_release_packet")
+        != "manifest.json_is_dated_evidence_only_not_executable_custody"
+        or not isinstance(value.get("artifacts"), list)
+    ):
+        _fail(
+            "wiktextract_launcher_custody_unverified",
+            "current boundary custody manifest differs",
+        )
     rows = {
         row.get("path"): row
-        for row in value.get("artifacts", [])
+        for row in value["artifacts"]
         if isinstance(row, Mapping)
-        and row.get("evidence_class") == "trusted_wiktextract_launcher"
-        and row.get("path") in required
+        and set(row) == {"path", "sha256", "authority"}
+        and row.get("authority") == "current_executable_boundary"
     }
     digests = {relative: _sha256_file(path) for relative, path in required.items()}
-    if set(rows) != set(required) or any(
+    if tuple(sorted(rows)) != tuple(sorted(BOUNDARY_CUSTODY_PATHS)) or set(rows) != set(
+        required
+    ) or any(
         rows[relative].get("sha256") != digest
         for relative, digest in digests.items()
     ):
@@ -856,261 +887,388 @@ def _receipt_binding(observed: os.stat_result, digest: str) -> Dict[str, Any]:
     }
 
 
-def _verify_receipt_descriptor(
-    descriptor: int,
-    *,
-    directory_descriptor: int,
-    name: str,
-    expected_binding: Mapping[str, Any],
-    failure_code: str = "wiktextract_receipt_cleanup_failed",
-) -> Dict[str, Any]:
-    before = os.fstat(descriptor)
-    path_before = os.stat(
-        name, dir_fd=directory_descriptor, follow_symlinks=False
-    )
-    if (
-        not stat.S_ISREG(before.st_mode)
-        or before.st_nlink != expected_binding["links"]
-        or stat.S_IMODE(before.st_mode) != 0o600
-        or (path_before.st_dev, path_before.st_ino)
-        != (before.st_dev, before.st_ino)
-        or _output_file_facts(path_before) != _output_file_facts(before)
-    ):
-        _fail(
-            failure_code,
-            "published receipt identity differs",
-        )
-    digest = _sha256_descriptor(descriptor)
-    after = os.fstat(descriptor)
-    path_after = os.stat(
-        name, dir_fd=directory_descriptor, follow_symlinks=False
-    )
-    observed_binding = _receipt_binding(after, digest)
-    if (
-        _output_file_facts(after) != _output_file_facts(before)
-        or _output_file_facts(path_after) != _output_file_facts(before)
-        or observed_binding != dict(expected_binding)
-    ):
-        _fail(
-            failure_code,
-            "published receipt content or identity changed",
-        )
-    return observed_binding
+def _publication_raw(value: Mapping[str, Any]) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def _verify_bound_receipt_at(
-    directory_descriptor: int,
-    name: str,
-    expected_binding: Mapping[str, Any],
-    *,
-    failure_code: str = "wiktextract_receipt_cleanup_failed",
-) -> None:
-    descriptor = os.open(
-        name,
-        os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
-        dir_fd=directory_descriptor,
-    )
+def _read_descriptor_bytes(descriptor: int) -> bytes:
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    chunks: List[bytes] = []
+    length = 0
+    while True:
+        chunk = os.read(descriptor, 65_536)
+        if not chunk:
+            return b"".join(chunks)
+        length += len(chunk)
+        if length > MAX_PUBLICATION_FILE_BYTES:
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication control file exceeds its closed cap",
+            )
+        chunks.append(chunk)
+
+
+def _read_stable_publication_value_at(
+    directory_descriptor: int, name: str
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     try:
-        _verify_receipt_descriptor(
-            descriptor,
-            directory_descriptor=directory_descriptor,
-            name=name,
-            expected_binding=expected_binding,
-            failure_code=failure_code,
+        descriptor = os.open(
+            name,
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=directory_descriptor,
         )
+    except OSError as exc:
+        raise WiktextractLaunchError(
+            "wiktextract_receipt_not_committed",
+            "publication control file is unavailable",
+        ) from exc
+    try:
+        before = os.fstat(descriptor)
+        path_before = os.stat(
+            name, dir_fd=directory_descriptor, follow_symlinks=False
+        )
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_nlink != 1
+            or stat.S_IMODE(before.st_mode) != 0o600
+            or before.st_size > MAX_PUBLICATION_FILE_BYTES
+            or _output_file_facts(path_before) != _output_file_facts(before)
+        ):
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication control file facts differ",
+            )
+        raw = _read_descriptor_bytes(descriptor)
+        after = os.fstat(descriptor)
+        path_after = os.stat(
+            name, dir_fd=directory_descriptor, follow_symlinks=False
+        )
+        if (
+            len(raw) != before.st_size
+            or _output_file_facts(after) != _output_file_facts(before)
+            or _output_file_facts(path_after) != _output_file_facts(before)
+        ):
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication control file changed during verification",
+            )
+        try:
+            value = json.loads(raw)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise WiktextractLaunchError(
+                "wiktextract_receipt_not_committed",
+                "publication control file is invalid",
+            ) from exc
+        if not isinstance(value, dict):
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication control value is invalid",
+            )
+        return value, _receipt_binding(after, _sha256_bytes(raw))
     finally:
         os.close(descriptor)
 
 
-def _remove_bound_receipt_at(
-    directory_descriptor: int,
-    name: str,
-    expected_binding: Mapping[str, Any],
-) -> None:
-    try:
-        _verify_bound_receipt_at(
-            directory_descriptor, name, expected_binding
-        )
-    except FileNotFoundError:
-        os.fsync(directory_descriptor)
-        return
-    final_path = os.stat(
-        name, dir_fd=directory_descriptor, follow_symlinks=False
-    )
-    if (
-        final_path.st_dev != expected_binding["device"]
-        or final_path.st_ino != expected_binding["inode"]
-    ):
-        _fail(
-            "wiktextract_receipt_cleanup_failed",
-            "published receipt changed before cleanup",
-        )
-    os.unlink(name, dir_fd=directory_descriptor)
-    os.fsync(directory_descriptor)
-    try:
-        os.stat(name, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    _fail(
-        "wiktextract_receipt_cleanup_failed",
-        "published receipt name survived cleanup",
-    )
-
-
-def _atomic_receipt_at(
+def _write_publication_value_at(
     directory_descriptor: int, name: str, value: Mapping[str, Any]
 ) -> Dict[str, Any]:
-    """Publish one bound receipt without ever replacing a racing target."""
-    raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    if len(raw) > 65_536:
-        _fail("wiktextract_receipt_write_failed", "receipt exceeds its closed cap")
-    if not name or PurePosixPath(name).name != name:
-        _fail("wiktextract_receipt_write_failed", "receipt filename is invalid")
-    try:
-        os.stat(name, dir_fd=directory_descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        pass
-    else:
-        _fail("wiktextract_receipt_write_failed", "receipt target became occupied")
-    temporary_name = ".receipt-%s" % secrets.token_hex(16)
-    descriptor = None
-    temporary_present = False
-    target_linked = False
-    initial_binding: Optional[Dict[str, Any]] = None
-    linked_binding: Optional[Dict[str, Any]] = None
-    final_binding: Optional[Dict[str, Any]] = None
+    """Create and durably bind one final-name control file without cleanup.
+
+    A partial, replaced, or fsync-indeterminate object is retained for recovery.
+    This function never unlinks or renames a pathname, so it cannot delete a
+    racing occupant after a separate identity check.
+    """
+
+    raw = _publication_raw(value)
+    if (
+        not name
+        or PurePosixPath(name).name != name
+        or len(raw) > MAX_PUBLICATION_FILE_BYTES
+    ):
+        _fail(
+            "wiktextract_receipt_publication_indeterminate",
+            "publication control file is outside its closed contract",
+        )
+    descriptor: Optional[int] = None
     try:
         descriptor = os.open(
-            temporary_name,
+            name,
             os.O_RDWR
             | os.O_CREAT
             | os.O_EXCL
-            | getattr(os, "O_NOFOLLOW", 0)
+            | os.O_NOFOLLOW
             | getattr(os, "O_CLOEXEC", 0),
             0o600,
             dir_fd=directory_descriptor,
         )
-        temporary_present = True
         os.fchmod(descriptor, 0o600)
         view = memoryview(raw)
         while view:
             written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("publication write made no progress")
             view = view[written:]
         os.fsync(descriptor)
         before = os.fstat(descriptor)
+        path_before = os.stat(
+            name, dir_fd=directory_descriptor, follow_symlinks=False
+        )
+        digest = _sha256_descriptor(descriptor)
+        after = os.fstat(descriptor)
+        path_after = os.stat(
+            name, dir_fd=directory_descriptor, follow_symlinks=False
+        )
+        binding = _receipt_binding(after, digest)
         if (
             not stat.S_ISREG(before.st_mode)
             or before.st_nlink != 1
             or stat.S_IMODE(before.st_mode) != 0o600
             or before.st_size != len(raw)
+            or digest != _sha256_bytes(raw)
+            or _output_file_facts(path_before) != _output_file_facts(before)
+            or _output_file_facts(after) != _output_file_facts(before)
+            or _output_file_facts(path_after) != _output_file_facts(before)
+            or binding["links"] != 1
         ):
-            _fail("wiktextract_receipt_write_failed", "receipt file facts differ")
-        digest = _sha256_descriptor(descriptor)
-        stable = os.fstat(descriptor)
-        if digest != _sha256_bytes(raw) or _output_file_facts(
-            stable
-        ) != _output_file_facts(before):
             _fail(
-                "wiktextract_receipt_write_failed",
-                "receipt bytes changed before publication",
+                "wiktextract_receipt_publication_indeterminate",
+                "publication control file changed before durability",
             )
-        initial_binding = _receipt_binding(stable, digest)
-        os.link(
-            temporary_name,
-            name,
-            src_dir_fd=directory_descriptor,
-            dst_dir_fd=directory_descriptor,
-            follow_symlinks=False,
-        )
-        target_linked = True
-        linked_binding = {**initial_binding, "links": 2}
-        _verify_receipt_descriptor(
-            descriptor,
-            directory_descriptor=directory_descriptor,
-            name=name,
-            expected_binding=linked_binding,
-            failure_code="wiktextract_receipt_write_failed",
-        )
-        _verify_receipt_descriptor(
-            descriptor,
-            directory_descriptor=directory_descriptor,
-            name=temporary_name,
-            expected_binding=linked_binding,
-            failure_code="wiktextract_receipt_write_failed",
-        )
-        os.unlink(temporary_name, dir_fd=directory_descriptor)
-        temporary_present = False
-        final_binding = {**initial_binding, "links": 1}
-        _verify_receipt_descriptor(
-            descriptor,
-            directory_descriptor=directory_descriptor,
-            name=name,
-            expected_binding=final_binding,
-            failure_code="wiktextract_receipt_write_failed",
-        )
         os.fsync(directory_descriptor)
-        _verify_receipt_descriptor(
-            descriptor,
-            directory_descriptor=directory_descriptor,
-            name=name,
-            expected_binding=final_binding,
-            failure_code="wiktextract_receipt_write_failed",
+        observed_value, observed_binding = _read_stable_publication_value_at(
+            directory_descriptor, name
         )
-        return final_binding
+        if observed_value != dict(value) or observed_binding != binding:
+            _fail(
+                "wiktextract_receipt_publication_indeterminate",
+                "publication control file changed after durability",
+            )
+        return binding
+    except WiktextractLaunchError:
+        raise
     except Exception as exc:
-        try:
-            if temporary_present and initial_binding is None and descriptor is not None:
-                temporary_observed = os.fstat(descriptor)
-                temporary_digest = _sha256_descriptor(descriptor)
-                temporary_stable = os.fstat(descriptor)
-                if _output_file_facts(temporary_observed) != _output_file_facts(
-                    temporary_stable
-                ):
-                    _fail(
-                        "wiktextract_receipt_cleanup_failed",
-                        "temporary receipt changed before cleanup",
-                    )
-                initial_binding = _receipt_binding(
-                    temporary_stable, temporary_digest
-                )
-            if target_linked:
-                cleanup_binding = final_binding
-                if cleanup_binding is None:
-                    cleanup_binding = linked_binding
-                if cleanup_binding is None:
-                    _fail(
-                        "wiktextract_receipt_cleanup_failed",
-                        "published receipt binding is unavailable",
-                    )
-                _remove_bound_receipt_at(
-                    directory_descriptor,
-                    name,
-                    cleanup_binding,
-                )
-                target_linked = False
-                if temporary_present and linked_binding is not None:
-                    initial_binding = {**linked_binding, "links": 1}
-            if temporary_present:
-                if initial_binding is None:
-                    _fail(
-                        "wiktextract_receipt_cleanup_failed",
-                        "temporary receipt binding is unavailable",
-                    )
-                _remove_bound_receipt_at(
-                    directory_descriptor,
-                    temporary_name,
-                    initial_binding,
-                )
-                temporary_present = False
-        except Exception as cleanup_exc:
-            raise WiktextractLaunchError(
-                "wiktextract_receipt_cleanup_failed",
-                "failed receipt publication could not be cleaned durably",
-            ) from cleanup_exc
-        if isinstance(exc, WiktextractLaunchError):
-            raise
         raise WiktextractLaunchError(
-            "wiktextract_receipt_write_failed", "receipt publication failed"
+            "wiktextract_receipt_publication_indeterminate",
+            "publication was retained for non-destructive recovery",
+        ) from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def _binding_row(name: str, binding: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"filename": name, **dict(binding)}
+
+
+def _directory_binding(identity: Tuple[int, ...]) -> Dict[str, int]:
+    return {
+        "device": identity[0],
+        "inode": identity[1],
+        "file_type": identity[2],
+        "mode": identity[3],
+    }
+
+
+def _bound_output_row(
+    row: Mapping[str, Any], facts: Tuple[int, ...]
+) -> Dict[str, Any]:
+    return {
+        **dict(row),
+        "device": facts[0],
+        "inode": facts[1],
+        "mode": stat.S_IMODE(facts[2]),
+        "links": facts[3],
+    }
+
+
+def _verify_committed_publication_at(
+    directory_descriptor: int,
+    *,
+    receipt: Mapping[str, Any],
+    expected_outputs: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    authority = [dict(row) for row in expected_outputs]
+    expected_names = {row["filename"] for row in authority} | {
+        RECEIPT_INTENT_NAME,
+        RECEIPT_NAME,
+        RECEIPT_COMMIT_NAME,
+    }
+    if set(os.listdir(directory_descriptor)) != expected_names:
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "committed publication directory is not closed",
+        )
+    directory_observed = os.fstat(directory_descriptor)
+    directory_identity = _output_directory_identity(directory_observed)
+    if (
+        not stat.S_ISDIR(directory_observed.st_mode)
+        or stat.S_IMODE(directory_observed.st_mode) != 0o700
+    ):
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "committed publication directory facts differ",
+        )
+
+    intent, intent_binding = _read_stable_publication_value_at(
+        directory_descriptor, RECEIPT_INTENT_NAME
+    )
+    observed_receipt, receipt_binding = _read_stable_publication_value_at(
+        directory_descriptor, RECEIPT_NAME
+    )
+    commit, _ = _read_stable_publication_value_at(
+        directory_descriptor, RECEIPT_COMMIT_NAME
+    )
+    if observed_receipt != dict(receipt):
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "public receipt differs from the expected supervision receipt",
+        )
+    _validate_supervision_receipt(observed_receipt)
+    receipt_raw = _publication_raw(receipt)
+    if (
+        set(intent)
+        != {
+            "schema_version",
+            "transaction_id",
+            "state",
+            "receipt",
+            "outputs",
+            "actionability",
+        }
+        or intent.get("schema_version") != RECEIPT_INTENT_SCHEMA
+        or not isinstance(intent.get("transaction_id"), str)
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", intent["transaction_id"])
+        is None
+        or intent.get("state") != "prepared"
+        or intent.get("receipt")
+        != {
+            "filename": RECEIPT_NAME,
+            "bytes": len(receipt_raw),
+            "sha256": _sha256_bytes(receipt_raw),
+        }
+        or intent.get("outputs") != authority
+        or intent.get("actionability")
+        != "not_actionable_without_exact_commit_and_reverification"
+    ):
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "receipt intention differs",
+        )
+
+    if (
+        set(commit)
+        != {
+            "schema_version",
+            "transaction_id",
+            "state",
+            "directory",
+            "intent",
+            "receipt",
+            "outputs",
+            "actionability",
+        }
+        or commit.get("schema_version") != RECEIPT_COMMIT_SCHEMA
+        or commit.get("transaction_id") != intent["transaction_id"]
+        or commit.get("state") != "committed"
+        or commit.get("directory") != _directory_binding(directory_identity)
+        or commit.get("intent")
+        != _binding_row(RECEIPT_INTENT_NAME, intent_binding)
+        or commit.get("receipt") != _binding_row(RECEIPT_NAME, receipt_binding)
+        or commit.get("actionability")
+        != "exact_intent_receipt_outputs_directory_and_commit_reverified"
+        or not isinstance(commit.get("outputs"), list)
+        or [
+            {
+                key: row.get(key)
+                for key in ("role", "filename", "bytes", "sha256")
+            }
+            for row in commit["outputs"]
+        ]
+        != authority
+    ):
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "receipt commit differs",
+        )
+
+    observed_outputs: List[Dict[str, Any]] = []
+    for row in authority:
+        descriptor = os.open(
+            row["filename"],
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=directory_descriptor,
+        )
+        try:
+            facts = _verify_claimed_output_descriptor(
+                descriptor,
+                directory_descriptor=directory_descriptor,
+                row=row,
+            )
+            observed_outputs.append(_bound_output_row(row, facts))
+        finally:
+            os.close(descriptor)
+    if commit["outputs"] != observed_outputs:
+        _fail(
+            "wiktextract_receipt_not_committed",
+            "committed output bindings differ",
+        )
+    return {
+        "schema_version": RECEIPT_COMMIT_SCHEMA,
+        "transaction_id": intent["transaction_id"],
+        "state": "committed",
+        "intent_path": RECEIPT_INTENT_NAME,
+        "receipt_path": RECEIPT_NAME,
+        "commit_path": RECEIPT_COMMIT_NAME,
+        "commit_sha256": _sha256_bytes(_publication_raw(commit)),
+    }
+
+
+def recover_verified_launch_receipt(
+    output_root: Path,
+    *,
+    receipt: Mapping[str, Any],
+    expected_outputs: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Re-establish durability and verify one exact non-destructive commit."""
+
+    output = Path(output_root)
+    descriptor: Optional[int] = None
+    try:
+        path_before = output.lstat()
+        descriptor = os.open(
+            str(output),
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        )
+        opened = os.fstat(descriptor)
+        identity = _output_directory_identity(opened)
+        if (
+            _output_directory_identity(path_before) != identity
+            or not stat.S_ISDIR(opened.st_mode)
+            or stat.S_IMODE(opened.st_mode) != 0o700
+        ):
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication directory identity differs",
+            )
+        first = _verify_committed_publication_at(
+            descriptor, receipt=receipt, expected_outputs=expected_outputs
+        )
+        os.fsync(descriptor)
+        second = _verify_committed_publication_at(
+            descriptor, receipt=receipt, expected_outputs=expected_outputs
+        )
+        if first != second or _output_directory_identity(output.lstat()) != identity:
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication changed across recovery durability barrier",
+            )
+        return second
+    except WiktextractLaunchError:
+        raise
+    except Exception as exc:
+        raise WiktextractLaunchError(
+            "wiktextract_receipt_not_committed",
+            "publication recovery failed closed",
         ) from exc
     finally:
         if descriptor is not None:
@@ -1123,12 +1281,12 @@ def _validate_and_publish_receipt(
     *,
     output_root: Path,
     expected_outputs: Sequence[Mapping[str, Any]],
-) -> None:
+) -> Dict[str, Any]:
     """Bind every receipt output claim to the exact retained filesystem bytes."""
 
     _validate_supervision_receipt(receipt)
     output = Path(output_root)
-    if path != output / "receipt.json":
+    if path != output / RECEIPT_NAME:
         _fail(
             "wiktextract_output_binding_failed",
             "receipt path is outside the verified output root",
@@ -1180,7 +1338,6 @@ def _validate_and_publish_receipt(
 
     directory_descriptor = None
     opened_files: List[Tuple[int, Mapping[str, Any], Tuple[int, ...]]] = []
-    receipt_binding: Optional[Dict[str, Any]] = None
     try:
         path_before = output.lstat()
         directory_descriptor = os.open(
@@ -1232,18 +1389,37 @@ def _validate_and_publish_receipt(
                 row=row,
                 expected_facts=facts,
             )
-        receipt_binding = _atomic_receipt_at(
-            directory_descriptor, path.name, receipt
+        receipt_raw = _publication_raw(receipt)
+        transaction_id = "sha256:%s" % _sha256_bytes(
+            canonical_json(
+                {
+                    "nonce": secrets.token_hex(32),
+                    "receipt_sha256": _sha256_bytes(receipt_raw),
+                    "outputs": authority,
+                }
+            ).encode("utf-8")
         )
-        if set(os.listdir(directory_descriptor)) != set(names) | {path.name}:
+        intent = {
+            "schema_version": RECEIPT_INTENT_SCHEMA,
+            "transaction_id": transaction_id,
+            "state": "prepared",
+            "receipt": {
+                "filename": RECEIPT_NAME,
+                "bytes": len(receipt_raw),
+                "sha256": _sha256_bytes(receipt_raw),
+            },
+            "outputs": authority,
+            "actionability": "not_actionable_without_exact_commit_and_reverification",
+        }
+        intent_binding = _write_publication_value_at(
+            directory_descriptor, RECEIPT_INTENT_NAME, intent
+        )
+        if set(os.listdir(directory_descriptor)) != set(names) | {
+            RECEIPT_INTENT_NAME
+        }:
             _fail(
                 "wiktextract_output_binding_failed",
-                "output directory changed during receipt publication",
-            )
-        if _output_directory_identity(output.lstat()) != directory_identity:
-            _fail(
-                "wiktextract_output_binding_failed",
-                "output directory changed during receipt publication",
+                "output directory changed during receipt intention",
             )
         for descriptor, row, facts in opened_files:
             _verify_claimed_output_descriptor(
@@ -1252,38 +1428,70 @@ def _validate_and_publish_receipt(
                 row=row,
                 expected_facts=facts,
             )
-        _verify_bound_receipt_at(
-            directory_descriptor,
-            path.name,
-            receipt_binding,
-            failure_code="wiktextract_output_binding_failed",
+        receipt_binding = _write_publication_value_at(
+            directory_descriptor, RECEIPT_NAME, receipt
         )
-    except WiktextractLaunchError as exc:
-        if receipt_binding is not None and directory_descriptor is not None:
-            try:
-                _remove_bound_receipt_at(
-                    directory_descriptor, path.name, receipt_binding
-                )
-            except Exception as cleanup_exc:
-                raise WiktextractLaunchError(
-                    "wiktextract_receipt_cleanup_failed",
-                    "failed output binding receipt could not be cleaned durably",
-                ) from cleanup_exc
+        if set(os.listdir(directory_descriptor)) != set(names) | {
+            RECEIPT_INTENT_NAME,
+            RECEIPT_NAME,
+        }:
+            _fail(
+                "wiktextract_output_binding_failed",
+                "output directory changed during receipt publication",
+            )
+        output_bindings = [
+            _bound_output_row(row, facts) for _, row, facts in opened_files
+        ]
+        commit = {
+            "schema_version": RECEIPT_COMMIT_SCHEMA,
+            "transaction_id": transaction_id,
+            "state": "committed",
+            "directory": _directory_binding(directory_identity),
+            "intent": _binding_row(RECEIPT_INTENT_NAME, intent_binding),
+            "receipt": _binding_row(RECEIPT_NAME, receipt_binding),
+            "outputs": output_bindings,
+            "actionability": (
+                "exact_intent_receipt_outputs_directory_and_commit_reverified"
+            ),
+        }
+        _write_publication_value_at(
+            directory_descriptor, RECEIPT_COMMIT_NAME, commit
+        )
+        publication = _verify_committed_publication_at(
+            directory_descriptor,
+            receipt=receipt,
+            expected_outputs=authority,
+        )
+        os.fsync(directory_descriptor)
+        repeated = _verify_committed_publication_at(
+            directory_descriptor,
+            receipt=receipt,
+            expected_outputs=authority,
+        )
+        if publication != repeated:
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication changed across final durability barrier",
+            )
+        if _output_directory_identity(output.lstat()) != directory_identity:
+            _fail(
+                "wiktextract_receipt_not_committed",
+                "publication directory pathname changed",
+            )
+        for descriptor, row, facts in opened_files:
+            _verify_claimed_output_descriptor(
+                descriptor,
+                directory_descriptor=directory_descriptor,
+                row=row,
+                expected_facts=facts,
+            )
+        return publication
+    except WiktextractLaunchError:
         raise
     except Exception as exc:
-        if receipt_binding is not None and directory_descriptor is not None:
-            try:
-                _remove_bound_receipt_at(
-                    directory_descriptor, path.name, receipt_binding
-                )
-            except Exception as cleanup_exc:
-                raise WiktextractLaunchError(
-                    "wiktextract_receipt_cleanup_failed",
-                    "failed output binding receipt could not be cleaned durably",
-                ) from cleanup_exc
         raise WiktextractLaunchError(
             "wiktextract_output_binding_failed",
-            "output binding verification failed closed",
+            "output binding failed without removing publication state",
         ) from exc
     finally:
         for descriptor, _, _ in opened_files:
@@ -1300,7 +1508,7 @@ def _finalize_verified_launch_receipt(
     post_environment: Mapping[str, Any],
     output_root: Path,
     expected_outputs: Sequence[Mapping[str, Any]],
-) -> None:
+) -> Dict[str, Any]:
     """Gate publication on both exact environments and the complete receipt."""
 
     _require_expected_sealed_environment(
@@ -1311,7 +1519,7 @@ def _finalize_verified_launch_receipt(
     )
     if pre_environment != post_environment:
         _fail("sealed_runtime_environment_not_proven", "sealed environment changed")
-    _validate_and_publish_receipt(
+    return _validate_and_publish_receipt(
         path,
         receipt,
         output_root=output_root,
@@ -1381,6 +1589,7 @@ def launch_fixture(
 
     created = False
     completed = False
+    publication_started = False
     try:
         _mkdir_private(requested_workspace)
         created = True
@@ -1621,8 +1830,9 @@ def launch_fixture(
             _fail("sealed_runtime_environment_not_proven", "sealed environment changed")
         for ephemeral in (stage, home, tmp, working_directory):
             _remove_private_tree(ephemeral)
-        receipt_path = output / "receipt.json"
-        _finalize_verified_launch_receipt(
+        receipt_path = output / RECEIPT_NAME
+        publication_started = True
+        publication = _finalize_verified_launch_receipt(
             receipt_path,
             receipt,
             pre_environment=sealed_environment,
@@ -1637,6 +1847,7 @@ def launch_fixture(
             "receipt": receipt,
             "receipt_path": receipt_path,
             "output_root": output,
+            "publication": publication,
         }
     except WiktextractLaunchError:
         raise
@@ -1645,7 +1856,7 @@ def launch_fixture(
             "wiktextract_staged_execution_failed", "staged execution failed closed"
         ) from exc
     finally:
-        if created and not completed:
+        if created and not completed and not publication_started:
             try:
                 if requested_workspace.exists():
                     _remove_private_tree(requested_workspace)

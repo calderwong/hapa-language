@@ -56,8 +56,11 @@ import. The launcher invokes the extractor beneath this sandbox profile:
 ```
 
 The launcher never imports checkout-owned harness or supervisor code. The
-release manifest binds the application-package launcher, fixture boundary, and
-supervisor. Before the package boundary can supervise an extractor, the
+dedicated current custody packet
+`release/wiktextract-boundary-manifest.json` binds the application-package
+launcher, fixture boundary, and supervisor. The dated Prototype
+`release/manifest.json` packet is historical evidence only and is not an
+executable-custody authority. Before the package boundary can supervise an extractor, the
 launcher validates the externally pinned
 manifest digest from the self-digest-checked source lock and recursively scans
 every checkout descendant with `lstat` and no-follow descriptors. Regular
@@ -120,17 +123,25 @@ link count, and size, and then rechecks path identity. Before publication, the
 parent opens the output directory and all four claimed outputs with no-follow
 descriptors, requires a closed filename inventory, single-link mode-0600
 regular files, and exact role/name/length/SHA-256 authority, then rechecks each
-descriptor and pathname across descriptor-relative atomic publication. The
-complete owner-private v3 receipt is validated internally before publication.
-Publication creates and file-fsyncs a private mode-0600 temporary inode, uses
-an exclusive hard-link transition that cannot overwrite an occupant created at
-the target name, verifies both names against the same device, inode, mode, link
-count, length, and SHA-256, removes the temporary name, and directory-fsyncs the
-single-link target. If publication or later output verification fails, cleanup
-removes only that exact bound receipt and directory-fsyncs the removal. A
-missing, replaced, or altered receipt is never blindly unlinked; inability to
-prove and durably close cleanup is a typed
-`wiktextract_receipt_cleanup_failed`, never success.
+descriptor and pathname across descriptor-relative intention/commit
+publication. The complete owner-private v3 supervision receipt is validated
+before publication. The launcher then directly creates three final mode-0600
+control names with exclusive no-follow opens: `receipt.intent.json`,
+`receipt.json`, and `receipt.commit.json`. Each file is fsynced, its directory
+transition is fsynced, and its exact identity and bytes are reverified. The
+intent binds the receipt and output authority while remaining explicitly
+non-actionable. The commit binds the directory, intent, receipt, and exact
+device/inode/mode/link-count/length/SHA-256 facts for every output. Two full
+commit verifications across a final directory fsync are required before
+success.
+
+The publication path has no unlink, rename, replace, or temporary-name cleanup
+operation. An occupied final name cannot be overwritten. A partial write,
+failed fsync, replacement, extra file, or final verification failure is typed
+and leaves all transaction and unrelated bytes in place. Exact recovery first
+verifies a complete commit, fsyncs the directory, then verifies the same
+commit again; a missing or altered intention, receipt, commit, directory, or
+output remains non-actionable.
 One fresh package-bound six-edition pass reproduced the raw and error goldens,
 including byte-identical non-English output from the two earlier clean
 acceptance passes. One fresh package-bound full-path run likewise reproduced
@@ -144,18 +155,20 @@ ordinary test-suite run.
 After execution, the launcher rechecks every descriptor-staged byte, the
 runtime executable, and the complete no-follow runtime/environment inventory.
 It removes inert harness references, wheels, runtime, inputs, home, temporary,
-and working directories before writing a durable mode-0600 receipt. Cleanup
-failure never releases a success receipt. Receipt v3 requires exact runtime,
+and working directories before starting the publication transaction. Cleanup
+failure never creates an intention. Once intention publication starts, later
+failure preserves the dedicated workspace for explicit recovery. Receipt v3 requires exact runtime,
 launcher, package fixture boundary, package supervisor, sandbox, environment,
 command, limits, and golden output identities; a syntactically shaped digest
 is not accepted as evidence.
 
 The launcher is a POSIX/macOS-arm64 release boundary: no-follow directory
-descriptors, descriptor-relative operations, hard links, and directory fsync
+descriptors, descriptor-relative exclusive final-name creation, and directory fsync
 must be available. The caller supplies an absent canonical workspace beneath
-an existing parent; that workspace is dedicated to this run and is removed
-with generated partial outputs on failure. Windows and shared/concurrently
-owned workspaces are outside this fixture profile.
+an existing parent. That workspace is dedicated to this run, is removed with
+generated partial outputs on prepublication failure, and is retained after
+publication begins if recovery may be required. Windows and
+shared/concurrently owned workspaces are outside this fixture profile.
 
 The English vocabulary probe closes the exact 377,223-word effective set and
 its classification deltas. It retains stable cases, newly recognized words,

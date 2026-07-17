@@ -1,12 +1,12 @@
 {
   "schema_version": "hapa.language.wiktextract-artifact-inventory.v1",
-  "sealed_at": "2026-07-17T11:41:35Z",
+  "sealed_at": "2026-07-17T17:22:18Z",
   "entries": [
     {
       "path": "README.md",
       "role": "custody_documentation",
-      "bytes": 11819,
-      "sha256": "d68ad064e64ac40c02653d0ff8f6c389fd943ce4077c08509660deaf2d76b48f"
+      "bytes": 12637,
+      "sha256": "6a5b80589ca32b8d2c300dc4fe51b636fd594c8fc34b582d37198e2093981958"
     },
     {
       "path": "fixtures/adversarial/english-vocabulary-probes.json",
@@ -725,8 +725,8 @@
     {
       "path": "receipts/acceptance.json",
       "role": "acceptance_receipt",
-      "bytes": 14741,
-      "sha256": "77ccfcd8896e7f6fb55be824de0e4af99a35c0e25ee7ea396d3af3dcefecb6f8"
+      "bytes": 15423,
+      "sha256": "32d52ecd5611c4e71c8f47e24a0a295069e272f7296108de5a57c66a8f65e449"
     },
     {
       "path": "receipts/english-vocabulary-current.json",
@@ -840,43 +840,43 @@
       "path": "receipts/supervised-fixtures/en.json",
       "role": "acceptance_receipt",
       "bytes": 6380,
-      "sha256": "d3c5717788276a7dcbce011a898beb6e5fe125093beaf82d09285b7604d8553e"
+      "sha256": "72e9b70d1dcd0ef8ffed09f96a279d4c3df3ff28af70d5d65d13de9a2816c1ab"
     },
     {
       "path": "receipts/supervised-fixtures/full-dump-en.json",
       "role": "acceptance_receipt",
       "bytes": 6389,
-      "sha256": "345a7c703fd752c26eda73cb9f5f63aa57be33ee18a3349ad13dd73c289d561f"
+      "sha256": "ecf833d53f44186eb97956f548319c3062e85b5fa4b649eaa3ef154a2fdce4a1"
     },
     {
       "path": "receipts/supervised-fixtures/it.json",
       "role": "acceptance_receipt",
       "bytes": 6604,
-      "sha256": "63c1987ccbaf4f22da57fa320b83c2046dccfc5257120a9f6053ee62a4149167"
+      "sha256": "f09b89c0efd7ce47c0c28bc9207157bc382517fe0f3972dfa61fa22290f8a20d"
     },
     {
       "path": "receipts/supervised-fixtures/ja.json",
       "role": "acceptance_receipt",
       "bytes": 6378,
-      "sha256": "f3f81bfaebc6406fffdc98e1f8fb0e8e4d4d5430c229f2c7ea20640fc101c198"
+      "sha256": "ef90dfea33e1015f4d59b978996d660cbccdd54ed5924e6a74a5a3f44ca741a7"
     },
     {
       "path": "receipts/supervised-fixtures/ko.json",
       "role": "acceptance_receipt",
       "bytes": 6378,
-      "sha256": "d1761fd7c52b7b6c6be3192bb7ff87ea7b7cabd17c602578e77ea9d13e5b2cd8"
+      "sha256": "5adf46b78a7c471ff7900cffcf78fa8accb0c3184e247b1b5974c620be9be794"
     },
     {
       "path": "receipts/supervised-fixtures/vi.json",
       "role": "acceptance_receipt",
       "bytes": 6378,
-      "sha256": "5962c2cadbf2b40a5f40e3b2e796da51c35d73e37834a2cf5886e7c63be57e72"
+      "sha256": "f2edd7d5f8c9a629f663e8526336c3fa028bac48c7396cd5a9d89925cfe1df11"
     },
     {
       "path": "receipts/supervised-fixtures/zh.json",
       "role": "acceptance_receipt",
       "bytes": 6379,
-      "sha256": "d69a6380f707bdae8d9794c5e61ecf55c3e5d921232944db3f02aa52b1d4134b"
+      "sha256": "f52028c9352ca701ac6efaf3257ba058e01d8250502ca231127d007f51faf354"
     },
     {
       "path": "receipts/supervisor-immediate-exit-stress.json",
@@ -1107,5 +1107,5 @@
       "sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb"
     }
   ],
-  "inventory_sha256": "7d7d924e630139776a6a2f5924e3cb81b4b94009de3544ba9a98379ed92ea855"
+  "inventory_sha256": "95f9155c52cbb37be4c1b8e2dffbd2e48502800f2b7271202e3affe42b924197"
 }

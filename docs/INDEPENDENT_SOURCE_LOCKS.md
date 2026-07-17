@@ -166,8 +166,12 @@ selected edition, optional Italian override, tiny English full dump, and NLTK
 vocabulary to their exact canonical paths, lengths, SHA-256 digests, and
 authorized manifest roles. A modified file, wrong edition, same-basename copy,
 or competing unzipped/symlinked NLTK corpus fails before command construction.
-The release manifest binds the trusted application-package launcher, fixture
-boundary, and supervisor. The launcher verifies the entire checkout before
+The dedicated current custody packet
+`release/wiktextract-boundary-manifest.json`, with its own SHA-256 sidecar,
+binds the trusted application-package launcher, fixture boundary, and
+supervisor. The dated Prototype packet at `release/manifest.json` is explicitly
+historical evidence and has no executable-custody authority. The launcher
+verifies the entire checkout before
 execution, descriptor-copies inputs plus inert retained harness references into
 a private stage, and reconstructs a fixed `python -S` runtime plus 29-wheel
 site-packages tree without caller-Python or pip authority. No checkout-owned
@@ -195,15 +199,26 @@ claimed filenames and no other nodes, and opens every claim with `O_NOFOLLOW`.
 Each claim must be a single-link mode-0600 regular file whose descriptor hash,
 before/after facts, final pathname identity, role, filename, byte length, and
 SHA-256 equal the retained authority. Those descriptors remain open and are
-rechecked across descriptor-relative receipt publication. A private mode-0600
-temporary receipt is file-fsynced, exclusively hard-linked at the final name
-without overwriting an occupant, verified at both names against the same
-device, inode, mode, link count, length, and SHA-256, reduced to one link, and
-directory-fsynced. Later failure removes only that exact bound receipt and
-directory-fsyncs the removal. An occupied, replaced, or altered name is never
-blindly deleted; unprovable or non-durable cleanup is a typed failure. The
-complete supervision receipt is internally validated, and any launch failure
-removes its required-absent dedicated workspace and generated partial outputs.
+rechecked across a three-file intention/commit transaction. The launcher
+directly creates the final mode-0600 `receipt.intent.json`, `receipt.json`, and
+`receipt.commit.json` names with exclusive no-follow opens; every file and
+every directory transition is fsynced and reverified. The intent binds the
+exact receipt bytes and output authority but is explicitly non-actionable. The
+commit binds the directory, intent, receipt, and exact
+device/inode/mode/link-count/length/hash facts for all four outputs. Success is
+returned only after two complete commit verifications across a final directory
+durability barrier.
+
+The publication protocol never unlinks, renames, or replaces a control name.
+An occupied name, write/fsync ambiguity, racing replacement, or later
+verification failure therefore preserves all transaction and unrelated bytes
+for inspection; it cannot delete a new occupant based on an earlier identity
+check. A recovery entry point accepts only the exact complete commit, fsyncs
+the directory, and reverifies it before returning actionable state. Failures
+before publication remove the required-absent dedicated workspace and partial
+outputs; once intention publication starts, failure preserves that workspace
+for explicit recovery. The complete supervision receipt is internally
+validated before any intention is created.
 Supervision receipt v3 records exact fixture and optional override bindings,
 runtime/environment/command hashes, fixed limits, golden outputs, and the
 pre/post no-follow policy. A fresh package-bound pass of all six editions and
