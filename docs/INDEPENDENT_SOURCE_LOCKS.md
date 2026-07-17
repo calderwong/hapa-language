@@ -162,11 +162,21 @@ selected edition, optional Italian override, tiny English full dump, and NLTK
 vocabulary to their exact canonical paths, lengths, SHA-256 digests, and
 authorized manifest roles. A modified file, wrong edition, same-basename copy,
 or competing unzipped/symlinked NLTK corpus fails before command construction.
-Supervision receipt v2 records the exact fixture and optional override bindings
-plus the pre/post no-follow policy. Two fresh offline passes reproduced every
+The trusted application-package `hapa_language.wiktextract_launcher` verifies
+the entire checkout before importing checkout-owned code, descriptor-copies
+the exact code and inputs into a private stage, and reconstructs a fixed
+`python -S` runtime plus 29-wheel site-packages tree without caller-Python or
+pip authority. Direct harness execution is prohibited. Wheel `.data` or
+unproved native layouts remain typed-ineligible. The launcher binds
+executable/prefix/sys.path/site-packages, all 29 distributions, and the
+4,798-file environment inventory; it postchecks all staged bytes and withholds
+the receipt until cleanup. Supervision receipt v3 records exact fixture and
+optional override bindings, runtime/environment/command hashes, fixed limits,
+golden outputs, and the pre/post no-follow policy. Two fresh offline passes reproduced every
 prior raw, error, stdout, and stderr golden byte.
 Controller-only `--page` execution runs with a fixed clock and environment,
-retained-venv-only `PATH`, network and process forks denied, and
+staged-runtime-only `PATH`, staged-site-packages-only `PYTHONPATH`, `-S`,
+network and process forks denied, and
 CPU/file/descriptor limits. The governed `--num-processes 1` overlay also keeps
 full-dump phase two and English/Chinese thesaurus preprocessing inline. Offline
 dump decompression always uses Python `bz2.open`, regardless of host tools. A

@@ -456,7 +456,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/INDEPENDENT_SOURCE_LOCKS.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "f670e8fb1550e972e79670c18a24a305fc691a089d297fffd74d6d267b7cb7a5",
+      "sha256": "2fa9f73d0145996ac7933ba7c4716f24bc126b170ece7f4c11fdfe84099906d8",
       "source_path": "docs/INDEPENDENT_SOURCE_LOCKS.md",
       "status": "current",
       "summary": "Status: metadata locked; source bytes not acquired; extraction not executable",

@@ -1,6 +1,13 @@
 {
   "artifacts": [
     {
+      "evidence_class": "trusted_wiktextract_launcher",
+      "path": "hapa_language/wiktextract_launcher.py",
+      "repository": "application",
+      "sha256": "8b7c84836bf6e7b77361dea3439801d31d3ed0029f4630cab9dec39c10b5e504",
+      "truth_status": "verified_release_bound_executable_boundary"
+    },
+    {
       "evidence_class": "release_evidence",
       "path": "docs/RELEASE_EVIDENCE.md",
       "repository": "application",
@@ -11,7 +18,7 @@
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "173fe3275928afebc4417b0f400348392506c628fb2a4216c4661eddac35abf3",
+      "sha256": "543ea5403adbcea9f6b661560a174c465c4f50350201eec39fb7c16ce702fc34",
       "truth_status": "verified_local"
     },
     {

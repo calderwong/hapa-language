@@ -1,8 +1,11 @@
+import copy
 import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -20,11 +23,18 @@ from hapa_language.wiktextract_toolchain import (
     verify_wiktextract_artifact_inventory,
     verify_wiktextract_execution_inputs,
 )
+from hapa_language.wiktextract_launcher import (
+    WiktextractLaunchError,
+    _descriptor_copy,
+    _verify_private_file,
+    _wheel_extract,
+    launch_fixture,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "240c1174a0d85ca566ae5854dac774ca8a91c853cba27aee82d51e5374291a7b"
+MANIFEST_SHA256 = "38020c1cfa4403e7fb2a661b7db19c9f87748a2938804402f67647db6304ed40"
 SEALED_AT = "2026-07-17T08:15:31Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
@@ -414,7 +424,7 @@ class WiktextractToolchainTests(unittest.TestCase):
         receipt = json.loads((TOOLCHAIN / "receipts" / "acceptance.json").read_text())
         self.assertEqual(
             receipt["schema_version"],
-            "hapa.language.wiktextract-acceptance-receipt.v4",
+            "hapa.language.wiktextract-acceptance-receipt.v5",
         )
         self.assertTrue(receipt["execution"]["checkout_inventory_verified_pre_and_post"])
         self.assertTrue(receipt["execution"]["no_follow_descendant_scan"])
@@ -575,9 +585,10 @@ class WiktextractToolchainTests(unittest.TestCase):
             self.assertEqual(value["runtime"]["harness_sha256"], harness_sha256)
             self.assertEqual(
                 value["runtime"]["inventory_verification"],
-                "external_manifest_pin_verified_pre_and_post_execution",
+                "external_manifest_verified_then_descriptor_staged_and_postchecked",
             )
             self.assertTrue(value["runtime"]["no_follow_descendant_scan"])
+            self.assertTrue(value["runtime"]["descriptor_staging"])
             self.assertEqual(
                 value["fixture"]["path"], PAGE_FIXTURE_BINDINGS[edition]["path"]
             )
@@ -612,6 +623,163 @@ class WiktextractToolchainTests(unittest.TestCase):
         self.assertEqual(
             override_error.exception.code, "wiktextract_supervision_override"
         )
+
+    def test_receipt_rejects_shaped_hash_arbitrary_limits_environment_and_output(self):
+        retained = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
+        mutations = (
+            ("runtime_hash", "wiktextract_supervision_runtime"),
+            ("command_hash", "wiktextract_supervision_runtime"),
+            ("limit", "wiktextract_supervision_limits"),
+            ("environment", "wiktextract_supervision_runtime"),
+            ("output", "wiktextract_supervision_success"),
+        )
+        for mutation, code in mutations:
+            with self.subTest(mutation=mutation):
+                value = copy.deepcopy(retained)
+                if mutation == "runtime_hash":
+                    value["runtime"]["python_sha256"] = "z" * 64
+                elif mutation == "command_hash":
+                    value["runtime"]["command_contract_sha256"] = "z" * 64
+                elif mutation == "limit":
+                    value["limits"]["wall_deadline_seconds"] = 301
+                elif mutation == "environment":
+                    value["runtime"]["sealed_environment"]["staged_file_count"] += 1
+                else:
+                    value["outputs"][0]["sha256"] = "z" * 64
+                with self.assertRaises(WiktextractToolchainError) as raised:
+                    validate_wiktextract_supervision_receipt(value)
+                self.assertEqual(raised.exception.code, code)
+
+    def test_direct_harness_refuses_before_adjacent_supervisor_import(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            harness = root / "run_fixture.py"
+            shutil.copyfile(TOOLCHAIN / "harness" / "run_fixture.py", harness)
+            marker = root / "supervisor-imported"
+            (root / "supervisor.py").write_text(
+                "from pathlib import Path\nPath(%r).write_text('unsafe')\n"
+                % str(marker),
+                encoding="utf-8",
+            )
+            completed = subprocess.run(
+                [sys.executable, str(harness)],
+                cwd=root,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("direct harness execution is prohibited", completed.stderr)
+            self.assertFalse(marker.exists())
+
+    def test_descriptor_staged_aba_symlink_and_hardlink_fail_postflight(self):
+        for mutation in ("aba", "symlink", "hardlink"):
+            with self.subTest(mutation=mutation):
+                with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+                    root = Path(temporary)
+                    source = root / "source"
+                    destination = root / "staged"
+                    source.write_bytes(b"exact staged bytes\n")
+                    expected = {
+                        "bytes": source.stat().st_size,
+                        "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                    }
+                    record = _descriptor_copy(source, destination, expected)
+                    if mutation == "aba":
+                        replacement = root / "replacement"
+                        replacement.write_bytes(source.read_bytes())
+                        replacement.chmod(0o600)
+                        os.replace(replacement, destination)
+                    elif mutation == "symlink":
+                        destination.unlink()
+                        destination.symlink_to(source)
+                    else:
+                        os.link(destination, root / "second-link")
+                    with self.assertRaises(WiktextractLaunchError) as raised:
+                        _verify_private_file(record)
+                    self.assertEqual(
+                        raised.exception.code, "wiktextract_staged_postflight_failed"
+                    )
+
+    def test_unproved_wheel_data_and_native_layouts_remain_typed_ineligible(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            requirement = {"name": "pkg", "version": "1"}
+            data_wheel = root / "pkg-1-py3-none-any.whl"
+            with zipfile.ZipFile(data_wheel, "w") as archive:
+                archive.writestr("pkg-1.data/purelib/pkg.py", b"pass\n")
+            site = root / "site-data"
+            site.mkdir(mode=0o700)
+            with self.assertRaises(WiktextractLaunchError) as data_error:
+                _wheel_extract(data_wheel, site, requirement, set())
+            self.assertEqual(
+                data_error.exception.code, "sealed_runtime_environment_not_proven"
+            )
+
+            native_wheel = root / "pkg-1-cp312-cp312-macosx_11_0_arm64.whl"
+            with zipfile.ZipFile(native_wheel, "w") as archive:
+                archive.writestr("pkg/mod.cpython-312-darwin.so", b"not-mach-o")
+                archive.writestr(
+                    "pkg-1.dist-info/METADATA", b"Name: pkg\nVersion: 1\n"
+                )
+            site = root / "site-native"
+            site.mkdir(mode=0o700)
+            with self.assertRaises(WiktextractLaunchError) as native_error:
+                _wheel_extract(native_wheel, site, requirement, set())
+            self.assertEqual(
+                native_error.exception.code, "sealed_runtime_environment_not_proven"
+            )
+
+    def test_checkout_tamper_fails_before_harness_import(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            copy_root = root / "toolchain"
+            self._hardlink_copy(copy_root)
+            marker = root / "harness-imported"
+            harness = copy_root / "harness" / "run_fixture.py"
+            original = harness.read_text(encoding="utf-8")
+            harness.unlink()
+            harness.write_text(
+                original.replace(
+                    "from __future__ import annotations\n",
+                    "from __future__ import annotations\n"
+                    "from pathlib import Path\nPath(%r).write_text('unsafe')\n"
+                    % str(marker),
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(WiktextractLaunchError) as raised:
+                launch_fixture(
+                    toolchain_root=copy_root,
+                    workspace=root / "absent-workspace",
+                    edition="en",
+                )
+            self.assertIn(
+                raised.exception.code,
+                {"wiktextract_inventory_size", "wiktextract_inventory_artifact_tamper"},
+            )
+            self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "sealed runtime targets macOS arm64")
+    def test_trusted_launcher_reconstructs_and_cleans_private_stage(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            workspace = Path(temporary) / "sealed-run"
+            result = launch_fixture(
+                toolchain_root=TOOLCHAIN,
+                workspace=workspace,
+                edition="en",
+            )
+            self.assertTrue(result["ok"])
+            self.assertEqual(set(path.name for path in workspace.iterdir()), {"output"})
+            validate_wiktextract_supervision_receipt(result["receipt"])
+            for path in result["output_root"].iterdir():
+                observed = path.lstat()
+                self.assertTrue(stat.S_ISREG(observed.st_mode))
+                self.assertEqual(observed.st_nlink, 1)
+                self.assertEqual(stat.S_IMODE(observed.st_mode), 0o600)
 
     def test_inventory_generator_check_is_pure_and_current(self):
         before = sha256(TOOLCHAIN / "manifest.json")
