@@ -8,19 +8,24 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from scripts.build_wiktextract_toolchain_manifest import build as build_manifest
 from hapa_language.wiktextract_toolchain import (
+    FULL_DUMP_FIXTURE_BINDING,
+    OVERRIDE_FIXTURE_BINDINGS,
+    PAGE_FIXTURE_BINDINGS,
     WiktextractToolchainError,
     canonicalize_wiktextract_jsonl,
     runtime_identity_compatible,
     validate_wiktextract_supervision_receipt,
     verify_wiktextract_artifact_inventory,
+    verify_wiktextract_execution_inputs,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac"
-SEALED_AT = "2026-07-17T06:52:40Z"
+MANIFEST_SHA256 = "240c1174a0d85ca566ae5854dac774ca8a91c853cba27aee82d51e5374291a7b"
+SEALED_AT = "2026-07-17T08:15:31Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 CANONICAL_SHA256 = {
@@ -80,7 +85,7 @@ class WiktextractToolchainTests(unittest.TestCase):
             with self.assertRaises(WiktextractToolchainError) as raised:
                 verify_wiktextract_artifact_inventory(copy)
             self.assertEqual(
-                raised.exception.code, "wiktextract_inventory_artifact_missing"
+                raised.exception.code, "wiktextract_inventory_symlink"
             )
 
     def test_governed_words_artifact_missing_tamper_and_symlink_fail_closed(self):
@@ -89,7 +94,7 @@ class WiktextractToolchainTests(unittest.TestCase):
         expected_codes = {
             "missing": "wiktextract_inventory_artifact_missing",
             "tamper": "wiktextract_inventory_artifact_tamper",
-            "symlink": "wiktextract_inventory_artifact_missing",
+            "symlink": "wiktextract_inventory_symlink",
         }
         for mutation in cases:
             with self.subTest(mutation=mutation):
@@ -110,6 +115,130 @@ class WiktextractToolchainTests(unittest.TestCase):
                     with self.assertRaises(WiktextractToolchainError) as raised:
                         verify_wiktextract_artifact_inventory(copy)
                     self.assertEqual(raised.exception.code, expected_codes[mutation])
+
+    def test_builder_and_verifier_lstat_every_node_without_following(self):
+        mutations = ("directory_symlink", "broken_symlink", "fifo")
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                with tempfile.TemporaryDirectory() as temporary:
+                    copy = Path(temporary) / "copy"
+                    self._hardlink_copy(copy)
+                    if mutation == "directory_symlink":
+                        (copy / "unsafe-directory").symlink_to(
+                            TOOLCHAIN / "fixtures", target_is_directory=True
+                        )
+                        code = "wiktextract_inventory_symlink"
+                    elif mutation == "broken_symlink":
+                        (copy / "unsafe-broken").symlink_to(
+                            Path(temporary) / "absent", target_is_directory=True
+                        )
+                        code = "wiktextract_inventory_symlink"
+                    else:
+                        os.mkfifo(copy / "unsafe-fifo")
+                        code = "wiktextract_inventory_node_type"
+                    with self.assertRaises(WiktextractToolchainError) as verifier:
+                        verify_wiktextract_artifact_inventory(copy)
+                    self.assertEqual(verifier.exception.code, code)
+                    with self.assertRaises(WiktextractToolchainError) as builder:
+                        build_manifest(copy, SEALED_AT)
+                    self.assertEqual(builder.exception.code, code)
+
+    def test_unzipped_words_directory_symlink_cannot_outrank_exact_zip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            copy = Path(temporary) / "copy"
+            self._hardlink_copy(copy)
+            attacker = Path(temporary) / "attacker-words"
+            attacker.mkdir()
+            (attacker / "en").write_text("attacker\n", encoding="utf-8")
+            (copy / "nltk-data" / "corpora" / "words").symlink_to(
+                attacker, target_is_directory=True
+            )
+            with self.assertRaises(WiktextractToolchainError) as raised:
+                verify_wiktextract_artifact_inventory(
+                    copy, expected_manifest_sha256=MANIFEST_SHA256
+                )
+            self.assertEqual(raised.exception.code, "wiktextract_inventory_symlink")
+
+    def test_execution_binding_closes_every_authorized_path_role_and_digest(self):
+        manifest = json.loads((TOOLCHAIN / "manifest.json").read_text())
+        entries = {row["path"]: row for row in manifest["entries"]}
+        self.assertEqual(set(PAGE_FIXTURE_BINDINGS), set(CANONICAL_SHA256))
+        for edition, binding in PAGE_FIXTURE_BINDINGS.items():
+            with self.subTest(edition=edition):
+                self.assertEqual(
+                    {key: entries[binding["path"]][key] for key in ("role", "bytes", "sha256")},
+                    {key: binding[key] for key in ("role", "bytes", "sha256")},
+                )
+        self.assertEqual(set(OVERRIDE_FIXTURE_BINDINGS), {"it"})
+        self.assertEqual(FULL_DUMP_FIXTURE_BINDING["edition"], "en")
+
+        exact = verify_wiktextract_execution_inputs(
+            TOOLCHAIN,
+            expected_manifest_sha256=MANIFEST_SHA256,
+            edition="it",
+            fixture=TOOLCHAIN / PAGE_FIXTURE_BINDINGS["it"]["path"],
+            override=TOOLCHAIN / OVERRIDE_FIXTURE_BINDINGS["it"]["path"],
+            nltk_data=TOOLCHAIN / "nltk-data",
+        )
+        self.assertTrue(exact["ok"])
+        self.assertEqual(exact["fixture"]["role"], "derived_parser_fixture")
+        self.assertEqual(exact["override"]["role"], "derived_parser_fixture")
+        full_dump = verify_wiktextract_execution_inputs(
+            TOOLCHAIN,
+            expected_manifest_sha256=MANIFEST_SHA256,
+            edition="en",
+            fixture=TOOLCHAIN / FULL_DUMP_FIXTURE_BINDING["path"],
+            full_dump=True,
+            nltk_data=TOOLCHAIN / "nltk-data",
+        )
+        self.assertEqual(full_dump["fixture"]["role"], "adversarial_fixture")
+
+    def test_execution_rejects_modified_wrong_and_same_basename_fixtures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            copy = Path(temporary) / "copy"
+            self._hardlink_copy(copy)
+            fixture = copy / PAGE_FIXTURE_BINDINGS["en"]["path"]
+            fixture.unlink()
+            fixture.write_bytes(b"modified retained fixture\n")
+            with self.assertRaises(WiktextractToolchainError) as modified:
+                verify_wiktextract_execution_inputs(
+                    copy,
+                    expected_manifest_sha256=MANIFEST_SHA256,
+                    edition="en",
+                    fixture=fixture,
+                    nltk_data=copy / "nltk-data",
+                )
+            self.assertIn(
+                modified.exception.code,
+                {"wiktextract_inventory_size", "wiktextract_inventory_artifact_tamper"},
+            )
+
+        with self.assertRaises(WiktextractToolchainError) as wrong:
+            verify_wiktextract_execution_inputs(
+                TOOLCHAIN,
+                expected_manifest_sha256=MANIFEST_SHA256,
+                edition="en",
+                fixture=TOOLCHAIN / PAGE_FIXTURE_BINDINGS["it"]["path"],
+                nltk_data=TOOLCHAIN / "nltk-data",
+            )
+        self.assertEqual(wrong.exception.code, "wiktextract_fixture_binding")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            same_basename = Path(temporary) / Path(
+                PAGE_FIXTURE_BINDINGS["en"]["path"]
+            ).name
+            shutil.copyfile(
+                TOOLCHAIN / PAGE_FIXTURE_BINDINGS["en"]["path"], same_basename
+            )
+            with self.assertRaises(WiktextractToolchainError) as copied:
+                verify_wiktextract_execution_inputs(
+                    TOOLCHAIN,
+                    expected_manifest_sha256=MANIFEST_SHA256,
+                    edition="en",
+                    fixture=same_basename,
+                    nltk_data=TOOLCHAIN / "nltk-data",
+                )
+            self.assertEqual(copied.exception.code, "wiktextract_fixture_binding")
 
     def test_six_edition_goldens_preserve_schema_asymmetry(self):
         observed = {}
@@ -283,6 +412,15 @@ class WiktextractToolchainTests(unittest.TestCase):
 
     def test_acceptance_receipt_references_exact_retained_evidence(self):
         receipt = json.loads((TOOLCHAIN / "receipts" / "acceptance.json").read_text())
+        self.assertEqual(
+            receipt["schema_version"],
+            "hapa.language.wiktextract-acceptance-receipt.v4",
+        )
+        self.assertTrue(receipt["execution"]["checkout_inventory_verified_pre_and_post"])
+        self.assertTrue(receipt["execution"]["no_follow_descendant_scan"])
+        self.assertTrue(
+            receipt["execution"]["exact_fixture_path_role_length_sha256_bindings"]
+        )
         self.assertFalse(receipt["execution"]["address_space_limit_enforced"])
         self.assertTrue(
             receipt["execution"]["process_tree_rss_supervisor_enforced"]
@@ -425,6 +563,7 @@ class WiktextractToolchainTests(unittest.TestCase):
 
     def test_supervision_receipts_are_closed_and_fixture_bounded(self):
         receipt_root = TOOLCHAIN / "receipts" / "supervised-fixtures"
+        harness_sha256 = sha256(TOOLCHAIN / "harness" / "run_fixture.py")
         for edition in CANONICAL_SHA256:
             value = json.loads((receipt_root / f"{edition}.json").read_text())
             result = validate_wiktextract_supervision_receipt(value)
@@ -433,8 +572,46 @@ class WiktextractToolchainTests(unittest.TestCase):
             self.assertFalse(result["production_execution_eligible"])
             self.assertEqual(result["edition"], edition)
             self.assertEqual(value["outcome"], "success")
+            self.assertEqual(value["runtime"]["harness_sha256"], harness_sha256)
+            self.assertEqual(
+                value["runtime"]["inventory_verification"],
+                "external_manifest_pin_verified_pre_and_post_execution",
+            )
+            self.assertTrue(value["runtime"]["no_follow_descendant_scan"])
+            self.assertEqual(
+                value["fixture"]["path"], PAGE_FIXTURE_BINDINGS[edition]["path"]
+            )
+            self.assertEqual(value["fixture"]["role"], "derived_parser_fixture")
+            if edition == "it":
+                self.assertEqual(
+                    value["override"]["path"],
+                    OVERRIDE_FIXTURE_BINDINGS["it"]["path"],
+                )
+            else:
+                self.assertIsNone(value["override"])
             raw = next(row for row in value["outputs"] if row["role"] == "raw_jsonl")
             self.assertEqual(raw["sha256"], sha256(TOOLCHAIN / "golden" / "raw" / f"{edition}.jsonl"))
+
+    def test_supervision_receipt_rejects_wrong_fixture_path_and_override_role(self):
+        retained = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
+        wrong_path = json.loads(json.dumps(retained))
+        wrong_path["fixture"]["path"] = "fixtures/adversarial/en-water.wikitext"
+        with self.assertRaises(WiktextractToolchainError) as path_error:
+            validate_wiktextract_supervision_receipt(wrong_path)
+        self.assertEqual(path_error.exception.code, "wiktextract_supervision_fixture")
+
+        wrong_override = json.loads(json.dumps(retained))
+        wrong_override["override"] = {
+            **OVERRIDE_FIXTURE_BINDINGS["it"],
+            "filename": "it-overrides.json",
+        }
+        with self.assertRaises(WiktextractToolchainError) as override_error:
+            validate_wiktextract_supervision_receipt(wrong_override)
+        self.assertEqual(
+            override_error.exception.code, "wiktextract_supervision_override"
+        )
 
     def test_inventory_generator_check_is_pure_and_current(self):
         before = sha256(TOOLCHAIN / "manifest.json")

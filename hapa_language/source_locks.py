@@ -21,11 +21,15 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from .constants import asset_root
 from .events import canonical_json
+from .wiktextract_toolchain import (
+    WiktextractToolchainError,
+    verify_wiktextract_artifact_inventory,
+)
 
 
 SOURCE_LOCK_SCHEMA = "hapa.language.source-lock.v1"
 TOOLCHAIN_LOCK_SCHEMA = "hapa.language.wiktextract-toolchain-lock.v2"
-STATUS_SCHEMA = "hapa.language.source-lock-status.v2"
+STATUS_SCHEMA = "hapa.language.source-lock-status.v3"
 CORE_LANGUAGES = ("en", "it", "ja", "zh", "vi", "ko")
 TATOEBA_LANGUAGE_CODES = {
     "en": "eng",
@@ -58,7 +62,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "d549cf17476453785f1e1ad76d3937632d1cad8683d02a1ec9407b7150e40532"
+        "55d096162d4c45d221445ed21fab7449591b60d5f7b0db7640a7fd1c2adc66da"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -802,9 +806,9 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac"
+        == "240c1174a0d85ca566ae5854dac774ca8a91c853cba27aee82d51e5374291a7b"
         and inventory["inventory_sha256"]
-        == "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd"
+        == "a1189e0b7280069073e7da825558c73c8392360458e00d0e03ec877a337c355e"
         and inventory["artifact_count"] == 184
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
@@ -1126,18 +1130,39 @@ def evaluate_tatoeba_source_lock(
 def source_lock_status(
     *,
     data_root: Optional[Path] = None,
+    toolchain_root: Optional[Path] = None,
     at: Optional[datetime] = None,
     observed_tatoeba_members: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Return one pure UI/API/CLI-ready status projection."""
 
-    bundle = load_source_lock_bundle(data_root)
+    resolved_data_root = Path(data_root) if data_root is not None else asset_root("data")
+    bundle = load_source_lock_bundle(resolved_data_root)
     instant = at or datetime.now(timezone.utc).replace(microsecond=0)
     tatoeba = evaluate_tatoeba_source_lock(
         bundle["tatoeba"], at=instant, observed_members=observed_tatoeba_members
     )
     wiktionary = bundle["wiktionary"]
     toolchain = bundle["wiktextract"]
+    checkout_root = (
+        Path(toolchain_root)
+        if toolchain_root is not None
+        else resolved_data_root.parent / "toolchain" / "wiktextract"
+    )
+    checkout_failure_code = None
+    try:
+        checkout_inventory = verify_wiktextract_artifact_inventory(
+            checkout_root,
+            expected_manifest_sha256=toolchain["artifact_inventory"][
+                "manifest_sha256"
+            ],
+        )
+    except (OSError, WiktextractToolchainError) as exc:
+        checkout_inventory = None
+        checkout_failure_code = getattr(
+            exc, "code", "wiktextract_inventory_unavailable"
+        )
+    checkout_verified = checkout_inventory is not None
     result = {
         "ok": True,
         "schema_version": STATUS_SCHEMA,
@@ -1184,14 +1209,27 @@ def source_lock_status(
             },
             "wiktextract": {
                 "lock_id": toolchain["lock_id"],
-                "state": toolchain["truth_status"],
+                "state": (
+                    toolchain["truth_status"]
+                    if checkout_verified
+                    else "checkout_custody_unverified_production_blocked"
+                ),
                 "manifest_sha256": toolchain["manifest_sha256"],
+                "checkout_custody_verified": checkout_verified,
+                "checkout_custody_failure_code": checkout_failure_code,
+                "checkout_inventory_sha256": (
+                    checkout_inventory["inventory_sha256"]
+                    if checkout_inventory is not None
+                    else None
+                ),
                 "source_commits": {row["name"]: row["commit_oid"] for row in toolchain["sources"]},
                 "runtime": toolchain["runtime"]["python_version"],
                 "wheel_lock_status": toolchain["wheel_lock"]["status"],
                 "wheel_count": toolchain["wheel_lock"]["runtime_wheel_count"],
                 "debt_codes": [row["code"] for row in toolchain["debts"]],
-                "fixture_execution_eligible": toolchain["fixture_execution_eligible"],
+                "fixture_execution_eligible": (
+                    toolchain["fixture_execution_eligible"] and checkout_verified
+                ),
                 "fixture_process_tree_rss_enforced": toolchain["execution_profile"][
                     "process_tree_rss_supervisor_enforced"
                 ],
