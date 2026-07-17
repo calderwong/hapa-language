@@ -19,7 +19,7 @@ from hapa_language.auth import (
     load_or_create_bearer_token,
 )
 from hapa_language.constants import STATE_ENV, state_root as configured_state_root
-from hapa_language.service import HapaLanguageService
+from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
 from hapa_language.storage import Storage, StorageError
 
 
@@ -520,16 +520,31 @@ class HttpSecurityReleaseTests(unittest.TestCase):
         self.assertEqual(self.histories(), before)
 
     def test_every_advertised_stored_mutation_requires_safe_idempotency_key(self):
-        paths = sorted(
-            row["path"]
-            for row in self.server.service.routes()["routes"]
-            if row["method"] == "POST"
-            and row["mutation"] is True
-            and row["path"].startswith("/v1/")
+        canonical_paths = tuple(
+            sorted(
+                path
+                for method, path, auth, mutation, _status in ROUTE_INVENTORY
+                if method == "POST"
+                and auth == "protected"
+                and mutation is True
+                and path.startswith("/v1/")
+            )
         )
-        self.assertEqual(len(paths), 33)
+        advertised_paths = tuple(
+            sorted(
+                row["path"]
+                for row in self.server.service.routes()["routes"]
+                if row["method"] == "POST"
+                and row["auth"] == "protected"
+                and row["mutation"] is True
+                and row["path"].startswith("/v1/")
+            )
+        )
+        self.assertTrue(canonical_paths)
+        self.assertEqual(len(canonical_paths), len(set(canonical_paths)))
+        self.assertEqual(advertised_paths, canonical_paths)
         before = self.histories()
-        for path in paths:
+        for path in canonical_paths:
             with self.subTest(path=path, gate="required"):
                 status, _headers, payload = self.request(
                     "POST", path, {}, {"Authorization": self.bearer}
