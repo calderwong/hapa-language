@@ -428,10 +428,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HYBRID_STORAGE.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "9cfae2b5d9b45ddd1fdf68dfad10eb9a0b4717357075d2483cc71d1bdb4b5ec6",
+      "sha256": "630a2476678cf9dcaa20528dfba5c59d89fd34287583754199daf9ef2ac53157",
       "source_path": "docs/HYBRID_STORAGE.md",
       "status": "current",
-      "summary": "Status: projection contracts, a literal-loopback Elasticsearch 8 shadow runtime, append-only hybrid status, bounded injected Redis adapter, safe corpus-compaction staging, and reviewed-Card eligibility are implemented; production projection serving and reviewed Card delivery are ",
+      "summary": "Status: projection contracts, a literal-loopback Elasticsearch 8 shadow runtime, append-only hybrid status, a preflight-gated literal-loopback Redis RESP runtime, safe corpus-compaction staging, and reviewed-Card eligibility are implemented; production projection serving and revi",
       "title": "Hybrid corpus, search, cache, and reviewed-Card storage"
     },
     {

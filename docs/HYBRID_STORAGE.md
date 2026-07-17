@@ -1,9 +1,10 @@
 # Hybrid corpus, search, cache, and reviewed-Card storage
 
 Status: projection contracts, a literal-loopback Elasticsearch 8 shadow
-runtime, append-only hybrid status, bounded injected Redis adapter, safe
-corpus-compaction staging, and reviewed-Card eligibility are implemented;
-production projection serving and reviewed Card delivery are not wired
+runtime, append-only hybrid status, a preflight-gated literal-loopback Redis
+RESP runtime, safe corpus-compaction staging, and reviewed-Card eligibility are
+implemented; production projection serving and reviewed Card delivery are not
+wired
 Reviewed: 2026-07-16
 
 The approved storage shape preserves one authority for each kind of truth. Exact
@@ -164,6 +165,33 @@ verified through an injected authoritative SQLite loader before it may be
 returned. Snapshot, ranking, eligibility, and Card-retraction generation
 changes invalidate affected records.
 
+The production socket boundary is now implemented without a Redis client
+dependency. `DedicatedRedisRuntime` accepts only a literal `127.0.0.1` or
+`::1` RESP endpoint and cannot discover, install, launch, or reconfigure a
+server. Its read-only, short-lived preflight observes `INFO server` and exact
+`CONFIG GET` values. Eligibility requires Redis major 8 (and an exact full
+version when the operator pins one), standalone mode, only loopback bind
+addresses including the selected endpoint, protected mode, exactly 512 MiB
+`maxmemory`, `noeviction`, one database, and both AOF and snapshot schedules
+disabled. Any mismatch prevents adapter construction.
+
+The preflight receipt is closed and digest-bound. It contains the observed
+version and safe configuration facts plus a SHA-256 epoch derived from the
+server run ID; it never contains the run ID or credential. It expires after 60
+seconds by default and is never refreshed implicitly. This proves only the
+bounded configuration observed at that moment. It is not a persistence,
+durability, backup, availability, or authority receipt.
+
+After a passing preflight, every adapter action becomes one bounded RESP
+`EVAL`. The static operation keeps values and internal registries under
+`hapa-language:v1`, applies server TTLs, deterministic application-owned
+eviction, bounded tombstones and invalidation/eviction streams, and one-shot
+stampede locks. Socket loss becomes typed unavailable fallback, corrupt or
+generation-mismatched values become stale fallback, tombstones report
+eviction, a changed run ID reports restart, and Redis OOM becomes
+`unavailable` with reason `redis_oom`. None of those states can bypass the
+independent SQLite hydration performed for every resolution.
+
 Redis identities never select or constrain the authoritative rows. The safe
 adapter invokes a zero-argument SQLite loader, independently derives its
 ordered identities, and accepts cache parity only when both identity order and
@@ -175,10 +203,10 @@ strategy that preserves the same independence.
 A cache miss, expiry, eviction, restart, or complete Redis loss is normal. The
 caller must return to the canonical query path and may repopulate the cache from
 the resulting validated value. Redis is never restored as authority and never
-acknowledges a Card. The adapter intentionally has no socket implementation; a
-deployment must inject one bounded atomic transport. A production cache-fill
-path, read router, health surface, and real workload receipt are not currently
-wired.
+acknowledges a Card. No dedicated instance has been configured or contacted by
+this implementation slice. Runtime configuration custody, a production
+cache-fill path, read router, service/API/CLI/browser health surface, restart
+and pressure evidence, and a real workload receipt are not currently wired.
 
 ### Overwind Postgres
 
@@ -220,7 +248,7 @@ gate.
 | Artifact custody | Immutable local artifacts, digests, import receipts, backup/restore contracts | Completion and activation of the exact current WikiDict corpus |
 | SQLite corpus | Canonical schema, bounded query core with snapshot-bound pagination for full scan/exact/prefix/pair/neighborhood/reciprocal/cycle, default v1 and runtime-profile-addressed opt-in compact-v2 sidecars, immutable sequential parity runner, fixture-proven v1/v2 full-data provider closure and restore oracle, snapshot/QA/recovery contracts, storage audit, fail-closed offline compaction staging, a verified unactivated real-corpus v5 candidate, and a verified retained same-device clone restore | 18.9-million-row v1/v2 build/measurement/parity receipt, SQLite-runtime portability, a new real provider-inclusive full-data backup/restore, any compact-v2 production activation, independent-device/full-application backup evidence, operator activation and post-swap review of the sealed candidate, plus a current-snapshot production cutover |
 | Elasticsearch | Six-language Elasticsearch 8 contract, deterministic snapshot-bound documents/bulk/rebuild receipts, literal-loopback shadow create/bulk/refresh, exhaustive mapping/alias/document observation, append-only runtime receipts, non-executing promotion review, and read-only UI/API/CLI status | Production SQLite-to-document streaming runner, background scheduling, reviewed CAS alias execution, read routing, post-cutover monitoring, and real-corpus benchmark/receipt |
-| Redis | Digest-bound records plus a bounded injected adapter for atomic store/get, eviction, invalidation, locks, SQLite hydration, and fallback | Socket transport, production cache fill/read routing, monitoring, restart evidence, and real workload evidence |
+| Redis | Digest-bound records, authoritative SQLite hydration, a dependency-free literal-loopback RESP transport, exact dedicated-instance preflight, atomic TTL/eviction/invalidation/lock operation, and typed unavailable/stale/evicted/restart/OOM fallback | Dedicated-instance configuration custody, live observation receipt, production cache fill/read routing, service/API/CLI/browser monitoring, restart/pressure evidence, and real workload evidence |
 | Overwind | Explicit one-shot loopback client, exact receipt validation core, and read-only UI/API/CLI reviewer gate | Reviewer-approved event source, configuration custody, live delivery action, reconciliation control, live evidence, and authenticated receipt provenance |
 | Shadow benchmark | Deterministic receipt builder with exact ordered-result parity and p50/p95 metrics | A live runner, production-scale receipt, operator review, and any routing activation |
 
@@ -246,7 +274,9 @@ Overwind request has occurred, or that hybrid serving is enabled.
    projected records into authority.
 5. **Treat cache loss as a cold start.** Redis loss requires no authority
    recovery. Expired or absent records are recomputed from the active canonical
-   snapshot under the same bounds.
+   snapshot under the same bounds. A failed or expired dedicated-instance
+   preflight leaves Redis out of the serving path; it never triggers a
+   configuration mutation or automatic retry.
 6. **Rebuild search, do not restore authority from it.** Elasticsearch loss or
    corruption triggers a full or checkpointed rebuild from SQLite. Search hits
    are never imported back as corpus rows.
@@ -292,8 +322,8 @@ Hybrid serving is eligible for a later release only after all of the following
 are true:
 
 1. the exact active SQLite snapshot and artifact backup verify;
-2. live Elasticsearch and Redis adapters enforce the implemented closed
-   contracts and expose safe health/fallback behavior;
+2. live Elasticsearch and a separately dedicated Redis instance enforce the
+   implemented closed contracts and expose safe health/fallback behavior;
 3. a representative, production-scale shadow receipt has zero parity failures
    and passes a documented latency/resource budget;
 4. restart, eviction, corruption, rebuild, rollback, and mixed-snapshot tests

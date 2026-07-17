@@ -75,6 +75,7 @@ _TRANSPORT_STATES = frozenset(
         "lock_released",
         "lock_not_owned",
         "unavailable",
+        "oom",
     }
 )
 
@@ -722,6 +723,16 @@ class RedisHotCacheAdapter:
                 key_count=response["key_count"],
             )
         state = response["state"]
+        if state == "oom":
+            if response["entry"] is not None or response["entry_sha256"] is not None:
+                return self._base_result(
+                    "store", "unavailable", "response_binding_invalid", request,
+                    key_count=response["key_count"],
+                )
+            return self._base_result(
+                "store", "unavailable", "redis_oom", request,
+                key_count=response["key_count"],
+            )
         if state not in {"stored", "evicted", "cardinality_rejected", "unavailable"}:
             return self._base_result(
                 "store", "unavailable", "response_state_invalid", request,
@@ -798,14 +809,18 @@ class RedisHotCacheAdapter:
                 key_count=response["key_count"], entry=None,
             )
         state = response["state"]
-        if state in {"miss", "evicted", "unavailable"}:
+        if state in {"miss", "evicted", "unavailable", "oom"}:
             if response["entry"] is not None or response["entry_sha256"] is not None:
                 return self._lookup_result(
                     "unavailable", "response_binding_invalid", request,
                     key_count=response["key_count"], entry=None,
                 )
             return self._lookup_result(
-                state, state, request, key_count=response["key_count"], entry=None
+                "unavailable" if state == "oom" else state,
+                "redis_oom" if state == "oom" else state,
+                request,
+                key_count=response["key_count"],
+                entry=None,
             )
         if state != "hit":
             return self._lookup_result(
@@ -1006,6 +1021,16 @@ class RedisHotCacheAdapter:
                 "invalidate", "restart_detected", "instance_epoch_changed", request,
                 key_count=response["key_count"],
             )
+        if response["state"] == "oom":
+            if response["entry"] is not None or response["entry_sha256"] is not None:
+                return self._base_result(
+                    "invalidate", "unavailable", "response_binding_invalid", request,
+                    key_count=response["key_count"],
+                )
+            return self._base_result(
+                "invalidate", "unavailable", "redis_oom", request,
+                key_count=response["key_count"],
+            )
         if (
             response["state"] not in {"invalidated", "unavailable"}
             or response["entry"] is not None
@@ -1076,6 +1101,16 @@ class RedisHotCacheAdapter:
         if response["instance_epoch_sha256"] != self._instance_epoch_sha256:
             return self._base_result(
                 "lock", "restart_detected", "instance_epoch_changed", request,
+                key_count=response["key_count"],
+            )
+        if response["state"] == "oom":
+            if response["entry"] is not None or response["entry_sha256"] is not None:
+                return self._base_result(
+                    "lock", "unavailable", "response_binding_invalid", request,
+                    key_count=response["key_count"],
+                )
+            return self._base_result(
+                "lock", "unavailable", "redis_oom", request,
                 key_count=response["key_count"],
             )
         if (
