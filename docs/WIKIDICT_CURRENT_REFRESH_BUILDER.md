@@ -73,7 +73,10 @@ detected capacity or close failure therefore leaves a validator-bound resumable
 partial, never a half-published object/receipt pair. Quarantine rename and
 quarantine-receipt publication use the same checked rollback rule. The
 owner-private capacity control root must be mutually disjoint from replaceable
-current state.
+current state. Receipt readers also recognize and preserve one exact
+same-parent, same-inode `.receipt-stage-<32 lowercase hex>` hard-link crash
+alias only when owner, mode, link count, and canonical bytes all verify. Any
+extra or mismatched alias remains tamper.
 The builder's runtime disk guard now counts only its managed stage and new
 writable process file descriptors on that device, including unlinked SQLite
 temporary files. It no longer attributes unrelated same-volume allocations to

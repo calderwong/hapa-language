@@ -246,8 +246,10 @@ verified = manager.verify(created["path"])
 Creation uses an operation-specific same-parent stage, fsyncs member/control
 files, verifies the staged bundle, publishes with one rename, and fsyncs the
 parent. Repeating the same operation and destination returns the already
-verified receipt. Exception cleanup removes the stage; a retry removes stale
-stages only for that exact operation identity.
+verified receipt. Exception cleanup removes its captured identity-bound stage.
+A retry does not delete a prefix-shaped stale stage because older stages have
+no durable ownership marker; `stale_stage_ownership_unproven` requires explicit
+operator triage.
 
 The destination rename is still provisional: a forced post-publication guard
 and durable reservation close occur before create returns success. Failure at
@@ -287,13 +289,21 @@ this primitive; a live API restore must remain dry-run only.
 
 After the final installed audit, restore performs a forced capacity check and
 durably closes its reservation while the displaced old tree is still retained.
-Only then is the restore marked complete and the old tree deleted. A late check
-or close failure restores the original target. Post-commit deletion failure is
-reported as cleanup debt rather than a false restore failure. Its durable marker
-binds the target and bundle hashes and the exact device/inode identities of the
-displaced and installed directories. Retry deletion requires every binding to
-reverify; unmarked deterministic-name collisions and concurrent replacements
-are preserved and fail closed for operator triage.
+It then publishes and parent-fsyncs the `committed` marker before acknowledging
+in-memory completion. A commit-marker failure returns the marker to `installed`
+and rolls the installation back to the exact displaced target. Only a durable
+`committed` state may delete the old tree. `prepared` with the exact original
+target recovers without displacement; `displaced` with the exact old tree and
+an absent target restores it; and `installed` without durable commit quarantines
+and removes only the identity-bound new closure after the old target is back.
+Each recovery reports an explicit retry boundary.
+
+Post-commit deletion failure is reported as cleanup debt rather than a false
+restore failure. Its durable marker binds the target and bundle hashes and the
+exact device/inode identities of the displaced and installed directories.
+Retry deletion requires every binding to reverify; unmarked deterministic-name
+collisions, marker tamper, and concurrent replacements are preserved and fail
+closed for operator triage.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup

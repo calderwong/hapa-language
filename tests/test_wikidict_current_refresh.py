@@ -716,6 +716,26 @@ class ResumableAcquisitionTests(unittest.TestCase):
                 self.assertEqual(receipt_path.read_bytes(), prior)
                 self.assertEqual(vault.acquire(spec, transport), receipt)
 
+    def test_receipt_reader_accepts_and_preserves_exact_crash_alias(self):
+        from hapa_language import wikidict_current_refresh as refresh_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "receipt.json"
+            value = {"schema": "fixture.current-receipt.v1", "value": 1}
+            refresh_module._write_json_exclusive(path, value)
+            alias = root / (".receipt-stage-" + "b" * 32)
+            os.link(str(path), str(alias), follow_symlinks=False)
+
+            self.assertEqual(
+                refresh_module._read_json(
+                    path, recover_publication_alias=True
+                ),
+                value,
+            )
+            self.assertEqual(path.stat().st_nlink, 2)
+            self.assertEqual(alias.read_bytes(), path.read_bytes())
+
     def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
         payload = b"current-quarantine-rollback"
         spec = self.make_spec(payload)

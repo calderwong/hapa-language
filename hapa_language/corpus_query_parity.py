@@ -43,6 +43,10 @@ from .corpus_query import (
     validate_slice_receipt,
 )
 from .events import canonical_json
+from .exclusive_publication import (
+    confirm_recoverable_publication,
+    inspect_recoverable_publication,
+)
 from .wikidict_current_refresh import _important_usage_capacity
 from .wikidict_slices import (
     SLICE_RECEIPT_SCHEMA,
@@ -233,38 +237,64 @@ def _reject_constant(_value: str) -> None:
     raise ValueError("non-finite JSON number")
 
 
-def _read_json(path: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    descriptor, details = _open_regular(path)
-    raw = bytearray()
-    try:
-        while True:
-            chunk = os.read(descriptor, CHUNK_BYTES)
-            if not chunk:
-                break
-            raw.extend(chunk)
-            if len(raw) > JSON_MAX_BYTES:
-                _fail("json_too_large", "selected JSON exceeds its byte ceiling")
-        after = os.fstat(descriptor)
-    finally:
-        os.close(descriptor)
-    if (
-        len(raw) != details.st_size
-        or (
-            details.st_dev,
-            details.st_ino,
-            details.st_size,
-            getattr(details, "st_mtime_ns", int(details.st_mtime * 1e9)),
-            getattr(details, "st_ctime_ns", int(details.st_ctime * 1e9)),
+def _read_json(
+    path: Path, *, recover_publication_alias: bool = False
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    publication = None
+    if recover_publication_alias:
+        try:
+            recovery_details = path.lstat()
+        except OSError:
+            recovery_details = None
+        if (
+            recovery_details is not None
+            and stat.S_ISREG(recovery_details.st_mode)
+            and recovery_details.st_nlink == 1
+        ):
+            recover_publication_alias = False
+    if recover_publication_alias:
+        publication = inspect_recoverable_publication(
+            path,
+            stage_prefix=".receipt-stage-",
+            maximum_bytes=JSON_MAX_BYTES,
+            fail=_fail,
+            unsafe_code="unsafe_file",
+            tamper_code="receipt_publication_tampered",
+            oversize_code="json_too_large",
         )
-        != (
-            after.st_dev,
-            after.st_ino,
-            after.st_size,
-            getattr(after, "st_mtime_ns", int(after.st_mtime * 1e9)),
-            getattr(after, "st_ctime_ns", int(after.st_ctime * 1e9)),
-        )
-    ):
-        _fail("file_changed", "selected JSON changed while it was read")
+        raw = bytearray(publication.raw)
+    else:
+        descriptor, details = _open_regular(path)
+        raw = bytearray()
+        try:
+            while True:
+                chunk = os.read(descriptor, CHUNK_BYTES)
+                if not chunk:
+                    break
+                raw.extend(chunk)
+                if len(raw) > JSON_MAX_BYTES:
+                    _fail("json_too_large", "selected JSON exceeds its byte ceiling")
+            after = os.fstat(descriptor)
+        finally:
+            os.close(descriptor)
+        if (
+            len(raw) != details.st_size
+            or (
+                details.st_dev,
+                details.st_ino,
+                details.st_size,
+                getattr(details, "st_mtime_ns", int(details.st_mtime * 1e9)),
+                getattr(details, "st_ctime_ns", int(details.st_ctime * 1e9)),
+            )
+            != (
+                after.st_dev,
+                after.st_ino,
+                after.st_size,
+                getattr(after, "st_mtime_ns", int(after.st_mtime * 1e9)),
+                getattr(after, "st_ctime_ns", int(after.st_ctime * 1e9)),
+            )
+        ):
+            _fail("file_changed", "selected JSON changed while it was read")
     try:
         value = json.loads(
             bytes(raw).decode("utf-8"),
@@ -275,10 +305,25 @@ def _read_json(path: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         raise CorpusQueryParityError("json_invalid", "selected JSON is invalid") from exc
     if not isinstance(value, dict):
         _fail("json_invalid", "selected JSON must be an object")
+    if publication is not None:
+        if bytes(raw) != (canonical_json(value) + "\n").encode("utf-8"):
+            _fail(
+                "receipt_publication_tampered",
+                "recoverable receipt publication is not canonical",
+            )
+        confirm_recoverable_publication(
+            publication,
+            stage_prefix=".receipt-stage-",
+            fail=_fail,
+            unsafe_code="unsafe_file",
+            tamper_code="receipt_publication_tampered",
+        )
     return value, {
         "logical_bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "single_link_regular_file": True,
+        "single_link_regular_file": (
+            publication is None or publication.alias is None
+        ),
         "path_disclosed": False,
     }
 
@@ -1335,7 +1380,9 @@ def run_query_production_parity(
         source.close()
         source = None
         if seal_path.exists():
-            existing, _ = _read_json(seal_path)
+            existing, _ = _read_json(
+                seal_path, recover_publication_alias=True
+            )
             if existing != regenerated:
                 _fail("seal_receipt_conflict", "persisted regenerated seal conflicts")
         else:
@@ -1405,7 +1452,9 @@ def run_query_production_parity(
             "query-parity-" + final["receipt_sha256"] + ".json"
         )
         if receipt_path.exists():
-            existing, _ = _read_json(receipt_path)
+            existing, _ = _read_json(
+                receipt_path, recover_publication_alias=True
+            )
             if existing != final:
                 _fail("parity_receipt_conflict", "persisted parity receipt conflicts")
         else:

@@ -4613,6 +4613,9 @@ class FullDataBackupManager:
         debt_marker = parent / (
             ".full-data-restore-debt-" + restore_identity + ".json"
         )
+        rollback_install = parent / (
+            ".full-data-restore-uncommitted-install-" + restore_identity
+        )
 
         def marker_value(
             state: str,
@@ -4707,7 +4710,12 @@ class FullDataBackupManager:
                 raise FullDataBackupError("restore_target_exists", "restore target exists and replace is false")
         marker_present = debt_marker.exists() or debt_marker.is_symlink()
         displaced_present_at_start = displaced.exists() or displaced.is_symlink()
-        if displaced_present_at_start and not marker_present:
+        rollback_present_at_start = (
+            rollback_install.exists() or rollback_install.is_symlink()
+        )
+        if (
+            displaced_present_at_start or rollback_present_at_start
+        ) and not marker_present:
             raise FullDataBackupError(
                 "restore_cleanup_debt_unowned",
                 "restore cleanup debt path has no verifiable operation marker",
@@ -4726,6 +4734,13 @@ class FullDataBackupManager:
             expected_displaced_identity = tuple(
                 int(value) for value in marker["displaced_identity"]
             )
+            state = str(marker["state"])
+            installed_value = marker.get("installed_identity")
+            expected_installed_identity = (
+                None
+                if installed_value is None
+                else tuple(int(value) for value in installed_value)
+            )
             if displaced_present_at_start:
                 if displaced.is_symlink() or not displaced.is_dir():
                     raise FullDataBackupError(
@@ -4738,46 +4753,227 @@ class FullDataBackupManager:
                     kind="directory",
                     code="restore_cleanup_debt_identity_drift",
                 )
-            if not (target.exists() or target.is_symlink()):
-                if not displaced_present_at_start:
+            if rollback_present_at_start:
+                if rollback_install.is_symlink() or not rollback_install.is_dir():
                     raise FullDataBackupError(
-                        "restore_cleanup_debt_missing",
-                        "restore cleanup debt marker has no displaced target",
+                        "restore_uncommitted_install_unsafe",
+                        "uncommitted installation quarantine is not a real directory",
+                    )
+                if expected_installed_identity is None:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "pre-install restore state cannot own an installation quarantine",
                     )
                 _require_path_identity(
-                    displaced,
-                    expected_displaced_identity,
+                    rollback_install,
+                    expected_installed_identity,
                     kind="directory",
-                    code="restore_cleanup_debt_identity_drift",
+                    code="restore_uncommitted_install_identity_drift",
                 )
-                os.replace(str(displaced), str(target))
+
+            target_present = target.exists() or target.is_symlink()
+            if state == "prepared":
+                if rollback_present_at_start:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "prepared restore state has an unexpected installation quarantine",
+                    )
+                if target_present and displaced_present_at_start:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "prepared restore state has both original target names",
+                    )
+                if target_present:
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_prepared_target_identity_drift",
+                    )
+                elif displaced_present_at_start:
+                    os.replace(str(displaced), str(target))
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_prepared_target_identity_drift",
+                    )
+                    _fsync_directory(parent)
+                else:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_missing",
+                        "prepared restore marker has no exact original target",
+                    )
                 _unlink_owned_file(
                     debt_marker,
                     marker_identity,
                     code="restore_cleanup_debt_marker_identity_drift",
                 )
-                _fsync_directory(parent)
+                raise FullDataBackupError(
+                    "restore_interrupted_prepared_recovered",
+                    "an interrupted prepared restore retained its original target; retry explicitly",
+                )
+
+            if state == "displaced":
+                if rollback_present_at_start:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "displaced restore state has an unexpected installation quarantine",
+                    )
+                if target_present:
+                    if displaced_present_at_start:
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_conflict",
+                            "displaced restore state has both original target names",
+                        )
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_recovered_target_identity_drift",
+                    )
+                else:
+                    if not displaced_present_at_start:
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_missing",
+                            "displaced restore marker has no exact old target",
+                        )
+                    os.replace(str(displaced), str(target))
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_recovered_target_identity_drift",
+                    )
+                    _fsync_directory(parent)
+                _unlink_owned_file(
+                    debt_marker,
+                    marker_identity,
+                    code="restore_cleanup_debt_marker_identity_drift",
+                )
                 raise FullDataBackupError(
                     "restore_interrupted_target_recovered",
                     "an interrupted restore returned its displaced target; retry explicitly",
                 )
+
+            if state == "installed":
+                assert expected_installed_identity is not None
+                target_identity: Optional[Tuple[int, int]] = None
+                if target_present:
+                    target_identity = _path_identity(target, kind="directory")
+                    if target_identity not in {
+                        expected_installed_identity,
+                        expected_displaced_identity,
+                    }:
+                        raise FullDataBackupError(
+                            "restore_installed_identity_drift",
+                            "installed restore target identity differs from its marker",
+                        )
+                if (
+                    target_identity == expected_displaced_identity
+                    and displaced_present_at_start
+                ):
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "uncommitted restore has both names for its displaced target",
+                    )
+                if target_identity == expected_installed_identity:
+                    if rollback_present_at_start:
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_conflict",
+                            "uncommitted restore has two installation quarantine names",
+                        )
+                    if not displaced_present_at_start:
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_missing",
+                            "uncommitted restore has no exact displaced target to restore",
+                        )
+                    if not self._restored_target_matches(
+                        target, manifest["members"]
+                    ):
+                        raise FullDataBackupError(
+                            "restore_installed_content_drift",
+                            "uncommitted installed target differs from its backup closure",
+                        )
+                    os.replace(str(target), str(rollback_install))
+                    _require_path_identity(
+                        rollback_install,
+                        expected_installed_identity,
+                        kind="directory",
+                        code="restore_uncommitted_install_identity_drift",
+                    )
+                    _fsync_directory(parent)
+                    rollback_present_at_start = True
+                    target_present = False
+                if not target_present:
+                    if not displaced_present_at_start:
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_missing",
+                            "uncommitted restore has no exact displaced target to restore",
+                        )
+                    os.replace(str(displaced), str(target))
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_recovered_target_identity_drift",
+                    )
+                    _fsync_directory(parent)
+                    displaced_present_at_start = False
+                    target_present = True
+                else:
+                    _require_path_identity(
+                        target,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_recovered_target_identity_drift",
+                    )
+                if rollback_present_at_start:
+                    if not self._restored_target_matches(
+                        rollback_install, manifest["members"]
+                    ):
+                        raise FullDataBackupError(
+                            "restore_uncommitted_install_content_drift",
+                            "uncommitted installation quarantine differs from its backup closure",
+                        )
+                    _strict_remove_tree(
+                        rollback_install,
+                        code="restore_uncommitted_install_cleanup_failed",
+                        expected_identity=expected_installed_identity,
+                    )
+                    _fsync_directory(parent)
+                _unlink_owned_file(
+                    debt_marker,
+                    marker_identity,
+                    code="restore_cleanup_debt_marker_identity_drift",
+                )
+                raise FullDataBackupError(
+                    "restore_interrupted_install_rolled_back",
+                    "an uncommitted installation was rolled back to its exact displaced target; retry explicitly",
+                )
+
+            assert state == "committed"
+            assert expected_installed_identity is not None
+            if rollback_present_at_start:
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_conflict",
+                    "committed restore state has an unexpected installation quarantine",
+                )
+            if not target_present:
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_missing",
+                    "committed restore marker has no installed target",
+                )
+            _require_path_identity(
+                target,
+                expected_installed_identity,
+                kind="directory",
+                code="restore_installed_identity_drift",
+            )
             if not self._restored_target_matches(target, manifest["members"]):
                 raise FullDataBackupError(
                     "restore_cleanup_debt_conflict",
-                    "cleanup debt exists beside a target that differs from this backup",
-                )
-            installed_value = marker.get("installed_identity")
-            if installed_value is not None:
-                _require_path_identity(
-                    target,
-                    tuple(int(value) for value in installed_value),
-                    kind="directory",
-                    code="restore_installed_identity_drift",
-                )
-            if marker.get("state") != "committed":
-                raise FullDataBackupError(
-                    "restore_cleanup_debt_uncommitted",
-                    "restore debt is visible but its commit marker is incomplete",
+                    "committed target differs from this backup closure",
                 )
             debt_error: Optional[BaseException] = None
             if displaced_present_at_start:
@@ -5089,15 +5285,16 @@ class FullDataBackupManager:
             # exception can atomically put it back.
             self._capacity_progress(capacity_lease, force=True)
             capacity_lease.close()
-            restore_completed = True
-            displaced_cleanup_error: Optional[BaseException] = None
             if displaced_present:
+                assert (
+                    displaced_identity is not None
+                    and installed_identity is not None
+                    and debt_marker_identity is not None
+                )
                 try:
-                    assert (
-                        displaced_identity is not None
-                        and installed_identity is not None
-                        and debt_marker_identity is not None
-                    )
+                    # The committed marker is itself the durable commit point.
+                    # Its file and parent directory are fsynced by the control
+                    # publisher before in-memory completion is acknowledged.
                     debt_marker_identity = _write_json_control(
                         debt_marker,
                         marker_value(
@@ -5107,6 +5304,49 @@ class FullDataBackupManager:
                         ),
                         replace_identity=debt_marker_identity,
                     )
+                except BaseException as commit_marker_error:
+                    try:
+                        # A directory-fsync error can occur after the atomic
+                        # replacement became visible.  Re-establish a durable
+                        # installed marker before the normal failure rollback.
+                        observed_marker, observed_identity = read_marker()
+                        if (
+                            observed_marker.get("backup_id")
+                            != manifest["backup_id"]
+                            or observed_marker.get("manifest_digest")
+                            != verification["manifest_digest"]
+                            or observed_marker.get("state")
+                            not in {"installed", "committed"}
+                        ):
+                            raise FullDataBackupError(
+                                "restore_commit_marker_state_uncertain",
+                                "failed commit publication left an unexpected marker state",
+                            )
+                        if observed_marker["state"] == "committed":
+                            observed_identity = _write_json_control(
+                                debt_marker,
+                                marker_value(
+                                    "installed",
+                                    displaced_identity,
+                                    installed_identity,
+                                ),
+                                replace_identity=observed_identity,
+                            )
+                        debt_marker_identity = observed_identity
+                    except BaseException as marker_cleanup_error:
+                        _raise_cleanup_failure(
+                            "restore_commit_marker_failure_cleanup_failed",
+                            "failed commit marker could not be returned to a rollback-safe state",
+                            commit_marker_error,
+                            marker_cleanup_error,
+                        )
+                    raise
+            restore_completed = True
+            displaced_cleanup_error: Optional[BaseException] = None
+            if displaced_present:
+                try:
+                    assert displaced_identity is not None
+                    assert debt_marker_identity is not None
                     _require_path_identity(
                         displaced,
                         displaced_identity,

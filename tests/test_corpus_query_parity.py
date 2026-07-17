@@ -339,6 +339,25 @@ class CorpusQueryParityTests(unittest.TestCase):
             self.assertTrue(Path(retried["receipt_path"]).is_file())
             self.assertEqual(seal_path.read_bytes(), prior[seal_path.name])
 
+    def test_receipt_reader_accepts_and_preserves_exact_crash_alias(self):
+        from hapa_language import corpus_query_parity as parity_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "receipt.json"
+            value = {"schema": "fixture.parity-receipt.v1", "value": 1}
+            parity_module._write_json_exclusive(path, value)
+            alias = root / (".receipt-stage-" + "c" * 32)
+            os.link(str(path), str(alias), follow_symlinks=False)
+
+            observed, facts = parity_module._read_json(
+                path, recover_publication_alias=True
+            )
+            self.assertEqual(observed, value)
+            self.assertFalse(facts["single_link_regular_file"])
+            self.assertEqual(path.stat().st_nlink, 2)
+            self.assertEqual(alias.read_bytes(), path.read_bytes())
+
     def test_fail_closed_overlap_sidecar_capacity_and_direct_registry(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

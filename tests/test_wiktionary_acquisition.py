@@ -694,6 +694,21 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
                     receipt,
                 )
 
+    def test_receipt_reader_accepts_and_preserves_exact_crash_alias(self):
+        from hapa_language import wiktionary_acquisition as acquisition_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "receipt.json"
+            value = {"schema": "fixture.receipt.v1", "value": 1}
+            acquisition_module._write_json_exclusive(path, value)
+            alias = root / (".receipt-stage-" + "a" * 32)
+            os.link(str(path), str(alias), follow_symlinks=False)
+
+            self.assertEqual(acquisition_module._read_json(path), value)
+            self.assertEqual(path.stat().st_nlink, 2)
+            self.assertEqual(alias.read_bytes(), path.read_bytes())
+
     def test_cohort_seal_is_one_capacity_transaction_and_preserves_prior_targets(self):
         self._acquire_all()
         publications = self._cohort_publication_paths()

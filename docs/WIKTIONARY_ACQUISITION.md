@@ -98,11 +98,16 @@ Each edition moves through this sequence:
    transient interruption; publisher metadata is never resumed.
 
 The vault chooses every path below the application state root. Managed paths
-must be real and owner-held. Directories are mode `0700`; files are regular,
-mode `0600`, and single-link. Opens and publications are anchored to checked
+must be real, owner-held, and non-symlink files and directories. Directories
+are mode `0700`; files are regular and mode `0600`, normally single-link.
+One recognized receipt-publication crash state is allowed: a canonical receipt
+may have exactly one same-parent, same-inode, owner-held
+`.receipt-stage-<32 lowercase hex>` alias with canonical bytes. Readers accept
+and preserve that inert alias; extra, mismatched, replaced, or noncanonical
+aliases fail closed as tamper. Opens and publications are anchored to checked
 directory descriptors and revalidate inode/content identity across each
-operation. The cohort lock excludes cooperative acquisition mutation while
-the final deep barrier runs; hostile same-account process isolation is still
+operation. The cohort lock excludes cooperative acquisition mutation while the
+final deep barrier runs; hostile same-account process isolation is still
 outside the prototype claim.
 Status, API, CLI, and browser projections never disclose object paths or URLs.
 

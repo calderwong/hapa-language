@@ -439,6 +439,47 @@ class FullDataBackupTests(unittest.TestCase):
         self.fixture.corpus.close()
         self.temporary.cleanup()
 
+    def _write_restore_marker(
+        self,
+        created,
+        target,
+        *,
+        state,
+        displaced_identity,
+        installed_identity=None,
+    ):
+        from hapa_language import full_data_backup as backup_module
+
+        target = Path(target).absolute()
+        verification = self.fixture.manager.verify(created["path"])
+        restore_identity = hashlib.sha256(str(target).encode("utf-8")).hexdigest()
+        displaced = target.parent / (
+            ".full-data-restore-displaced-" + restore_identity
+        )
+        marker = target.parent / (
+            ".full-data-restore-debt-" + restore_identity + ".json"
+        )
+        rollback = target.parent / (
+            ".full-data-restore-uncommitted-install-" + restore_identity
+        )
+        basis = {
+            "schema": backup_module.RESTORE_DEBT_SCHEMA,
+            "state": state,
+            "target_sha256": restore_identity,
+            "backup_id": verification["manifest"]["backup_id"],
+            "manifest_digest": verification["manifest_digest"],
+            "displaced_name": displaced.name,
+            "displaced_identity": list(displaced_identity),
+            "installed_identity": (
+                None
+                if installed_identity is None
+                else list(installed_identity)
+            ),
+        }
+        value = {**basis, "marker_sha256": sha_json(basis)}
+        backup_module._write_json_control(marker, value)
+        return displaced, marker, rollback
+
     def test_capacity_translation_preserves_nested_cleanup_evidence(self):
         source = CapacityReservationError(
             "capacity_ledger_rollback_failed", "fixture capacity failure"
@@ -1763,6 +1804,197 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
         )
+
+    def test_restore_committed_marker_write_failure_rolls_back_and_retry_succeeds(self):
+        created = self.fixture.create("restore-commit-marker-failure-source")
+        target = Path(self.temporary.name) / "restore-commit-marker-failure-target"
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes(b"old target survives failed commit marker")
+        from hapa_language import full_data_backup as backup_module
+
+        real_write = backup_module._write_json_control
+
+        def fail_committed(path, value, *, replace_identity=None):
+            if value.get("state") == "committed":
+                raise FullDataBackupError(
+                    "fixture_commit_marker_failed",
+                    "fixture committed marker publication failure",
+                )
+            return real_write(
+                path, value, replace_identity=replace_identity
+            )
+
+        with mock.patch(
+            "hapa_language.full_data_backup._write_json_control",
+            side_effect=fail_committed,
+        ):
+            with self.assertRaises(FullDataBackupError) as failed:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(failed.exception.code, "fixture_commit_marker_failed")
+        self.assertEqual(
+            original.read_bytes(), b"old target survives failed commit marker"
+        )
+        parent = target.parent
+        self.assertEqual(
+            list(parent.glob(".full-data-restore-displaced-*")), []
+        )
+        self.assertEqual(list(parent.glob(".full-data-restore-debt-*")), [])
+        self.assertEqual(
+            list(parent.glob(".full-data-restore-uncommitted-install-*")), []
+        )
+
+        retried = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        self.assertTrue(retried["ok"])
+        self.assertTrue(retried["committed"])
+        self.assertFalse(original.exists())
+
+    def test_restore_recovers_prepared_marker_before_displacement(self):
+        created = self.fixture.create("restore-prepared-recovery-source")
+        target = Path(self.temporary.name) / "restore-prepared-recovery-target"
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes(b"prepared marker original")
+        details = target.lstat()
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="prepared",
+            displaced_identity=(int(details.st_dev), int(details.st_ino)),
+        )
+
+        with self.assertRaises(FullDataBackupError) as recovered:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            recovered.exception.code, "restore_interrupted_prepared_recovered"
+        )
+        self.assertEqual(original.read_bytes(), b"prepared marker original")
+        self.assertFalse(displaced.exists())
+        self.assertFalse(marker.exists())
+        self.assertFalse(rollback.exists())
+
+        retried = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        self.assertTrue(retried["ok"])
+        self.assertTrue(retried["committed"])
+
+    def test_restore_rolls_back_installed_uncommitted_marker(self):
+        created = self.fixture.create("restore-installed-recovery-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-installed-recovery-target"
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes(b"installed marker old target")
+        old_details = target.lstat()
+        old_identity = (int(old_details.st_dev), int(old_details.st_ino))
+
+        installed_source = parent / "restore-installed-recovery-fixture"
+        self.fixture.manager.restore(
+            created["path"], installed_source, offline=True
+        )
+        installed_details = installed_source.lstat()
+        installed_identity = (
+            int(installed_details.st_dev),
+            int(installed_details.st_ino),
+        )
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="installed",
+            displaced_identity=old_identity,
+            installed_identity=installed_identity,
+        )
+        os.replace(str(target), str(displaced))
+        os.replace(str(installed_source), str(target))
+
+        with self.assertRaises(FullDataBackupError) as recovered:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            recovered.exception.code,
+            "restore_interrupted_install_rolled_back",
+        )
+        self.assertEqual(original.read_bytes(), b"installed marker old target")
+        self.assertFalse(displaced.exists())
+        self.assertFalse(marker.exists())
+        self.assertFalse(rollback.exists())
+
+        retried = self.fixture.manager.restore(
+            created["path"], target, offline=True, replace=True
+        )
+        self.assertTrue(retried["ok"])
+        self.assertTrue(retried["committed"])
+
+    def test_restore_prepared_marker_preserves_target_replacement(self):
+        created = self.fixture.create("restore-prepared-replacement-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-prepared-replacement-target"
+        target.mkdir()
+        (target / "original").write_bytes(b"bound original")
+        details = target.lstat()
+        _displaced, marker, _rollback = self._write_restore_marker(
+            created,
+            target,
+            state="prepared",
+            displaced_identity=(int(details.st_dev), int(details.st_ino)),
+        )
+        survivor = parent / "prepared-attempt-owned-original"
+        os.replace(str(target), str(survivor))
+        target.mkdir()
+        replacement = target / "replacement"
+        replacement.write_bytes(b"never remove replacement")
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            blocked.exception.code, "restore_prepared_target_identity_drift"
+        )
+        self.assertEqual(replacement.read_bytes(), b"never remove replacement")
+        self.assertEqual(
+            (survivor / "original").read_bytes(), b"bound original"
+        )
+        self.assertTrue(marker.exists())
+
+    def test_restore_rejects_tampered_state_marker_without_mutation(self):
+        created = self.fixture.create("restore-marker-tamper-source")
+        target = Path(self.temporary.name) / "restore-marker-tamper-target"
+        target.mkdir()
+        original = target / "owner-marker"
+        original.write_bytes(b"preserve beneath tampered marker")
+        details = target.lstat()
+        displaced, marker, rollback = self._write_restore_marker(
+            created,
+            target,
+            state="prepared",
+            displaced_identity=(int(details.st_dev), int(details.st_ino)),
+        )
+        value = json.loads(marker.read_text(encoding="utf-8"))
+        value["state"] = "committed"
+        marker.write_text(canonical_json(value) + "\n", encoding="utf-8")
+
+        with self.assertRaises(FullDataBackupError) as blocked:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            blocked.exception.code, "restore_cleanup_debt_marker_invalid"
+        )
+        self.assertEqual(
+            original.read_bytes(), b"preserve beneath tampered marker"
+        )
+        self.assertFalse(displaced.exists())
+        self.assertFalse(rollback.exists())
+        self.assertTrue(marker.exists())
 
     def test_restore_displaced_cleanup_failure_is_committed_debt_and_retry_safe(self):
         created = self.fixture.create("restore-cleanup-debt-source")

@@ -71,9 +71,16 @@ binds the exact prior byte length and digest, prior event hash, device, and
 complete candidate event. If append and immediate rollback both fail, a later
 locked read may truncate only a suffix that is an exact prefix of that recorded
 candidate, or finish an exact complete candidate durably. Any other suffix or
-prefix mismatch remains tamper. The intent is removed only after the ledger is
-durable, making status and release retry deterministic without treating
-arbitrary torn bytes as valid truth.
+prefix mismatch remains tamper. Each intent uses the candidate event digest as
+an immutable unique address and is retained as append-only recovery history;
+new appends therefore never require conditional retirement of an old name.
+No canonical intent or random publication-stage alias is deleted after a
+separate identity check. A locked reader accepts either a private single-link
+record or exactly one same-parent, same-inode, mode-`0600`, owner-held random
+stage alias with canonical bytes. Extra, mismatched, replaced, or noncanonical
+aliases remain tamper and are preserved. This makes status and release retry
+deterministic without treating arbitrary torn bytes as valid truth or exposing
+a final stat-to-unlink replacement race.
 
 Admissions are atomic under `flock`. A five-second heartbeat remeasures the
 immediate reserve. It stops at a pre-reserve guard equal to one-eighth of the

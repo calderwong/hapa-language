@@ -148,6 +148,11 @@ until the shared reservation closes durably. A late check or close failure
 removes only receipts created by that run and removes an otherwise-empty
 receipt directory. Publication, workspace, source-close, or release cleanup
 failure preserves the original typed cause and reports typed cleanup evidence.
+An interrupted hard-link publication is readable only as the exact canonical
+mode-`0600` receipt plus one same-parent, same-inode
+`.receipt-stage-<32 lowercase hex>` alias. The alias is preserved to avoid a
+final stat-to-unlink race; extra, mismatched, replaced, or noncanonical aliases
+fail closed.
 
 ## Truth boundary
 
