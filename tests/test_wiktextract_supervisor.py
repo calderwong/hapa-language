@@ -24,7 +24,12 @@ SPEC = importlib.util.spec_from_file_location(
 assert SPEC is not None and SPEC.loader is not None
 SUPERVISOR = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = SUPERVISOR
-SPEC.loader.exec_module(SUPERVISOR)
+PREVIOUS_DONT_WRITE_BYTECODE = sys.dont_write_bytecode
+try:
+    sys.dont_write_bytecode = True
+    SPEC.loader.exec_module(SUPERVISOR)
+finally:
+    sys.dont_write_bytecode = PREVIOUS_DONT_WRITE_BYTECODE
 
 
 @unittest.skipUnless(sys.platform == "darwin", "locked supervisor targets macOS")
@@ -61,6 +66,19 @@ class WiktextractSupervisorTests(unittest.TestCase):
             self.assertGreaterEqual(result.sample_count, 1)
             self.assertGreaterEqual(result.peak_process_count, 1)
             self.assertEqual(target.read_bytes(), b"bounded\n")
+
+    def test_twenty_immediate_successes_do_not_hit_exit_observation_race(self):
+        for iteration in range(20):
+            with self.subTest(iteration=iteration):
+                with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+                    output = Path(temporary).resolve()
+                    result = self._run(
+                        [sys.executable, "-c", "pass"],
+                        output,
+                        poll_interval_seconds=0.002,
+                    )
+                    self.assertEqual(result.outcome, "success")
+                    self.assertIsNone(result.failure_code)
 
     def test_recursive_child_rss_breach_terminates_escaped_child(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:

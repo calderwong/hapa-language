@@ -1,0 +1,31 @@
+{
+  "schema_version": "hapa.language.english-vocabulary-differential.v1",
+  "baseline": {
+    "git_commit": "0ca498a6943abb764d1d9398e67760eb65cabeca",
+    "wiktextract_wheel_sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5",
+    "english_words_count": 204973,
+    "english_words_sha256": "2f82628853242ab5cceef039b334061403528252514844258e98daed4ddb2b82"
+  },
+  "candidate": {
+    "runtime_data": "nltk-data/corpora/words.zip#en",
+    "wiktextract_wheel_sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb",
+    "english_words_count": 377223,
+    "english_words_sha256": "a3fd1ed3c0e92a9217179c4e9213865febe0d1fd945220022fd92e5bc05eb470"
+  },
+  "cases": [
+    {"text": "water", "baseline": "english", "candidate": "english", "intent": "stable_english"},
+    {"text": "dictionary", "baseline": "english", "candidate": "english", "intent": "stable_english"},
+    {"text": "learning", "baseline": "english", "candidate": "english", "intent": "stable_english"},
+    {"text": "language", "baseline": "tags", "candidate": "tags", "intent": "stable_tag"},
+    {"text": "Mihapjungguk", "baseline": "romanization", "candidate": "romanization", "intent": "stable_blacklist"},
+    {"text": "qxzv", "baseline": "romanization", "candidate": "romanization", "intent": "stable_unknown"},
+    {"text": "aardvark", "baseline": "romanization", "candidate": "english", "intent": "rights_compatible_gain"},
+    {"text": "abacus", "baseline": "romanization", "candidate": "english", "intent": "rights_compatible_gain"},
+    {"text": "abattoir", "baseline": "romanization", "candidate": "english", "intent": "rights_compatible_gain"},
+    {"text": "airborne", "baseline": "english", "candidate": "romanization", "intent": "reviewed_baseline_delta"},
+    {"text": "anytime", "baseline": "english", "candidate": "romanization", "intent": "reviewed_baseline_delta"},
+    {"text": "backpack", "baseline": "english", "candidate": "romanization", "intent": "reviewed_baseline_delta"},
+    {"text": "bandwidth", "baseline": "english", "candidate": "romanization", "intent": "reviewed_baseline_delta"},
+    {"text": "children", "baseline": "english", "candidate": "romanization", "intent": "reviewed_baseline_delta"}
+  ]
+}

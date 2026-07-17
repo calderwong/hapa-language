@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/src/wikitextprocessor/determinism.py
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,42 @@
 +"""Deterministic execution controls for the retained Hapa toolchain."""
 +
 +import os
@@ -11,6 +11,16 @@
 +    """Return whether all network-backed fallbacks must remain disabled."""
 +
 +    return os.environ.get("WTP_OFFLINE") == "1"
++
++
++class OfflineDependencyError(RuntimeError):
++    """Typed failure when required online data has no retained local closure."""
++
++    code = "offline_dependency_unavailable"
++
++    def __init__(self, dependency: str) -> None:
++        self.dependency = dependency
++        super().__init__(f"retained offline dependency is unavailable: {dependency}")
 +
 +
 +def locked_datetime(target_timezone: tzinfo | None = None) -> datetime:
@@ -33,15 +43,28 @@
 +    if target_timezone is None:
 +        return parsed.astimezone().replace(tzinfo=None)
 +    return parsed.astimezone(target_timezone)
+--- a/src/wikitextprocessor/dumpparser.py
++++ b/src/wikitextprocessor/dumpparser.py
+@@ -19,0 +20 @@
++from .determinism import offline_mode
+@@ -27,0 +29,2 @@
++        if offline_mode():
++            return bz2.open(dump_path, "rb")
 --- a/src/wikitextprocessor/interwiki.py
 +++ b/src/wikitextprocessor/interwiki.py
-@@ -5,6 +5,11 @@
+@@ -5,6 +5,17 @@
  
  
  def get_interwiki_data(wtp: "Wtp") -> list[dict[str, Union[str, bool]]]:
 +    from .determinism import offline_mode
 +
 +    if offline_mode():
++        wtp.warning(
++            "Offline interwiki map is unavailable; a retained siteinfo "
++            "companion is required for complete semantics",
++            None,
++            "hapa_offline_interwiki_unavailable",
++        )
 +        return []
 +
      import requests
@@ -296,10 +319,10 @@
  
  
  def query_wikidata(wtp: "Wtp", query: str) -> dict[str, dict[str, str]]:
-+    from .determinism import offline_mode
++    from .determinism import OfflineDependencyError, offline_mode
 +
 +    if offline_mode():
-+        return {}
++        raise OfflineDependencyError("wikidata_query")
      if wtp.wikidata_session is None:
          init_wikidata_session(wtp)
      r = wtp.wikidata_session.get(  # type:ignore
@@ -318,10 +341,10 @@
          if entity_data_str is not None and len(entity_data_str) > 0:
              return json.loads(entity_data_str)
 +
-+    from .determinism import offline_mode
++    from .determinism import OfflineDependencyError, offline_mode
 +
 +    if offline_mode():
-+        return None
++        raise OfflineDependencyError("wikidata_entity")
 +    if wtp.wikidata_session is None:
 +        init_wikidata_session(wtp)
  

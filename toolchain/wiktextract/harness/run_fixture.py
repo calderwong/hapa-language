@@ -28,6 +28,8 @@ PROCESS_TREE_RSS_BYTES = 1_073_741_824
 WALL_DEADLINE_SECONDS = 300
 POLL_INTERVAL_SECONDS = 0.05
 EXPECTED_PYTHON_SHA256 = "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60"
+EXPECTED_WORDS_BYTES = 757_777
+EXPECTED_WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 SANDBOX_PROFILE = "(version 1)(allow default)(deny network*)(deny process-fork)"
 RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v1"
@@ -106,6 +108,32 @@ def require_retained_input(path: Path, directory: str) -> None:
     assert_no_symlink_ancestry(path, boundary)
 
 
+def require_retained_words_data(path: Path) -> None:
+    """Close the exact public-domain English vocabulary artifact at runtime."""
+
+    if path != TOOLCHAIN_ROOT / "nltk-data":
+        raise ValueError("NLTK data must be the retained checkout artifact")
+    assert_no_symlink_ancestry(path, TOOLCHAIN_ROOT)
+    if not path.is_dir() or path.is_symlink():
+        raise ValueError("retained NLTK data is unavailable")
+    artifact = path / "corpora" / "words.zip"
+    if (
+        not artifact.is_file()
+        or artifact.is_symlink()
+        or artifact.resolve() != artifact
+        or artifact.stat().st_size != EXPECTED_WORDS_BYTES
+        or sha256(artifact) != EXPECTED_WORDS_SHA256
+    ):
+        raise ValueError("retained NLTK English word list differs")
+    observed = {
+        candidate.relative_to(path).as_posix()
+        for candidate in path.rglob("*")
+        if candidate.is_file()
+    }
+    if observed != {"corpora/words.zip"}:
+        raise ValueError("retained NLTK data closure differs")
+
+
 def require_empty_directory(path: Path) -> None:
     if not path.is_dir() or path.is_symlink() or path.resolve() != path:
         raise ValueError("runtime directories must be canonical and non-symlinked")
@@ -182,6 +210,7 @@ def main() -> int:
     parser.add_argument("--tmp", required=True, type=absolute_path)
     parser.add_argument("--nltk-data", required=True, type=absolute_path)
     parser.add_argument("--override", type=existing_absolute_file)
+    parser.add_argument("--full-dump", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -196,11 +225,13 @@ def main() -> int:
             require_retained_input(args.override, "fixtures")
             if args.override.stat().st_size > MAX_FILE_BYTES:
                 raise ValueError("override exceeds the closed input byte cap")
-        if args.nltk_data != TOOLCHAIN_ROOT / "nltk-data":
-            raise ValueError("NLTK data must be the retained checkout artifact")
-        assert_no_symlink_ancestry(args.nltk_data, TOOLCHAIN_ROOT)
-        if not args.nltk_data.is_dir():
-            raise ValueError("retained NLTK data is unavailable")
+        if args.full_dump and (
+            args.edition != "en"
+            or args.fixture.name != "full-path-en.xml.bz2"
+            or args.override is not None
+        ):
+            raise ValueError("full-dump fixture identity is not governed")
+        require_retained_words_data(args.nltk_data)
         output_parent = args.db_path.parent
         if len({output_parent, args.out.parent, args.errors.parent, args.receipt.parent}) != 1:
             raise ValueError("all durable outputs must share one dedicated directory")
@@ -231,13 +262,15 @@ def main() -> int:
         "--quiet",
         "--db-path",
         str(args.db_path),
-        "--page",
-        str(args.fixture),
         "--out",
         str(args.out),
         "--errors",
         str(args.errors),
     ]
+    if args.full_dump:
+        extractor_command.append(str(args.fixture))
+    else:
+        extractor_command.extend(("--page", str(args.fixture)))
     if args.override is not None:
         extractor_command.extend(("--override", str(args.override)))
 
@@ -270,7 +303,8 @@ def main() -> int:
         "edition": args.edition,
         "fixture_sha256": sha256(args.fixture),
         "override_sha256": sha256(args.override) if args.override else None,
-        "controller_only_page_mode": True,
+        "execution_path": "full_dump" if args.full_dump else "single_page",
+        "controller_only": True,
         "worker_process_count": 0,
     }
     result = None

@@ -208,6 +208,7 @@ class SourceLockTests(unittest.TestCase):
         self.assertEqual(lock["wheel_lock"]["runtime_wheel_count"], 29)
         self.assertEqual(lock["wheel_lock"]["wheelhouse_artifact_count"], 31)
         self.assertTrue(lock["wheel_lock"]["clean_offline_install_proven"])
+        self.assertEqual(lock["artifact_inventory"]["artifact_count"], 184)
         self.assertTrue(lock["fixture_execution_eligible"])
         self.assertTrue(
             lock["execution_profile"]["process_tree_rss_supervisor_enforced"]
@@ -219,15 +220,39 @@ class SourceLockTests(unittest.TestCase):
         self.assertTrue(
             lock["execution_profile"]["recursive_descendants_accounted"]
         )
+        self.assertTrue(
+            lock["execution_profile"]["full_dump_num_processes_one_is_inline"]
+        )
+        self.assertTrue(
+            lock["execution_profile"]["thesaurus_num_processes_one_is_inline"]
+        )
+        self.assertEqual(
+            lock["execution_profile"]["offline_bzip2_backend"],
+            "python_bz2_open_forced",
+        )
+        self.assertEqual(
+            lock["execution_profile"]["offline_wikidata_behavior"],
+            "OfflineDependencyError",
+        )
+        self.assertEqual(
+            lock["execution_profile"]["offline_commons_redirect_behavior"],
+            "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map",
+        )
+        self.assertEqual(
+            lock["rights"]["nltk_words_policy"],
+            "public_domain_exact_words_zip_en_fileid",
+        )
         self.assertFalse(lock["production_execution_eligible"])
         self.assertFalse(lock["execution_eligible"])
         self.assertFalse(lock["source_bytes_acquired"])
         self.assertEqual(
             {row["code"] for row in lock["debts"]},
             {
-                "nltk_brown_noncommercial_release_decision_required",
-                "locked_dump_template_module_dependency_closure_not_acquired",
+                "locked_dump_template_module_dependency_fixed_point_not_acquired",
+                "locked_namespacesv2_siteinfo_companion_not_acquired",
+                "locked_commons_sound_redirect_map_not_acquired",
                 "production_scale_extraction_and_memory_envelope_not_proven",
+                "production_streaming_sharded_checkpointed_canonicalization_not_proven",
             },
         )
         encoded = json.dumps(lock).lower()

@@ -19,7 +19,10 @@ from hapa_language.wiktextract_toolchain import (
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "40c7ec9be44ecdfc49c01c600ee23e765b8630a153dae7c84ee4a44b8d8d585c"
+MANIFEST_SHA256 = "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac"
+SEALED_AT = "2026-07-17T06:52:40Z"
+WORDS_BYTES = 757_777
+WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 CANONICAL_SHA256 = {
     "en": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25",
     "it": "be242e2beceff7ae94029c6e8ac4922c71ed150015f014b21b65d577fdcbec2a",
@@ -40,7 +43,7 @@ class WiktextractToolchainTests(unittest.TestCase):
             TOOLCHAIN, expected_manifest_sha256=MANIFEST_SHA256
         )
         self.assertTrue(result["ok"])
-        self.assertEqual(result["artifact_count"], 174)
+        self.assertEqual(result["artifact_count"], 184)
         self.assertEqual(result["role_counts"]["wheel"], 31)
         self.assertEqual(result["role_counts"]["license_notice"], 68)
         self.assertFalse(result["network_used"])
@@ -79,6 +82,34 @@ class WiktextractToolchainTests(unittest.TestCase):
             self.assertEqual(
                 raised.exception.code, "wiktextract_inventory_artifact_missing"
             )
+
+    def test_governed_words_artifact_missing_tamper_and_symlink_fail_closed(self):
+        relative = Path("nltk-data") / "corpora" / "words.zip"
+        cases = ("missing", "tamper", "symlink")
+        expected_codes = {
+            "missing": "wiktextract_inventory_artifact_missing",
+            "tamper": "wiktextract_inventory_artifact_tamper",
+            "symlink": "wiktextract_inventory_artifact_missing",
+        }
+        for mutation in cases:
+            with self.subTest(mutation=mutation):
+                with tempfile.TemporaryDirectory() as temporary:
+                    copy = Path(temporary) / "copy"
+                    self._hardlink_copy(copy)
+                    victim = copy / relative
+                    if mutation == "missing":
+                        victim.unlink()
+                    elif mutation == "tamper":
+                        raw = bytearray(victim.read_bytes())
+                        victim.unlink()
+                        raw[0] ^= 1
+                        victim.write_bytes(raw)
+                    else:
+                        victim.unlink()
+                        victim.symlink_to(TOOLCHAIN / relative)
+                    with self.assertRaises(WiktextractToolchainError) as raised:
+                        verify_wiktextract_artifact_inventory(copy)
+                    self.assertEqual(raised.exception.code, expected_codes[mutation])
 
     def test_six_edition_goldens_preserve_schema_asymmetry(self):
         observed = {}
@@ -159,6 +190,34 @@ class WiktextractToolchainTests(unittest.TestCase):
             scribunto = [name for name in names if "mediawiki-extensions-Scribunto" in name]
             self.assertEqual(len(scribunto), 24)
             self.assertTrue(any(name.endswith("/COPYING") for name in scribunto))
+            dumpparser = archive.read("wikitextprocessor/dumpparser.py")
+            interwiki = archive.read("wikitextprocessor/interwiki.py")
+            wikidata = archive.read("wikitextprocessor/wikidata.py")
+            self.assertLess(
+                dumpparser.index(b"if offline_mode():"),
+                dumpparser.index(b'shutil.which("lbzcat")'),
+            )
+            self.assertIn(b'return bz2.open(dump_path, "rb")', dumpparser)
+            self.assertIn(b"hapa_offline_interwiki_unavailable", interwiki)
+            self.assertIn(b"OfflineDependencyError", wikidata)
+            request_import_sources = {
+                name
+                for name in archive.namelist()
+                if name.endswith(".py")
+                and (
+                    b"import requests" in archive.read(name)
+                    or b"from requests import" in archive.read(name)
+                    or b"from requests.adapters import" in archive.read(name)
+                )
+            }
+            self.assertEqual(
+                request_import_sources,
+                {
+                    "wikitextprocessor/core.py",
+                    "wikitextprocessor/interwiki.py",
+                    "wikitextprocessor/wikidata.py",
+                },
+            )
         with zipfile.ZipFile(wiktextract) as archive:
             metadata_name = next(name for name in archive.namelist() if name.endswith("METADATA"))
             metadata = archive.read(metadata_name).decode("utf-8")
@@ -170,6 +229,57 @@ class WiktextractToolchainTests(unittest.TestCase):
                 if name.endswith(".py")
             )
             self.assertNotIn(b"nltk.download(", python_sources)
+            english_words = archive.read(
+                "wiktextract/extractor/en/english_words.py"
+            )
+            self.assertIn(b"from nltk.corpus import words", english_words)
+            self.assertIn(b'words.words("en")', english_words)
+            self.assertNotIn(b"brown.words", english_words.lower())
+            self.assertIn(
+                b"if num_processes == 1:",
+                archive.read("wiktextract/thesaurus.py"),
+            )
+            self.assertIn(
+                b"if num_processes == 1:",
+                archive.read("wiktextract/wiktionary.py"),
+            )
+            self.assertNotIn(b"import requests", python_sources)
+            self.assertNotIn(b"from requests import", python_sources)
+            wiktwords = archive.read("wiktextract/wiktwords.py")
+            config = archive.read("wiktextract/config.py")
+            shared = archive.read("wiktextract/extractor/share.py")
+            self.assertIn(b"with open(args.redirects_file) as f:", wiktwords)
+            self.assertIn(b"self.redirects: SoundFileRedirects = {}", config)
+            self.assertIn(
+                b"https://commons.wikimedia.org/wiki/Special:FilePath/", shared
+            )
+
+    def test_public_domain_words_custody_and_old_brown_paths_are_absent(self):
+        artifact = TOOLCHAIN / "nltk-data" / "corpora" / "words.zip"
+        self.assertEqual(artifact.stat().st_size, WORDS_BYTES)
+        self.assertEqual(sha256(artifact), WORDS_SHA256)
+        with zipfile.ZipFile(artifact) as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {"words/", "words/en", "words/en-basic", "words/README"},
+            )
+            self.assertGreater(len(archive.read("words/en")), 2_000_000)
+        receipt = json.loads(
+            (TOOLCHAIN / "receipts" / "nltk-words.json").read_text()
+        )
+        self.assertEqual(receipt["package"]["bytes"], WORDS_BYTES)
+        self.assertEqual(receipt["package"]["local_sha256"], WORDS_SHA256)
+        self.assertEqual(receipt["package"]["selected_fileid"], "en")
+        self.assertEqual(receipt["rights"]["effective_policy"], "public_domain")
+        self.assertFalse(
+            receipt["rights"]["blocks_commercial_or_unrestricted_production_release"]
+        )
+        for retired in (
+            TOOLCHAIN / "nltk-data" / "corpora" / "brown.zip",
+            TOOLCHAIN / "receipts" / "nltk-brown.json",
+            TOOLCHAIN / "licenses" / "sources" / "nltk-brown-README.txt",
+        ):
+            self.assertFalse(retired.exists())
 
     def test_acceptance_receipt_references_exact_retained_evidence(self):
         receipt = json.loads((TOOLCHAIN / "receipts" / "acceptance.json").read_text())
@@ -184,6 +294,14 @@ class WiktextractToolchainTests(unittest.TestCase):
         self.assertIn(
             "production_scale_extraction_and_memory_envelope_not_proven",
             receipt["production_blockers"],
+        )
+        self.assertIn(
+            "locked_commons_sound_redirect_map_not_acquired",
+            receipt["production_blockers"],
+        )
+        self.assertEqual(
+            receipt["execution"]["offline_commons_redirect_behavior"],
+            "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map",
         )
         paths = {
             "install_stdout_sha256": "receipts/offline-install/install.stdout",
@@ -205,7 +323,105 @@ class WiktextractToolchainTests(unittest.TestCase):
         for row in receipt["supervised_fixtures"]:
             retained = TOOLCHAIN / row["receipt_path"]
             self.assertEqual(row["receipt_sha256"], sha256(retained))
-        self.assertEqual(receipt["adversarial_supervision"]["result"], "5_passed")
+        self.assertEqual(receipt["adversarial_supervision"]["result"], "6_passed")
+        stress = receipt["adversarial_supervision"]
+        stress_path = TOOLCHAIN / stress["immediate_exit_stress_receipt_path"]
+        self.assertEqual(
+            stress["immediate_exit_stress_receipt_sha256"], sha256(stress_path)
+        )
+        self.assertEqual(stress["immediate_exit_stress_iterations"], 100)
+        full_dump = receipt["full_dump_fixture"]
+        self.assertEqual(
+            full_dump["receipt_sha256"], sha256(TOOLCHAIN / full_dump["receipt_path"])
+        )
+        vocabulary = receipt["english_vocabulary"]
+        self.assertEqual(
+            vocabulary["probe_receipt_sha256"],
+            sha256(TOOLCHAIN / vocabulary["probe_receipt_path"]),
+        )
+
+    def test_tiny_full_dump_is_single_process_and_matches_retained_goldens(self):
+        receipt = json.loads(
+            (
+                TOOLCHAIN
+                / "receipts"
+                / "supervised-fixtures"
+                / "full-dump-en.json"
+            ).read_text()
+        )
+        result = validate_wiktextract_supervision_receipt(receipt)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["fixture_scope_only"])
+        self.assertFalse(result["production_execution_eligible"])
+        self.assertEqual(receipt["outcome"], "success")
+        self.assertEqual(receipt["observed"]["peak_process_count"], 1)
+        roles = {row["role"]: row for row in receipt["outputs"]}
+        expected = {
+            "raw_jsonl": "en.jsonl",
+            "parser_errors": "en-errors.json",
+            "supervisor_stdout": "en-stdout.txt",
+        }
+        for role, filename in expected.items():
+            self.assertEqual(
+                roles[role]["sha256"],
+                sha256(TOOLCHAIN / "golden" / "full-dump" / filename),
+            )
+        stdout = (TOOLCHAIN / "golden" / "full-dump" / "en-stdout.txt").read_text()
+        self.assertIn("Offline interwiki map is unavailable", stdout)
+
+    def test_english_vocabulary_differential_is_exact_and_reviewed(self):
+        differential_path = (
+            TOOLCHAIN
+            / "fixtures"
+            / "adversarial"
+            / "english-vocabulary-probes.json"
+        )
+        differential = json.loads(differential_path.read_text())
+        probe = json.loads(
+            (TOOLCHAIN / "receipts" / "english-vocabulary-current.json").read_text()
+        )
+        candidate = differential["candidate"]
+        self.assertEqual(candidate["runtime_data"], "nltk-data/corpora/words.zip#en")
+        self.assertEqual(probe["runtime_data"], candidate["runtime_data"])
+        self.assertEqual(probe["english_words_count"], 377_223)
+        self.assertEqual(probe["english_words_count"], candidate["english_words_count"])
+        self.assertEqual(
+            probe["english_words_sha256"], candidate["english_words_sha256"]
+        )
+        self.assertEqual(probe["probe_sha256"], sha256(differential_path))
+        expected_classifications = {
+            row["text"]: row["candidate"] for row in differential["cases"]
+        }
+        self.assertEqual(probe["classifications"], expected_classifications)
+        intents = {row["intent"] for row in differential["cases"]}
+        self.assertIn("rights_compatible_gain", intents)
+        self.assertIn("reviewed_baseline_delta", intents)
+
+    def test_commons_redirect_map_is_explicitly_fixture_inapplicable(self):
+        forbidden_fields = ('"audio"', '"ogg_url"', '"mp3_url"')
+        paths = sorted((TOOLCHAIN / "golden" / "raw").glob("*.jsonl"))
+        paths.append(TOOLCHAIN / "golden" / "full-dump" / "en.jsonl")
+        for path in paths:
+            with self.subTest(path=path.name):
+                raw = path.read_text()
+                for field in forbidden_fields:
+                    self.assertNotIn(field, raw)
+
+    def test_immediate_exit_stress_receipt_closes_one_hundred_successes(self):
+        path = TOOLCHAIN / "receipts" / "supervisor-immediate-exit-stress.json"
+        receipt = json.loads(path.read_text())
+        self.assertEqual(receipt["outcome"], "verified")
+        self.assertEqual(receipt["iterations"], 100)
+        self.assertEqual(receipt["successful_iterations"], 100)
+        self.assertEqual(receipt["failure_codes"], [])
+        self.assertTrue(receipt["bounded_exit_wait_enabled"])
+        self.assertEqual(receipt["termination_triggered_iterations"], 0)
+        self.assertFalse(receipt["network_used"])
+        self.assertFalse(receipt["state_mutated"])
+        self.assertEqual(
+            receipt["supervisor_source_sha256"],
+            sha256(TOOLCHAIN / "harness" / "supervisor.py"),
+        )
 
     def test_supervision_receipts_are_closed_and_fixture_bounded(self):
         receipt_root = TOOLCHAIN / "receipts" / "supervised-fixtures"
@@ -228,7 +444,7 @@ class WiktextractToolchainTests(unittest.TestCase):
                 str(ROOT / "scripts" / "build_wiktextract_toolchain_manifest.py"),
                 str(TOOLCHAIN),
                 "--sealed-at",
-                "2026-07-17T06:13:11Z",
+                SEALED_AT,
                 "--check",
             ],
             check=True,

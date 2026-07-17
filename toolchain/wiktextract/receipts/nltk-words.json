@@ -1,0 +1,26 @@
+{
+  "schema_version": "hapa.language.runtime-data-receipt.v1",
+  "artifact": "nltk-data/corpora/words.zip",
+  "publisher_index_url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/index.xml",
+  "publisher_index_observed_at": "2026-07-17T05:23:29Z",
+  "publisher_index_path": "receipts/nltk-data-index.xml",
+  "publisher_index_bytes": 78939,
+  "publisher_index_sha256": "97dce5e72320cd9850b7c20130196006710c18f9c03134c822a37da330198bf6",
+  "package": {
+    "id": "words",
+    "name": "Word Lists",
+    "bytes": 757777,
+    "unzipped_bytes": 2498552,
+    "publisher_md5": "8594d9d5422e01d993dfbbc3f38d3ae5",
+    "publisher_sha256": "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015",
+    "local_sha256": "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015",
+    "url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/words.zip",
+    "selected_fileid": "en"
+  },
+  "rights": {
+    "publisher_index_notice": "public domain",
+    "archive_readme_path": "licenses/sources/nltk-words-README.txt",
+    "effective_policy": "public_domain",
+    "blocks_commercial_or_unrestricted_production_release": false
+  }
+}

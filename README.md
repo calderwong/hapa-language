@@ -59,14 +59,17 @@ is exposed. See [hybrid storage](docs/HYBRID_STORAGE.md).
 The independent lexical evidence boundary pins exact Wiktionary and Tatoeba
 source cohorts plus a closed Wiktextract fixture toolchain. The toolchain
 includes CPython 3.12.11 arm64, pinned sources and Scribunto, a 31-wheel
-offline hash lock, retained notices, and reproducible six-edition goldens. CLI
-and authenticated API status are read-only. A native macOS supervisor enforces
+offline hash lock, the exact public-domain NLTK English word list, retained
+notices, and reproducible six-edition goldens. CLI and authenticated API status
+are read-only. A native macOS supervisor enforces
 a recursive 1 GiB process-tree RSS cap, 64 MiB aggregate-output cap, and
 300-second deadline for retained fixture runs; production-scale resource proof
-is not inferred from those receipts. Mutable-cohort expiry, absent
-publisher checksums, Mandarin scope, Brown-corpus release rights, real-dump
-dependency closure, backup, and production-scale resource proof remain
-explicit blockers. See
+is not inferred from those receipts. A twice-run tiny `.xml.bz2` integration
+also proves the single-controller, no-fork full-dump path. Mutable-cohort
+expiry, absent publisher checksums, Mandarin scope, same-XML dependency
+fixed-point closure, dated siteinfo companions, Commons sound redirects (or an
+explicit governed audio exclusion), backup, streaming canonicalization, and
+production-scale resource proof remain explicit blockers. See
 [Independent lexical source and extractor locks](docs/INDEPENDENT_SOURCE_LOCKS.md).
 
 The Today screen now obtains its mission from a deterministic, non-storing

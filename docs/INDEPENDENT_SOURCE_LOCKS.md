@@ -130,7 +130,9 @@ The checkout-custody toolchain now retains and closes:
 - its required Scribunto gitlink at commit
   `d35ca1f8d5fd23f1a9915e497cc00cac238f28c4`;
 - CPython `3.12.11` for macOS arm64, including publisher and executable
-  identity; and
+  identity;
+- the exact 757,777-byte public-domain NLTK `words.zip` artifact and its `en`
+  fileid, with automatic download disabled; and
 - 31 exact wheels, two hash locks, 68 retained notices, build patches, runtime
   data, fixtures, goldens, and acceptance receipts.
 
@@ -145,28 +147,45 @@ passed.
 One licensed, revision-pinned real response and one disclosed adapted parser
 fixture are retained for each of `en`, `it`, `ja`, `zh`, `vi`, and `ko`.
 Controller-only `--page` execution runs with a fixed clock and environment,
-network and process forks denied, and CPU/file/descriptor limits. A macOS
+retained-venv-only `PATH`, network and process forks denied, and
+CPU/file/descriptor limits. The governed `--num-processes 1` overlay also keeps
+full-dump phase two and English/Chinese thesaurus preprocessing inline. Offline
+dump decompression always uses Python `bz2.open`, regardless of host tools. A
+twice-run synthetic `.xml.bz2` fixture traverses phase one and phase two with a
+peak process count of one. A macOS
 `libproc` supervisor now recursively sums controller and descendant RSS every
 50 ms, accounts all files beneath three dedicated empty output roots, and
 enforces a 1 GiB tree-RSS cap, 64 MiB aggregate-output cap, and 300-second wall
 deadline. Each run is isolated in a new process group; a breach terminates the
 group and recursively observed descendants and removes partial output. All six
-supervised runs were stable, stayed beneath the caps, and match canonical
-goldens. The largest observed fixture peak was 212,434,944 bytes. The
+supervised runs were stable across two clean passes, stayed beneath the caps,
+and match canonical goldens; all non-English outputs stayed byte-identical. The
 canonicalizer hashes entry-language rejections; this is required because the
 pinned Japanese extractor does not honor the requested capture language.
 Edition-specific schema asymmetry is preserved rather than coerced.
 
+The English differential closes the effective 377,223-word set, stable
+classifications, gains, and reviewed changes such as `children`, `bandwidth`,
+and `backpack` moving to `romanization`. Missing or modified vocabulary bytes
+fail before extraction. No rights-review blocker remains for this dependency.
+
 This closes **fixture execution only**. `fixture_execution_eligible` is true;
 the generic and production execution fields remain false. A production dated
-dump needs its exact template/module closure, backed-up source custody, and a
-bounded production-scale resource run. macOS rejects `RLIMIT_AS`, so an
+dump needs a complete same-XML dependency fixed point (including Template,
+Module, Data, MediaWiki messages, localized namespaces, `/documentation`, and
+`/testcases`), each exact dated `namespacesv2` siteinfo companion, an exact
+local Commons sound-file redirect map or an explicit governed exclusion of
+redirected audio URLs, backed-up source custody, streaming/sharded/checkpointed
+canonicalization, and a bounded production-scale resource run. macOS rejects `RLIMIT_AS`, so an
 address-space limit is still not claimed; the recursive RSS cap is enforced
-for the retained fixtures only and is not extrapolated to a full dump. The
-English extractor also needs the Brown corpus; its
-publisher marks use non-commercial, so commercial or unrestricted release
-requires an authentic Human decision or a rights-compatible replacement.
-These are typed blockers, not missing implementation disguised as success.
+for the retained fixtures only and is not extrapolated to a full dump. Offline
+interwiki absence emits a typed warning requiring siteinfo; an uncached offline
+Wikidata dependency raises `OfflineDependencyError`. These are typed blockers,
+not missing implementation disguised as success. A source-level network-call
+inventory finds no Wiktextract network client: Commons URLs are synthesized
+locally, while the optional redirect map is read only from a caller-supplied
+JSON file. The retained outputs have no audio records, so that map is explicitly
+inapplicable to fixture acceptance rather than silently treated as complete.
 
 ## Read-only inspection
 
@@ -199,13 +218,15 @@ validation only. It does not permit source acquisition. The next sequence is:
 
 1. relock the mutable Tatoeba cohort if expired or drifted;
 2. obtain authentic Human decisions for checksum policy and Mandarin scope;
-3. obtain the Brown-corpus release decision or lock a compatible replacement;
-4. obtain a fresh live capacity receipt for each phase;
-5. acquire the production dump and template/module closure to an isolated
-   staging area, compute local SHA-256 values, and retain exact rights and
-   transport receipts;
-6. verify a complete independent backup and bounded production-scale resource
-   envelope before extraction or promotion; and
+3. obtain a fresh live capacity receipt for each phase;
+4. acquire the production dump and exact dated `namespacesv2` companions to an
+   isolated staging area, compute local SHA-256 values, and retain exact rights
+   and transport receipts;
+5. derive and prove the complete same-XML dependency fixed point without
+   filtering required documentation or testcase pages;
+6. verify a complete independent backup, streaming canonicalization, and
+   bounded production-scale resource envelope before extraction or promotion;
+   and
 7. only then build source-specific normalized evidence planes.
 
 No later stage may infer lexical absence, expression equivalence, frequency,
