@@ -252,6 +252,14 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         self.assertEqual(first["local_sha256"], hashlib.sha256(self.data[xml.source_url]).hexdigest())
         self.assertTrue(all(max(response.read_sizes) <= 7 for response in transport.responses))
 
+    def test_verified_member_revalidates_normal_receipt_before_descriptor_close(self):
+        receipt = self.vault.acquire(
+            self.specs[0], FixtureTransport(self.data), byte_budget=self.specs[0].expected_bytes
+        )
+        verified = self.vault.verified_member(self.specs[0], deep=True)
+        self.assertIsNotNone(verified)
+        self.assertEqual(verified["receipt_sha256"], receipt["receipt_sha256"])
+
     def test_capacity_callback_is_chunk_cooperative_and_blocks_publication(self):
         transport = FixtureTransport(self.data)
         for spec in self.specs[:2]:

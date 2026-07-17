@@ -671,17 +671,20 @@ def _write_json_replace(path: Path, value: Mapping[str, Any]) -> None:
 
 
 def _read_json(path: Path) -> Dict[str, Any]:
+    descriptor: Optional[int] = None
+    details: Optional[os.stat_result] = None
+    publication = None
     try:
         recovery_details = path.lstat()
     except OSError:
         recovery_details = None
-    if (
-        recovery_details is not None
-        and stat.S_ISREG(recovery_details.st_mode)
-        and recovery_details.st_nlink == 1
-    ):
-        descriptor = _open_regular(path, os.O_RDONLY)
-        try:
+    try:
+        if (
+            recovery_details is not None
+            and stat.S_ISREG(recovery_details.st_mode)
+            and recovery_details.st_nlink == 1
+        ):
+            descriptor = _open_regular(path, os.O_RDONLY)
             details = os.fstat(descriptor)
             if details.st_size > MAX_RECEIPT_BYTES:
                 _fail("receipt_invalid", "managed receipt is oversized", 503)
@@ -696,42 +699,44 @@ def _read_json(path: Path) -> Dict[str, Any]:
             raw = b"".join(chunks)
             if len(raw) > MAX_RECEIPT_BYTES:
                 _fail("receipt_invalid", "managed receipt is oversized", 503)
-        finally:
+        else:
+            def publication_fail(code: str, message: str) -> None:
+                _fail(code, message, 503)
+
+            publication = inspect_recoverable_publication(
+                path,
+                stage_prefix=".receipt-stage-",
+                maximum_bytes=MAX_RECEIPT_BYTES,
+                fail=publication_fail,
+                unsafe_code="unsafe_managed_file",
+                tamper_code="receipt_publication_tampered",
+                oversize_code="receipt_invalid",
+            )
+            raw = publication.raw
+
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+            raise WiktionaryAcquisitionError(
+                "receipt_invalid", "managed receipt does not verify", 503
+            ) from exc
+        if not isinstance(value, dict) or (canonical_json(value) + "\n").encode("utf-8") != raw:
+            _fail("receipt_invalid", "managed receipt is not canonical", 503)
+        if descriptor is not None:
+            assert details is not None
+            _revalidate_regular(path, descriptor, details)
+        if publication is not None:
+            confirm_recoverable_publication(
+                publication,
+                stage_prefix=".receipt-stage-",
+                fail=publication_fail,
+                unsafe_code="unsafe_managed_file",
+                tamper_code="receipt_publication_tampered",
+            )
+        return value
+    finally:
+        if descriptor is not None:
             os.close(descriptor)
-        publication = None
-    else:
-        def publication_fail(code: str, message: str) -> None:
-            _fail(code, message, 503)
-
-        publication = inspect_recoverable_publication(
-            path,
-            stage_prefix=".receipt-stage-",
-            maximum_bytes=MAX_RECEIPT_BYTES,
-            fail=publication_fail,
-            unsafe_code="unsafe_managed_file",
-            tamper_code="receipt_publication_tampered",
-            oversize_code="receipt_invalid",
-        )
-        raw = publication.raw
-
-    try:
-        value = json.loads(raw.decode("utf-8"))
-        _revalidate_regular(path, descriptor, details)
-    except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
-        raise WiktionaryAcquisitionError(
-            "receipt_invalid", "managed receipt does not verify", 503
-        ) from exc
-    if not isinstance(value, dict) or (canonical_json(value) + "\n").encode("utf-8") != raw:
-        _fail("receipt_invalid", "managed receipt is not canonical", 503)
-    if publication is not None:
-        confirm_recoverable_publication(
-            publication,
-            stage_prefix=".receipt-stage-",
-            fail=publication_fail,
-            unsafe_code="unsafe_managed_file",
-            tamper_code="receipt_publication_tampered",
-        )
-    return value
 
 
 def _hash_descriptor(
