@@ -174,18 +174,29 @@ selected edition, optional Italian override, tiny English full dump, and NLTK
 vocabulary to their exact canonical paths, lengths, SHA-256 digests, and
 authorized manifest roles. A modified file, wrong edition, same-basename copy,
 or competing unzipped/symlinked NLTK corpus fails before command construction.
-The trusted application-package `hapa_language.wiktextract_launcher` verifies
-the entire checkout before importing checkout-owned code, descriptor-copies
-the exact code and inputs into a private stage, and reconstructs a fixed
-`python -S` runtime plus 29-wheel site-packages tree without caller-Python or
-pip authority. Direct harness execution is prohibited. Wheel `.data` or
-unproved native layouts remain typed-ineligible. The launcher binds
-executable/prefix/sys.path/site-packages, all 29 distributions, and the
-4,798-file environment inventory; it postchecks all staged bytes and withholds
-the receipt until cleanup. Supervision receipt v3 records exact fixture and
-optional override bindings, runtime/environment/command hashes, fixed limits,
-golden outputs, and the pre/post no-follow policy. Two fresh offline passes reproduced every
-prior raw, error, stdout, and stderr golden byte.
+The release manifest binds the trusted application-package launcher, fixture
+boundary, and supervisor. The launcher verifies the entire checkout before
+execution, descriptor-copies inputs plus inert retained harness references into
+a private stage, and reconstructs a fixed `python -S` runtime plus 29-wheel
+site-packages tree without caller-Python or pip authority. No checkout-owned
+Python is imported or executed. Importing, reloading, resetting globals in, or
+directly calling either retained reference always fails closed. The package
+fixture boundary independently repeats the pinned checkout verification before
+its package-owned supervisor can start. Wheel `.data` or unproved native
+layouts remain typed-ineligible.
+
+The launcher binds executable/prefix/sys.path/site-packages, all 29
+distributions, and the 4,798-file environment inventory. It requires the exact
+sealed-environment object before and after execution. Staged-file postflight
+opens each path with `O_NOFOLLOW`, hashes the already-open descriptor while
+matching recorded device, inode, mode, link count, and size before and after,
+then rechecks path identity. The complete supervision receipt is internally
+validated before atomic publication, and any failure removes the workspace.
+Supervision receipt v3 records exact fixture and optional override bindings,
+runtime/environment/command hashes, fixed limits, golden outputs, and the
+pre/post no-follow policy. A fresh package-bound pass of all six editions and
+the tiny full-dump path reproduced every retained raw, error, stdout, and
+stderr golden byte; it supersedes the older checkout-bound execution receipts.
 Controller-only `--page` execution runs with a fixed clock and environment,
 staged-runtime-only `PATH`, staged-site-packages-only `PYTHONPATH`, `-S`,
 network and process forks denied, and
@@ -199,8 +210,9 @@ peak process count of one. A macOS
 enforces a 1 GiB tree-RSS cap, 64 MiB aggregate-output cap, and 300-second wall
 deadline. Each run is isolated in a new process group; a breach terminates the
 group and recursively observed descendants and removes partial output. All six
-supervised runs were stable across two clean passes, stayed beneath the caps,
-and match canonical goldens; all non-English outputs stayed byte-identical. The
+package-bound supervised runs stayed beneath the caps and match canonical
+goldens; all non-English outputs stayed byte-identical to the two earlier clean
+acceptance passes. The
 canonicalizer hashes entry-language rejections; this is required because the
 pinned Japanese extractor does not honor the requested capture language.
 Edition-specific schema asymmetry is preserved rather than coerced.
