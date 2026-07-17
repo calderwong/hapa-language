@@ -10,6 +10,7 @@ records and do not accept mutations. The browser Docs workspace renders their
 UTF-8 Markdown as text without executing embedded HTML or scripts.
 
 Status: Prototype 0.1 bounded contract  
+Reviewed: 2026-07-17
 Default origin: `http://127.0.0.1:8893`
 
 The API is an adapter over `HapaLanguageService`; it does not implement a second
@@ -207,6 +208,23 @@ measured. A real create inventories logical bytes, measures the destination
 volume independently, and records a typed rejection reason if either gate
 fails before staging. The API accepts no caller override for these bounds.
 
+Wiktionary acquisition status deliberately reports receipt presence and
+current length without a current content rehash, so its `cohort_sealed` field
+remains conservative even when a receipt exists. Durable `acquire` completion
+does not use that field: it consumes the canonical deep seal return. Successful
+`acquire` closure and `verify` job results each expose a closed,
+digest-bound `deep_verification` object with 18-member/six-relation counts,
+cohort, inventory, and ordered relation-receipt digests, current-byte rehash,
+publisher-metadata and XML semantic revalidation, post-publication receipt
+revalidation, and an evidence SHA-256. The evidence also binds the canonical
+production lock ID, schema, and `LOCK_SHA256`, `synthetic: false`, every
+production receipt schema, exact production byte/count closure, and the
+matching `wiktionary-acquisition` vault identity. Any mismatch fails the worker
+or atomically removes completion, deep truth, verified counts, and custody
+digests from the public result. Fixture receipts can never satisfy this bundle.
+These results still claim no extraction,
+queryability, backup, promotion, Card creation, or teaching acceptance.
+
 `GET /v1/data-foundation/current-refresh` is the non-measuring inspection
 surface for the pinned `20260701` refresh. It does not run a capacity
 preflight, append a receipt, create a directory, repair lineage, use the
@@ -321,9 +339,14 @@ bearer clients receive the same JSON model.
 
 `GET /v1/data-foundation/wiktionary-acquisition` is a network-free,
 non-mutating projection of the exact `20260701` 18-member source lock. It
-reports artifact and six-relation verified/partial/quarantined/missing state,
-a downloaded-byte lower bound across 169,059 metadata bytes and 2,161,677,694
-XML bytes, atomic inventory/cohort state, rights, and every readiness blocker. Dump custody
+reports artifact and six-relation receipt-present/partial/quarantined/missing
+state, a retained-byte lower bound across 169,059 metadata bytes and
+2,161,677,694 XML bytes (2,161,846,753 bytes total), atomic inventory/cohort
+receipt presence, rights, and every readiness blocker. Status checks canonical
+receipts and current lengths but does not rehash or reparse the full cohort, so
+it never labels receipt presence as current verified integrity. The explicit
+`verify` worker owns that deep pass, and acquire/verify jobs cannot enter the
+`complete` state without the exact production deep-evidence bundle. Dump custody
 always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
 and not accepted for teaching.
 
@@ -346,7 +369,10 @@ metadata as exact non-resumable objects and streams XML into an owner-only
 partial. XML resume replays hashes and binds ETag plus Last-Modified with
 If-Range. Offline revalidation parses dumpstatus and the SHA-1 manifest,
 verifies bzip2/XML integrity, and quarantines permanent failures. An 18-of-18
-inventory/cohort plus six relation receipts is atomic. Jobs use the same immutable hash-chain,
+inventory/cohort plus six relation receipts is atomic under a cohort-wide
+exclusive lock and final all-member deep revalidation. Production accepts only
+the exact canonical source-lock digest with `synthetic: false`; fixture lock
+and receipt schemas live in a separate root. Jobs use the same immutable hash-chain,
 idempotency, compare-and-set control, lease, cancellation, and recovery model
 described above. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 

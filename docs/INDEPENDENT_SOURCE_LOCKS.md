@@ -1,6 +1,8 @@
 # Independent lexical source and extractor locks
 
-Status: metadata locked; source bytes not acquired; extraction not executable
+Status: metadata locked; production custody bytes not acquired; extraction not executable
+
+Reviewed: 2026-07-17
 
 This contract closes the first reproducible boundary for independent lexical
 and usage evidence. It pins exact Wiktionary and Tatoeba transport members for
@@ -116,7 +118,7 @@ caps are:
 
 | Plane | Wiktionary bytes | Tatoeba bytes |
 | --- | ---: | ---: |
-| Compressed sources | 2,161,677,694 | 79,226,214 |
+| Complete compressed custody cohort | 2,161,846,753 | 79,226,214 |
 | Extraction output | 68,719,476,736 | 2,147,483,648 |
 | Normalized index | 51,539,607,552 | 4,294,967,296 |
 | Rebuild workspace | 68,719,476,736 | 4,294,967,296 |
@@ -126,6 +128,8 @@ caps are:
 
 An independent backup is required. These caps do not prove that the present
 machine, state volume, or backup destination passes the live start gate.
+The Wiktionary planning input includes all 169,059 raw metadata bytes as well
+as the 2,161,677,694 XML bytes; the XML subtotal is not the acquisition total.
 
 ## Wiktextract toolchain boundary
 
@@ -214,10 +218,21 @@ Authenticated local API clients can read the same bounded projection:
 GET /v1/data-foundation/source-locks
 ```
 
-Both surfaces explicitly report production `source_bytes_acquired: false`,
+The independent source-lock surfaces explicitly report production
+`source_bytes_acquired: false`,
 `human_authority_claimed: false`, fixture versus production eligibility, and
 the blocking debt codes. The response digest is deterministic for the same
 manifests and evaluation instant.
+
+The separate Wiktionary custody status is a receipt-presence projection, not a
+deep verification shortcut. It reports member/relation/cohort receipt presence
+and current lengths, while final acquisition closure and an explicit `verify`
+worker each rehash and reparse the complete cohort and return hash-bound deep
+evidence. The evidence is one all-or-nothing production bundle over the exact
+lock ID/schema/digest, receipt schemas, `synthetic: false`, 18/6 counts, byte
+totals, and matching production vault. Synthetic fixture locks and receipts use distinct IDs,
+schemas, markers, storage roots, and are never accepted by production
+surfaces.
 
 ## Next governed gates
 

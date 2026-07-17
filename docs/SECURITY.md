@@ -1,7 +1,7 @@
 # Security and privacy operations
 
 Status: implemented Prototype 0.1 release boundary  
-Security review: 2026-07-15  
+Security review: 2026-07-17
 Applies to: the local Python service, loopback API, browser UI, JSON CLI,
 SQLite ledgers, backup/recovery, Node identity and Hypercore sidecar, and retained
 peer snapshots
@@ -253,8 +253,26 @@ range/length/final-URL behavior, and replays local hashes before continuation.
 Offline closure reparses both publisher documents, requires one non-conflicting
 job/checksum relation, stream-validates bzip2/XML with no trailing bytes, and
 publishes neither inventory nor cohort before 18/18 artifacts plus six relation
-receipts verify. URLs, paths, validators, and raw metadata are redacted from
-operator projections. The separate six-member siteinfo2 namespace dependency
+receipts deep-verify. Inventory publication itself is built only from that
+deep basis. The final seal holds a cohort-wide exclusive lock, repeats the
+canonical deep check immediately before cohort publication, and after writing
+the cohort receipt repeats every current-byte hash and metadata/XML semantic
+check through the canonical reader. Any failure in that post-publication pass
+removes the newly written cohort receipt before returning failure. Owner-only mode, single-link
+files, checked directory identities, exact managed-namespace enumeration, and
+unknown/symlink rejection fail closed on local replacement or closure drift.
+Synthetic fixtures use a distinct lock/receipt schema and root; production
+binds the exact canonical lock digest and `synthetic: false`. Ordinary status
+reports receipt presence and current lengths, not current content integrity.
+URLs, paths, validators, and raw metadata are redacted from
+operator projections. Ordinary status remains receipt-and-length-only; a
+successful final acquisition step and every explicit verify job instead return
+closed, digest-bound deep evidence for all 18 members, six relations, and the
+cohort/inventory/relation receipts. That evidence is accepted only as one
+canonical production identity bundle: exact lock ID/schema/digest,
+`synthetic: false`, production receipt schemas, 18/6 and byte totals, and the
+matching production vault. Fixture identity and self-rehashed tampering fail;
+defensive projection atomically drops every deep claim on mismatch. The separate six-member siteinfo2 namespace dependency
 is not admitted by this source lock.
 Persisted artifact v1
 metadata retains its existing availability enum; `partial` is a derived

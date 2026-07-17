@@ -27,18 +27,27 @@ from .mutation_lock import (
     MutationLockTimeout,
 )
 from .wiktionary_acquisition import (
+    COHORT_RECEIPT_SCHEMA,
     EXPECTED_MEMBER_COUNT,
+    EXPECTED_METADATA_TOTAL_BYTES,
     EXPECTED_TOTAL_BYTES,
+    EXPECTED_XML_TOTAL_BYTES,
+    INVENTORY_SCHEMA,
     LOCK_SHA256,
     LANGUAGES,
+    MEMBER_RECEIPT_SCHEMA,
     NETWORK_EXACT_WIKIMEDIA,
     NETWORK_NONE,
+    RELATION_RECEIPT_SCHEMA,
+    ROLES,
     SNAPSHOT_DATE,
     SOURCE_LOCK_ID,
+    SOURCE_LOCK_SCHEMA,
     WiktionaryAcquirer,
     WiktionaryAcquisitionError,
     capacity_preflight,
     capacity_receipt_is_live,
+    production_readiness,
 )
 
 
@@ -85,6 +94,19 @@ MAX_LIST_LIMIT = 100
 MAX_PUBLIC_TRANSITIONS = 32
 DEFAULT_LEASE_SECONDS = 30
 DEFAULT_ACQUIRE_STEP_BYTES = 64 * 1024 * 1024
+DEEP_VERIFICATION_SCHEMA = (
+    "hapa.language.wiktionary-acquisition-deep-verification-evidence.v2"
+)
+DEEP_VERIFICATION_METHOD = (
+    "canonical_18_member_6_relation_current_content_rehash_and_semantic_reparse"
+)
+PRODUCTION_VAULT_IDENTITY_SCHEMA = (
+    "hapa.language.wiktionary-production-vault-identity.v1"
+)
+PRODUCTION_VAULT_NAMESPACE = "wiktionary-acquisition"
+DEEP_TRUTH_STATE = "deep_verified_cohort_current_integrity_recomputed"
+DEEP_EVIDENCE_REJECTED_STATUS = "integrity_evidence_rejected"
+DEEP_EVIDENCE_REJECTED_TRUTH = "deep_verification_evidence_invalid"
 
 _EVENT_FIELDS = frozenset(
     {
@@ -125,6 +147,35 @@ class WiktionaryAcquisitionJobError(RuntimeError):
 
 def _digest(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _production_vault_identity() -> Dict[str, Any]:
+    """Return the exact public identity of the only production custody vault.
+
+    This is deliberately independent of a runtime vault object.  Both the
+    backend and the ledger projection recompute this value, so a fixture vault
+    cannot turn its internally self-consistent lock and receipt family into a
+    production claim.
+    """
+
+    return {
+        "schema": PRODUCTION_VAULT_IDENTITY_SCHEMA,
+        "source_lock_id": SOURCE_LOCK_ID,
+        "source_lock_schema": SOURCE_LOCK_SCHEMA,
+        "source_lock_sha256": LOCK_SHA256,
+        "synthetic": False,
+        "member_receipt_schema": MEMBER_RECEIPT_SCHEMA,
+        "relation_receipt_schema": RELATION_RECEIPT_SCHEMA,
+        "inventory_schema": INVENTORY_SCHEMA,
+        "cohort_receipt_schema": COHORT_RECEIPT_SCHEMA,
+        "vault_namespace": PRODUCTION_VAULT_NAMESPACE,
+        "snapshot_date": SNAPSHOT_DATE,
+        "expected_members": EXPECTED_MEMBER_COUNT,
+        "expected_relations": len(LANGUAGES),
+        "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
+        "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
+        "expected_total_bytes": EXPECTED_TOTAL_BYTES,
+    }
 
 
 def _utc(value: datetime) -> datetime:
@@ -244,6 +295,117 @@ def _safe_progress(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any
     return selected
 
 
+def _safe_deep_verification(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, Mapping):
+        return None
+    fields = {
+        "schema",
+        "verification_method",
+        "evidence_class",
+        "source_lock_id",
+        "source_lock_schema",
+        "source_lock_sha256",
+        "synthetic",
+        "member_receipt_schema",
+        "relation_receipt_schema",
+        "inventory_schema",
+        "cohort_receipt_schema",
+        "vault_namespace",
+        "vault_identity_sha256",
+        "snapshot_date",
+        "expected_members",
+        "expected_relations",
+        "expected_metadata_bytes",
+        "expected_xml_bytes",
+        "expected_total_bytes",
+        "cohort_member_count",
+        "cohort_relation_count",
+        "cohort_expected_total_bytes",
+        "cohort_observed_total_bytes",
+        "cohort_receipt_sha256",
+        "inventory_sha256",
+        "relation_receipt_sha256s",
+        "verified_members",
+        "verified_relations",
+        "readiness_sha256",
+        "readiness_blockers",
+        "current_content_rehashed",
+        "publisher_metadata_revalidated",
+        "xml_streams_reparsed",
+        "publication_receipt_revalidated",
+        "evidence_sha256",
+    }
+    relation_digests = value.get("relation_receipt_sha256s")
+    blockers = value.get("readiness_blockers")
+    identity = _production_vault_identity()
+    if (
+        set(value) != fields
+        or value.get("schema") != DEEP_VERIFICATION_SCHEMA
+        or value.get("verification_method") != DEEP_VERIFICATION_METHOD
+        or value.get("evidence_class") != "production_custody"
+        or value.get("source_lock_id") != SOURCE_LOCK_ID
+        or value.get("source_lock_schema") != SOURCE_LOCK_SCHEMA
+        or value.get("source_lock_sha256") != LOCK_SHA256
+        or value.get("synthetic") is not False
+        or value.get("member_receipt_schema") != MEMBER_RECEIPT_SCHEMA
+        or value.get("relation_receipt_schema") != RELATION_RECEIPT_SCHEMA
+        or value.get("inventory_schema") != INVENTORY_SCHEMA
+        or value.get("cohort_receipt_schema") != COHORT_RECEIPT_SCHEMA
+        or value.get("vault_namespace") != PRODUCTION_VAULT_NAMESPACE
+        or value.get("vault_identity_sha256") != _digest(identity)
+        or value.get("snapshot_date") != SNAPSHOT_DATE
+        or value.get("expected_members") != EXPECTED_MEMBER_COUNT
+        or value.get("expected_relations") != len(LANGUAGES)
+        or value.get("expected_metadata_bytes") != EXPECTED_METADATA_TOTAL_BYTES
+        or value.get("expected_xml_bytes") != EXPECTED_XML_TOTAL_BYTES
+        or value.get("expected_total_bytes") != EXPECTED_TOTAL_BYTES
+        or value.get("cohort_member_count") != EXPECTED_MEMBER_COUNT
+        or value.get("cohort_relation_count") != len(LANGUAGES)
+        or value.get("cohort_expected_total_bytes") != EXPECTED_TOTAL_BYTES
+        or value.get("cohort_observed_total_bytes") != EXPECTED_TOTAL_BYTES
+        or value.get("verified_members") != EXPECTED_MEMBER_COUNT
+        or value.get("verified_relations") != len(LANGUAGES)
+        or any(
+            value.get(key) is not True
+            for key in (
+                "current_content_rehashed",
+                "publisher_metadata_revalidated",
+                "xml_streams_reparsed",
+                "publication_receipt_revalidated",
+            )
+        )
+        or not all(
+            isinstance(value.get(key), str)
+            and HEX64_RE.fullmatch(value[key]) is not None
+            for key in (
+                "source_lock_sha256",
+                "vault_identity_sha256",
+                "cohort_receipt_sha256",
+                "inventory_sha256",
+                "readiness_sha256",
+                "evidence_sha256",
+            )
+        )
+        or not isinstance(relation_digests, list)
+        or len(relation_digests) != len(LANGUAGES)
+        or not all(
+            isinstance(item, str) and HEX64_RE.fullmatch(item) is not None
+            for item in relation_digests
+        )
+        or not isinstance(blockers, list)
+        or len(blockers) > 32
+        or not all(
+            isinstance(item, str) and SAFE_PUBLIC_TOKEN_RE.fullmatch(item) is not None
+            for item in blockers
+        )
+    ):
+        return None
+    basis = {key: value[key] for key in fields if key != "evidence_sha256"}
+    if value["evidence_sha256"] != _digest(basis):
+        return None
+    return dict(value)
+
+
 def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     if value is None:
         return None
@@ -260,6 +422,10 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
     source_lock_id = value.get("source_lock_id")
     if source_lock_id == SOURCE_LOCK_ID:
         selected["source_lock_id"] = source_lock_id
+    if value.get("source_lock_schema") == SOURCE_LOCK_SCHEMA:
+        selected["source_lock_schema"] = SOURCE_LOCK_SCHEMA
+    if value.get("synthetic") is False:
+        selected["synthetic"] = False
     for key in (
         "expected_members",
         "expected_relations",
@@ -283,10 +449,15 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
     for key in (
         "source_lock_sha256",
         "cohort_receipt_sha256",
+        "inventory_sha256",
         "readiness_sha256",
     ):
         item = value.get(key)
-        if isinstance(item, str) and HEX64_RE.fullmatch(item):
+        if (
+            isinstance(item, str)
+            and HEX64_RE.fullmatch(item)
+            and (key != "source_lock_sha256" or item == LOCK_SHA256)
+        ):
             selected[key] = item
     for key in (
         "network_used",
@@ -320,6 +491,68 @@ def _safe_result(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]
             for item in blockers[:32]
             if isinstance(item, str) and SAFE_PUBLIC_TOKEN_RE.fullmatch(item)
         ]
+    evidence = _safe_deep_verification(value.get("deep_verification"))
+    deep_consistent = (
+        evidence is not None
+        and value.get("deep_verification_performed") is True
+        and value.get("status") == "complete"
+        and value.get("truth_state") == DEEP_TRUTH_STATE
+        and value.get("source_lock_id") == SOURCE_LOCK_ID
+        and value.get("source_lock_schema") == SOURCE_LOCK_SCHEMA
+        and value.get("synthetic") is False
+        and value.get("expected_members") == evidence["expected_members"]
+        and value.get("expected_relations") == evidence["expected_relations"]
+        and value.get("expected_metadata_bytes")
+        == evidence["expected_metadata_bytes"]
+        and value.get("expected_xml_bytes") == evidence["expected_xml_bytes"]
+        and value.get("expected_total_bytes") == evidence["expected_total_bytes"]
+        and value.get("cohort_sealed") is True
+        and value.get("verified_members") == evidence["verified_members"]
+        and value.get("verified_relations") == evidence["verified_relations"]
+        and value.get("partial_members") == 0
+        and value.get("quarantined_members") == 0
+        and value.get("missing_members") == 0
+        and value.get("downloaded_bytes_lower_bound")
+        == evidence["expected_total_bytes"]
+        and value.get("source_lock_sha256") == evidence["source_lock_sha256"]
+        and value.get("cohort_receipt_sha256")
+        == evidence["cohort_receipt_sha256"]
+        and value.get("inventory_sha256") == evidence["inventory_sha256"]
+        and value.get("readiness_sha256") == evidence["readiness_sha256"]
+        and value.get("readiness_blockers") == evidence["readiness_blockers"]
+    )
+    if deep_consistent:
+        selected["deep_verification_performed"] = True
+        selected["deep_verification"] = evidence
+    elif any(
+        (
+            value.get("deep_verification_performed") is True,
+            value.get("cohort_sealed") is True,
+            value.get("status") == "complete",
+            value.get("truth_state") == DEEP_TRUTH_STATE,
+            value.get("verified_members") == EXPECTED_MEMBER_COUNT,
+            value.get("verified_relations") == len(LANGUAGES),
+        )
+    ):
+        # A deep result is one evidence bundle.  Never preserve a persuasive
+        # subset ("complete", 18/6 counts, or receipt digests) after any
+        # identity, schema, count, digest, or hash mismatch.
+        selected["status"] = DEEP_EVIDENCE_REJECTED_STATUS
+        selected["truth_state"] = DEEP_EVIDENCE_REJECTED_TRUTH
+        selected["verified_members"] = 0
+        selected["verified_relations"] = 0
+        selected["cohort_sealed"] = False
+        for key in (
+            "cohort_receipt_sha256",
+            "inventory_sha256",
+            "readiness_sha256",
+            "readiness_blockers",
+            "partial_members",
+            "quarantined_members",
+            "missing_members",
+            "downloaded_bytes_lower_bound",
+        ):
+            selected.pop(key, None)
     return selected
 
 
@@ -483,11 +716,16 @@ class WiktionaryAcquisitionJobBackend:
         state_root: Union[str, Path],
         *,
         acquire_step_bytes: int = DEFAULT_ACQUIRE_STEP_BYTES,
+        acquirer_factory: Optional[Callable[..., WiktionaryAcquirer]] = None,
     ) -> None:
         self.state_root = Path(state_root)
         self.acquire_step_bytes = _bounded_int(
             acquire_step_bytes, "acquire_step_bytes", 1024, 512 * 1024 * 1024
         )
+        self._acquirer_factory = acquirer_factory or WiktionaryAcquirer
+
+    def _new_acquirer(self, *, create: bool) -> WiktionaryAcquirer:
+        return self._acquirer_factory(self.state_root, create=create)
 
     def preflight(self, operation: str) -> Mapping[str, Any]:
         if operation not in OPERATIONS:
@@ -502,6 +740,8 @@ class WiktionaryAcquisitionJobBackend:
             "operation": operation,
             "snapshot_date": SNAPSHOT_DATE,
             "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_schema": SOURCE_LOCK_SCHEMA,
+            "synthetic": False,
             "queryable": False,
             "extraction_performed": False,
             "backup_verified": False,
@@ -546,6 +786,246 @@ class WiktionaryAcquisitionJobBackend:
             "network_used": network_used,
         }
 
+    @staticmethod
+    def _deep_verification_evidence(
+        acquirer: WiktionaryAcquirer,
+        receipt: Mapping[str, Any],
+        readiness: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        vault = getattr(acquirer, "vault", None)
+        source_lock = getattr(acquirer, "source_lock", None)
+        specs = tuple(getattr(acquirer, "specs", ()))
+        relation_digests = receipt.get("relation_receipt_sha256s")
+        root = getattr(vault, "root", None)
+        state_root = getattr(vault, "state_root", None)
+        vault_identity = _production_vault_identity()
+        receipt_fields = {
+            "schema",
+            "source_lock_id",
+            "source_lock_schema",
+            "source_lock_sha256",
+            "synthetic",
+            "snapshot_date",
+            "member_count",
+            "relation_count",
+            "expected_total_bytes",
+            "observed_total_bytes",
+            "inventory_sha256",
+            "relation_receipt_sha256s",
+            "atomic_18_of_18_closure",
+            "offline_revalidated",
+            "verified",
+            "queryable",
+            "extraction_eligible",
+            "backup_verified",
+            "promotion_allowed",
+            "rights",
+            "truth_boundary",
+            "receipt_sha256",
+        }
+        try:
+            for spec in specs:
+                spec.validate()
+            canonical_receipt = vault.verified_cohort(deep=False)
+        except (
+            AttributeError,
+            OSError,
+            TypeError,
+            ValueError,
+            WiktionaryAcquisitionError,
+        ) as exc:
+            raise WiktionaryAcquisitionError(
+                "production_custody_identity_invalid",
+                "canonical production custody identity does not verify",
+                503,
+            ) from exc
+        if (
+            not isinstance(source_lock, Mapping)
+            or source_lock.get("schema_version") != SOURCE_LOCK_SCHEMA
+            or source_lock.get("lock_id") != SOURCE_LOCK_ID
+            or source_lock.get("manifest_sha256") != LOCK_SHA256
+            or source_lock.get("expected_total_bytes") != EXPECTED_TOTAL_BYTES
+            or not isinstance(source_lock.get("custody"), Mapping)
+            or source_lock["custody"].get("artifact_member_count")
+            != EXPECTED_MEMBER_COUNT
+            or source_lock["custody"].get("relation_count") != len(LANGUAGES)
+            or source_lock["custody"].get("metadata_total_bytes")
+            != EXPECTED_METADATA_TOTAL_BYTES
+            or source_lock["custody"].get("xml_total_bytes")
+            != EXPECTED_XML_TOTAL_BYTES
+            or source_lock["custody"].get("cohort_total_bytes")
+            != EXPECTED_TOTAL_BYTES
+            or len(specs) != EXPECTED_MEMBER_COUNT
+            or tuple(item.language for item in specs)
+            != tuple(language for language in LANGUAGES for _role in range(3))
+            or tuple(item.role for item in specs) != ROLES * len(LANGUAGES)
+            or any(item.synthetic_fixture is not False for item in specs)
+            or any(item.source_lock_id != SOURCE_LOCK_ID for item in specs)
+            or any(item.source_lock_schema != SOURCE_LOCK_SCHEMA for item in specs)
+            or any(item.source_lock_sha256 != LOCK_SHA256 for item in specs)
+            or sum(item.expected_bytes for item in specs) != EXPECTED_TOTAL_BYTES
+            or getattr(vault, "source_lock_id", None) != SOURCE_LOCK_ID
+            or getattr(vault, "source_lock_schema", None) != SOURCE_LOCK_SCHEMA
+            or getattr(vault, "source_lock_sha256", None) != LOCK_SHA256
+            or getattr(vault, "synthetic_fixture", None) is not False
+            or getattr(vault, "member_receipt_schema", None)
+            != MEMBER_RECEIPT_SCHEMA
+            or getattr(vault, "relation_receipt_schema", None)
+            != RELATION_RECEIPT_SCHEMA
+            or getattr(vault, "inventory_schema", None) != INVENTORY_SCHEMA
+            or getattr(vault, "cohort_receipt_schema", None)
+            != COHORT_RECEIPT_SCHEMA
+            or getattr(vault, "expected_total_bytes", None) != EXPECTED_TOTAL_BYTES
+            or not isinstance(root, Path)
+            or not isinstance(state_root, Path)
+            or root != state_root / PRODUCTION_VAULT_NAMESPACE
+            or root.name != PRODUCTION_VAULT_NAMESPACE
+            or canonical_receipt != receipt
+            or set(receipt) != receipt_fields
+            or receipt.get("schema") != COHORT_RECEIPT_SCHEMA
+            or receipt.get("source_lock_id") != SOURCE_LOCK_ID
+            or receipt.get("source_lock_schema") != SOURCE_LOCK_SCHEMA
+            or receipt.get("source_lock_sha256") != LOCK_SHA256
+            or receipt.get("synthetic") is not False
+            or receipt.get("snapshot_date") != SNAPSHOT_DATE
+            or receipt.get("verified") is not True
+            or receipt.get("atomic_18_of_18_closure") is not True
+            or receipt.get("offline_revalidated") is not True
+            or receipt.get("member_count") != EXPECTED_MEMBER_COUNT
+            or receipt.get("relation_count") != len(LANGUAGES)
+            or receipt.get("expected_total_bytes") != EXPECTED_TOTAL_BYTES
+            or receipt.get("observed_total_bytes") != EXPECTED_TOTAL_BYTES
+            or receipt.get("queryable") is not False
+            or receipt.get("extraction_eligible") is not False
+            or receipt.get("backup_verified") is not False
+            or receipt.get("promotion_allowed") is not False
+            or not isinstance(receipt.get("receipt_sha256"), str)
+            or HEX64_RE.fullmatch(receipt["receipt_sha256"]) is None
+            or receipt.get("receipt_sha256")
+            != _digest(
+                {
+                    key: item
+                    for key, item in receipt.items()
+                    if key != "receipt_sha256"
+                }
+            )
+            or not isinstance(receipt.get("inventory_sha256"), str)
+            or HEX64_RE.fullmatch(receipt["inventory_sha256"]) is None
+            or not isinstance(relation_digests, list)
+            or len(relation_digests) != len(LANGUAGES)
+            or not all(
+                isinstance(item, str) and HEX64_RE.fullmatch(item) is not None
+                for item in relation_digests
+            )
+            or not isinstance(readiness.get("readiness_sha256"), str)
+            or HEX64_RE.fullmatch(readiness["readiness_sha256"]) is None
+            or readiness.get("readiness_sha256")
+            != _digest(
+                {
+                    key: item
+                    for key, item in readiness.items()
+                    if key != "readiness_sha256"
+                }
+            )
+            or not isinstance(readiness.get("blockers"), list)
+            or len(readiness["blockers"]) > 32
+            or not all(
+                isinstance(item, str)
+                and SAFE_PUBLIC_TOKEN_RE.fullmatch(item) is not None
+                for item in readiness["blockers"]
+            )
+        ):
+            raise WiktionaryAcquisitionError(
+                "deep_verification_evidence_invalid",
+                "canonical deep cohort evidence is incomplete",
+                503,
+            )
+        basis = {
+            "schema": DEEP_VERIFICATION_SCHEMA,
+            "verification_method": DEEP_VERIFICATION_METHOD,
+            "evidence_class": "production_custody",
+            **{
+                key: vault_identity[key]
+                for key in (
+                    "source_lock_id",
+                    "source_lock_schema",
+                    "source_lock_sha256",
+                    "synthetic",
+                    "member_receipt_schema",
+                    "relation_receipt_schema",
+                    "inventory_schema",
+                    "cohort_receipt_schema",
+                    "vault_namespace",
+                    "snapshot_date",
+                    "expected_members",
+                    "expected_relations",
+                    "expected_metadata_bytes",
+                    "expected_xml_bytes",
+                    "expected_total_bytes",
+                )
+            },
+            "vault_identity_sha256": _digest(vault_identity),
+            "cohort_member_count": receipt["member_count"],
+            "cohort_relation_count": receipt["relation_count"],
+            "cohort_expected_total_bytes": receipt["expected_total_bytes"],
+            "cohort_observed_total_bytes": receipt["observed_total_bytes"],
+            "cohort_receipt_sha256": receipt["receipt_sha256"],
+            "inventory_sha256": receipt["inventory_sha256"],
+            "relation_receipt_sha256s": list(relation_digests),
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": len(LANGUAGES),
+            "readiness_sha256": readiness["readiness_sha256"],
+            "readiness_blockers": list(readiness["blockers"]),
+            "current_content_rehashed": True,
+            "publisher_metadata_revalidated": True,
+            "xml_streams_reparsed": True,
+            "publication_receipt_revalidated": True,
+        }
+        return {**basis, "evidence_sha256": _digest(basis)}
+
+    @classmethod
+    def _deep_result(
+        cls,
+        operation: str,
+        acquirer: WiktionaryAcquirer,
+        status: Mapping[str, Any],
+        receipt: Mapping[str, Any],
+        *,
+        network_used: bool,
+    ) -> Dict[str, Any]:
+        readiness = production_readiness(acquirer, cohort_present=True)
+        evidence = cls._deep_verification_evidence(acquirer, receipt, readiness)
+        result = cls._status_result(operation, status, network_used=network_used)
+        result.update(
+            {
+                "status": "complete",
+                "source_lock_id": SOURCE_LOCK_ID,
+                "source_lock_schema": SOURCE_LOCK_SCHEMA,
+                "source_lock_sha256": evidence["source_lock_sha256"],
+                "synthetic": False,
+                "expected_members": EXPECTED_MEMBER_COUNT,
+                "expected_relations": len(LANGUAGES),
+                "expected_total_bytes": EXPECTED_TOTAL_BYTES,
+                "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
+                "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
+                "verified_members": EXPECTED_MEMBER_COUNT,
+                "verified_relations": len(LANGUAGES),
+                "partial_members": 0,
+                "quarantined_members": 0,
+                "missing_members": 0,
+                "downloaded_bytes_lower_bound": EXPECTED_TOTAL_BYTES,
+                "cohort_sealed": True,
+                "cohort_receipt_sha256": evidence["cohort_receipt_sha256"],
+                "inventory_sha256": evidence["inventory_sha256"],
+                "deep_verification_performed": True,
+                "deep_verification": evidence,
+                "readiness_sha256": readiness["readiness_sha256"],
+                "readiness_blockers": list(readiness["blockers"]),
+                "truth_state": DEEP_TRUTH_STATE,
+            }
+        )
+        return result
+
     def _acquire(
         self, network_authority: str, checkpoint: Mapping[str, Any]
     ) -> JobStepResult:
@@ -555,7 +1035,7 @@ class WiktionaryAcquisitionJobBackend:
                 "acquire requires explicit exact locked Wikimedia HTTPS authority",
                 409,
             )
-        acquirer = WiktionaryAcquirer(self.state_root, create=True)
+        acquirer = self._new_acquirer(create=True)
         members = list(acquirer.specs)
         raw_index = checkpoint.get("member_index", 0)
         index = raw_index if isinstance(raw_index, int) and not isinstance(raw_index, bool) else 0
@@ -564,15 +1044,11 @@ class WiktionaryAcquisitionJobBackend:
                 "job_checkpoint_invalid", "durable acquisition checkpoint is invalid", 503
             )
         if index == len(members):
-            acquirer.seal_cohort()
+            receipt = acquirer.seal_cohort()
             status = acquirer.status()
-            if status.get("cohort_sealed") is not True:
-                raise WiktionaryAcquisitionError(
-                    "acquisition_closure_incomplete",
-                    "exact 18-member source closure is incomplete",
-                    409,
-                )
-            result = self._status_result("acquire", status, network_used=True)
+            result = self._deep_result(
+                "acquire", acquirer, status, receipt, network_used=True
+            )
             return JobStepResult(
                 True,
                 {
@@ -620,10 +1096,12 @@ class WiktionaryAcquisitionJobBackend:
         )
 
     def _verify(self) -> JobStepResult:
-        acquirer = WiktionaryAcquirer(self.state_root, create=False)
-        acquirer.verify_cohort()
+        acquirer = self._new_acquirer(create=False)
+        receipt = acquirer.verify_cohort()
         status = acquirer.status()
-        result = self._status_result("verify", status, network_used=False)
+        result = self._deep_result(
+            "verify", acquirer, status, receipt, network_used=False
+        )
         return JobStepResult(
             True,
             {"phase": "verify", "basis_points": 10_000},
@@ -638,7 +1116,7 @@ class WiktionaryAcquisitionJobBackend:
         checkpoint: Mapping[str, Any],
     ) -> JobStepResult:
         if operation == "plan":
-            status = WiktionaryAcquirer(self.state_root, create=True).status()
+            status = self._new_acquirer(create=True).status()
             result = self._status_result("plan", status, network_used=False)
             result["status"] = "planned"
             return JobStepResult(
@@ -1703,6 +2181,21 @@ class WiktionaryAcquisitionJobManager:
                         raise WiktionaryAcquisitionJobError(
                             "worker_result_invalid", "worker returned an invalid phase result", 500
                         )
+                    if step.done and before["operation"] in {"acquire", "verify"}:
+                        safe_deep = _safe_result(step.result)
+                        if (
+                            safe_deep is None
+                            or safe_deep != dict(step.result)
+                            or safe_deep.get("status") != "complete"
+                            or safe_deep.get("truth_state") != DEEP_TRUTH_STATE
+                            or safe_deep.get("cohort_sealed") is not True
+                            or safe_deep.get("deep_verification_performed") is not True
+                        ):
+                            raise WiktionaryAcquisitionJobError(
+                                "deep_verification_evidence_invalid",
+                                "completed custody phase lacks one exact production evidence bundle",
+                                503,
+                            )
             except BaseException as exc:
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                     raise

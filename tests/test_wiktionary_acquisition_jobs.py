@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -9,18 +10,43 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
+from hapa_language import wiktionary_acquisition as acquisition_module
 from hapa_language.api import create_server
 from hapa_language.cli import main
 from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
-from hapa_language.wiktionary_acquisition import CAPACITY_SCHEMA, LOCK_SHA256
+from hapa_language.wiktionary_acquisition import (
+    CAPACITY_SCHEMA,
+    EXPECTED_MEMBER_COUNT,
+    EXPECTED_METADATA_TOTAL_BYTES,
+    EXPECTED_TOTAL_BYTES,
+    EXPECTED_XML_TOTAL_BYTES,
+    FIXTURE_COHORT_RECEIPT_SCHEMA,
+    LOCK_SHA256,
+    SOURCE_LOCK_ID,
+    SOURCE_LOCK_SCHEMA,
+    WiktionaryAcquirer,
+    WiktionaryAcquisitionError,
+    WiktionaryStreamingVault,
+)
 from hapa_language.wiktionary_acquisition_jobs import (
+    DEEP_EVIDENCE_REJECTED_STATUS,
+    DEEP_EVIDENCE_REJECTED_TRUTH,
+    DEEP_TRUTH_STATE,
+    DEEP_VERIFICATION_METHOD,
+    DEEP_VERIFICATION_SCHEMA,
     NETWORK_EXACT_WIKIMEDIA,
     JobStepResult,
+    WiktionaryAcquisitionJobBackend,
     WiktionaryAcquisitionJobError,
     WiktionaryAcquisitionJobManager,
+    _digest,
+    _production_vault_identity,
+    _safe_result,
 )
+from tests.test_wiktionary_acquisition import FixtureTransport, fixture_specs
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +127,288 @@ class BlockingBackend(FakeBackend):
         )
 
 
+class WiktionaryFixtureBackendBoundaryTests(unittest.TestCase):
+    """Exercise real vault mechanics without presenting fixtures as production."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.state = Path(self.temporary.name)
+        self.specs, self.data = fixture_specs()
+        self.vault = WiktionaryStreamingVault(
+            self.state, self.specs, chunk_bytes=7, create=True
+        )
+        self.transport = FixtureTransport(self.data)
+        self.acquirer = WiktionaryAcquirer.__new__(WiktionaryAcquirer)
+        self.acquirer.bundle = {}
+        self.acquirer.source_lock = {
+            "manifest_sha256": self.vault.source_lock_sha256
+        }
+        self.acquirer.toolchain_lock = {
+            "execution_eligible": False,
+            "wheel_lock": {},
+            "runtime": {},
+            "debts": [],
+        }
+        self.acquirer.specs = self.specs
+        self.acquirer.vault = self.vault
+        self.acquirer._transport = lambda allow_network: self.transport
+        self.backend = WiktionaryAcquisitionJobBackend(
+            self.state,
+            acquire_step_bytes=1024,
+            acquirer_factory=lambda _state_root, *, create: self.acquirer,
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _acquire_members(self):
+        for index in range(len(self.specs)):
+            step = self.backend.execute(
+                "acquire",
+                network_authority=NETWORK_EXACT_WIKIMEDIA,
+                checkpoint={"member_index": index},
+            )
+            self.assertFalse(step.done)
+            self.assertEqual(step.progress["member_index"], index + 1)
+
+    def _closure_step(self):
+        return self.backend.execute(
+            "acquire",
+            network_authority=NETWORK_EXACT_WIKIMEDIA,
+            checkpoint={"member_index": len(self.specs)},
+        )
+
+    def _xml_object(self):
+        spec = self.specs[2]
+        receipt = self.vault.verified_member(spec, deep=True)
+        self.assertIsNotNone(receipt)
+        return self.vault.object_path(receipt["local_sha256"])
+
+    def _flip_same_length_byte(self, path):
+        before = path.stat().st_size
+        with path.open("r+b") as stream:
+            first = stream.read(1)
+            self.assertTrue(first)
+            stream.seek(0)
+            stream.write(bytes([first[0] ^ 1]))
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.assertEqual(path.stat().st_size, before)
+
+    def test_fixture_cohort_is_explicit_and_production_backend_refuses_completion(self):
+        self._acquire_members()
+        with self.assertRaises(WiktionaryAcquisitionError) as rejected:
+            self._closure_step()
+        self.assertEqual(rejected.exception.code, "deep_verification_evidence_invalid")
+
+        fixture_receipt = self.vault.verified_cohort(deep=True)
+        self.assertIsNotNone(fixture_receipt)
+        self.assertEqual(fixture_receipt["schema"], FIXTURE_COHORT_RECEIPT_SCHEMA)
+        self.assertTrue(fixture_receipt["synthetic"])
+        self.assertNotEqual(fixture_receipt["source_lock_sha256"], LOCK_SHA256)
+
+        ordinary = self.acquirer.status()
+        self.assertTrue(ordinary["cohort_receipt_present"])
+        self.assertFalse(ordinary["cohort_sealed"])
+        with self.assertRaises(WiktionaryAcquisitionError) as verify_rejected:
+            self.backend.execute("verify", network_authority="none", checkpoint={})
+        self.assertEqual(
+            verify_rejected.exception.code, "deep_verification_evidence_invalid"
+        )
+
+    def test_fixture_execution_rejects_pre_inventory_same_length_tamper(self):
+        self._acquire_members()
+        target = self._xml_object()
+        original = self.vault._seal_inventory_unlocked
+
+        def tamper_before_inventory():
+            self._flip_same_length_byte(target)
+            return original()
+
+        self.vault._seal_inventory_unlocked = tamper_before_inventory
+        with self.assertRaises(WiktionaryAcquisitionError) as caught:
+            self._closure_step()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertFalse(self.vault.inventory_path().exists())
+        self.assertFalse(self.vault.cohort_receipt_path().exists())
+
+    def test_fixture_execution_rolls_back_publication_boundary_tamper(self):
+        self._acquire_members()
+        target = self._xml_object()
+        cohort_path = self.vault.cohort_receipt_path()
+        original_write = acquisition_module._write_json_exclusive
+
+        def tamper_after_publication(path, value):
+            original_write(path, value)
+            if Path(path) == cohort_path:
+                self._flip_same_length_byte(target)
+
+        with patch.object(
+            acquisition_module,
+            "_write_json_exclusive",
+            side_effect=tamper_after_publication,
+        ):
+            with self.assertRaises(WiktionaryAcquisitionError) as caught:
+                self._closure_step()
+        self.assertEqual(caught.exception.code, "object_integrity_failed")
+        self.assertTrue(self.vault.inventory_path().is_file())
+        self.assertFalse(cohort_path.exists())
+
+
+class WiktionaryDeepEvidenceBoundaryTests(unittest.TestCase):
+    """The result fixture below is only an untrusted contract-shaped input."""
+
+    @staticmethod
+    def _untrusted_contract_shape():
+        identity = _production_vault_identity()
+        blockers = ["production_fixture_contract_shape_not_runtime_evidence"]
+        evidence = {
+            "schema": DEEP_VERIFICATION_SCHEMA,
+            "verification_method": DEEP_VERIFICATION_METHOD,
+            "evidence_class": "production_custody",
+            **{
+                key: identity[key]
+                for key in (
+                    "source_lock_id",
+                    "source_lock_schema",
+                    "source_lock_sha256",
+                    "synthetic",
+                    "member_receipt_schema",
+                    "relation_receipt_schema",
+                    "inventory_schema",
+                    "cohort_receipt_schema",
+                    "vault_namespace",
+                    "snapshot_date",
+                    "expected_members",
+                    "expected_relations",
+                    "expected_metadata_bytes",
+                    "expected_xml_bytes",
+                    "expected_total_bytes",
+                )
+            },
+            "vault_identity_sha256": _digest(identity),
+            "cohort_member_count": EXPECTED_MEMBER_COUNT,
+            "cohort_relation_count": 6,
+            "cohort_expected_total_bytes": EXPECTED_TOTAL_BYTES,
+            "cohort_observed_total_bytes": EXPECTED_TOTAL_BYTES,
+            "cohort_receipt_sha256": "1" * 64,
+            "inventory_sha256": "2" * 64,
+            "relation_receipt_sha256s": [str(index) * 64 for index in range(3, 9)],
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": 6,
+            "readiness_sha256": "9" * 64,
+            "readiness_blockers": blockers,
+            "current_content_rehashed": True,
+            "publisher_metadata_revalidated": True,
+            "xml_streams_reparsed": True,
+            "publication_receipt_revalidated": True,
+        }
+        evidence["evidence_sha256"] = _digest(evidence)
+        return {
+            "operation": "verify",
+            "status": "complete",
+            "snapshot_date": "20260701",
+            "source_lock_id": SOURCE_LOCK_ID,
+            "source_lock_schema": SOURCE_LOCK_SCHEMA,
+            "source_lock_sha256": LOCK_SHA256,
+            "synthetic": False,
+            "expected_members": EXPECTED_MEMBER_COUNT,
+            "expected_relations": 6,
+            "expected_metadata_bytes": EXPECTED_METADATA_TOTAL_BYTES,
+            "expected_xml_bytes": EXPECTED_XML_TOTAL_BYTES,
+            "expected_total_bytes": EXPECTED_TOTAL_BYTES,
+            "verified_members": EXPECTED_MEMBER_COUNT,
+            "verified_relations": 6,
+            "partial_members": 0,
+            "quarantined_members": 0,
+            "missing_members": 0,
+            "downloaded_bytes_lower_bound": EXPECTED_TOTAL_BYTES,
+            "cohort_sealed": True,
+            "cohort_receipt_sha256": evidence["cohort_receipt_sha256"],
+            "inventory_sha256": evidence["inventory_sha256"],
+            "readiness_sha256": evidence["readiness_sha256"],
+            "readiness_blockers": blockers,
+            "deep_verification_performed": True,
+            "deep_verification": evidence,
+            "truth_state": DEEP_TRUTH_STATE,
+            "network_used": False,
+            "activation_performed": False,
+            "queryable": False,
+            "extraction_performed": False,
+            "backup_verified": False,
+            "promotion_allowed": False,
+            "accepted_for_teaching": False,
+        }
+
+    def assert_atomic_downgrade(self, candidate):
+        selected = _safe_result(candidate)
+        self.assertEqual(selected["status"], DEEP_EVIDENCE_REJECTED_STATUS)
+        self.assertEqual(selected["truth_state"], DEEP_EVIDENCE_REJECTED_TRUTH)
+        self.assertEqual(selected["verified_members"], 0)
+        self.assertEqual(selected["verified_relations"], 0)
+        self.assertFalse(selected["cohort_sealed"])
+        for key in (
+            "deep_verification_performed",
+            "deep_verification",
+            "cohort_receipt_sha256",
+            "inventory_sha256",
+            "readiness_sha256",
+            "readiness_blockers",
+            "partial_members",
+            "quarantined_members",
+            "missing_members",
+            "downloaded_bytes_lower_bound",
+        ):
+            self.assertNotIn(key, selected)
+
+    def test_fixture_identity_cannot_enter_production_deep_bundle(self):
+        candidate = self._untrusted_contract_shape()
+        evidence = candidate["deep_verification"]
+        evidence["source_lock_id"] = "fixture-lock:wiktionary:core-six:synthetic-v1"
+        evidence["synthetic"] = True
+        evidence["cohort_receipt_schema"] = FIXTURE_COHORT_RECEIPT_SCHEMA
+        evidence["evidence_sha256"] = _digest(
+            {key: value for key, value in evidence.items() if key != "evidence_sha256"}
+        )
+        self.assert_atomic_downgrade(candidate)
+
+    def test_every_tampered_deep_field_downgrades_the_whole_bundle(self):
+        mutations = {
+            "source_lock_sha256": "a" * 64,
+            "source_lock_schema": "fixture.source-lock.v1",
+            "synthetic": True,
+            "cohort_receipt_schema": FIXTURE_COHORT_RECEIPT_SCHEMA,
+            "cohort_member_count": 17,
+            "cohort_relation_count": 5,
+            "cohort_expected_total_bytes": EXPECTED_TOTAL_BYTES - 1,
+            "vault_identity_sha256": "b" * 64,
+            "cohort_receipt_sha256": "c" * 64,
+            "inventory_sha256": "d" * 64,
+            "readiness_sha256": "e" * 64,
+        }
+        for field, replacement in mutations.items():
+            with self.subTest(field=field):
+                candidate = self._untrusted_contract_shape()
+                evidence = candidate["deep_verification"]
+                evidence[field] = replacement
+                evidence["evidence_sha256"] = _digest(
+                    {
+                        key: value
+                        for key, value in evidence.items()
+                        if key != "evidence_sha256"
+                    }
+                )
+                self.assert_atomic_downgrade(candidate)
+
+        candidate = self._untrusted_contract_shape()
+        candidate["deep_verification"]["evidence_sha256"] = "f" * 64
+        self.assert_atomic_downgrade(candidate)
+
+        candidate = self._untrusted_contract_shape()
+        candidate["cohort_receipt_sha256"] = "0" * 64
+        self.assert_atomic_downgrade(candidate)
+
+
 class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -122,7 +430,7 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
             ),
         }
 
-    def test_append_only_idempotency_partial_resume_and_tamper_denial(self):
+    def test_append_only_partial_resume_rejects_unproven_completion_and_tamper(self):
         backend = FakeBackend(self.clock, done=False)
         manager = WiktionaryAcquisitionJobManager(
             self.state, backend=backend, clock=self.clock
@@ -153,8 +461,11 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         self.assertFalse(partial["queryable"])
         self.assertFalse(partial["backup_verified"])
         backend.done = True
-        complete = manager.run_once()
-        self.assertEqual(complete["state"], "complete")
+        rejected = manager.run_once()
+        self.assertEqual(rejected["state"], "failed")
+        self.assertEqual(
+            rejected["error"]["code"], "deep_verification_evidence_invalid"
+        )
         self.assertEqual(backend.executions[-1][2]["member_index"], 1)
 
         event_root = (
@@ -165,7 +476,7 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
         )
         event = sorted(event_root.glob("*.json"))[-1]
         value = json.loads(event.read_text(encoding="utf-8"))
-        value["state"] = "failed"
+        value["state"] = "complete"
         event.write_text(json.dumps(value), encoding="utf-8")
         with self.assertRaises(WiktionaryAcquisitionJobError) as denied:
             manager.list_jobs()
@@ -353,17 +664,17 @@ context.globalThis=context; vm.createContext(context); vm.runInContext(prefix,co
 const sizes=[1609343112,70997844,91625578,280761920,61628424,47320816];
 const languages=["en","it","ja","zh","vi","ko"];
 const status={
-  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v2",
+  ok:true,schema_version:"hapa.language.wiktionary-acquisition-status.v3",
   source_lock_id:"source-lock:wiktionary:core-six:20260701",source_lock_sha256:"a".repeat(64),snapshot_date:"20260701",
   read_only:true,network_used_by_status:false,state_mutated_by_status:false,queryable:false,extraction_performed:false,backup_verified:false,promotion_allowed:false,
-  expected_members:18,expected_relations:6,verified_members:0,verified_relations:0,partial_members:0,quarantined_members:0,missing_members:18,
-  expected_total_bytes:2161846753,expected_metadata_bytes:169059,expected_xml_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_sealed:false,cohort_receipt_sha256:null,inventory_sha256:null,truth_state:"not_started",
+  expected_members:18,expected_relations:6,receipt_members:0,relation_receipts:0,verified_members:0,verified_relations:0,partial_members:0,quarantined_members:0,missing_members:18,
+  expected_total_bytes:2161846753,expected_metadata_bytes:169059,expected_xml_bytes:2161677694,downloaded_bytes_lower_bound:0,cohort_receipt_present:false,cohort_sealed:false,cohort_receipt_sha256:null,inventory_sha256:null,integrity_evaluation:"receipt_and_length_only_no_current_content_rehash",truth_state:"not_started",
   members:languages.map((language,index)=>{
     const meta=index===0?[59271,20972]:index===3?[21501,6672]:[11921+(index===2?6:index===4?3:index===5?-2:0),3238];
     const artifactSizes=[meta[0],meta[1],sizes[index]];
     const roles=["dumpstatus_json","publisher_sha1_manifest","pages_articles_xml_bz2"];
     const suffixes=["dumpstatus","sha1sums","pages-articles"];
-    return {language,relation_id:`wiktionary:${language}:20260701:pages-articles`,dumpstatus_job:["en","zh"].includes(language)?"articlesdumprecombine":"articlesdump",expected_artifacts:3,verified_artifacts:0,relation_verified:false,relation_receipt_sha256:null,expected_bytes:artifactSizes.reduce((a,b)=>a+b,0),expected_xml_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,artifacts:artifactSizes.map((expected_bytes,i)=>({member_id:`wiktionary:${language}:20260701:${suffixes[i]}`,role:roles[i],expected_bytes,partial_bytes:0,acquisition_state:"missing",verified:false,local_sha256:null,path_disclosed:false,url_disclosed:false}))};
+    return {language,relation_id:`wiktionary:${language}:20260701:pages-articles`,dumpstatus_job:["en","zh"].includes(language)?"articlesdumprecombine":"articlesdump",expected_artifacts:3,receipt_artifacts:0,verified_artifacts:0,relation_receipt_present:false,relation_verified:false,current_integrity:"not_available",relation_receipt_sha256:null,expected_bytes:artifactSizes.reduce((a,b)=>a+b,0),expected_xml_bytes:sizes[index],partial_bytes:0,acquisition_state:"missing",path_disclosed:false,url_disclosed:false,artifacts:artifactSizes.map((expected_bytes,i)=>({member_id:`wiktionary:${language}:20260701:${suffixes[i]}`,role:roles[i],expected_bytes,partial_bytes:0,acquisition_state:"missing",receipt_present:false,verified:false,current_integrity:"not_available",local_sha256:null,path_disclosed:false,url_disclosed:false}))};
   }),
   rights:{attribution_required:true,share_alike:true,contributor_history_required:true},
   production_readiness:{ready:false,blockers:["atomic_18_member_6_relation_cohort_present"],toolchain_debt_codes:["offline_clean_install_not_proven"],accepted_for_teaching:false,queryable:false,extraction_performed:false}
