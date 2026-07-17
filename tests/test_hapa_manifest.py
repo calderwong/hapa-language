@@ -2,6 +2,8 @@ import argparse
 import hashlib
 import json
 import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,6 +98,20 @@ def parse_documented_cli(command):
 
 
 class HapaNodeManifestTests(unittest.TestCase):
+    def test_release_manifest_builder_is_current(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "scripts/build_release_manifest.py",
+                "--check",
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_release_manifest_sidecar_and_local_artifact_digests_are_current(self):
         release_path = ROOT / "release" / "manifest.json"
         release_bytes = release_path.read_bytes()

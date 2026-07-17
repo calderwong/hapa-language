@@ -14,8 +14,14 @@ For documentation-only work:
 
 ```sh
 python3 scripts/build_documentation_manifest.py
+python3 scripts/build_release_manifest.py
+python3 scripts/build_release_manifest.py --check
 python3 -m unittest tests.test_documentation_suite tests.test_documentation_ui
 ```
+
+The release-manifest builder preserves the dated Prototype 0.1 claims and
+external evidence rows. It only refreshes the current byte bindings for the
+closed documentation registry and node contract, plus `manifest.sha256`.
 
 For packaging or runtime-asset changes:
 
