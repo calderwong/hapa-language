@@ -1,8 +1,8 @@
 # Canonical corpus storage optimization
 
-Status: the real baseline, deferred-open proof, and verified offline v5
-candidate are recorded. The candidate has not been activated over the real
-historical corpus.
+Status: the real baseline, deferred-open proof, verified offline v5 candidate,
+and verified same-device isolated clone restore are recorded. The candidate has
+not been activated over the real historical corpus.
 
 SQLite remains the canonical local corpus. Elasticsearch, Redis, and Overwind
 serve different bounded workloads; none is a replacement for exact local
@@ -215,8 +215,23 @@ recomputed both full-file hashes and both complete SQLite reports in a separate
 read-only process. Over 23,769,868 rows, its integrity, foreign-key, content,
 query, schema, index, mode, link, and closed-layout observations exactly
 matched the stage receipt. That 26-minute pass is temporal in-place custody
-evidence only; it made no copy and therefore does not replace the isolated
-restore, rebuild, activation, or independent-device gates below.
+evidence only; it made no copy and therefore did not by itself prove restore,
+rebuild, activation, or independent-device custody.
+
+The subsequent [real isolated clone-restore audit](audits/2026-07-16-corpus-v5-isolated-clone-restore.md)
+records the completed recovery proof. A new 44,611,334,144-byte file was
+created through the macOS `clonefile(2)` syscall with no byte-copy fallback.
+It has a distinct inode, one link, mode `0600`, and the candidate's exact
+SHA-256. Its full SQLite integrity, foreign-key, schema, 23,769,868-row content,
+and bounded query reports exactly match the sealed candidate. Three fresh
+capacity observations kept the approved 64 GiB reserve intact; immediately
+free space remained above 159 GB throughout the clone and verification run.
+
+That retained restore clears the same-device restore and practical staging
+capacity gates. It is deliberately not described as a full backup: copy-on-
+write blocks on the same APFS device do not protect against device loss, and
+the run did not restore the full application-state bundle. It also received no
+production locator, checked no activation state, and made no production write.
 
 A real compaction activation must still:
 
@@ -227,8 +242,8 @@ A real compaction activation must still:
    exact/prefix/pair/neighborhood/reciprocal/cycle parity checks;
 5. measure logical, allocated, freelist, table, index, WAL, peak-build, backup,
    restore, and rebuild bytes/times again;
-6. activate atomically only if every gate passes, retaining rollback custody
-   until an isolated restore verifies.
+6. activate atomically only if every gate passes, retaining the sealed
+   rollback, candidate, and verified isolated restore through post-swap review.
 
 Failure leaves the previous corpus authoritative. A successful index drop is
 still only a storage optimization; it does not establish current WikiDict

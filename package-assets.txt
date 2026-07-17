@@ -219,6 +219,8 @@ docs/audits/2026-07-16-corpus-v5-compaction-stage.json
 docs/audits/2026-07-16-corpus-v5-compaction-stage.md
 docs/audits/2026-07-16-corpus-v5-independent-session-verification.json
 docs/audits/2026-07-16-corpus-v5-independent-session-verification.md
+docs/audits/2026-07-16-corpus-v5-isolated-clone-restore.json
+docs/audits/2026-07-16-corpus-v5-isolated-clone-restore.md
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.json
 docs/audits/2026-07-16-wikidict-full-data-backup-restore.md
 docs/audits/2026-07-16-wikidict-legacy-import.json
