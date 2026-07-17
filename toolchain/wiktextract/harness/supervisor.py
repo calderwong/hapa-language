@@ -292,6 +292,7 @@ def supervise(
     command: Sequence[str],
     *,
     environment: Mapping[str, str],
+    working_directory: Path,
     watch_roots: Sequence[Path],
     process_tree_rss_limit_bytes: int,
     aggregate_output_limit_bytes: int,
@@ -314,12 +315,18 @@ def supervise(
         or poll_interval_seconds > wall_deadline_seconds
     ):
         raise SupervisionError("supervision_contract_invalid")
+    cwd = Path(working_directory)
+    if not cwd.is_absolute() or not cwd.is_dir() or cwd.is_symlink():
+        raise SupervisionError("supervision_working_directory_unsafe")
+    if cwd.resolve() != cwd:
+        raise SupervisionError("supervision_working_directory_unsafe")
     roots = _validate_watch_roots(watch_roots)
     observer = sampler or MacOSProcessTreeSampler()
     started = time.monotonic()
     process = subprocess.Popen(
         list(command),
         shell=False,
+        cwd=str(cwd),
         env=dict(environment),
         stdin=subprocess.DEVNULL,
         stdout=stdout,

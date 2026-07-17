@@ -44,6 +44,7 @@ class WiktextractSupervisorTests(unittest.TestCase):
                 "PYTHONHASHSEED": "0",
             },
             "watch_roots": (output,),
+            "working_directory": output,
             "process_tree_rss_limit_bytes": 512 * 1024 * 1024,
             "aggregate_output_limit_bytes": 8 * 1024 * 1024,
             "wall_deadline_seconds": 5.0,
