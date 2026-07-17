@@ -12,6 +12,8 @@ bundle is an exact manifest closure.
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import hashlib
 import fcntl
 import json
@@ -74,7 +76,8 @@ from .corpus_query import CorpusQueryCore, CorpusQueryError, LegacySnapshotIndex
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
 RESTORE_DEBT_SCHEMA_V1 = "hapa.language.full-data-restore-debt.v1"
 RESTORE_DEBT_SCHEMA_V2 = "hapa.language.full-data-restore-debt.v2"
-RESTORE_DEBT_SCHEMA = RESTORE_DEBT_SCHEMA_V2
+RESTORE_DEBT_SCHEMA_V3 = "hapa.language.full-data-restore-debt.v3"
+RESTORE_DEBT_SCHEMA = RESTORE_DEBT_SCHEMA_V3
 RESTORE_CONTROL_RECORD_SCHEMA = "hapa.language.full-data-restore-control-record.v1"
 EMBEDDED_CAPACITY_AUTHORITY_SCOPE = (
     "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority"
@@ -209,10 +212,45 @@ def _raise_cleanup_failure(
         % (message, _failure_code(original), _failure_code(cleanup)),
     )
     error.original_error_code = _failure_code(original)  # type: ignore[attr-defined]
-    error.cleanup_evidence = {  # type: ignore[attr-defined]
-        "status": "failed",
-        "cleanup_error": _failure_code(cleanup),
+    error.cleanup_error_code = _failure_code(cleanup)  # type: ignore[attr-defined]
+    original_evidence = getattr(original, "cleanup_evidence", None)
+    cleanup_evidence = getattr(cleanup, "cleanup_evidence", None)
+    retained_evidence: Dict[str, Any] = {}
+    if isinstance(cleanup_evidence, Mapping):
+        retained_evidence.update(dict(cleanup_evidence))
+    elif isinstance(original_evidence, Mapping):
+        retained_evidence.update(dict(original_evidence))
+    retained_evidence.setdefault("status", "failed")
+    retained_evidence.setdefault("automatic_cleanup", False)
+    original_move = getattr(original, "move_evidence", None)
+    if isinstance(original_move, Mapping):
+        retained_evidence["original_move_transition"] = dict(original_move)
+    cleanup_move = getattr(cleanup, "move_evidence", None)
+    if isinstance(cleanup_move, Mapping):
+        retained_evidence["cleanup_move_transition"] = dict(cleanup_move)
+        error.move_evidence = dict(cleanup_move)  # type: ignore[attr-defined]
+        error.move_completed = True  # type: ignore[attr-defined]
+        error.move_destination_bound = (  # type: ignore[attr-defined]
+            cleanup_move.get("destination_identity_bound") is True
+        )
+    elif isinstance(original_move, Mapping):
+        error.move_evidence = dict(original_move)  # type: ignore[attr-defined]
+        error.move_completed = True  # type: ignore[attr-defined]
+        error.move_destination_bound = (  # type: ignore[attr-defined]
+            original_move.get("destination_identity_bound") is True
+        )
+    retained_evidence["cleanup_failure"] = {
+        "code": _failure_code(cleanup),
+        "original_error_code": _failure_code(original),
     }
+    if (
+        isinstance(original_evidence, Mapping)
+        and dict(original_evidence) != retained_evidence
+    ):
+        retained_evidence["original_cleanup_evidence"] = dict(
+            original_evidence
+        )
+    error.cleanup_evidence = retained_evidence  # type: ignore[attr-defined]
     raise error from original
 
 
@@ -245,6 +283,245 @@ def _require_path_identity(
             code,
             "%s path identity differs from this operation" % kind,
         )
+
+
+def _darwin_renameatx_noreplace(
+    from_fd: int,
+    from_name: bytes,
+    to_fd: int,
+    to_name: bytes,
+) -> None:
+    """Rename one directory name without replacing an occupied destination."""
+
+    if sys.platform != "darwin":
+        raise FullDataBackupError(
+            "restore_atomic_noreplace_unavailable",
+            "atomic no-replace restore moves are unavailable on this platform",
+        )
+    try:
+        renameatx_np = ctypes.CDLL(None, use_errno=True).renameatx_np
+    except (AttributeError, OSError) as exc:
+        raise FullDataBackupError(
+            "restore_atomic_noreplace_unavailable",
+            "the platform atomic no-replace rename primitive is unavailable",
+        ) from exc
+    renameatx_np.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
+    renameatx_np.restype = ctypes.c_int
+    ctypes.set_errno(0)
+    # Darwin's RENAME_EXCL guarantees that an occupied destination name is
+    # left untouched.  It is deliberately not emulated with a pathname check.
+    result = renameatx_np(from_fd, from_name, to_fd, to_name, 0x00000004)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number))
+
+
+def _rename_directory_noreplace(
+    source: Path,
+    destination: Path,
+    *,
+    expected_identity: Tuple[int, int],
+    conflict_code: str,
+    failure_code: str,
+) -> None:
+    """Atomically move an identity-bound sibling directory, never replacing."""
+
+    source = Path(source)
+    destination = Path(destination)
+    if (
+        source.parent != destination.parent
+        or source == destination
+        or source.name in {"", ".", ".."}
+        or destination.name in {"", ".", ".."}
+        or Path(source.name).name != source.name
+        or Path(destination.name).name != destination.name
+    ):
+        raise FullDataBackupError(
+            "restore_atomic_noreplace_invalid",
+            "atomic restore moves require distinct closed sibling names",
+        )
+    if sys.platform != "darwin":
+        raise FullDataBackupError(
+            "restore_atomic_noreplace_unavailable",
+            "atomic no-replace restore moves are unavailable on this platform",
+        )
+
+    parent_flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    parent_fd = -1
+    try:
+        parent_fd = os.open(str(source.parent), parent_flags)
+        parent_details = os.fstat(parent_fd)
+        if not stat.S_ISDIR(parent_details.st_mode):
+            raise FullDataBackupError(
+                failure_code,
+                "restore move parent is not a real directory",
+            )
+        source_name = os.fsencode(source.name)
+        destination_name = os.fsencode(destination.name)
+        try:
+            source_details = os.stat(
+                source_name,
+                dir_fd=parent_fd,
+                follow_symlinks=False,
+            )
+        except OSError as exc:
+            raise FullDataBackupError(
+                failure_code,
+                "restore move source is unavailable",
+            ) from exc
+        if (
+            stat.S_ISLNK(source_details.st_mode)
+            or not stat.S_ISDIR(source_details.st_mode)
+            or (int(source_details.st_dev), int(source_details.st_ino))
+            != expected_identity
+        ):
+            raise FullDataBackupError(
+                failure_code,
+                "restore move source identity differs from this operation",
+            )
+        try:
+            _darwin_renameatx_noreplace(
+                parent_fd,
+                source_name,
+                parent_fd,
+                destination_name,
+            )
+        except OSError as exc:
+            if exc.errno in {errno.EEXIST, errno.ENOTEMPTY}:
+                raise FullDataBackupError(
+                    conflict_code,
+                    "restore move destination appeared before publication",
+                ) from exc
+            unsupported = {
+                value
+                for value in (
+                    getattr(errno, "ENOTSUP", None),
+                    getattr(errno, "EOPNOTSUPP", None),
+                    errno.EINVAL,
+                )
+                if value is not None
+            }
+            if exc.errno in unsupported:
+                raise FullDataBackupError(
+                    "restore_atomic_noreplace_unsupported_filesystem",
+                    "the destination filesystem does not support atomic no-replace moves",
+                ) from exc
+            if exc.errno == errno.ENOSYS:
+                raise FullDataBackupError(
+                    "restore_atomic_noreplace_unavailable",
+                    "the platform atomic no-replace rename primitive is unavailable",
+                ) from exc
+            if exc.errno == errno.EXDEV:
+                raise FullDataBackupError(
+                    "restore_atomic_noreplace_cross_device",
+                    "an atomic restore move cannot cross devices",
+                ) from exc
+            raise FullDataBackupError(
+                failure_code,
+                "atomic restore move failed",
+            ) from exc
+        try:
+            try:
+                destination_details = os.stat(
+                    destination_name,
+                    dir_fd=parent_fd,
+                    follow_symlinks=False,
+                )
+            except OSError as exc:
+                raise FullDataBackupError(
+                    failure_code,
+                    "restore move destination is unavailable after publication",
+                ) from exc
+            if (
+                stat.S_ISLNK(destination_details.st_mode)
+                or not stat.S_ISDIR(destination_details.st_mode)
+                or (int(destination_details.st_dev), int(destination_details.st_ino))
+                != expected_identity
+            ):
+                raise FullDataBackupError(
+                    failure_code,
+                    "restore move destination identity differs from this operation",
+                )
+            os.fsync(parent_fd)
+        except BaseException as post_move_failure:
+            def observed_identity(name: bytes) -> Optional[Tuple[int, int]]:
+                try:
+                    observed = os.stat(
+                        name,
+                        dir_fd=parent_fd,
+                        follow_symlinks=False,
+                    )
+                except OSError:
+                    return None
+                if stat.S_ISLNK(observed.st_mode) or not stat.S_ISDIR(
+                    observed.st_mode
+                ):
+                    return None
+                return (int(observed.st_dev), int(observed.st_ino))
+
+            source_observed = observed_identity(source_name)
+            destination_observed = observed_identity(destination_name)
+            destination_bound = destination_observed == expected_identity
+            if isinstance(post_move_failure, FullDataBackupError):
+                move_error = post_move_failure
+            else:
+                move_error = FullDataBackupError(
+                    failure_code,
+                    "atomic restore move completed but its durable boundary failed",
+                )
+            move_error.move_completed = True  # type: ignore[attr-defined]
+            move_error.move_destination_bound = destination_bound  # type: ignore[attr-defined]
+            move_error.move_evidence = {  # type: ignore[attr-defined]
+                "status": "move_completed_durability_or_identity_uncertain",
+                "source_path": (
+                    str(source)
+                    if source_observed == expected_identity
+                    else None
+                ),
+                "source_canonical_path": str(source),
+                "source_observed_identity": (
+                    None if source_observed is None else list(source_observed)
+                ),
+                "destination_path": (
+                    str(destination) if destination_bound else None
+                ),
+                "destination_canonical_path": str(destination),
+                "destination_observed_identity": (
+                    None
+                    if destination_observed is None
+                    else list(destination_observed)
+                ),
+                "expected_identity": list(expected_identity),
+                "destination_identity_bound": destination_bound,
+                "parent_durability_confirmed": False,
+                "automatic_cleanup": False,
+                "retry_permitted": False,
+                "retry_mode": "manual_reconciliation_required",
+            }
+            if move_error is post_move_failure:
+                raise move_error
+            raise move_error from post_move_failure
+    except FullDataBackupError:
+        raise
+    except OSError as exc:
+        raise FullDataBackupError(
+            failure_code,
+            "atomic restore move could not establish its durable parent boundary",
+        ) from exc
+    finally:
+        if parent_fd >= 0:
+            os.close(parent_fd)
 
 
 def _strict_remove_tree(
@@ -290,7 +567,18 @@ def _retained_tree_storage_receipt(
 ) -> Dict[str, Any]:
     """Measure an identity-bound tree without following or removing names."""
 
-    root = path.lstat()
+    try:
+        root = path.lstat()
+    except FileNotFoundError as exc:
+        raise FullDataBackupError(
+            "restore_cleanup_debt_identity_drift",
+            "retained restore tree is no longer available at its bound name",
+        ) from exc
+    except OSError as exc:
+        raise FullDataBackupError(
+            "restore_retained_tree_measurement_failed",
+            "retained restore tree could not be inspected exactly",
+        ) from exc
     if (
         stat.S_ISLNK(root.st_mode)
         or not stat.S_ISDIR(root.st_mode)
@@ -712,10 +1000,24 @@ def _read_json_control(path: Path) -> Tuple[Dict[str, Any], Tuple[int, int]]:
         descriptor = os.open(str(path), flags)
     except OSError as exc:
         raise FullDataBackupError(
-            "operation_marker_unsafe", "operation marker is unsafe or unavailable"
+            "operation_marker_read_failed",
+            "operation marker could not be opened for exact reading",
         ) from exc
+    identity: Optional[Tuple[int, int]] = None
+    locked = False
+
+    def marker_read_failure(cause: OSError) -> FullDataBackupError:
+        failure = FullDataBackupError(
+            "operation_marker_read_failed",
+            "operation marker could not be read exactly",
+        )
+        if identity is not None:
+            failure.marker_identity = identity  # type: ignore[attr-defined]
+        return failure
+
     try:
         fcntl.flock(descriptor, fcntl.LOCK_SH)
+        locked = True
         details = os.fstat(descriptor)
         identity = (int(details.st_dev), int(details.st_ino))
         if (
@@ -753,11 +1055,26 @@ def _read_json_control(path: Path) -> Tuple[Dict[str, Any], Tuple[int, int]]:
             code="operation_marker_identity_drift",
         )
         return dict(records[-1]["value"]), identity
+    except FullDataBackupError as exc:
+        if identity is not None:
+            exc.marker_identity = identity  # type: ignore[attr-defined]
+        raise
+    except OSError as exc:
+        raise marker_read_failure(exc) from exc
     finally:
+        cleanup_error: Optional[OSError] = None
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-        finally:
+            if locked:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        except OSError as exc:
+            cleanup_error = exc
+        try:
             os.close(descriptor)
+        except OSError as exc:
+            if cleanup_error is None:
+                cleanup_error = exc
+        if cleanup_error is not None and sys.exc_info()[0] is None:
+            raise marker_read_failure(cleanup_error) from cleanup_error
 
 
 def _write_json_control(
@@ -4855,55 +5172,132 @@ class FullDataBackupManager:
             *,
             retained: Optional[Mapping[str, Any]] = None,
             retained_marker_identity: Optional[Tuple[int, int]] = None,
+            retained_tree_identity: Optional[Tuple[int, int]] = None,
+            installed_target_identity: Optional[Tuple[int, int]] = None,
         ) -> Dict[str, Any]:
+            marker_receipt = retained_marker_receipt(
+                retained_marker_identity
+            )
+            tree_receipt: Optional[Dict[str, Any]] = None
             if retained is not None:
+                tree_receipt = dict(retained)
+                expected_tree_identity = (
+                    int(retained["device"]),
+                    int(retained["inode"]),
+                )
+                fresh_tree = uncertain_tree_evidence(
+                    "displaced_target",
+                    displaced,
+                    expected_tree_identity,
+                    error,
+                )
+                tree_receipt.update(fresh_tree)
+            elif retained_tree_identity is not None:
+                tree_receipt = uncertain_tree_evidence(
+                    "displaced_target",
+                    displaced,
+                    retained_tree_identity,
+                    error,
+                )
+
+            target_receipt = (
+                None
+                if installed_target_identity is None
+                else target_custody_evidence(installed_target_identity)
+            )
+            target_bound = bool(
+                target_receipt is None
+                or target_receipt.get("canonical_binding") is True
+            )
+
+            complete = (
+                error is None
+                and retained is None
+                and retained_tree_identity is None
+                and marker_receipt is None
+                and target_bound
+            )
+            if complete:
                 return {
-                    "status": "committed_with_retained_rollback",
-                    "code": "restore_displaced_retained_manual_cleanup_required",
-                    "cause_code": (
-                        None if error is None else _failure_code(error)
-                    ),
-                    "path": str(displaced),
-                    "marker_path": str(debt_marker),
-                    "identity_bound": True,
+                    "status": "complete",
+                    "code": None,
+                    "cause_code": None,
+                    "path": None,
+                    "marker_path": None,
+                    "marker_canonical_path": None,
+                    "identity_bound": target_receipt is not None,
                     "retry_safe": True,
                     "retry_permitted": True,
-                    "retry_mode": "idempotent_verification_only",
-                    "automatic_retry_deletes": False,
-                    "manual_operator_action_required": True,
-                    "retained_tree": dict(retained),
-                    "retained_marker": (
-                        None
-                        if retained_marker_identity is None
-                        else {
-                            "path": str(debt_marker),
-                            "device": retained_marker_identity[0],
-                            "inode": retained_marker_identity[1],
-                            "automatic_deletion": False,
-                            "manual_operator_action_required": True,
-                        }
-                    ),
+                    "retry_mode": "normal",
+                    "automatic_cleanup": None,
+                    "automatic_retry_deletes": None,
+                    "manual_operator_action_required": False,
+                    "retained_tree": None,
+                    "retained_marker": None,
+                    "target": target_receipt,
                 }
+
+            tree_bound = bool(
+                tree_receipt is None
+                or (
+                    tree_receipt.get("canonical_binding") is True
+                    and tree_receipt.get("path") is not None
+                    and tree_receipt.get("measurement_error") is None
+                )
+            )
+            marker_bound = bool(
+                marker_receipt is None
+                or marker_receipt.get("canonical_binding") is True
+            )
+            exactly_bound = tree_bound and marker_bound and target_bound
+            clean_retention = error is None and exactly_bound
+            if retained is not None and clean_retention:
+                status = "committed_with_retained_rollback"
+                code = "restore_displaced_retained_manual_cleanup_required"
+            elif tree_receipt is None and clean_retention:
+                status = "committed_with_retained_marker"
+                code = "restore_commit_marker_retained_manual_cleanup_required"
+            elif not target_bound:
+                status = "committed_with_cleanup_debt"
+                code = "restore_installed_target_identity_drift"
+            else:
+                status = "committed_with_cleanup_debt"
+                code = "restore_displaced_cleanup_failed"
             return {
-                "status": (
-                    "complete" if error is None else "committed_with_cleanup_debt"
+                "status": status,
+                "code": code,
+                "cause_code": (
+                    "restore_installed_target_identity_drift"
+                    if error is None and not target_bound
+                    else None if error is None else _failure_code(error)
                 ),
-                "code": (
-                    None if error is None else "restore_displaced_cleanup_failed"
+                "path": (
+                    None if tree_receipt is None else tree_receipt.get("path")
                 ),
-                "cause_code": None if error is None else _failure_code(error),
-                "path": None if error is None else str(displaced),
-                "marker_path": None if error is None else str(debt_marker),
-                "identity_bound": error is not None,
-                "retry_safe": True,
-                "retry_permitted": error is None,
+                "marker_path": (
+                    None
+                    if marker_receipt is None
+                    else marker_receipt.get("path")
+                ),
+                "marker_canonical_path": (
+                    None
+                    if marker_receipt is None
+                    else marker_receipt.get("canonical_path")
+                ),
+                "identity_bound": exactly_bound,
+                "retry_safe": clean_retention,
+                "retry_permitted": clean_retention,
                 "retry_mode": (
-                    "normal" if error is None else "manual_reconciliation_required"
+                    "idempotent_verification_only"
+                    if clean_retention
+                    else "manual_reconciliation_required"
                 ),
-                "automatic_retry_deletes": False if error is not None else None,
-                "manual_operator_action_required": error is not None,
-                "retained_tree": None,
-                "retained_marker": None,
+                "automatic_cleanup": False,
+                "automatic_retry_deletes": False,
+                "manual_operator_action_required": True,
+                "retained_tree": tree_receipt,
+                "retained_marker": marker_receipt,
+                "target": target_receipt,
             }
 
         def committed_result(
@@ -4917,12 +5311,18 @@ class FullDataBackupManager:
             cleanup: Mapping[str, Any],
             idempotent: bool,
         ) -> Dict[str, Any]:
+            cleanup_value = dict(cleanup)
+            target_receipt = cleanup_value.get("target")
+            canonical_target_bound = not (
+                isinstance(target_receipt, Mapping)
+                and target_receipt.get("canonical_binding") is not True
+            )
             return {
                 "ok": True,
                 "committed": True,
                 "idempotent": idempotent,
-                "cleanup": dict(cleanup),
-                "path": str(target),
+                "cleanup": cleanup_value,
+                "path": str(target) if canonical_target_bound else None,
                 "backup_id": manifest["backup_id"],
                 "manifest_digest": verification["manifest_digest"],
                 "offline": True,
@@ -4982,6 +5382,15 @@ class FullDataBackupManager:
             target_semantics: str = "transition_pending",
             retained_trees: Sequence[Mapping[str, Any]] = (),
         ) -> Dict[str, Any]:
+            if state in {"committed_retained", "committed_no_rollback"}:
+                retry_permitted = True
+                retry_mode = "idempotent_verification_only"
+            elif recovery_code is not None:
+                retry_permitted = False
+                retry_mode = "manual_reconciliation_required"
+            else:
+                retry_permitted = True
+                retry_mode = "normal"
             basis = {
                 "schema": RESTORE_DEBT_SCHEMA,
                 "state": state,
@@ -5003,7 +5412,8 @@ class FullDataBackupManager:
                 "target_semantics": target_semantics,
                 "manual_operator_action_required": recovery_code is not None,
                 "automatic_cleanup": False,
-                "retry_permitted": recovery_code is None,
+                "retry_permitted": retry_permitted,
+                "retry_mode": retry_mode,
                 "retained_trees": [dict(item) for item in retained_trees],
             }
             return {**basis, "marker_sha256": _sha256_json(basis)}
@@ -5019,35 +5429,576 @@ class FullDataBackupManager:
                 role=role,
             )
 
+        def retained_marker_receipt(
+            marker_identity: Optional[Tuple[int, int]],
+        ) -> Optional[Dict[str, Any]]:
+            if marker_identity is None:
+                return None
+            observed_identity: Optional[Tuple[int, int]] = None
+            details: Optional[os.stat_result] = None
+            try:
+                candidate = debt_marker.lstat()
+                if not stat.S_ISLNK(candidate.st_mode) and stat.S_ISREG(
+                    candidate.st_mode
+                ):
+                    details = candidate
+                    observed_identity = (
+                        int(candidate.st_dev),
+                        int(candidate.st_ino),
+                    )
+            except OSError:
+                pass
+            canonical_binding = observed_identity == marker_identity
+            return {
+                "path": str(debt_marker) if canonical_binding else None,
+                "canonical_path": str(debt_marker),
+                "canonical_binding": canonical_binding,
+                "custody": (
+                    "canonical_name_identity_bound"
+                    if canonical_binding
+                    else "name_detached_or_replaced_location_unknown"
+                ),
+                "device": marker_identity[0],
+                "inode": marker_identity[1],
+                "observed_canonical_identity": (
+                    None
+                    if observed_identity is None
+                    else list(observed_identity)
+                ),
+                "byte_length": (
+                    int(details.st_size) if canonical_binding and details else None
+                ),
+                "allocated_bytes": (
+                    _allocated_bytes(details)
+                    if canonical_binding and details
+                    else None
+                ),
+                "automatic_deletion": False,
+                "automatic_cleanup": False,
+                "manual_operator_action_required": True,
+            }
+
+        def untrusted_marker_receipt(
+            expected_identity: Optional[Tuple[int, int]],
+        ) -> Dict[str, Any]:
+            observed_identity: Optional[Tuple[int, int]] = None
+            observed_bytes: Optional[int] = None
+            try:
+                details = debt_marker.lstat()
+                if not stat.S_ISLNK(details.st_mode) and stat.S_ISREG(
+                    details.st_mode
+                ):
+                    observed_identity = (
+                        int(details.st_dev),
+                        int(details.st_ino),
+                    )
+                    observed_bytes = int(details.st_size)
+            except OSError:
+                pass
+            return {
+                "path": None,
+                "canonical_path": str(debt_marker),
+                "canonical_binding": False,
+                "custody": "canonical_marker_unverified_no_action_path",
+                "device": (
+                    None if expected_identity is None else expected_identity[0]
+                ),
+                "inode": (
+                    None if expected_identity is None else expected_identity[1]
+                ),
+                "observed_canonical_identity": (
+                    None
+                    if observed_identity is None
+                    else list(observed_identity)
+                ),
+                "byte_length": None,
+                "allocated_bytes": None,
+                "observed_canonical_byte_length": observed_bytes,
+                "automatic_deletion": False,
+                "automatic_cleanup": False,
+                "manual_operator_action_required": True,
+            }
+
+        def target_custody_evidence(
+            expected_identity: Optional[Tuple[int, int]],
+        ) -> Dict[str, Any]:
+            observed_identity: Optional[Tuple[int, int]] = None
+            observed_kind = "missing"
+            try:
+                details = target.lstat()
+                observed_identity = (
+                    int(details.st_dev),
+                    int(details.st_ino),
+                )
+                if stat.S_ISLNK(details.st_mode):
+                    observed_kind = "symlink"
+                elif stat.S_ISDIR(details.st_mode):
+                    observed_kind = "directory"
+                else:
+                    observed_kind = "non_directory"
+            except OSError:
+                pass
+            canonical_binding = (
+                expected_identity is not None
+                and observed_kind == "directory"
+                and observed_identity == expected_identity
+            )
+            return {
+                "path": str(target) if canonical_binding else None,
+                "canonical_path": str(target),
+                "canonical_binding": canonical_binding,
+                "custody": (
+                    "canonical_name_identity_bound"
+                    if canonical_binding
+                    else "target_missing_replaced_or_unbound_no_action_path"
+                ),
+                "expected_identity": (
+                    None
+                    if expected_identity is None
+                    else list(expected_identity)
+                ),
+                "observed_identity": (
+                    None
+                    if observed_identity is None
+                    else list(observed_identity)
+                ),
+                "observed_kind": observed_kind,
+                "automatic_cleanup": False,
+                "manual_operator_action_required": True,
+            }
+
+        def expected_target_identity(
+            marker: Mapping[str, Any],
+        ) -> Optional[Tuple[int, int]]:
+            displaced_value = marker.get("displaced_identity")
+            installed_value = marker.get("installed_identity")
+            semantics = marker.get("target_semantics")
+            if semantics in {
+                "original_target_restored",
+                "original_target_unchanged",
+                "target_not_modified_by_restore",
+            }:
+                selected = displaced_value
+            elif semantics in {
+                "installed_target_verified",
+                "uncommitted_install_retained_at_target",
+            }:
+                selected = installed_value
+            elif marker.get("state") in {
+                "installed",
+                "committed",
+                "committed_retained",
+                "committed_no_rollback",
+            }:
+                selected = installed_value
+            else:
+                selected = displaced_value
+            if not isinstance(selected, list) or len(selected) != 2:
+                return None
+            return tuple(int(value) for value in selected)
+
+        def tree_record_evidence(
+            item: Mapping[str, Any],
+        ) -> Dict[str, Any]:
+            result = dict(item)
+            expected = tuple(int(value) for value in item["identity"])
+            retained_path = parent / str(item["name"])
+            observed_identity: Optional[Tuple[int, int]] = None
+            observed_kind = "missing"
+            try:
+                details = retained_path.lstat()
+                observed_identity = (
+                    int(details.st_dev),
+                    int(details.st_ino),
+                )
+                if stat.S_ISLNK(details.st_mode):
+                    observed_kind = "symlink"
+                elif stat.S_ISDIR(details.st_mode):
+                    observed_kind = "directory"
+                else:
+                    observed_kind = "non_directory"
+            except OSError:
+                pass
+            canonical_binding = (
+                observed_kind == "directory" and observed_identity == expected
+            )
+            storage: Optional[Mapping[str, Any]] = None
+            measurement_error: Optional[str] = None
+            if canonical_binding:
+                try:
+                    storage = _retained_tree_storage_receipt(
+                        retained_path,
+                        expected_identity=expected,
+                    )
+                except Exception as measurement:
+                    measurement_error = _failure_code(measurement)
+                    try:
+                        after = retained_path.lstat()
+                        observed_identity = (
+                            int(after.st_dev),
+                            int(after.st_ino),
+                        )
+                        if stat.S_ISLNK(after.st_mode):
+                            observed_kind = "symlink"
+                        elif stat.S_ISDIR(after.st_mode):
+                            observed_kind = "directory"
+                        else:
+                            observed_kind = "non_directory"
+                    except OSError:
+                        observed_identity = None
+                        observed_kind = "missing"
+                    canonical_binding = (
+                        observed_kind == "directory"
+                        and observed_identity == expected
+                    )
+            else:
+                measurement_error = "restore_cleanup_debt_identity_drift"
+            actionable = canonical_binding and storage is not None
+            result.update(
+                {
+                    "device": expected[0],
+                    "inode": expected[1],
+                    "path": (
+                        str(retained_path) if actionable else None
+                    ),
+                    "canonical_path": str(retained_path),
+                    "canonical_binding": canonical_binding,
+                    "custody": (
+                        "canonical_name_identity_bound"
+                        if canonical_binding
+                        else "name_detached_or_replaced_location_unknown"
+                    ),
+                    "observed_canonical_identity": (
+                        None
+                        if observed_identity is None
+                        else list(observed_identity)
+                    ),
+                    "observed_kind": observed_kind,
+                    "entry_count": (
+                        None if storage is None else storage["entry_count"]
+                    ),
+                    "apparent_bytes": (
+                        None if storage is None else storage["apparent_bytes"]
+                    ),
+                    "allocated_bytes": (
+                        None if storage is None else storage["allocated_bytes"]
+                    ),
+                    "measurement": (
+                        None if storage is None else storage["measurement"]
+                    ),
+                    "measurement_error": measurement_error,
+                    "automatic_cleanup": False,
+                }
+            )
+            return result
+
+        def uncertain_tree_evidence(
+            role: str,
+            retained_path: Path,
+            expected_identity: Optional[Tuple[int, int]],
+            error: Optional[BaseException],
+        ) -> Dict[str, Any]:
+            observed_identity: Optional[Tuple[int, int]] = None
+            observed_kind = "missing"
+            try:
+                details = retained_path.lstat()
+                observed_identity = (
+                    int(details.st_dev),
+                    int(details.st_ino),
+                )
+                if stat.S_ISLNK(details.st_mode):
+                    observed_kind = "symlink"
+                elif stat.S_ISDIR(details.st_mode):
+                    observed_kind = "directory"
+                else:
+                    observed_kind = "non_directory"
+            except OSError:
+                pass
+            canonical_binding = (
+                expected_identity is not None
+                and observed_kind == "directory"
+                and observed_identity == expected_identity
+            )
+            storage: Optional[Mapping[str, Any]] = None
+            measurement_error: Optional[str] = None
+            if canonical_binding:
+                try:
+                    storage = _retained_tree_storage_receipt(
+                        retained_path,
+                        expected_identity=expected_identity,
+                    )
+                except Exception as measurement:
+                    measurement_error = _failure_code(measurement)
+                    try:
+                        after = retained_path.lstat()
+                        observed_identity = (
+                            int(after.st_dev),
+                            int(after.st_ino),
+                        )
+                        if stat.S_ISLNK(after.st_mode):
+                            observed_kind = "symlink"
+                        elif stat.S_ISDIR(after.st_mode):
+                            observed_kind = "directory"
+                        else:
+                            observed_kind = "non_directory"
+                    except OSError:
+                        observed_identity = None
+                        observed_kind = "missing"
+                    canonical_binding = (
+                        observed_kind == "directory"
+                        and observed_identity == expected_identity
+                    )
+            else:
+                measurement_error = (
+                    "restore_cleanup_debt_unbound_name"
+                    if expected_identity is None
+                    else "restore_cleanup_debt_identity_drift"
+                )
+            return {
+                "role": role,
+                "name": retained_path.name,
+                "path": (
+                    str(retained_path)
+                    if canonical_binding and storage is not None
+                    else None
+                ),
+                "canonical_path": str(retained_path),
+                "canonical_binding": canonical_binding,
+                "custody": (
+                    "canonical_name_identity_bound"
+                    if canonical_binding
+                    else "name_detached_or_replaced_location_unknown"
+                ),
+                "device": (
+                    None if expected_identity is None else expected_identity[0]
+                ),
+                "inode": (
+                    None if expected_identity is None else expected_identity[1]
+                ),
+                "identity": (
+                    None if expected_identity is None else list(expected_identity)
+                ),
+                "observed_canonical_identity": (
+                    None
+                    if observed_identity is None
+                    else list(observed_identity)
+                ),
+                "observed_kind": observed_kind,
+                "entry_count": (
+                    None if storage is None else storage["entry_count"]
+                ),
+                "apparent_bytes": (
+                    None if storage is None else storage["apparent_bytes"]
+                ),
+                "allocated_bytes": (
+                    None if storage is None else storage["allocated_bytes"]
+                ),
+                "measurement": (
+                    None if storage is None else storage["measurement"]
+                ),
+                "measurement_error": measurement_error,
+                "transition_cause_code": (
+                    None if error is None else _failure_code(error)
+                ),
+                "automatic_deletion": False,
+                "automatic_cleanup": False,
+                "manual_operator_action_required": True,
+            }
+
         def retention_evidence(
             code: str,
             target_semantics: str,
             trees: Sequence[Mapping[str, Any]],
             marker_identity: Optional[Tuple[int, int]] = None,
+            target_identity: Optional[Tuple[int, int]] = None,
         ) -> Dict[str, Any]:
+            marker_receipt = retained_marker_receipt(marker_identity)
+            if marker_identity is None and (
+                debt_marker.exists() or debt_marker.is_symlink()
+            ):
+                marker_receipt = untrusted_marker_receipt(None)
+            tree_receipts = [tree_record_evidence(item) for item in trees]
+            target_receipt = target_custody_evidence(target_identity)
+            identity_bound = (
+                all(
+                    item.get("canonical_binding") is True
+                    for item in tree_receipts
+                )
+                and marker_identity is not None
+                and marker_receipt is not None
+                and marker_receipt.get("canonical_binding") is True
+                and target_receipt.get("canonical_binding") is True
+            )
             return {
                 "status": "retained_manual_cleanup_required",
                 "code": code,
-                "marker_path": str(debt_marker),
+                "marker_path": (
+                    None
+                    if marker_receipt is None
+                    else marker_receipt.get("path")
+                ),
+                "marker_canonical_path": str(debt_marker),
                 "target_semantics": target_semantics,
-                "identity_bound": True,
-                "retry_safe": True,
+                "identity_bound": identity_bound,
+                "retry_safe": False,
                 "retry_permitted": False,
+                "retry_mode": "manual_reconciliation_required",
+                "automatic_cleanup": False,
                 "automatic_retry_deletes": False,
                 "manual_operator_action_required": True,
-                "retained_trees": [dict(item) for item in trees],
-                "retained_marker": (
-                    None
-                    if marker_identity is None
-                    else {
-                        "path": str(debt_marker),
-                        "device": marker_identity[0],
-                        "inode": marker_identity[1],
-                        "automatic_deletion": False,
-                        "manual_operator_action_required": True,
-                    }
-                ),
+                "retained_trees": tree_receipts,
+                "retained_marker": marker_receipt,
+                "target": target_receipt,
             }
+
+        def move_reached_expected_destination(error: BaseException) -> bool:
+            return bool(
+                getattr(error, "move_completed", False)
+                and getattr(error, "move_destination_bound", False)
+            )
+
+        def set_cleanup_evidence(
+            error: BaseException,
+            evidence: Mapping[str, Any],
+        ) -> Dict[str, Any]:
+            combined = dict(evidence)
+            move_evidence = getattr(error, "move_evidence", None)
+            if isinstance(move_evidence, Mapping):
+                combined["move_transition"] = dict(move_evidence)
+                if move_evidence.get("destination_identity_bound") is not True:
+                    combined["identity_bound"] = False
+                    combined["target_semantics"] = (
+                        "restore_move_completed_unexpected_identity_state_uncertain"
+                    )
+                elif move_evidence.get("parent_durability_confirmed") is not True:
+                    combined["target_semantics"] = (
+                        "restore_move_completed_expected_identity_"
+                        "durability_uncertain"
+                    )
+            prior = getattr(error, "cleanup_evidence", None)
+            if isinstance(prior, Mapping) and dict(prior) != combined:
+                if "cleanup_failure" in prior:
+                    combined["cleanup_failure"] = dict(
+                        prior["cleanup_failure"]
+                    )
+                combined["prior_cleanup_evidence"] = dict(prior)
+            try:
+                error.cleanup_evidence = combined  # type: ignore[attr-defined]
+            except (AttributeError, TypeError):
+                pass
+            return combined
+
+        def set_target_drift_evidence(
+            error: BaseException,
+            *,
+            expected_identity: Optional[Tuple[int, int]],
+            target_semantics: str,
+            marker_identity: Optional[Tuple[int, int]],
+            trees: Sequence[Mapping[str, Any]] = (),
+        ) -> Dict[str, Any]:
+            evidence = retention_evidence(
+                _failure_code(error),
+                target_semantics,
+                trees,
+                marker_identity,
+                expected_identity,
+            )
+            return set_cleanup_evidence(error, evidence)
+
+        def set_recovery_state_evidence(
+            error: BaseException,
+            *,
+            target_semantics: str,
+            marker_identity: Tuple[int, int],
+            expected_target: Optional[Tuple[int, int]],
+            expected_displaced: Optional[Tuple[int, int]],
+            expected_installed: Optional[Tuple[int, int]],
+            marker_trees: Sequence[Mapping[str, Any]] = (),
+            displaced_was_visible: bool = False,
+            rollback_was_visible: bool = False,
+        ) -> Dict[str, Any]:
+            evidence = retention_evidence(
+                _failure_code(error),
+                target_semantics,
+                marker_trees,
+                marker_identity,
+                expected_target,
+            )
+            trees = list(evidence["retained_trees"])
+            recorded_names = {
+                str(item.get("name"))
+                for item in trees
+                if isinstance(item.get("name"), str)
+            }
+            if displaced.name not in recorded_names and (
+                displaced_was_visible
+                or displaced.exists()
+                or displaced.is_symlink()
+            ):
+                trees.append(
+                    uncertain_tree_evidence(
+                        "displaced_target",
+                        displaced,
+                        expected_displaced,
+                        error,
+                    )
+                )
+            if rollback_install.name not in recorded_names and (
+                rollback_was_visible
+                or rollback_install.exists()
+                or rollback_install.is_symlink()
+            ):
+                trees.append(
+                    uncertain_tree_evidence(
+                        "uncommitted_install",
+                        rollback_install,
+                        expected_installed,
+                        error,
+                    )
+                )
+            evidence["retained_trees"] = trees
+            evidence["identity_bound"] = bool(
+                evidence["retained_marker"] is not None
+                and evidence["retained_marker"].get("canonical_binding") is True
+                and evidence["target"].get("canonical_binding") is True
+                and all(
+                    item.get("canonical_binding") is True for item in trees
+                )
+            )
+            return set_cleanup_evidence(error, evidence)
+
+        def set_validated_marker_evidence(
+            error: BaseException,
+            *,
+            marker: Mapping[str, Any],
+            marker_identity: Tuple[int, int],
+            target_semantics: str,
+        ) -> Dict[str, Any]:
+            displaced_value = marker.get("displaced_identity")
+            installed_value = marker.get("installed_identity")
+            displaced_visible = displaced.exists() or displaced.is_symlink()
+            rollback_visible = (
+                rollback_install.exists() or rollback_install.is_symlink()
+            )
+            return set_recovery_state_evidence(
+                error,
+                target_semantics=target_semantics,
+                marker_identity=marker_identity,
+                expected_target=expected_target_identity(marker),
+                expected_displaced=(
+                    None
+                    if displaced_value is None
+                    else tuple(int(value) for value in displaced_value)
+                ),
+                expected_installed=(
+                    None
+                    if installed_value is None
+                    else tuple(int(value) for value in installed_value)
+                ),
+                marker_trees=marker.get("retained_trees", []),
+                displaced_was_visible=displaced_visible,
+                rollback_was_visible=rollback_visible,
+            )
 
         terminal_recovery_states = {
             "prepared_recovered_retained",
@@ -5058,6 +6009,7 @@ class FullDataBackupManager:
             "failure_rolled_back_retained",
             "failed_install_at_target_retained",
             "stage_failure_retained",
+            "rollback_destination_conflict_retained",
         }
 
         def append_retention_marker(
@@ -5069,6 +6021,7 @@ class FullDataBackupManager:
             displaced_identity: Optional[Tuple[int, int]],
             installed_identity: Optional[Tuple[int, int]],
             trees: Sequence[Mapping[str, Any]] = (),
+            expected_target: Optional[Tuple[int, int]] = None,
         ) -> Dict[str, Any]:
             try:
                 retained_marker_identity = _write_json_control(
@@ -5085,12 +6038,15 @@ class FullDataBackupManager:
                 )
             except BaseException as exc:
                 try:
-                    exc.cleanup_evidence = retention_evidence(  # type: ignore[attr-defined]
-                        code,
+                    evidence = retention_evidence(
+                        _failure_code(exc),
                         target_semantics,
                         trees,
                         marker_identity,
+                        expected_target,
                     )
+                    evidence["intended_recovery_code"] = code
+                    exc.cleanup_evidence = evidence  # type: ignore[attr-defined]
                 except (AttributeError, TypeError):
                     pass
                 raise
@@ -5099,6 +6055,7 @@ class FullDataBackupManager:
                 target_semantics,
                 trees,
                 retained_marker_identity,
+                expected_target,
             )
 
         def append_retained_recovery(
@@ -5110,6 +6067,7 @@ class FullDataBackupManager:
             displaced_identity: Optional[Tuple[int, int]],
             installed_identity: Optional[Tuple[int, int]],
             trees: Sequence[Mapping[str, Any]] = (),
+            expected_target: Optional[Tuple[int, int]] = None,
             message: str,
         ) -> None:
             evidence = append_retention_marker(
@@ -5120,25 +6078,70 @@ class FullDataBackupManager:
                 displaced_identity=displaced_identity,
                 installed_identity=installed_identity,
                 trees=trees,
+                expected_target=expected_target,
             )
             error = FullDataBackupError(code, message)
             error.cleanup_evidence = evidence  # type: ignore[attr-defined]
             raise error
 
+        def unverified_marker_error(
+            error: FullDataBackupError,
+            marker_identity: Optional[Tuple[int, int]],
+        ) -> FullDataBackupError:
+            evidence = retention_evidence(
+                error.code,
+                "restore_marker_unverified_state_unknown",
+                [],
+                None,
+                None,
+            )
+            trees: List[Dict[str, Any]] = []
+            for role, retained_path in (
+                ("displaced_target", displaced),
+                ("uncommitted_install", rollback_install),
+            ):
+                if retained_path.exists() or retained_path.is_symlink():
+                    trees.append(
+                        uncertain_tree_evidence(
+                            role,
+                            retained_path,
+                            None,
+                            error,
+                        )
+                    )
+            evidence["retained_trees"] = trees
+            evidence["retained_marker"] = untrusted_marker_receipt(
+                marker_identity
+            )
+            evidence["marker_path"] = None
+            evidence["identity_bound"] = False
+            set_cleanup_evidence(error, evidence)
+            return error
+
         def read_marker() -> Tuple[Dict[str, Any], Tuple[int, int]]:
             try:
                 marker, marker_identity = _read_json_control(debt_marker)
             except FullDataBackupError as exc:
+                marker_error: FullDataBackupError = exc
                 if exc.code in {
                     "operation_marker_incomplete",
                     "operation_marker_invalid",
                     "operation_marker_oversize",
                 }:
-                    raise FullDataBackupError(
+                    marker_error = FullDataBackupError(
                         "restore_cleanup_debt_marker_invalid",
                         "restore cleanup debt marker journal does not verify",
-                    ) from exc
-                raise
+                    )
+                expected_marker = getattr(exc, "marker_identity", None)
+                if not (
+                    isinstance(expected_marker, tuple)
+                    and len(expected_marker) == 2
+                ):
+                    expected_marker = None
+                unverified_marker_error(marker_error, expected_marker)
+                if marker_error is exc:
+                    raise
+                raise marker_error from exc
             required_v1 = {
                 "schema",
                 "state",
@@ -5158,6 +6161,7 @@ class FullDataBackupManager:
                 "retry_permitted",
                 "retained_trees",
             }
+            required_v3 = required_v2 | {"retry_mode"}
             basis = {
                 key: value
                 for key, value in marker.items()
@@ -5170,11 +6174,19 @@ class FullDataBackupManager:
                 schema == RESTORE_DEBT_SCHEMA_V1 and set(marker) == required_v1
             ) or (
                 schema == RESTORE_DEBT_SCHEMA_V2 and set(marker) == required_v2
+            ) or (
+                schema == RESTORE_DEBT_SCHEMA_V3 and set(marker) == required_v3
             )
             retained_trees = marker.get("retained_trees", [])
             marker_state = marker.get("state")
-            closed_state = marker_state in (
-                terminal_recovery_states | {"committed_retained"}
+            state_is_string = isinstance(marker_state, str)
+            closed_state = state_is_string and (
+                marker_state
+                in (terminal_recovery_states | {"committed_retained"})
+                or (
+                    marker_state == "committed_no_rollback"
+                    and marker.get("recovery_code") is not None
+                )
             )
             retained_trees_valid = (
                 isinstance(retained_trees, list)
@@ -5221,6 +6233,7 @@ class FullDataBackupManager:
             )
             if (
                 not fields_valid
+                or not state_is_string
                 or marker_state
                 not in {
                     "prepared",
@@ -5236,8 +6249,26 @@ class FullDataBackupManager:
                     and installed_value is not None
                 )
                 or (
-                    marker.get("state") in {"installed", "committed"}
+                    marker.get("state")
+                    in {
+                        "installed",
+                        "committed",
+                        "committed_retained",
+                        "committed_no_rollback",
+                    }
                     and installed_value is None
+                )
+                or (
+                    marker.get("state")
+                    in {
+                        "prepared",
+                        "displaced",
+                        "installed",
+                        "committed",
+                        "committed_retained",
+                        "committed_no_rollback",
+                    }
+                    and displaced_value is None
                 )
                 or marker.get("target_sha256") != restore_identity
                 or marker.get("displaced_name") != displaced.name
@@ -5271,7 +6302,8 @@ class FullDataBackupManager:
                 or not retained_trees_valid
                 or (
                     schema == RESTORE_DEBT_SCHEMA_V1
-                    and displaced_value is None
+                    and marker_state
+                    not in {"prepared", "displaced", "installed", "committed"}
                 )
                 or (
                     schema == RESTORE_DEBT_SCHEMA_V2
@@ -5316,19 +6348,114 @@ class FullDataBackupManager:
                         )
                     )
                 )
+                or (
+                    schema == RESTORE_DEBT_SCHEMA_V3
+                    and (
+                        not isinstance(marker.get("target_semantics"), str)
+                        or not marker["target_semantics"]
+                        or marker.get("automatic_cleanup") is not False
+                        or not isinstance(
+                            marker.get("manual_operator_action_required"), bool
+                        )
+                        or not isinstance(marker.get("retry_permitted"), bool)
+                        or marker.get("retry_mode")
+                        not in {
+                            "normal",
+                            "idempotent_verification_only",
+                            "manual_reconciliation_required",
+                        }
+                        or (
+                            marker_state in terminal_recovery_states
+                            and (
+                                not isinstance(marker.get("recovery_code"), str)
+                                or not marker["recovery_code"]
+                                or marker.get(
+                                    "manual_operator_action_required"
+                                )
+                                is not True
+                                or marker.get("retry_permitted") is not False
+                                or marker.get("retry_mode")
+                                != "manual_reconciliation_required"
+                            )
+                        )
+                        or (
+                            marker_state
+                            in {"committed_retained", "committed_no_rollback"}
+                            and (
+                                not isinstance(marker.get("recovery_code"), str)
+                                or not marker["recovery_code"]
+                                or marker.get(
+                                    "manual_operator_action_required"
+                                )
+                                is not True
+                                or marker.get("retry_permitted") is not True
+                                or marker.get("retry_mode")
+                                != "idempotent_verification_only"
+                            )
+                        )
+                        or (
+                            marker_state
+                            not in (
+                                terminal_recovery_states
+                                | {
+                                    "committed_retained",
+                                    "committed_no_rollback",
+                                }
+                            )
+                            and (
+                                marker.get("recovery_code") is not None
+                                or marker.get(
+                                    "manual_operator_action_required"
+                                )
+                                is not False
+                                or marker.get("retry_permitted") is not True
+                                or marker.get("retry_mode") != "normal"
+                                or retained_trees != []
+                            )
+                        )
+                    )
+                )
             ):
-                raise FullDataBackupError(
+                marker_error = FullDataBackupError(
                     "restore_cleanup_debt_marker_invalid",
                     "restore cleanup debt marker does not verify",
                 )
+                raise unverified_marker_error(marker_error, marker_identity)
             return marker, marker_identity
 
+        marker_present = debt_marker.exists() or debt_marker.is_symlink()
         if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_dir():
-                raise FullDataBackupError("unsafe_restore_target", "restore target is unsafe")
+                unsafe_error = FullDataBackupError(
+                    "unsafe_restore_target", "restore target is unsafe"
+                )
+                if marker_present:
+                    unsafe_marker, unsafe_marker_identity = read_marker()
+                    set_validated_marker_evidence(
+                        unsafe_error,
+                        marker=unsafe_marker,
+                        marker_identity=unsafe_marker_identity,
+                        target_semantics=(
+                            "restore_target_unsafe_state_unmodified"
+                        ),
+                    )
+                raise unsafe_error
             if not replace:
-                raise FullDataBackupError("restore_target_exists", "restore target exists and replace is false")
-        marker_present = debt_marker.exists() or debt_marker.is_symlink()
+                target_exists_error = FullDataBackupError(
+                    "restore_target_exists",
+                    "restore target exists and replace is false",
+                )
+                if marker_present:
+                    visible_marker, visible_marker_identity = read_marker()
+                    set_validated_marker_evidence(
+                        target_exists_error,
+                        marker=visible_marker,
+                        marker_identity=visible_marker_identity,
+                        target_semantics=(
+                            "restore_target_exists_replace_false_no_action"
+                        ),
+                    )
+                raise target_exists_error
         displaced_present_at_start = displaced.exists() or displaced.is_symlink()
         rollback_present_at_start = (
             rollback_install.exists() or rollback_install.is_symlink()
@@ -5336,21 +6463,30 @@ class FullDataBackupManager:
         if (
             displaced_present_at_start or rollback_present_at_start
         ) and not marker_present:
-            raise FullDataBackupError(
+            unowned_error = FullDataBackupError(
                 "restore_cleanup_debt_unowned",
                 "restore cleanup debt path has no verifiable operation marker",
             )
+            evidence = retention_evidence(
+                unowned_error.code,
+                "unmarked_restore_artifacts_no_action",
+                [],
+                None,
+                None,
+            )
+            evidence["retained_trees"] = [
+                uncertain_tree_evidence(role, retained_path, None, unowned_error)
+                for role, retained_path in (
+                    ("displaced_target", displaced),
+                    ("uncommitted_install", rollback_install),
+                )
+                if retained_path.exists() or retained_path.is_symlink()
+            ]
+            evidence["identity_bound"] = False
+            set_cleanup_evidence(unowned_error, evidence)
+            raise unowned_error
         if marker_present:
             marker, marker_identity = read_marker()
-            if (
-                marker.get("backup_id") != manifest["backup_id"]
-                or marker.get("manifest_digest")
-                != verification["manifest_digest"]
-            ):
-                raise FullDataBackupError(
-                    "restore_cleanup_debt_conflict",
-                    "cleanup debt belongs to a different backup closure",
-                )
             expected_displaced_identity = (
                 None
                 if marker["displaced_identity"] is None
@@ -5365,95 +6501,266 @@ class FullDataBackupManager:
                 if installed_value is None
                 else tuple(int(value) for value in installed_value)
             )
+
+            def recovery_error(
+                code: str,
+                message: str,
+                *,
+                target_semantics: str,
+                expected_target: Optional[Tuple[int, int]],
+            ) -> FullDataBackupError:
+                error = FullDataBackupError(code, message)
+                set_recovery_state_evidence(
+                    error,
+                    target_semantics=target_semantics,
+                    marker_identity=marker_identity,
+                    expected_target=expected_target,
+                    expected_displaced=expected_displaced_identity,
+                    expected_installed=expected_installed_identity,
+                    marker_trees=marker.get("retained_trees", []),
+                    displaced_was_visible=displaced_present_at_start,
+                    rollback_was_visible=rollback_present_at_start,
+                )
+                return error
+
+            if (
+                marker.get("backup_id") != manifest["backup_id"]
+                or marker.get("manifest_digest")
+                != verification["manifest_digest"]
+            ):
+                raise recovery_error(
+                    "restore_cleanup_debt_conflict",
+                    "cleanup debt belongs to a different backup closure",
+                    target_semantics="restore_marker_backup_closure_conflict",
+                    expected_target=expected_target_identity(marker),
+                )
             if displaced_present_at_start:
                 if expected_displaced_identity is None:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "restore marker does not bind the visible displaced target",
+                        target_semantics=(
+                            "visible_displaced_target_unbound_by_marker"
+                        ),
+                        expected_target=expected_target_identity(marker),
                     )
-                if displaced.is_symlink() or not displaced.is_dir():
-                    raise FullDataBackupError(
-                        "restore_cleanup_debt_unsafe",
-                        "restore cleanup debt is not a real directory",
+                try:
+                    if displaced.is_symlink() or not displaced.is_dir():
+                        raise FullDataBackupError(
+                            "restore_cleanup_debt_unsafe",
+                            "restore cleanup debt is not a real directory",
+                        )
+                    _require_path_identity(
+                        displaced,
+                        expected_displaced_identity,
+                        kind="directory",
+                        code="restore_cleanup_debt_identity_drift",
                     )
-                _require_path_identity(
-                    displaced,
-                    expected_displaced_identity,
-                    kind="directory",
-                    code="restore_cleanup_debt_identity_drift",
-                )
+                except FullDataBackupError as drift:
+                    set_recovery_state_evidence(
+                        drift,
+                        target_semantics=(
+                            "installed_target_state_unchanged_cleanup_debt_unresolved"
+                        ),
+                        marker_identity=marker_identity,
+                        expected_target=expected_target_identity(marker),
+                        expected_displaced=expected_displaced_identity,
+                        expected_installed=expected_installed_identity,
+                        marker_trees=marker.get("retained_trees", []),
+                        displaced_was_visible=displaced_present_at_start,
+                        rollback_was_visible=rollback_present_at_start,
+                    )
+                    raise
             if rollback_present_at_start:
                 if rollback_install.is_symlink() or not rollback_install.is_dir():
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_uncommitted_install_unsafe",
                         "uncommitted installation quarantine is not a real directory",
+                        target_semantics=(
+                            "contested_uncommitted_install_name_unsafe_no_action"
+                        ),
+                        expected_target=expected_target_identity(marker),
                     )
                 if expected_installed_identity is None:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "pre-install restore state cannot own an installation quarantine",
+                        target_semantics=(
+                            "unexpected_uncommitted_install_name_no_action"
+                        ),
+                        expected_target=expected_target_identity(marker),
                     )
-                _require_path_identity(
-                    rollback_install,
-                    expected_installed_identity,
-                    kind="directory",
-                    code="restore_uncommitted_install_identity_drift",
-                )
+                try:
+                    _require_path_identity(
+                        rollback_install,
+                        expected_installed_identity,
+                        kind="directory",
+                        code="restore_uncommitted_install_identity_drift",
+                    )
+                except FullDataBackupError as drift:
+                    set_recovery_state_evidence(
+                        drift,
+                        target_semantics=(
+                            "original_target_state_unchanged_cleanup_debt_unresolved"
+                        ),
+                        marker_identity=marker_identity,
+                        expected_target=expected_target_identity(marker),
+                        expected_displaced=expected_displaced_identity,
+                        expected_installed=expected_installed_identity,
+                        marker_trees=marker.get("retained_trees", []),
+                        displaced_was_visible=displaced_present_at_start,
+                        rollback_was_visible=rollback_present_at_start,
+                    )
+                    raise
 
             if state in terminal_recovery_states:
                 trees = marker.get("retained_trees", [])
-                for item in trees:
-                    retained_path = parent / str(item["name"])
-                    retained_tree_record(
-                        str(item["role"]),
-                        retained_path,
-                        tuple(int(value) for value in item["identity"]),
+                expected_terminal_target = expected_target_identity(marker)
+                fresh_trees: List[Dict[str, Any]] = []
+                try:
+                    for item in trees:
+                        retained_path = parent / str(item["name"])
+                        fresh_trees.append(
+                            retained_tree_record(
+                                str(item["role"]),
+                                retained_path,
+                                tuple(
+                                    int(value) for value in item["identity"]
+                                ),
+                            )
+                        )
+                except FullDataBackupError as drift:
+                    set_cleanup_evidence(
+                        drift,
+                        retention_evidence(
+                            drift.code,
+                            str(marker["target_semantics"]),
+                            trees,
+                            marker_identity,
+                            expected_terminal_target,
+                        ),
                     )
+                    raise
+                target_evidence = target_custody_evidence(
+                    expected_terminal_target
+                )
+                if (
+                    expected_terminal_target is not None
+                    and target_evidence["canonical_binding"] is not True
+                ):
+                    target_drift = FullDataBackupError(
+                        "restore_terminal_target_identity_drift",
+                        "terminal restore target no longer matches its retained journal",
+                    )
+                    drift_evidence = retention_evidence(
+                        target_drift.code,
+                        "terminal_target_missing_replaced_or_unbound",
+                        fresh_trees,
+                        marker_identity,
+                        expected_terminal_target,
+                    )
+                    set_cleanup_evidence(target_drift, drift_evidence)
+                    raise target_drift
                 error = FullDataBackupError(
                     str(marker["recovery_code"]),
                     "restore recovery retained its marker and operation artifacts; manual cleanup is required before retry",
                 )
-                error.cleanup_evidence = retention_evidence(  # type: ignore[attr-defined]
+                evidence = retention_evidence(
                     str(marker["recovery_code"]),
                     str(marker["target_semantics"]),
-                    trees,
+                    fresh_trees,
                     marker_identity,
+                    expected_terminal_target,
                 )
+                set_cleanup_evidence(error, evidence)
                 raise error
 
             target_present = target.exists() or target.is_symlink()
             if state == "prepared":
                 assert expected_displaced_identity is not None
                 if rollback_present_at_start:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "prepared restore state has an unexpected installation quarantine",
+                        target_semantics=(
+                            "prepared_state_unexpected_quarantine_no_action"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 if target_present and displaced_present_at_start:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "prepared restore state has both original target names",
+                        target_semantics=(
+                            "prepared_duplicate_original_target_names_no_action"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 if target_present:
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_prepared_target_identity_drift",
-                    )
+                    try:
+                        _require_path_identity(
+                            target,
+                            expected_displaced_identity,
+                            kind="directory",
+                            code="restore_prepared_target_identity_drift",
+                        )
+                    except FullDataBackupError as target_drift:
+                        set_target_drift_evidence(
+                            target_drift,
+                            expected_identity=expected_displaced_identity,
+                            target_semantics=(
+                                "prepared_target_missing_replaced_or_unbound"
+                            ),
+                            marker_identity=marker_identity,
+                        )
+                        raise
                 elif displaced_present_at_start:
-                    os.replace(str(displaced), str(target))
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_prepared_target_identity_drift",
-                    )
-                    _fsync_directory(parent)
+                    try:
+                        _rename_directory_noreplace(
+                            displaced,
+                            target,
+                            expected_identity=expected_displaced_identity,
+                            conflict_code="restore_prepared_target_conflict",
+                            failure_code="restore_prepared_target_move_failed",
+                        )
+                    except FullDataBackupError as move_error:
+                        if move_reached_expected_destination(move_error):
+                            displaced_present_at_start = False
+                            target_present = True
+                        set_cleanup_evidence(
+                            move_error,
+                            retention_evidence(
+                            move_error.code,
+                            (
+                                "original_target_restored_move_durability_uncertain"
+                                if move_reached_expected_destination(move_error)
+                                else "original_target_retained_at_displaced_name_destination_contested"
+                            ),
+                            [
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    (
+                                        target
+                                        if move_reached_expected_destination(move_error)
+                                        else displaced
+                                    ),
+                                    expected_displaced_identity,
+                                    move_error,
+                                )
+                            ],
+                            marker_identity,
+                            expected_displaced_identity,
+                            ),
+                        )
+                        raise
                 else:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_missing",
                         "prepared restore marker has no exact original target",
+                        target_semantics=(
+                            "prepared_original_target_missing_location_unknown"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 append_retained_recovery(
                     marker_identity=marker_identity,
@@ -5462,6 +6769,7 @@ class FullDataBackupManager:
                     target_semantics="original_target_restored",
                     displaced_identity=expected_displaced_identity,
                     installed_identity=None,
+                    expected_target=expected_displaced_identity,
                     message=(
                         "an interrupted prepared restore retained its original "
                         "target and control journal; manual cleanup is required"
@@ -5471,36 +6779,89 @@ class FullDataBackupManager:
             if state == "displaced":
                 assert expected_displaced_identity is not None
                 if rollback_present_at_start:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "displaced restore state has an unexpected installation quarantine",
+                        target_semantics=(
+                            "displaced_state_unexpected_quarantine_no_action"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 if target_present:
                     if displaced_present_at_start:
-                        raise FullDataBackupError(
+                        raise recovery_error(
                             "restore_cleanup_debt_conflict",
                             "displaced restore state has both original target names",
+                            target_semantics=(
+                                "displaced_duplicate_original_target_names_no_action"
+                            ),
+                            expected_target=expected_displaced_identity,
                         )
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_recovered_target_identity_drift",
-                    )
+                    try:
+                        _require_path_identity(
+                            target,
+                            expected_displaced_identity,
+                            kind="directory",
+                            code="restore_recovered_target_identity_drift",
+                        )
+                    except FullDataBackupError as target_drift:
+                        set_target_drift_evidence(
+                            target_drift,
+                            expected_identity=expected_displaced_identity,
+                            target_semantics=(
+                                "recovered_target_missing_replaced_or_unbound"
+                            ),
+                            marker_identity=marker_identity,
+                        )
+                        raise
                 else:
                     if not displaced_present_at_start:
-                        raise FullDataBackupError(
+                        raise recovery_error(
                             "restore_cleanup_debt_missing",
                             "displaced restore marker has no exact old target",
+                            target_semantics=(
+                                "displaced_original_target_missing_location_unknown"
+                            ),
+                            expected_target=expected_displaced_identity,
                         )
-                    os.replace(str(displaced), str(target))
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_recovered_target_identity_drift",
-                    )
-                    _fsync_directory(parent)
+                    try:
+                        _rename_directory_noreplace(
+                            displaced,
+                            target,
+                            expected_identity=expected_displaced_identity,
+                            conflict_code="restore_recovered_target_conflict",
+                            failure_code="restore_recovered_target_move_failed",
+                        )
+                    except FullDataBackupError as move_error:
+                        if move_reached_expected_destination(move_error):
+                            displaced_present_at_start = False
+                            target_present = True
+                        set_cleanup_evidence(
+                            move_error,
+                            retention_evidence(
+                            move_error.code,
+                            (
+                                "original_target_restored_move_durability_uncertain"
+                                if move_reached_expected_destination(move_error)
+                                else "original_target_retained_at_displaced_name_destination_contested"
+                            ),
+                            [
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    (
+                                        target
+                                        if move_reached_expected_destination(move_error)
+                                        else displaced
+                                    ),
+                                    expected_displaced_identity,
+                                    move_error,
+                                )
+                            ],
+                            marker_identity,
+                            expected_displaced_identity,
+                            ),
+                        )
+                        raise
                 append_retained_recovery(
                     marker_identity=marker_identity,
                     state="displaced_recovered_retained",
@@ -5508,6 +6869,7 @@ class FullDataBackupManager:
                     target_semantics="original_target_restored",
                     displaced_identity=expected_displaced_identity,
                     installed_identity=None,
+                    expected_target=expected_displaced_identity,
                     message=(
                         "an interrupted restore returned its displaced target "
                         "and retained its control journal; manual cleanup is required"
@@ -5519,91 +6881,278 @@ class FullDataBackupManager:
                 assert expected_installed_identity is not None
                 target_identity: Optional[Tuple[int, int]] = None
                 if target_present:
-                    target_identity = _path_identity(target, kind="directory")
-                    if target_identity not in {
-                        expected_installed_identity,
-                        expected_displaced_identity,
-                    }:
-                        raise FullDataBackupError(
-                            "restore_installed_identity_drift",
-                            "installed restore target identity differs from its marker",
+                    try:
+                        target_identity = _path_identity(
+                            target, kind="directory"
                         )
+                        if target_identity not in {
+                            expected_installed_identity,
+                            expected_displaced_identity,
+                        }:
+                            raise FullDataBackupError(
+                                "restore_installed_identity_drift",
+                                "installed restore target identity differs from its marker",
+                            )
+                    except FullDataBackupError as target_drift:
+                        set_target_drift_evidence(
+                            target_drift,
+                            expected_identity=expected_installed_identity,
+                            target_semantics=(
+                                "uncommitted_install_target_missing_"
+                                "replaced_or_unbound"
+                            ),
+                            marker_identity=marker_identity,
+                            trees=marker.get("retained_trees", []),
+                        )
+                        raise
                 if (
                     target_identity == expected_displaced_identity
                     and displaced_present_at_start
                 ):
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_cleanup_debt_conflict",
                         "uncommitted restore has both names for its displaced target",
+                        target_semantics=(
+                            "installed_duplicate_displaced_target_names_no_action"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 if target_identity == expected_installed_identity:
                     if rollback_present_at_start:
-                        raise FullDataBackupError(
+                        raise recovery_error(
                             "restore_cleanup_debt_conflict",
                             "uncommitted restore has two installation quarantine names",
+                            target_semantics=(
+                                "installed_duplicate_uncommitted_install_names_no_action"
+                            ),
+                            expected_target=expected_installed_identity,
                         )
                     if not displaced_present_at_start:
-                        raise FullDataBackupError(
+                        raise recovery_error(
                             "restore_cleanup_debt_missing",
                             "uncommitted restore has no exact displaced target to restore",
+                            target_semantics=(
+                                "installed_displaced_target_missing_location_unknown"
+                            ),
+                            expected_target=expected_installed_identity,
                         )
                     if not self._restored_target_matches(
                         target, manifest["members"]
                     ):
-                        raise FullDataBackupError(
+                        content_drift = FullDataBackupError(
                             "restore_installed_content_drift",
                             "uncommitted installed target differs from its backup closure",
                         )
-                    os.replace(str(target), str(rollback_install))
-                    _require_path_identity(
-                        rollback_install,
-                        expected_installed_identity,
-                        kind="directory",
-                        code="restore_uncommitted_install_identity_drift",
-                    )
-                    _fsync_directory(parent)
+                        set_target_drift_evidence(
+                            content_drift,
+                            expected_identity=expected_installed_identity,
+                            target_semantics=(
+                                "uncommitted_install_content_unverified"
+                            ),
+                            marker_identity=marker_identity,
+                            trees=marker.get("retained_trees", []),
+                        )
+                        raise content_drift
+                    try:
+                        _rename_directory_noreplace(
+                            target,
+                            rollback_install,
+                            expected_identity=expected_installed_identity,
+                            conflict_code="restore_uncommitted_install_conflict",
+                            failure_code="restore_uncommitted_install_move_failed",
+                        )
+                    except FullDataBackupError as move_error:
+                        if move_reached_expected_destination(move_error):
+                            rollback_present_at_start = True
+                            target_present = False
+                        set_cleanup_evidence(
+                            move_error,
+                            retention_evidence(
+                            move_error.code,
+                            "uncommitted_install_move_durability_or_destination_uncertain",
+                            [
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    displaced,
+                                    expected_displaced_identity,
+                                    move_error,
+                                ),
+                                uncertain_tree_evidence(
+                                    (
+                                        "uncommitted_install"
+                                        if move_reached_expected_destination(move_error)
+                                        else "failed_install_at_target"
+                                    ),
+                                    (
+                                        rollback_install
+                                        if move_reached_expected_destination(move_error)
+                                        else target
+                                    ),
+                                    expected_installed_identity,
+                                    move_error,
+                                ),
+                            ],
+                            marker_identity,
+                            expected_installed_identity,
+                            ),
+                        )
+                        raise
                     rollback_present_at_start = True
                     target_present = False
                 if not target_present:
                     if not displaced_present_at_start:
-                        raise FullDataBackupError(
+                        raise recovery_error(
                             "restore_cleanup_debt_missing",
                             "uncommitted restore has no exact displaced target to restore",
+                            target_semantics=(
+                                "installed_displaced_target_missing_location_unknown"
+                            ),
+                            expected_target=expected_displaced_identity,
                         )
-                    os.replace(str(displaced), str(target))
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_recovered_target_identity_drift",
-                    )
-                    _fsync_directory(parent)
+                    try:
+                        _rename_directory_noreplace(
+                            displaced,
+                            target,
+                            expected_identity=expected_displaced_identity,
+                            conflict_code="restore_recovered_target_conflict",
+                            failure_code="restore_recovered_target_move_failed",
+                        )
+                    except FullDataBackupError as move_error:
+                        if move_reached_expected_destination(move_error):
+                            displaced_present_at_start = False
+                            target_present = True
+                        set_cleanup_evidence(
+                            move_error,
+                            retention_evidence(
+                            move_error.code,
+                            (
+                                "original_target_restored_move_durability_uncertain"
+                                if move_reached_expected_destination(move_error)
+                                else "displaced_target_and_uncommitted_install_retained_destination_contested"
+                            ),
+                            [
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    (
+                                        target
+                                        if move_reached_expected_destination(move_error)
+                                        else displaced
+                                    ),
+                                    expected_displaced_identity,
+                                    move_error,
+                                ),
+                                uncertain_tree_evidence(
+                                    "uncommitted_install",
+                                    rollback_install,
+                                    expected_installed_identity,
+                                    move_error,
+                                ),
+                            ],
+                            marker_identity,
+                            expected_displaced_identity,
+                            ),
+                        )
+                        raise
                     displaced_present_at_start = False
                     target_present = True
                 else:
-                    _require_path_identity(
-                        target,
-                        expected_displaced_identity,
-                        kind="directory",
-                        code="restore_recovered_target_identity_drift",
-                    )
+                    try:
+                        _require_path_identity(
+                            target,
+                            expected_displaced_identity,
+                            kind="directory",
+                            code="restore_recovered_target_identity_drift",
+                        )
+                    except FullDataBackupError as target_drift:
+                        retained_trees: List[Mapping[str, Any]] = []
+                        if rollback_present_at_start:
+                            retained_trees.append(
+                                uncertain_tree_evidence(
+                                    "uncommitted_install",
+                                    rollback_install,
+                                    expected_installed_identity,
+                                    target_drift,
+                                )
+                            )
+                        set_target_drift_evidence(
+                            target_drift,
+                            expected_identity=expected_displaced_identity,
+                            target_semantics=(
+                                "original_target_restoration_identity_drift"
+                            ),
+                            marker_identity=marker_identity,
+                            trees=retained_trees,
+                        )
+                        raise
                 if not rollback_present_at_start:
-                    raise FullDataBackupError(
+                    raise recovery_error(
                         "restore_uncommitted_install_missing",
                         "uncommitted installation quarantine is unavailable for retention",
+                        target_semantics=(
+                            "original_target_restored_uncommitted_install_missing"
+                        ),
+                        expected_target=expected_displaced_identity,
                     )
                 if not self._restored_target_matches(
                     rollback_install, manifest["members"]
                 ):
-                    raise FullDataBackupError(
+                    content_drift = FullDataBackupError(
                         "restore_uncommitted_install_content_drift",
                         "uncommitted installation quarantine differs from its backup closure",
                     )
-                retained_install = retained_tree_record(
-                    "uncommitted_install",
-                    rollback_install,
-                    expected_installed_identity,
-                )
+                    evidence = retention_evidence(
+                        content_drift.code,
+                        (
+                            "original_target_restored_uncommitted_install_"
+                            "content_unverified"
+                        ),
+                        [
+                            uncertain_tree_evidence(
+                                "uncommitted_install",
+                                rollback_install,
+                                expected_installed_identity,
+                                content_drift,
+                            )
+                        ],
+                        marker_identity,
+                        expected_displaced_identity,
+                    )
+                    evidence["target"] = target_custody_evidence(
+                        expected_displaced_identity
+                    )
+                    evidence["identity_bound"] = False
+                    set_cleanup_evidence(content_drift, evidence)
+                    raise content_drift
+                try:
+                    retained_install = retained_tree_record(
+                        "uncommitted_install",
+                        rollback_install,
+                        expected_installed_identity,
+                    )
+                except FullDataBackupError as retention_drift:
+                    evidence = retention_evidence(
+                        retention_drift.code,
+                        (
+                            "original_target_restored_uncommitted_install_"
+                            "identity_or_measurement_drift"
+                        ),
+                        [
+                            uncertain_tree_evidence(
+                                "uncommitted_install",
+                                rollback_install,
+                                expected_installed_identity,
+                                retention_drift,
+                            )
+                        ],
+                        marker_identity,
+                        expected_displaced_identity,
+                    )
+                    evidence["target"] = target_custody_evidence(
+                        expected_displaced_identity
+                    )
+                    evidence["identity_bound"] = False
+                    set_cleanup_evidence(retention_drift, evidence)
+                    raise
                 append_retained_recovery(
                     marker_identity=marker_identity,
                     state="installed_rolled_back_retained",
@@ -5612,6 +7161,7 @@ class FullDataBackupManager:
                     displaced_identity=expected_displaced_identity,
                     installed_identity=expected_installed_identity,
                     trees=[retained_install],
+                    expected_target=expected_displaced_identity,
                     message=(
                         "an uncommitted installation was rolled back to its exact "
                         "displaced target; the installation and journal were retained"
@@ -5625,26 +7175,59 @@ class FullDataBackupManager:
             }
             assert expected_installed_identity is not None
             if rollback_present_at_start:
-                raise FullDataBackupError(
+                raise recovery_error(
                     "restore_cleanup_debt_conflict",
                     "committed restore state has an unexpected installation quarantine",
+                    target_semantics=(
+                        "committed_state_unexpected_quarantine_no_action"
+                    ),
+                    expected_target=expected_installed_identity,
                 )
-            if not target_present:
-                raise FullDataBackupError(
-                    "restore_cleanup_debt_missing",
-                    "committed restore marker has no installed target",
+            try:
+                if not target_present:
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_missing",
+                        "committed restore marker has no installed target",
+                    )
+                _require_path_identity(
+                    target,
+                    expected_installed_identity,
+                    kind="directory",
+                    code="restore_installed_identity_drift",
                 )
-            _require_path_identity(
-                target,
-                expected_installed_identity,
-                kind="directory",
-                code="restore_installed_identity_drift",
-            )
-            if not self._restored_target_matches(target, manifest["members"]):
-                raise FullDataBackupError(
-                    "restore_cleanup_debt_conflict",
-                    "committed target differs from this backup closure",
+                if not self._restored_target_matches(
+                    target, manifest["members"]
+                ):
+                    raise FullDataBackupError(
+                        "restore_cleanup_debt_conflict",
+                        "committed target differs from this backup closure",
+                    )
+            except FullDataBackupError as target_drift:
+                target_evidence = target_custody_evidence(
+                    expected_installed_identity
                 )
+                if target_drift.code == "restore_cleanup_debt_conflict":
+                    target_evidence.update(
+                        {
+                            "path": None,
+                            "content_verified": False,
+                            "custody": (
+                                "target_identity_bound_content_unverified_"
+                                "no_action_path"
+                            ),
+                        }
+                    )
+                evidence = retention_evidence(
+                    target_drift.code,
+                    "committed_target_missing_replaced_or_content_unverified",
+                    marker.get("retained_trees", []),
+                    marker_identity,
+                    expected_installed_identity,
+                )
+                evidence["target"] = target_evidence
+                evidence["identity_bound"] = False
+                set_cleanup_evidence(target_drift, evidence)
+                raise
             debt_error: Optional[BaseException] = None
             retained_cleanup: Optional[Dict[str, Any]] = None
             if displaced_present_at_start:
@@ -5677,7 +7260,10 @@ class FullDataBackupManager:
                 except BaseException as cleanup:
                     debt_error = cleanup
             if debt_error is None and retained_cleanup is None:
-                if state != "committed_no_rollback":
+                if (
+                    state != "committed_no_rollback"
+                    or marker.get("recovery_code") is None
+                ):
                     try:
                         marker_identity = _write_json_control(
                             debt_marker,
@@ -5685,12 +7271,47 @@ class FullDataBackupManager:
                                 "committed_no_rollback",
                                 expected_displaced_identity,
                                 expected_installed_identity,
+                                recovery_code=(
+                                    "restore_commit_marker_retained_manual_cleanup_required"
+                                ),
                                 target_semantics="installed_target_verified",
                             ),
                             replace_identity=marker_identity,
                         )
                     except BaseException as cleanup:
                         debt_error = cleanup
+            try:
+                _require_path_identity(
+                    target,
+                    expected_installed_identity,
+                    kind="directory",
+                    code="restore_idempotent_target_identity_drift",
+                )
+            except FullDataBackupError as cause:
+                drift = FullDataBackupError(
+                    "restore_idempotent_target_identity_drift",
+                    "committed restore target changed during idempotent verification",
+                )
+                evidence = cleanup_state(
+                    cause,
+                    retained=retained_cleanup,
+                    retained_marker_identity=marker_identity,
+                    retained_tree_identity=(
+                        expected_displaced_identity
+                        if displaced_present_at_start
+                        else None
+                    ),
+                    installed_target_identity=expected_installed_identity,
+                )
+                evidence["target_semantics"] = (
+                    "committed_verified_target_replaced_no_action"
+                )
+                if debt_error is not None:
+                    evidence["prior_cleanup_error_code"] = _failure_code(
+                        debt_error
+                    )
+                set_cleanup_evidence(drift, evidence)
+                raise drift from cause
             return committed_result(
                 claims=verification["corpus_recovery_claims"],
                 application=verification["application_recovery_audit"],
@@ -5702,24 +7323,53 @@ class FullDataBackupManager:
                     debt_error,
                     retained=retained_cleanup,
                     retained_marker_identity=marker_identity,
+                    retained_tree_identity=(
+                        expected_displaced_identity
+                        if displaced_present_at_start
+                        else None
+                    ),
+                    installed_target_identity=expected_installed_identity,
                 ),
                 idempotent=True,
             )
-        if (
-            replace
-            and target.exists()
-            and self._restored_target_matches(target, manifest["members"])
-        ):
-            return committed_result(
-                claims=verification["corpus_recovery_claims"],
-                application=verification["application_recovery_audit"],
-                opportunity_index=verification["opportunity_index_audit"],
-                jobs=verification["data_foundation_job_audit"],
-                current_refresh=verification["current_refresh_audit"],
-                legacy_query=verification["legacy_query_audit"],
-                cleanup=cleanup_state(),
-                idempotent=True,
+        if replace and target.exists():
+            idempotent_target_identity = _path_identity(
+                target, kind="directory"
             )
+            if self._restored_target_matches(target, manifest["members"]):
+                try:
+                    _require_path_identity(
+                        target,
+                        idempotent_target_identity,
+                        kind="directory",
+                        code="restore_idempotent_target_identity_drift",
+                    )
+                except FullDataBackupError as cause:
+                    drift = FullDataBackupError(
+                        "restore_idempotent_target_identity_drift",
+                        "idempotent restore target changed after verification",
+                    )
+                    evidence = cleanup_state(
+                        cause,
+                        installed_target_identity=idempotent_target_identity,
+                    )
+                    evidence["target_semantics"] = (
+                        "idempotent_verified_target_replaced_no_action"
+                    )
+                    set_cleanup_evidence(drift, evidence)
+                    raise drift from cause
+                return committed_result(
+                    claims=verification["corpus_recovery_claims"],
+                    application=verification["application_recovery_audit"],
+                    opportunity_index=verification["opportunity_index_audit"],
+                    jobs=verification["data_foundation_job_audit"],
+                    current_refresh=verification["current_refresh_audit"],
+                    legacy_query=verification["legacy_query_audit"],
+                    cleanup=cleanup_state(
+                        installed_target_identity=idempotent_target_identity
+                    ),
+                    idempotent=True,
+                )
         restore_logical_bytes = sum(
             int(member["byte_length"])
             for member in manifest["members"]
@@ -5878,19 +7528,25 @@ class FullDataBackupManager:
                         displaced_identity=displaced_identity,
                         installed_identity=None,
                         trees=[staged_tree],
+                        expected_target=displaced_identity,
                         message=(
                             "restore displaced path appeared before publication; "
                             "the stage and control journal were retained"
                         ),
                     )
-                os.replace(str(target), str(displaced))
+                try:
+                    _rename_directory_noreplace(
+                        target,
+                        displaced,
+                        expected_identity=displaced_identity,
+                        conflict_code="restore_displaced_conflict",
+                        failure_code="restore_displacement_failed",
+                    )
+                except FullDataBackupError as move_error:
+                    if move_reached_expected_destination(move_error):
+                        displaced_present = True
+                    raise
                 displaced_present = True
-                _require_path_identity(
-                    displaced,
-                    displaced_identity,
-                    kind="directory",
-                    code="restore_displaced_identity_drift",
-                )
                 debt_marker_identity = _write_json_control(
                     debt_marker,
                     marker_value(
@@ -5905,15 +7561,21 @@ class FullDataBackupManager:
                         "restore_install_conflict",
                         "restore target appeared before installation",
                     )
-                os.replace(str(stage), str(target))
+                try:
+                    _rename_directory_noreplace(
+                        stage,
+                        target,
+                        expected_identity=stage_identity,
+                        conflict_code="restore_install_conflict",
+                        failure_code="restore_install_failed",
+                    )
+                except FullDataBackupError as move_error:
+                    if move_reached_expected_destination(move_error):
+                        installed = True
+                        installed_identity = stage_identity
+                    raise
                 installed = True
                 installed_identity = stage_identity
-                _require_path_identity(
-                    target,
-                    installed_identity,
-                    kind="directory",
-                    code="restore_install_identity_drift",
-                )
                 if displaced_present:
                     assert (
                         displaced_identity is not None
@@ -5928,7 +7590,6 @@ class FullDataBackupManager:
                         ),
                         replace_identity=debt_marker_identity,
                     )
-                _fsync_directory(parent)
             except Exception as original_install:
                 if displaced_present and not target.exists():
                     try:
@@ -5939,7 +7600,18 @@ class FullDataBackupManager:
                             kind="directory",
                             code="restore_displaced_identity_drift",
                         )
-                        os.replace(str(displaced), str(target))
+                        try:
+                            _rename_directory_noreplace(
+                                displaced,
+                                target,
+                                expected_identity=displaced_identity,
+                                conflict_code="restore_install_rollback_conflict",
+                                failure_code="restore_install_rollback_move_failed",
+                            )
+                        except FullDataBackupError as move_error:
+                            if move_reached_expected_destination(move_error):
+                                displaced_present = False
+                            raise
                         displaced_present = False
                         if debt_marker_identity is not None:
                             trees: List[Dict[str, Any]] = []
@@ -5958,6 +7630,7 @@ class FullDataBackupManager:
                                 displaced_identity=displaced_identity,
                                 installed_identity=installed_identity,
                                 trees=trees,
+                                expected_target=displaced_identity,
                             )
                             try:
                                 original_install.cleanup_evidence = evidence  # type: ignore[attr-defined]
@@ -6115,6 +7788,10 @@ class FullDataBackupManager:
                     displaced_cleanup_error,
                     retained=retained_cleanup,
                     retained_marker_identity=debt_marker_identity,
+                    retained_tree_identity=(
+                        displaced_identity if displaced_present else None
+                    ),
+                    installed_target_identity=installed_identity,
                 ),
                 idempotent=False,
             )
@@ -6154,7 +7831,25 @@ class FullDataBackupManager:
                                 kind="directory",
                                 code="restore_rollback_installed_identity_drift",
                             )
-                            os.replace(str(target), str(failed_install))
+                            try:
+                                _rename_directory_noreplace(
+                                    target,
+                                    failed_install,
+                                    expected_identity=installed_identity,
+                                    conflict_code="restore_rollback_conflict",
+                                    failure_code="restore_failed_install_move_failed",
+                                )
+                            except FullDataBackupError as move_error:
+                                if move_reached_expected_destination(move_error):
+                                    retained_trees.append(
+                                        retained_tree_record(
+                                            "failed_install",
+                                            failed_install,
+                                            installed_identity,
+                                        )
+                                    )
+                                    installed = False
+                                raise
                             retained_trees.append(
                                 retained_tree_record(
                                     "failed_install",
@@ -6162,16 +7857,29 @@ class FullDataBackupManager:
                                     installed_identity,
                                 )
                             )
-                        os.replace(str(displaced), str(target))
-                        _require_path_identity(
-                            target,
-                            displaced_identity,
-                            kind="directory",
-                            code="restore_recovered_target_identity_drift",
-                        )
+                        try:
+                            _rename_directory_noreplace(
+                                displaced,
+                                target,
+                                expected_identity=displaced_identity,
+                                conflict_code="restore_recovered_target_conflict",
+                                failure_code="restore_recovered_target_move_failed",
+                            )
+                        except FullDataBackupError as move_error:
+                            if move_reached_expected_destination(move_error):
+                                displaced_present = False
+                                installed = False
+                                retained_trees.append(
+                                    uncertain_tree_evidence(
+                                        "displaced_target",
+                                        target,
+                                        displaced_identity,
+                                        move_error,
+                                    )
+                                )
+                            raise
                         displaced_present = False
                         installed = False
-                        _fsync_directory(parent)
                         recovery_state = "failure_rolled_back_retained"
                         recovery_code = "restore_failure_rolled_back_retained"
                         target_semantics = "original_target_restored"
@@ -6223,18 +7931,81 @@ class FullDataBackupManager:
                         kind="directory",
                         code="restore_rollback_displaced_identity_drift",
                     )
-                    os.replace(str(displaced), str(target))
-                    _require_path_identity(
-                        target,
-                        displaced_identity,
-                        kind="directory",
-                        code="restore_recovered_target_identity_drift",
-                    )
+                    try:
+                        _rename_directory_noreplace(
+                            displaced,
+                            target,
+                            expected_identity=displaced_identity,
+                            conflict_code="restore_recovered_target_conflict",
+                            failure_code="restore_recovered_target_move_failed",
+                        )
+                    except FullDataBackupError as move_error:
+                        if move_reached_expected_destination(move_error):
+                            displaced_present = False
+                            retained_trees.append(
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    target,
+                                    displaced_identity,
+                                    move_error,
+                                )
+                            )
+                        raise
                     displaced_present = False
-                    _fsync_directory(parent)
                     recovery_state = "failure_rolled_back_retained"
                     recovery_code = "restore_failure_rolled_back_retained"
                     target_semantics = "original_target_restored"
+                if (
+                    not restore_completed
+                    and not retention_recorded
+                    and displaced_present
+                    and displaced_identity is not None
+                    and (displaced.exists() or displaced.is_symlink())
+                    and (target.exists() or target.is_symlink())
+                ):
+                    recorded = {
+                        tuple(int(value) for value in item["identity"])
+                        for item in retained_trees
+                        if isinstance(item.get("identity"), list)
+                        and len(item["identity"]) == 2
+                    }
+                    if displaced_identity not in recorded:
+                        retained_trees.append(
+                            retained_tree_record(
+                                "displaced_target",
+                                displaced,
+                                displaced_identity,
+                            )
+                        )
+                    recovery_state = (
+                        "rollback_destination_conflict_retained"
+                    )
+                    recovery_code = (
+                        "restore_rollback_destination_conflict_retained"
+                    )
+                    target_semantics = (
+                        "original_target_retained_at_displaced_name_"
+                        "destination_contested"
+                    )
+                original_move = (
+                    None
+                    if original is None
+                    else getattr(original, "move_evidence", None)
+                )
+                if isinstance(original_move, Mapping):
+                    if (
+                        original_move.get("destination_identity_bound")
+                        is True
+                    ):
+                        target_semantics = (
+                            "restore_move_completed_expected_identity_"
+                            "durability_uncertain"
+                        )
+                    else:
+                        target_semantics = (
+                            "restore_move_completed_unexpected_identity_"
+                            "state_uncertain"
+                        )
                 if (
                     not restore_completed
                     and not retention_recorded
@@ -6249,6 +8020,7 @@ class FullDataBackupManager:
                         target_semantics=target_semantics,
                         retained_trees=retained_trees,
                     )
+                    evidence_target_identity = expected_target_identity(value)
                     try:
                         debt_marker_identity = _write_json_control(
                             debt_marker,
@@ -6257,12 +8029,19 @@ class FullDataBackupManager:
                         )
                     except BaseException as marker_error:
                         try:
-                            marker_error.cleanup_evidence = retention_evidence(  # type: ignore[attr-defined]
-                                recovery_code,
-                                target_semantics,
-                                retained_trees,
-                                debt_marker_identity,
+                            set_cleanup_evidence(
+                                marker_error,
+                                retention_evidence(
+                                    _failure_code(marker_error),
+                                    target_semantics,
+                                    retained_trees,
+                                    debt_marker_identity,
+                                    evidence_target_identity,
+                                ),
                             )
+                            marker_error.cleanup_evidence[  # type: ignore[attr-defined]
+                                "intended_recovery_code"
+                            ] = recovery_code
                         except (AttributeError, TypeError):
                             pass
                         raise
@@ -6272,13 +8051,89 @@ class FullDataBackupManager:
                         target_semantics,
                         retained_trees,
                         debt_marker_identity,
+                        evidence_target_identity,
                     )
                     if original is not None:
-                        try:
-                            original.cleanup_evidence = evidence  # type: ignore[attr-defined]
-                        except (AttributeError, TypeError):
-                            pass
+                        set_cleanup_evidence(original, evidence)
             except BaseException as cleanup:
+                if (
+                    not restore_completed
+                    and not isinstance(
+                        getattr(cleanup, "cleanup_evidence", None), Mapping
+                    )
+                ):
+                    try:
+                        evidence_trees = list(retained_trees)
+                        recorded_identities = {
+                            tuple(int(value) for value in item["identity"])
+                            for item in evidence_trees
+                            if isinstance(item.get("identity"), list)
+                            and len(item["identity"]) == 2
+                        }
+                        if (
+                            displaced_present
+                            and displaced_identity is not None
+                            and displaced_identity not in recorded_identities
+                        ):
+                            evidence_trees.append(
+                                uncertain_tree_evidence(
+                                    "displaced_target",
+                                    displaced,
+                                    displaced_identity,
+                                    cleanup,
+                                )
+                            )
+                            recorded_identities.add(displaced_identity)
+                        if (
+                            installed
+                            and installed_identity is not None
+                            and installed_identity not in recorded_identities
+                        ):
+                            evidence_trees.append(
+                                uncertain_tree_evidence(
+                                    "failed_install_at_target",
+                                    target,
+                                    installed_identity,
+                                    cleanup,
+                                )
+                            )
+                            recorded_identities.add(installed_identity)
+                        if (
+                            stage_identity is not None
+                            and stage_identity not in recorded_identities
+                            and (stage.exists() or stage.is_symlink())
+                        ):
+                            evidence_trees.append(
+                                uncertain_tree_evidence(
+                                    "staged_restore",
+                                    stage,
+                                    stage_identity,
+                                    cleanup,
+                                )
+                            )
+                        cleanup.cleanup_evidence = retention_evidence(  # type: ignore[attr-defined]
+                            _failure_code(cleanup),
+                            target_semantics,
+                            evidence_trees,
+                            debt_marker_identity,
+                            (
+                                displaced_identity
+                                if target_semantics
+                                in {
+                                    "original_target_restored",
+                                    "original_target_unchanged",
+                                    "target_not_modified_by_restore",
+                                }
+                                else installed_identity
+                                if target_semantics
+                                == "uncommitted_install_retained_at_target"
+                                else None
+                            ),
+                        )
+                    except BaseException:
+                        # Evidence construction is best-effort and must never
+                        # hide the original cleanup failure.
+                        pass
                 cleanup_error = cleanup
             try:
                 capacity_lease.close()

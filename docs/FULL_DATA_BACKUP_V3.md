@@ -278,16 +278,28 @@ receipt = manager.restore(
 
 The bundle is deep-verified first. Restore reserves the target device, then
 materializes every member in a sibling stage with bounded cooperative checks,
-recomputes corpus claims, verifies exact tree closure, and swaps the whole
-target root with a single rename. The displaced target is retained until every
-audit of the installed corpus, application ledgers, opportunity index, managed
-jobs, current snapshot, and legacy query provider succeeds. An install or
-post-install audit failure restores the displaced target and retains the failed
-new tree as identity-bound manual cleanup debt. A pre-install failure likewise
-retains its exact stage instead of recursively deleting a pathname after a
-separate identity check. Backup, restore target, and shared capacity-control paths must be
-mutually disjoint. Runtime adapters must stop the application before invoking
-this primitive; a live API restore must remain dry-run only.
+recomputes corpus claims, and verifies exact tree closure. Every directory
+transition is a same-parent macOS `renameatx_np(RENAME_EXCL)` through one pinned
+parent descriptor. Even an empty destination that appears at the syscall is
+preserved and produces a route-specific conflict. An unavailable primitive or
+unsupported filesystem fails closed; restore never falls back to
+check-then-rename or overwrite-capable `rename`. Source identity is checked
+before and after each move, without claiming an atomic compare-by-inode rename.
+Every idempotent restore path, including a committed-marker verification-only
+retry, captures the verified target directory identity, checks it again after
+closure verification and immediately before success, and includes a final target
+receipt; a replacement returns typed no-action manual-reconciliation evidence
+rather than inheriting an idempotent result.
+
+The displaced target is retained until every audit of the installed corpus,
+application ledgers, opportunity index, managed jobs, current snapshot, and
+legacy query provider succeeds. An install or post-install audit failure
+restores the displaced target and retains the failed new tree as identity-bound
+manual cleanup debt. A pre-install failure likewise retains its exact stage
+instead of recursively deleting a pathname after a separate identity check.
+Backup, restore target, and shared capacity-control paths must be mutually
+disjoint. Runtime adapters must stop the application before invoking this
+primitive; a live API restore must remain dry-run only.
 
 After the final installed audit, restore performs a forced capacity check and
 durably closes its reservation while the displaced old tree is still retained.
@@ -297,12 +309,25 @@ and rolls the installation back to the exact displaced target. `prepared` with
 the exact original target recovers without displacement; `displaced` with the
 exact old tree and an absent target restores it; and `installed` without durable
 commit quarantines and retains the identity-bound new closure after the old
-target is back. `prepared`, `displaced`, `installed`, committed, install-
-failure, and rollback recovery all append a closed retained state to the same
-journal. They never unlink the journal. Each recovery returns the marker and
-retained-tree device/inode identities, stable-rechecked apparent and allocated
-bytes, target semantics, `automatic_cleanup=false`, and an explicit manual-
-action/retry boundary.
+target is back. A completed `prepared`, `displaced`, `installed`, install-
+failure, or rollback recovery appends a closed retained state to the same
+journal. A no-replace conflict before that transition leaves the active journal
+and both contested directory names untouched. Neither case unlinks the journal.
+Every readable-marker exit returns one no-action custody matrix for the target,
+the journal, and every recorded or visibly contested restore tree. Marker
+transition failures use the actual transition error as the evidence code, retain
+the intended recovery code separately, and include the target receipt. Returned
+evidence also includes expected marker/tree device/inode identities, target
+semantics, `automatic_cleanup=false`, and an explicit manual-action/retry
+boundary. A retained tree reports stable-rechecked apparent and allocated bytes
+when it remains identity-bound and measurable; committed cleanup refreshes that
+measurement after journal publication. If a canonical target, tree, or marker
+name is missing or replaced, its actionable `path` is `null`; the canonical path
+and observed replacement identity are separate fields, and detached custody is
+reported as `name_detached_or_replaced_location_unknown` rather than attributing
+the expected inode to the replacement path. A visible journal whose identity was
+not returned by its publisher is likewise untrusted and never makes the overall
+receipt identity-bound.
 
 macOS/POSIX provides no atomic compare-and-recursively-delete operation. A
 committed restore therefore never automatically deletes the displaced old tree:
@@ -316,17 +341,39 @@ states that manual operator action is required. The old target existed in the
 admission measurement; the new verified restore closure is the reserved
 increment, so retention is visible rather than a hidden peak claim. A name or
 identity change during measurement is preserved and reported as typed cleanup
-debt; it never triggers recursive deletion of the replacement.
+debt; the expected identity and observed canonical identity remain distinct,
+unmeasurable byte fields are `null`, and it never triggers recursive deletion of
+the replacement. After manual removal of the displaced tree, the still-retained
+journal is returned as `committed_with_retained_marker`, with its own identity
+and byte length plus the `idempotent_verification_only` retry rule; it is not
+misreported as complete.
 
 Restore control markers are owner-private, single-link append-only journals.
 Initial creation is atomic no-replace; every state transition is a digest-linked
 record appended through the already-validated descriptor under an exclusive
-lock. The canonical name is checked again after durability. If another writer
+lock. New writers use restore-debt schema v3, whose `retry_mode` separates
+ordinary active recovery (`normal`), verified committed-state rechecks
+(`idempotent_verification_only`, with `retry_permitted=true` only while the
+final target identity remains bound), and closed failure states that require
+operator reconciliation
+(`manual_reconciliation_required`, with `retry_permitted=false`). Legacy v1 and
+v2 journals remain readable for their representable states. Validation
+closes the schema/state/identity matrix before recovery dispatch: malformed or
+unhashable state values, invalid marker digests, unsupported legacy terminal
+states, and missing identities are all returned as
+`restore_cleanup_debt_marker_invalid` with untrusted target/tree/marker custody,
+never as an assertion or container-type exception. The canonical name is checked
+again after durability. If another writer
 replaces it, the replacement is left untouched and the operation reports
 `operation_marker_identity_drift` with retained-artifact evidence for explicit
-operator reconciliation. Restore recovery contains no marker unlink or tree
-`rmtree` call. The strict recursive cleanup used by backup creation is a
-separate path and is not used by restore recovery.
+operator reconciliation. When the terminal evidence append encounters the same
+drift, the top-level code can be `restore_failure_cleanup_failed`; its
+`original_error_code`, `cleanup_error_code`, and unchanged retained-artifact
+evidence preserve both marker-drift causes. Detached evidence never presents the
+replacement's canonical path as the expected marker's safe path. Restore
+recovery contains no marker unlink or tree `rmtree` call. The strict recursive
+cleanup used by backup creation is a separate path and is not used by restore
+recovery.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup
