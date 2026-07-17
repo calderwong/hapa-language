@@ -268,7 +268,11 @@ URLs, paths, validators, and raw metadata are redacted from
 operator projections. Ordinary status remains receipt-and-length-only; a
 successful final acquisition step and every explicit verify job instead return
 closed, digest-bound deep evidence for all 18 members, six relations, and the
-cohort/inventory/relation receipts. The separate six-member siteinfo2 namespace dependency
+cohort/inventory/relation receipts. That evidence is accepted only as one
+canonical production identity bundle: exact lock ID/schema/digest,
+`synthetic: false`, production receipt schemas, 18/6 and byte totals, and the
+matching production vault. Fixture identity and self-rehashed tampering fail;
+defensive projection atomically drops every deep claim on mismatch. The separate six-member siteinfo2 namespace dependency
 is not admitted by this source lock.
 Persisted artifact v1
 metadata retains its existing availability enum; `partial` is a derived
