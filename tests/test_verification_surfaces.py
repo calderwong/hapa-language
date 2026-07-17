@@ -56,6 +56,39 @@ CLI_ROUTE_PARITY = {
         "2",
         "--dry-run",
     ),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition"): (
+        "data",
+        "wiktionary",
+        "status",
+    ),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition/jobs"): (
+        "data",
+        "wiktionary",
+        "jobs",
+    ),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}"): (
+        "data",
+        "wiktionary",
+        "show",
+        "wiktionary-acquisition-job:sha256:" + "0" * 64,
+    ),
+    ("POST", "/v1/data-foundation/wiktionary-acquisition/jobs"): (
+        "data",
+        "wiktionary",
+        "plan",
+        "--dry-run",
+    ),
+    ("POST", "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}/actions"): (
+        "data",
+        "wiktionary",
+        "cancel",
+        "wiktionary-acquisition-job:sha256:" + "0" * 64,
+        "--expected-state",
+        "queued",
+        "--expected-version",
+        "2",
+        "--dry-run",
+    ),
     ("GET", "/v1/data-foundation/catalog"): ("data", "catalog"),
     ("GET", "/v1/data-foundation/jobs"): ("data", "jobs"),
     ("GET", "/v1/lexicon/search"): (
@@ -230,7 +263,7 @@ CLI_ROUTE_PARITY = {
 class VerificationSurfaceTests(unittest.TestCase):
     def test_every_advertised_route_has_one_parseable_cli_surface(self):
         inventory = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
-        self.assertEqual(len(ROUTE_INVENTORY), 98)
+        self.assertEqual(len(ROUTE_INVENTORY), 103)
         self.assertEqual(len(inventory), len(ROUTE_INVENTORY))
         self.assertEqual(set(CLI_ROUTE_PARITY), inventory)
 
@@ -248,7 +281,7 @@ class VerificationSurfaceTests(unittest.TestCase):
             for method, path, _auth, mutation, _status in ROUTE_INVENTORY
             if mutation
         ]
-        self.assertEqual(len(mutation_routes), 41)
+        self.assertEqual(len(mutation_routes), 43)
         for route in mutation_routes:
             if route == ("POST", "/session/bootstrap"):
                 continue

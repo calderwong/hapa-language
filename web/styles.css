@@ -1084,7 +1084,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .current-refresh-job-controls .check-row { display: flex; align-items: flex-start; gap: .5rem; padding-block: .55rem; }
 .current-refresh-job-controls .check-row input { margin-top: .1rem; }
 .current-refresh-job-controls .button-row { grid-column: 1 / -1; }
-#current-refresh-job-detail { overflow-wrap: anywhere; }
+#current-refresh-job-detail, #wiktionary-acquisition-job-detail, #wiktionary-acquisition-blockers { overflow-wrap: anywhere; }
 .language-custody-panel { padding: 1rem; }
 .language-custody-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .7rem; margin-top: .9rem; }
 .language-custody-card { min-width: 0; min-height: 205px; display: flex; flex-direction: column; gap: .65rem; padding: .85rem; --hc-accent: var(--hapa-type-resource); }

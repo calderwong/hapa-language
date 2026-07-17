@@ -41,6 +41,13 @@ phase, rechecks live capacity at every phase boundary, and accepts network
 authority only for the exact locked Wikimedia HTTPS fetch. These jobs never
 activate or roll back a snapshot. The real production closure has not been run
 by the fixture-scale verification suite.
+The exact six-member Wiktionary lock now has a separate restart-safe custody
+plane across UI, API, and CLI. It streams bounded resumable chunks, verifies
+publisher SHA-1 and local SHA-256, quarantines permanent failures, records
+fresh phase capacity, and seals only an atomic six-of-six cohort. The real
+2,161,677,694 bytes have not been downloaded by this implementation slice;
+source custody remains unextracted, non-queryable, unbacked-up, and ineligible
+for Cards. See [Exact core-six Wiktionary acquisition](docs/WIKTIONARY_ACQUISITION.md).
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
 The independent lexical evidence boundary now pins exact Wiktionary and
@@ -114,6 +121,7 @@ HttpOnly and SameSite=Strict.
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md)
+- [Exact core-six Wiktionary acquisition](docs/WIKTIONARY_ACQUISITION.md)
 - [Verified feature parity and declared surface exceptions](docs/FEATURE_PARITY.md)
 - [Hapa connectivity and degraded-state contract](docs/HAPA_CONNECTIVITY.md)
 - [Publication and custody boundary](docs/PUBLICATION_BOUNDARY.md)

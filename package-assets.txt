@@ -181,6 +181,7 @@ docs/WIKIDICT_LEGACY_IMPORT.md
 docs/WIKIDICT_LANGUAGE_SLICES.md
 docs/WIKIDICT_NAMESPACE_QA.md
 docs/WIKIDICT_SNAPSHOT_LINEAGE.md
+docs/WIKTIONARY_ACQUISITION.md
 docs/adr/0001-runtime-storage-feature-spine.md
 docs/adr/0002-identity-signing-origin-custody.md
 docs/adr/0003-hypercore-selective-replication.md

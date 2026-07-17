@@ -100,6 +100,13 @@ hapa-language --state-root ~/.hapa-language data current fetch \
   --network-authority allow_exact_wikimedia_https \
   --idempotency-key current-fetch-20260716-001
 hapa-language --state-root ~/.hapa-language data current worker --once
+hapa-language --state-root ~/.hapa-language data wiktionary status
+hapa-language --state-root ~/.hapa-language data wiktionary jobs --limit 25
+hapa-language --state-root ~/.hapa-language data wiktionary plan --dry-run
+hapa-language --state-root ~/.hapa-language data wiktionary acquire \
+  --network-authority allow_exact_locked_wikimedia_https \
+  --idempotency-key wiktionary-acquire-20260701-001
+hapa-language --state-root ~/.hapa-language data wiktionary worker --once
 hapa-language --state-root ~/.hapa-language data catalog
 hapa-language --state-root ~/.hapa-language data jobs --limit 25
 hapa-language --state-root ~/.hapa-language data search casa \
@@ -187,6 +194,17 @@ plan/build/verify phase. Jobs are append-only and restart-safe, with visible
 `blocked`, `failed`, `interrupted`, `recovered`, and `complete` states. Build
 cancellation is applied at the next safe phase boundary; no command activates
 or rolls back a snapshot.
+
+`data wiktionary` is a distinct exact-lock byte-custody surface. `status` is
+read-only and network-free. `plan`, `acquire`, and `verify` queue the durable
+job of the same name; `jobs`, `show`, `cancel`, `resume`, `recover`, and
+`worker --once` share the current-job state/version and idempotency mechanics.
+Only `acquire` accepts
+`--network-authority allow_exact_locked_wikimedia_https`. There is no CLI flag
+for a URL, mirror, `latest` alias, filename, checksum, destination, or chunk
+size. A complete acquisition job proves only a verified six-member source-byte
+cohort: it does not extract, query, back up, promote, create Cards, or establish
+teaching truth. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).

@@ -298,11 +298,16 @@ ROUTE_INVENTORY = (
     ("POST", "/v1/backup/restore", "protected", False, "available_dry_run_only"),
     ("GET", "/v1/data-foundation/status", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition", "protected", False, "available"),
     ("GET", "/v1/data-foundation/source-locks", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh/jobs", "protected", False, "available"),
     ("GET", "/v1/data-foundation/current-refresh/jobs/{job_id}", "protected", False, "available"),
     ("POST", "/v1/data-foundation/current-refresh/jobs", "protected", True, "available"),
     ("POST", "/v1/data-foundation/current-refresh/jobs/{job_id}/actions", "protected", True, "available"),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition/jobs", "protected", False, "available"),
+    ("GET", "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}", "protected", False, "available"),
+    ("POST", "/v1/data-foundation/wiktionary-acquisition/jobs", "protected", True, "available"),
+    ("POST", "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}/actions", "protected", True, "available"),
     ("GET", "/v1/data-foundation/catalog", "protected", False, "available"),
     ("GET", "/v1/data-foundation/jobs", "protected", False, "available"),
     ("GET", "/v1/lexicon/search", "protected", False, "available"),
@@ -469,6 +474,8 @@ class HapaLanguageService:
         self._process_mutation_lock_path = self.state_root / ".mutation.lock"
         self._current_refresh_job_lock = threading.RLock()
         self._current_refresh_job_manager: Optional[Any] = None
+        self._wiktionary_acquisition_job_lock = threading.RLock()
+        self._wiktionary_acquisition_job_manager: Optional[Any] = None
         self._load_content()
 
     @staticmethod
@@ -912,6 +919,19 @@ class HapaLanguageService:
                         "worker_model": "durable_background_lease_not_http_request",
                         "network_authority": "explicit_exact_wikimedia_https_for_fetch_only",
                         "activation_performed": False,
+                    },
+                    "wiktionary_acquisition": {
+                        "status": "available_locked_source_custody_only",
+                        "operations": ["plan", "acquire", "verify"],
+                        "actions": ["cancel", "resume", "recover"],
+                        "worker_model": "durable_background_lease_not_http_request",
+                        "network_authority": "explicit_exact_locked_wikimedia_https_for_acquire_only",
+                        "caller_urls_paths_and_mirrors": "forbidden",
+                        "atomic_source_closure": "six_of_six",
+                        "extraction_performed": False,
+                        "queryable": False,
+                        "backup_verified": False,
+                        "accepted_for_teaching": False,
                     },
                     "surfaces": {
                         "api": "available",
@@ -7175,6 +7195,25 @@ class HapaLanguageService:
         except Exception as exc:
             self._raise_data_foundation_error(exc)
 
+    def data_foundation_wiktionary_acquisition(self) -> Dict[str, Any]:
+        """Return the redacted, read-only exact-lock acquisition projection."""
+
+        from .wiktionary_acquisition import (
+            WiktionaryAcquirer,
+            WiktionaryAcquisitionError,
+        )
+
+        try:
+            return WiktionaryAcquirer(self.state_root, create=False).status()
+        except WiktionaryAcquisitionError as exc:
+            raise ServiceError(exc.code, exc.message, exc.status) from exc
+        except Exception as exc:
+            raise ServiceError(
+                "wiktionary_acquisition_unavailable",
+                "Wiktionary acquisition status is unavailable",
+                503,
+            ) from exc
+
     def data_foundation_source_locks(self) -> Dict[str, Any]:
         try:
             return self._data_foundation().source_locks_status()
@@ -7273,6 +7312,101 @@ class HapaLanguageService:
     def stop_current_refresh_worker(self) -> None:
         with self._current_refresh_job_lock:
             manager = self._current_refresh_job_manager
+        if manager is not None:
+            manager.stop()
+
+    def _wiktionary_acquisition_jobs(self) -> Any:
+        from .wiktionary_acquisition_jobs import WiktionaryAcquisitionJobManager
+
+        with self._wiktionary_acquisition_job_lock:
+            if self._wiktionary_acquisition_job_manager is None:
+                self._wiktionary_acquisition_job_manager = (
+                    WiktionaryAcquisitionJobManager(self.state_root)
+                )
+            return self._wiktionary_acquisition_job_manager
+
+    @staticmethod
+    def _raise_wiktionary_acquisition_job_error(exc: Exception) -> None:
+        from .wiktionary_acquisition_jobs import WiktionaryAcquisitionJobError
+
+        if isinstance(exc, WiktionaryAcquisitionJobError):
+            raise ServiceError(exc.code, exc.message, exc.status) from exc
+        raise ServiceError(
+            "wiktionary_acquisition_job_unavailable",
+            "Wiktionary acquisition job operation is unavailable",
+            503,
+        ) from exc
+
+    def wiktionary_acquisition_jobs(self, *, limit: int = 50) -> Dict[str, Any]:
+        try:
+            return self._wiktionary_acquisition_jobs().list_jobs(limit=limit)
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def wiktionary_acquisition_job(self, job_id: str) -> Dict[str, Any]:
+        try:
+            return self._wiktionary_acquisition_jobs().job(job_id)
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def wiktionary_acquisition_job_submit(
+        self,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+        *,
+        start_worker: bool = False,
+    ) -> Dict[str, Any]:
+        try:
+            manager = self._wiktionary_acquisition_jobs()
+            result = manager.submit(command, idempotency_key)
+            if start_worker and result.get("dry_run") is not True:
+                manager.start()
+            return result
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def wiktionary_acquisition_job_action(
+        self,
+        job_id: str,
+        command: Mapping[str, Any],
+        idempotency_key: Optional[str],
+        *,
+        start_worker: bool = False,
+    ) -> Dict[str, Any]:
+        try:
+            manager = self._wiktionary_acquisition_jobs()
+            result = manager.control(job_id, command, idempotency_key)
+            if (
+                start_worker
+                and command.get("dry_run") is not True
+                and command.get("action") in {"resume", "recover"}
+            ):
+                manager.start()
+            return result
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def wiktionary_acquisition_worker_once(self) -> Dict[str, Any]:
+        try:
+            return self._wiktionary_acquisition_jobs().run_once()
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def start_wiktionary_acquisition_worker_if_present(self) -> Dict[str, Any]:
+        """Resume only an existing ledger; a clean server start stays inert."""
+
+        try:
+            manager = self._wiktionary_acquisition_jobs()
+            listing = manager.list_jobs(limit=1)
+            if listing.get("total", 0) < 1:
+                return {"ok": True, "status": "no_job_ledger"}
+            return manager.start()
+        except Exception as exc:
+            self._raise_wiktionary_acquisition_job_error(exc)
+
+    def stop_wiktionary_acquisition_worker(self) -> None:
+        with self._wiktionary_acquisition_job_lock:
+            manager = self._wiktionary_acquisition_job_manager
         if manager is not None:
             manager.stop()
 

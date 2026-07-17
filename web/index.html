@@ -972,6 +972,40 @@
           </section>
         </section>
 
+        <section class="hapa-panel current-refresh-panel" data-variant="notch" aria-labelledby="wiktionary-acquisition-title">
+          <div class="panel-heading">
+            <div><p class="micro-label">Exact 20260701 source lock</p><h3 id="wiktionary-acquisition-title">Wiktionary core-six acquisition</h3></div>
+            <div class="button-row"><span class="status-badge" id="wiktionary-acquisition-state" data-state="unavailable" role="status" aria-live="polite">○ Awaiting protected status</span><button class="hapa-button secondary" id="wiktionary-acquisition-refresh" type="button" disabled>Refresh read-only status</button></div>
+          </div>
+          <p class="operator-note" id="wiktionary-acquisition-boundary">Byte custody only. Status never uses the network or mutates state; acquired dumps remain unextracted, non-queryable, unbacked-up, and ineligible for Cards.</p>
+          <div class="current-refresh-readouts" aria-label="Wiktionary acquisition readouts">
+            <div><span>Six-member closure</span><strong id="wiktionary-acquisition-members">— / 6 verified</strong><small id="wiktionary-acquisition-member-copy">Exact publisher SHA-1 and local SHA-256 receipts unavailable</small></div>
+            <div><span>Downloaded lower bound</span><strong id="wiktionary-acquisition-bytes">—</strong><small id="wiktionary-acquisition-total">Expected locked bytes unavailable</small></div>
+            <div><span>Atomic cohort</span><strong id="wiktionary-acquisition-cohort">Unavailable</strong><small>Only a verified six-of-six cohort can seal</small></div>
+            <div><span>Production readiness</span><strong id="wiktionary-acquisition-readiness">Blocked</strong><small id="wiktionary-acquisition-blockers">Toolchain, builder, capacity, and backup gates unavailable</small></div>
+          </div>
+          <progress id="wiktionary-acquisition-progress" max="1" value="0" aria-label="Wiktionary acquisition downloaded byte progress"></progress>
+          <section class="current-refresh-job-console" aria-labelledby="wiktionary-acquisition-job-title">
+            <div class="panel-heading">
+              <div><p class="micro-label">Append-only local work</p><h4 id="wiktionary-acquisition-job-title">Durable acquisition job</h4></div>
+              <span class="status-badge" id="wiktionary-acquisition-job-state" data-state="unavailable" role="status" aria-live="polite">○ No job loaded</span>
+            </div>
+            <p class="operator-note">Plan, acquire, and deep verify run behind a cross-process lease with phase-bound capacity receipts. No caller URL, mirror, “latest” alias, filename, or destination path is accepted.</p>
+            <div class="current-refresh-job-controls">
+              <label>Operation<select id="wiktionary-acquisition-job-operation"><option value="plan">Plan exact locked cohort</option><option value="acquire">Acquire exact locked bytes</option><option value="verify">Deep verify sealed cohort</option></select></label>
+              <label class="check-row"><input id="wiktionary-acquisition-network-authority" type="checkbox" disabled> Authorize network access only to the six exact locked Wikimedia HTTPS URLs</label>
+              <div class="button-row">
+                <button class="hapa-button" id="wiktionary-acquisition-job-submit" type="button" data-endpoint="/v1/data-foundation/wiktionary-acquisition/jobs" disabled>Queue durable job</button>
+                <button class="hapa-button secondary" id="wiktionary-acquisition-job-cancel" type="button" disabled>Cancel</button>
+                <button class="hapa-button secondary" id="wiktionary-acquisition-job-resume" type="button" disabled>Resume</button>
+                <button class="hapa-button secondary" id="wiktionary-acquisition-job-recover" type="button" disabled>Recover expired lease</button>
+              </div>
+            </div>
+            <progress id="wiktionary-acquisition-job-progress" max="10000" value="0" aria-label="Durable Wiktionary acquisition job progress"></progress>
+            <p class="operator-note" id="wiktionary-acquisition-job-detail" role="status" aria-live="polite">Protected job ledger has not been read. No queued, running, or complete state is inferred.</p>
+          </section>
+        </section>
+
         <section class="hapa-panel language-custody-panel" data-variant="notch" aria-labelledby="language-custody-title">
           <div class="panel-heading"><div><p class="micro-label">Six-language custody</p><h3 id="language-custody-title">English, Italian, Japanese, Chinese, Vietnamese, and Korean</h3></div><span class="count-chip" id="data-foundation-language-count">0 / 6 verified</span></div>
           <p class="operator-note">A language can be local and historical without being current. Partial, stale, current-debt, and quarantined are visible states, not hidden failures.</p>

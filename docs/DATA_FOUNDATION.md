@@ -89,6 +89,20 @@ runtime, transitive wheels, offline hash lock, command, and six-edition golden
 outputs are retained and verified. See the
 [independent source-lock contract](INDEPENDENT_SOURCE_LOCKS.md).
 
+The exact Wiktionary lock now has a separate restart-safe acquisition plane.
+`GET /v1/data-foundation/wiktionary-acquisition`, `data wiktionary status`, and
+the Data Foundation browser panel expose the same redacted six-member custody,
+rights, and readiness projection. Durable `plan`, `acquire`, and `verify` jobs
+use bounded streaming, resumable partials, permanent-failure quarantine,
+publisher SHA-1 plus local SHA-256 receipts, five-minute phase capacity gates,
+leases, compare-and-set controls, and an atomic six-of-six cohort receipt.
+Only `acquire` can receive explicit authority for the exact locked Wikimedia
+HTTPS URLs. Callers cannot provide paths, URLs, mirrors, filenames, or `latest`
+aliases. No real dump byte or extraction is claimed by the fixture-tested
+implementation; acquired source custody remains non-queryable, unbacked-up,
+promotion-ineligible, and not accepted for teaching. See
+[exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
+
 A separate protected job ledger queues plan, exact locked-Wikimedia fetch,
 staged build, and deep verification work, with compare-and-set cancel, resume,
 and expired-lease recovery. API requests return after the append-only queue

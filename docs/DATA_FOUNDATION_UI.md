@@ -153,6 +153,27 @@ authority. All controls are native keyboard-focusable elements, progress and
 state updates are announced through polite live regions, and forced-color and
 reduced-motion modes preserve the same information.
 
+### Wiktionary core-six acquisition
+
+The separate Wiktionary panel reads
+`GET /v1/data-foundation/wiktionary-acquisition`. Its four readouts show exact
+six-member receipt closure, downloaded-byte lower bound versus the locked
+2,161,677,694 bytes, atomic cohort state, and the server-returned production
+readiness blockers. The browser validates all six ordered member IDs and drops
+any response that overclaims query, extraction, backup, promotion, or teaching
+authority. Rights copy keeps attribution, contributor-history, and ShareAlike
+obligations visible.
+
+Its durable console uses the acquisition job list/detail/submit/action routes.
+Only `plan`, `acquire`, and `verify` appear. The exact-network checkbox is
+disabled except for `acquire` and sends only
+`allow_exact_locked_wikimedia_https`; no URL, mirror, filename, destination,
+or chunk control is resident. The same automatic session, CSRF, idempotency,
+lease polling, compare-and-set control, forced-color, reduced-motion, and
+fail-closed ambiguity rules apply. Completion means source-byte custody only,
+not a queryable language foundation. See
+[exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
+
 ### Opportunity list and detail
 
 - `GET /v1/opportunities`

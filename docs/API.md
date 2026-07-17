@@ -149,6 +149,11 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/data-foundation/current-refresh/jobs/{job_id}` | bearer or session | no | available; one redacted durable job and bounded transition history |
 | POST | `/v1/data-foundation/current-refresh/jobs` | bearer or session + CSRF | yes, except `dry_run` | available; queues plan/fetch/build/verify, never activates |
 | POST | `/v1/data-foundation/current-refresh/jobs/{job_id}/actions` | bearer or session + CSRF | yes, except `dry_run` | available; CAS cancel/resume/recover |
+| GET | `/v1/data-foundation/wiktionary-acquisition` | bearer or session | no | available; redacted exact-lock byte-custody and readiness truth |
+| GET | `/v1/data-foundation/wiktionary-acquisition/jobs?limit=…` | bearer or session | no | available; bounded redacted acquisition-job summaries |
+| GET | `/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}` | bearer or session | no | available; one redacted job and bounded transitions |
+| POST | `/v1/data-foundation/wiktionary-acquisition/jobs` | bearer or session + CSRF | yes, except `dry_run` | available; queues plan/acquire/verify, never extracts |
+| POST | `/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}/actions` | bearer or session + CSRF | yes, except `dry_run` | available; CAS cancel/resume/recover |
 | GET | `/v1/data-foundation/catalog` | bearer or session | no | available; validated, minimized source metadata |
 | GET | `/v1/data-foundation/jobs?limit=…` | bearer or session | no | available; bounded redacted summaries |
 | GET | `/v1/lexicon/search?q=…&language=…` | bearer or session | no | available; bounded local exact/prefix query |
@@ -294,6 +299,37 @@ transition history, local-private/export-never labels, and omit worker IDs,
 filesystem paths, raw exception text, request keys, tokens, and private
 receipts. Browser calls use the automatic session and page-memory CSRF contract;
 bearer clients receive the same JSON model.
+
+### Exact core-six Wiktionary acquisition
+
+`GET /v1/data-foundation/wiktionary-acquisition` is a network-free,
+non-mutating projection of the exact `20260701` six-member source lock. It
+reports verified/partial/quarantined/missing members, a downloaded-byte lower
+bound, atomic cohort state, rights, and every readiness blocker. Dump custody
+always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
+and not accepted for teaching.
+
+The separate job submit accepts only this closed body:
+
+```json
+{
+  "operation": "acquire",
+  "expected_state": "absent",
+  "expected_version": 0,
+  "network_authority": "allow_exact_locked_wikimedia_https",
+  "dry_run": false
+}
+```
+
+`operation` is `plan`, `acquire`, or `verify`; only `acquire` accepts network
+authority. Callers cannot supply a URL, path, filename, mirror, `latest` alias,
+redirect, checksum, member, or byte-chunk setting. Acquisition streams bounded
+chunks into an owner-only partial, replays local hashes before every resume,
+requires exact range/length/final-URL behavior, verifies publisher SHA-1 and
+local SHA-256, and quarantines permanent integrity failures. A six-of-six
+cohort receipt is atomic. Jobs use the same immutable hash-chain,
+idempotency, compare-and-set control, lease, cancellation, and recovery model
+described above. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 
 `GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
 `target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-
