@@ -9,10 +9,10 @@ Implementation: `hapa_language/wikidict_current_refresh.py`.
 
 Focused verification: `tests/test_wikidict_current_refresh.py`.
 
-Integration boundary: the builder and acquisition owners remain Python-only
-mutation surfaces. The shared HTTP service, CLI, and browser expose a separate
-pure read-only projection for inspection; they do not expose acquisition,
-build, activation, rollback, or lineage-repair controls.
+Integration boundary: the builder and acquisition owners remain in the Python
+application core. The shared HTTP service, CLI, and browser expose both a
+separate pure read-only inspection projection and durable plan/fetch/build/
+verify jobs. Activation, rollback, and lineage-repair controls remain absent.
 
 ## Claim boundary
 
@@ -150,6 +150,44 @@ nonactionable on another target. The CLI dispatches this command without
 initializing writable application stores, and the browser exposes a dedicated
 current-only refresh action.
 
+## Durable operator jobs
+
+Production phases are exposed through a separate append-only job owner, not
+through the pure status projection:
+
+```sh
+python3 -m hapa_language data current plan --dry-run
+python3 -m hapa_language data current fetch \
+  --network-authority allow_exact_wikimedia_https \
+  --idempotency-key fetch-20260716-001
+python3 -m hapa_language data current jobs
+python3 -m hapa_language data current worker --once
+```
+
+The API equivalents are the protected current-refresh job collection and its
+per-job action route. A submit is appended as `requested` and `queued` before
+the adapter acknowledges it. Stable job IDs are derived from idempotency keys;
+raw keys are not retained. Every cancel/resume/recover action uses an expected
+state and exact version. Dry runs validate those compare-and-set and lease rules
+without appending.
+
+One global cross-process worker lock serializes current-refresh phases. A
+claimed job records and renews a lease; expired work is append-only
+`interrupted`/`recovered`, never silently rewritten. Fetch advances through
+the closed 24-member manifest in bounded byte steps, with a durable member
+cursor. The capacity preflight runs before every step, including a resumed
+step, and fetch requires the explicit exact-Wikimedia authority. Plan, build,
+and verify never receive network authority. HTTP requests only enqueue; they do
+not own multi-hour work.
+
+The builder remains a monolithic integrity-bound phase. A cancel received
+while it is inside `build_current()` is recorded immediately as `cancelling`
+and applied at the next safe phase boundary; it does not tear down SQLite in
+the middle of a transaction. Verification deeply opens each retained snapshot
+with `CurrentSnapshotQuery`. Neither build nor verification activates a
+snapshot, changes lineage pointers, claims production coverage, or accepts
+teaching content.
+
 ## Staged acquisition
 
 `ResumableArtifactVault` owns the low-level mechanism. Each source object is
@@ -256,12 +294,16 @@ closed fixture-scale proof.
 
 The builder imports each compressed artifact inside one explicit durable SQLite
 transaction; batch inserts never run as row-at-a-time autocommits. SQLite
-temporary data is forced to memory, where the 8 GiB RSS gate applies, rather
-than spilling to an unmeasured filesystem. A SQLite progress handler checks the
-transform deadline, RSS, managed staging bytes, actual volume allocation delta,
-and untouched 64 GiB reserve during long indexes, joins, recursive redirect
-resolution, integrity checks, and `VACUUM`. Parser batches perform the same
-checks outside long SQL statements. It then derives deterministic
+temporary relations are file-backed with explicit 64 MiB main and temporary
+page-cache budgets. This keeps the independent 8 GiB RSS guard meaningful on
+the real six-language corpus instead of consuming RAM in proportion to the
+derivation. A SQLite progress handler checks the transform deadline, RSS,
+managed staging bytes, actual volume allocation delta, and untouched 64 GiB
+reserve during long indexes, joins, recursive redirect resolution, integrity
+checks, and `VACUUM`. Before import, the builder verifies that SQLite's selected
+temporary directory is on the same filesystem as the capacity-gated stage, so
+the volume allocation check includes spill files. Parser batches perform the
+same checks outside long SQL statements. It then derives deterministic
 canonical/alias/edge/coverage/quarantine tables, drops raw staging tables,
 verifies SQLite integrity, vacuums out of WAL, and seals:
 
@@ -315,14 +357,15 @@ production status, forged self-hashed dumpstatus custody, interrupted range
 resume, URL/range/encoding/checksum and managed-path attacks, every-byte SQL
 chunk boundaries, reordered/missing SQL columns, exact NFC/NFD/underscore
 bytes, malformed/conflicting/duplicate QIDs, bounded redirect chains and every
-quarantine class, explicit import transactions, in-memory SQLite temp policy,
+quarantine class, explicit import transactions, bounded file-backed SQLite temp policy,
 progress-handler RSS abort, deterministic receipt arrival order, all 30
 six-language edges, measured vi–ko directions, semantic/path/count rederivation,
 receipt/database tampering, and network-disabled fixture rebuild/query.
 
-The synthetic proof is parser and custody parity only. The read-only
-UI/API/CLI truth-state projection is implemented, but it does not satisfy or
-expose any mutation. Full-data v3 now has a fixture-proven exact
+The synthetic proof is parser and custody parity only. The pure read-only
+UI/API/CLI truth-state projection remains independent from the durable
+non-activating operator jobs; the presence of those controls is not production
+execution evidence. Full-data v3 now has a fixture-proven exact
 current-provider/acquisition closure, repeated restored query oracles, and
 activation-proof membership; the real 24-record snapshot must still pass that
 backup/restore path. Before any production snapshot can become

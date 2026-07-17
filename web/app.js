@@ -1773,6 +1773,245 @@
     };
   }
 
+  const CURRENT_JOB_STATES = new Set([
+    "requested", "queued", "running", "partial", "cancelling", "cancelled",
+    "failed", "blocked", "interrupted", "recovered", "complete"
+  ]);
+  const CURRENT_JOB_OPERATIONS = new Set(["plan", "fetch", "build", "verify"]);
+  const CURRENT_JOB_ID = /^current-refresh-job:sha256:[0-9a-f]{64}$/;
+
+  function currentRefreshJob(value) {
+    const source = object(value);
+    const progress = object(source.progress);
+    const error = object(source.error);
+    const lease = object(source.lease);
+    const id = text(source.job_id, null, 128);
+    const operation = text(source.operation, null, 32);
+    const state = text(source.state, null, 32);
+    const version = optionalInteger(source.version);
+    const receiptDigest = /^[0-9a-f]{64}$/.test(source.receipt_sha256 || "") ? source.receipt_sha256 : null;
+    if (
+      source.ok !== true || source.schema_version !== "hapa.language.current-refresh-job.v1" ||
+      !CURRENT_JOB_ID.test(id || "") || !CURRENT_JOB_OPERATIONS.has(operation) ||
+      !CURRENT_JOB_STATES.has(state) || version == null || version < 1 || !receiptDigest ||
+      source.activation_performed !== false ||
+      source.production_current_coverage_claimed !== false ||
+      source.accepted_for_teaching !== false ||
+      source.privacy_class !== "local_private" || source.export_class !== "never"
+    ) return null;
+    const networkAuthority = text(source.network_authority, null, 64);
+    if (!new Set(["none", "allow_exact_wikimedia_https"]).has(networkAuthority)) return null;
+    if ((networkAuthority === "allow_exact_wikimedia_https") !== (source.network_authorized === true)) return null;
+    const basisPoints = optionalInteger(progress.basis_points);
+    if (basisPoints != null && basisPoints > 10000) return null;
+    return {
+      id,
+      operation,
+      state,
+      version,
+      createdAt: text(source.created_at, null, 64),
+      updatedAt: text(source.updated_at, null, 64),
+      networkAuthority,
+      networkAuthorized: source.network_authorized === true,
+      progress: {
+        phase: text(progress.phase, state, 64),
+        basisPoints,
+        completedMembers: optionalInteger(progress.completed_members),
+        totalMembers: optionalInteger(progress.total_members),
+        currentLanguage: text(progress.current_language, null, 16),
+        currentTable: text(progress.current_table, null, 32),
+        capacityResult: text(progress.capacity_result, null, 96),
+        capacityExpiresAt: text(progress.capacity_expires_at, null, 64)
+      },
+      error: Object.keys(error).length ? {
+        code: text(error.code, "job_failed", 128),
+        message: text(error.message, "Job failed without a public detail.", 240),
+        retryable: error.retryable === true
+      } : null,
+      leaseExpiresAt: text(lease.expires_at, null, 64),
+      receiptDigest,
+      activationPerformed: false,
+      acceptedForTeaching: false
+    };
+  }
+
+  function currentRefreshJobs(value) {
+    const source = object(value);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.current-refresh-job-list.v1" ||
+      source.results_redacted !== true || !Array.isArray(source.items)
+    ) return null;
+    const items = source.items.map(currentRefreshJob).filter(Boolean);
+    if (items.length !== source.items.length) return null;
+    return {
+      items,
+      total: optionalInteger(source.total),
+      bounded: source.bounded === true,
+      workerModel: text(source.worker_model, "unavailable", 96)
+    };
+  }
+
+  function wiktionaryAcquisition(value) {
+    const source = object(value);
+    const readiness = object(source.production_readiness);
+    const rights = object(source.rights);
+    const members = Array.isArray(source.members) ? source.members : [];
+    const expectedMembers = optionalInteger(source.expected_members);
+    const verifiedMembers = optionalInteger(source.verified_members);
+    const partialMembers = optionalInteger(source.partial_members);
+    const quarantinedMembers = optionalInteger(source.quarantined_members);
+    const missingMembers = optionalInteger(source.missing_members);
+    const expectedBytes = optionalInteger(source.expected_total_bytes);
+    const downloadedBytes = optionalInteger(source.downloaded_bytes_lower_bound);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-status.v1" ||
+      source.source_lock_id !== "source-lock:wiktionary:core-six:20260701" ||
+      !/^[0-9a-f]{64}$/.test(source.source_lock_sha256 || "") ||
+      source.snapshot_date !== "20260701" || source.read_only !== true ||
+      source.network_used_by_status !== false || source.state_mutated_by_status !== false ||
+      source.queryable !== false || source.extraction_performed !== false ||
+      source.backup_verified !== false || source.promotion_allowed !== false ||
+      expectedMembers !== 6 || verifiedMembers == null || partialMembers == null ||
+      quarantinedMembers == null || missingMembers == null ||
+      verifiedMembers + partialMembers + quarantinedMembers + missingMembers !== 6 ||
+      expectedBytes !== 2161677694 || downloadedBytes == null ||
+      downloadedBytes < 0 || downloadedBytes > expectedBytes ||
+      members.length !== 6 || rights.attribution_required !== true ||
+      rights.share_alike !== true || readiness.accepted_for_teaching !== false ||
+      readiness.queryable !== false || readiness.extraction_performed !== false ||
+      typeof readiness.ready !== "boolean" || !Array.isArray(readiness.blockers) ||
+      readiness.ready !== (readiness.blockers.length === 0)
+    ) return null;
+    const normalizedMembers = members.flatMap((value, index) => {
+      const row = object(value);
+      const expected = LANGUAGES[index];
+      const memberBytes = optionalInteger(row.expected_bytes);
+      const partialBytes = optionalInteger(row.partial_bytes);
+      const state = text(row.acquisition_state, null, 32);
+      if (
+        row.language !== expected.code ||
+        row.member_id !== "wiktionary:" + expected.code + ":20260701:pages-articles" ||
+        memberBytes == null || memberBytes <= 0 || partialBytes == null ||
+        partialBytes > memberBytes ||
+        !new Set(["missing", "partial", "quarantined", "verified"]).has(state) ||
+        row.path_disclosed !== false || row.url_disclosed !== false ||
+        row.verified !== (state === "verified")
+      ) return [];
+      return [{
+        language: expected.code,
+        label: expected.label,
+        memberId: row.member_id,
+        expectedBytes: memberBytes,
+        partialBytes,
+        state,
+        verified: row.verified === true
+      }];
+    });
+    if (normalizedMembers.length !== 6) return null;
+    return {
+      truthState: text(source.truth_state, "unavailable", 64),
+      expectedMembers,
+      verifiedMembers,
+      partialMembers,
+      quarantinedMembers,
+      missingMembers,
+      expectedBytes,
+      downloadedBytes,
+      cohortSealed: source.cohort_sealed === true,
+      cohortReceiptSha256: /^[0-9a-f]{64}$/.test(source.cohort_receipt_sha256 || "") ? source.cohort_receipt_sha256 : null,
+      readiness: {
+        ready: readiness.ready,
+        blockers: readiness.blockers.filter((item) => PORTABLE_ID.test(item || "")),
+        toolchainDebtCodes: portableIds(readiness.toolchain_debt_codes)
+      },
+      members: normalizedMembers,
+      rights: {
+        attributionRequired: true,
+        shareAlike: true,
+        contributorHistoryRequired: rights.contributor_history_required === true
+      },
+      queryable: false,
+      extractionPerformed: false,
+      backupVerified: false,
+      acceptedForTeaching: false
+    };
+  }
+
+  const WIKTIONARY_JOB_STATES = new Set([
+    "requested", "queued", "running", "partial", "cancelling", "cancelled",
+    "failed", "blocked", "interrupted", "recovered", "complete"
+  ]);
+  const WIKTIONARY_JOB_OPERATIONS = new Set(["plan", "acquire", "verify"]);
+  const WIKTIONARY_JOB_ID = /^wiktionary-acquisition-job:sha256:[0-9a-f]{64}$/;
+
+  function wiktionaryAcquisitionJob(value) {
+    const source = object(value);
+    const progress = object(source.progress);
+    const error = object(source.error);
+    const id = text(source.job_id, null, 128);
+    const operation = text(source.operation, null, 32);
+    const jobState = text(source.state, null, 32);
+    const version = optionalInteger(source.version);
+    const networkAuthority = text(source.network_authority, null, 64);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-job.v1" ||
+      !WIKTIONARY_JOB_ID.test(id || "") || !WIKTIONARY_JOB_OPERATIONS.has(operation) ||
+      !WIKTIONARY_JOB_STATES.has(jobState) || version == null || version < 1 ||
+      !/^[0-9a-f]{64}$/.test(source.receipt_sha256 || "") ||
+      !new Set(["none", "allow_exact_locked_wikimedia_https"]).has(networkAuthority) ||
+      (networkAuthority === "allow_exact_locked_wikimedia_https") !== (source.network_authorized === true) ||
+      source.activation_performed !== false || source.queryable !== false ||
+      source.extraction_performed !== false || source.backup_verified !== false ||
+      source.promotion_allowed !== false || source.accepted_for_teaching !== false ||
+      source.privacy_class !== "local_private" || source.export_class !== "never"
+    ) return null;
+    const basisPoints = optionalInteger(progress.basis_points);
+    if (basisPoints != null && basisPoints > 10000) return null;
+    return {
+      id,
+      operation,
+      state: jobState,
+      version,
+      networkAuthority,
+      networkAuthorized: source.network_authorized === true,
+      progress: {
+        phase: text(progress.phase, jobState, 64),
+        basisPoints,
+        completedMembers: optionalInteger(progress.completed_members),
+        totalMembers: optionalInteger(progress.total_members),
+        currentLanguage: text(progress.current_language, null, 16),
+        currentMemberId: text(progress.current_member_id, null, 160),
+        capacityResult: text(progress.capacity_result, null, 96),
+        capacityExpiresAt: text(progress.capacity_expires_at, null, 64)
+      },
+      error: Object.keys(error).length ? {
+        code: text(error.code, "job_failed", 128),
+        message: text(error.message, "Job failed without a public detail.", 240),
+        retryable: error.retryable === true
+      } : null,
+      receiptSha256: source.receipt_sha256,
+      queryable: false,
+      extractionPerformed: false,
+      backupVerified: false,
+      acceptedForTeaching: false
+    };
+  }
+
+  function wiktionaryAcquisitionJobs(value) {
+    const source = object(value);
+    if (
+      source.ok !== true ||
+      source.schema_version !== "hapa.language.wiktionary-acquisition-job-list.v1" ||
+      source.results_redacted !== true || !Array.isArray(source.items)
+    ) return null;
+    const items = source.items.map(wiktionaryAcquisitionJob).filter(Boolean);
+    if (items.length !== source.items.length) return null;
+    return { items, total: optionalInteger(source.total), bounded: source.bounded === true };
+  }
+
   function normalizeScore(value) {
     const source = object(value);
     if (!Object.keys(source).length) return null;
@@ -1970,7 +2209,7 @@
     };
   }
 
-  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, currentRefresh, detail, filter, listing, receipt, status });
+  global.HapaDataFoundation = Object.freeze({ LANGUAGES, TRIAGE_ACTIONS, actionGates, currentRefresh, currentRefreshJob, currentRefreshJobs, detail, filter, listing, receipt, status, wiktionaryAcquisition, wiktionaryAcquisitionJob, wiktionaryAcquisitionJobs });
 })(typeof window === "undefined" ? globalThis : window);
 
 (function () {
@@ -2018,6 +2257,13 @@
     recommendationPreview: "/v1/recommendations/preview",
     dataFoundationStatus: "/v1/data-foundation/status",
     dataFoundationCurrentRefresh: "/v1/data-foundation/current-refresh",
+    dataFoundationCurrentJobs: "/v1/data-foundation/current-refresh/jobs",
+    dataFoundationCurrentJobTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}",
+    dataFoundationCurrentJobActionsTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}/actions",
+    dataFoundationWiktionary: "/v1/data-foundation/wiktionary-acquisition",
+    dataFoundationWiktionaryJobs: "/v1/data-foundation/wiktionary-acquisition/jobs",
+    dataFoundationWiktionaryJobTemplate: "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}",
+    dataFoundationWiktionaryJobActionsTemplate: "/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}/actions",
     opportunities: "/v1/opportunities",
     opportunityDetailTemplate: "/v1/opportunities/{opportunity_id}",
     opportunityTriageTemplate: "/v1/opportunities/{opportunity_id}/triage",
@@ -2216,6 +2462,17 @@
     currentRefreshLoaded: false,
     currentRefreshFailed: false,
     currentRefreshRequestSerial: 0,
+    currentRefreshJob: null,
+    currentRefreshJobsLoaded: false,
+    currentRefreshJobBusy: false,
+    currentRefreshJobPoll: null,
+    wiktionaryAcquisition: null,
+    wiktionaryAcquisitionLoaded: false,
+    wiktionaryAcquisitionRequestSerial: 0,
+    wiktionaryAcquisitionJob: null,
+    wiktionaryAcquisitionJobsLoaded: false,
+    wiktionaryAcquisitionJobBusy: false,
+    wiktionaryAcquisitionJobPoll: null,
     opportunityListing: null,
     opportunities: [],
     visibleOpportunities: [],
@@ -2529,6 +2786,9 @@
     const active = location.hash.slice(1);
     if (active === "data-foundation" && !state.dataFoundationLoaded) refreshDataFoundation(true);
     if (active === "data-foundation" && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
+    if (active === "data-foundation" && !state.currentRefreshJobsLoaded) refreshCurrentRefreshJobs(true);
+    if (active === "data-foundation" && !state.wiktionaryAcquisitionLoaded) refreshWiktionaryAcquisition(true);
+    if (active === "data-foundation" && !state.wiktionaryAcquisitionJobsLoaded) refreshWiktionaryAcquisitionJobs(true);
     if (active === "opportunities" && !state.opportunityLoaded) refreshOpportunities(true, true);
   }
 
@@ -2549,6 +2809,9 @@
     if (next === "card-plane" && state.authorized) refreshCardPlane(true);
     if (next === "data-foundation" && state.authorized && !state.dataFoundationLoaded) refreshDataFoundation(true);
     if (next === "data-foundation" && state.authorized && !state.currentRefreshLoaded) refreshCurrentRefresh(true);
+    if (next === "data-foundation" && state.authorized && !state.currentRefreshJobsLoaded) refreshCurrentRefreshJobs(true);
+    if (next === "data-foundation" && state.authorized && !state.wiktionaryAcquisitionLoaded) refreshWiktionaryAcquisition(true);
+    if (next === "data-foundation" && state.authorized && !state.wiktionaryAcquisitionJobsLoaded) refreshWiktionaryAcquisitionJobs(true);
     if (next === "opportunities" && state.authorized && !state.opportunityLoaded) refreshOpportunities(true, true);
     if (focusMain) byId("main-content").focus({ preventScroll: true });
   }
@@ -2751,6 +3014,397 @@
         control.disabled = !state.authorized;
         control.removeAttribute("aria-busy");
       }
+    }
+  }
+
+  function currentRefreshJobActive(job) {
+    return Boolean(job && ["requested", "queued", "running", "partial", "cancelling", "recovered"].includes(job.state));
+  }
+
+  function currentRefreshJobPath(jobId) {
+    return ROUTES.dataFoundationCurrentJobs + "/" + encodeURIComponent(jobId);
+  }
+
+  function currentRefreshJobActionPath(jobId) {
+    return currentRefreshJobPath(jobId) + "/actions";
+  }
+
+  function updateCurrentRefreshJobControls() {
+    const job = state.currentRefreshJob;
+    const canSubmit = Boolean(
+      state.authorized && state.csrf && !state.currentRefreshJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobs) &&
+      dataRouteAvailable("POST", ROUTES.dataFoundationCurrentJobs, ROUTES.dataFoundationCurrentJobs)
+    );
+    byId("current-refresh-job-submit").disabled = !canSubmit || currentRefreshJobActive(job);
+    const actionRoute = Boolean(
+      job && state.authorized && state.csrf && !state.currentRefreshJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobActionsTemplate) &&
+      dataRouteAvailable("POST", currentRefreshJobActionPath(job.id), ROUTES.dataFoundationCurrentJobActionsTemplate)
+    );
+    byId("current-refresh-job-cancel").disabled = !actionRoute || ["complete", "cancelled"].includes(job && job.state);
+    byId("current-refresh-job-resume").disabled = !actionRoute || !["cancelled", "failed", "blocked", "interrupted"].includes(job && job.state);
+    byId("current-refresh-job-recover").disabled = !actionRoute || !["running", "cancelling", "interrupted"].includes(job && job.state);
+    const fetchSelected = byId("current-refresh-job-operation").value === "fetch";
+    byId("current-refresh-network-authority").disabled = !canSubmit || currentRefreshJobActive(job) || !fetchSelected;
+    if (!fetchSelected) byId("current-refresh-network-authority").checked = false;
+  }
+
+  function renderCurrentRefreshJob(job, kind, message) {
+    state.currentRefreshJob = job;
+    const badge = byId("current-refresh-job-state");
+    const symbols = { requested: "◌", queued: "◌", running: "↻", partial: "◐", cancelling: "↻", cancelled: "×", failed: "!", blocked: "×", interrupted: "!", recovered: "↻", complete: "◆", unavailable: "○", unauthorized: "×", offline: "◇", error: "!" };
+    const stateName = kind || (job ? job.state : "unavailable");
+    badge.dataset.state = stateName;
+    badge.textContent = (symbols[stateName] || "○") + " " + (job ? humanize(job.state) : (message || "No job loaded"));
+    const progress = byId("current-refresh-job-progress");
+    progress.value = job && job.progress.basisPoints != null ? job.progress.basisPoints : 0;
+    if (job) {
+      const member = job.progress.totalMembers != null ? " · " + formatFoundationCount(job.progress.completedMembers) + "/" + formatFoundationCount(job.progress.totalMembers) + " members" : "";
+      const capacity = job.progress.capacityExpiresAt ? " · capacity expires " + job.progress.capacityExpiresAt : "";
+      const failure = job.error ? " · " + humanize(job.error.code) + ": " + job.error.message : "";
+      setText("current-refresh-job-detail", humanize(job.operation) + " · version " + job.version + " · " + humanize(job.progress.phase) + member + capacity + failure + " · activation not performed");
+    } else {
+      setText("current-refresh-job-detail", message || "Protected job ledger has not been read. No queued, running, or complete state is inferred.");
+    }
+    updateCurrentRefreshJobControls();
+  }
+
+  function scheduleCurrentRefreshJobPoll() {
+    if (state.currentRefreshJobPoll) window.clearTimeout(state.currentRefreshJobPoll);
+    state.currentRefreshJobPoll = null;
+    if (currentRefreshJobActive(state.currentRefreshJob) && state.authorized) {
+      state.currentRefreshJobPoll = window.setTimeout(() => refreshCurrentRefreshJobs(true), 2000);
+    }
+  }
+
+  async function refreshCurrentRefreshJobs(silent) {
+    const api = dataFoundationApi();
+    if (!silent) renderCurrentRefreshJob(null, "unavailable", "Reading protected append-only job ledger…");
+    try {
+      if (!state.authorized) {
+        state.currentRefreshJobsLoaded = true;
+        renderCurrentRefreshJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No job state is inferred.");
+        return;
+      }
+      if (!api || typeof api.currentRefreshJobs !== "function" || !dataRouteAvailable("GET", ROUTES.dataFoundationCurrentJobs, ROUTES.dataFoundationCurrentJobs)) {
+        renderCurrentRefreshJob(null, "unavailable", "Durable job read route is unavailable.");
+        return;
+      }
+      const listing = api.currentRefreshJobs(await requestJson(ROUTES.dataFoundationCurrentJobs + "?limit=10"));
+      if (!listing) throw new Error("current_refresh_job_list_invalid");
+      state.currentRefreshJobsLoaded = true;
+      renderCurrentRefreshJob(listing.items[0] || null, listing.items.length ? null : "unavailable", listing.items.length ? null : "No durable current-refresh job has been requested.");
+    } catch (error) {
+      const unauthorized = error.status === 401 || error.status === 403;
+      const offline = !navigator.onLine;
+      renderCurrentRefreshJob(null, unauthorized ? "unauthorized" : offline ? "offline" : "error", unauthorized ? "Durable job ledger unauthorized." : offline ? "Local service is offline; prior job state is not presented as current." : "Durable job ledger unavailable.");
+    } finally {
+      scheduleCurrentRefreshJobPoll();
+    }
+  }
+
+  async function submitCurrentRefreshJob() {
+    const operation = byId("current-refresh-job-operation").value;
+    const networkAuthorized = byId("current-refresh-network-authority").checked;
+    if (operation === "fetch" && !networkAuthorized) {
+      toast("Fetch remains blocked until exact pinned Wikimedia HTTPS authority is checked.", false);
+      byId("current-refresh-network-authority").focus();
+      return;
+    }
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.dataFoundationCurrentJobs)) {
+      renderCurrentRefreshJob(null, "unauthorized", "A fresh same-origin session and CSRF authority are required.");
+      return;
+    }
+    const control = byId("current-refresh-job-submit");
+    state.currentRefreshJobBusy = true;
+    updateCurrentRefreshJobControls();
+    control.setAttribute("aria-busy", "true");
+    const key = newIdempotencyKey("current-refresh-" + operation);
+    try {
+      const payload = await requestJson(ROUTES.dataFoundationCurrentJobs, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": key },
+        body: JSON.stringify({
+          operation,
+          expected_state: "absent",
+          expected_version: 0,
+          network_authority: operation === "fetch" ? "allow_exact_wikimedia_https" : "none"
+        })
+      });
+      const job = dataFoundationApi().currentRefreshJob(payload);
+      if (!job) throw new Error("current_refresh_job_invalid");
+      renderCurrentRefreshJob(job);
+      toast("Durable current-refresh job queued. The request no longer owns the work.", true);
+    } catch (error) {
+      const copy = error.code === "job_conflict" ? "A conflicting current-refresh job is already active. Refresh the ledger before acting." : "Job was not acknowledged. Refresh the ledger before retrying; ambiguous requests are not replayed automatically.";
+      renderCurrentRefreshJob(null, error.status === 401 || error.status === 403 ? "unauthorized" : "error", copy);
+      toast(copy, false);
+    } finally {
+      state.currentRefreshJobBusy = false;
+      control.removeAttribute("aria-busy");
+      updateCurrentRefreshJobControls();
+      await refreshCurrentRefreshJobs(true);
+    }
+  }
+
+  async function controlCurrentRefreshJob(action) {
+    const job = state.currentRefreshJob;
+    if (!job || state.currentRefreshJobBusy) return;
+    if (action === "cancel" && !window.confirm("Cancel this durable job at its next safe phase boundary? A completed build cannot be undone by cancellation.")) return;
+    state.currentRefreshJobBusy = true;
+    updateCurrentRefreshJobControls();
+    const control = byId("current-refresh-job-" + action);
+    control.setAttribute("aria-busy", "true");
+    try {
+      const payload = await requestJson(currentRefreshJobActionPath(job.id), {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": newIdempotencyKey("current-refresh-" + action) },
+        body: JSON.stringify({ action, expected_state: job.state, expected_version: job.version })
+      });
+      const updated = dataFoundationApi().currentRefreshJob(payload);
+      if (!updated) throw new Error("current_refresh_job_action_invalid");
+      renderCurrentRefreshJob(updated);
+      toast("Durable " + action + " transition acknowledged.", true);
+    } catch (error) {
+      const copy = error.code === "stale_job_state" || error.code === "job_lease_conflict" ? "Job version or lease changed. Refresh before retrying." : "Job action was not acknowledged; no transition is inferred.";
+      toast(copy, false);
+    } finally {
+      state.currentRefreshJobBusy = false;
+      control.removeAttribute("aria-busy");
+      await refreshCurrentRefreshJobs(true);
+      updateCurrentRefreshJobControls();
+    }
+  }
+
+  function renderWiktionaryAcquisition(model, kind, message) {
+    state.wiktionaryAcquisition = model;
+    const badge = byId("wiktionary-acquisition-state");
+    const stateName = kind || (model ? (model.cohortSealed ? "ready" : model.downloadedBytes ? "partial" : "unavailable") : "unavailable");
+    const symbols = { ready: "◆", partial: "◐", unavailable: "○", unauthorized: "×", offline: "◇", error: "!", loading: "◌" };
+    badge.dataset.state = stateName;
+    badge.textContent = (symbols[stateName] || "○") + " " + (model ? humanize(model.truthState) : (message || "Unavailable"));
+    setText("wiktionary-acquisition-members", model ? formatFoundationCount(model.verifiedMembers) + " / 6 verified" : "— / 6 verified");
+    setText(
+      "wiktionary-acquisition-member-copy",
+      model
+        ? formatFoundationCount(model.partialMembers) + " partial · " + formatFoundationCount(model.quarantinedMembers) + " quarantined · " + formatFoundationCount(model.missingMembers) + " missing"
+        : "Exact publisher SHA-1 and local SHA-256 receipts unavailable"
+    );
+    setText("wiktionary-acquisition-bytes", model ? formatFoundationBytes(model.downloadedBytes) : "—");
+    setText("wiktionary-acquisition-total", model ? "of exact " + formatFoundationBytes(model.expectedBytes) + " locked bytes" : "Expected locked bytes unavailable");
+    setText("wiktionary-acquisition-cohort", model ? (model.cohortSealed ? "Sealed 6 / 6" : "Not sealed") : "Unavailable");
+    setText("wiktionary-acquisition-readiness", model ? (model.readiness.ready ? "Ready" : "Blocked") : "Blocked");
+    setText(
+      "wiktionary-acquisition-blockers",
+      model
+        ? (model.readiness.blockers.length ? model.readiness.blockers.map(humanize).join(" · ") : "Every production gate satisfied")
+        : "Toolchain, builder, capacity, and backup gates unavailable"
+    );
+    const progress = byId("wiktionary-acquisition-progress");
+    progress.max = model && model.expectedBytes ? model.expectedBytes : 1;
+    progress.value = model ? model.downloadedBytes : 0;
+    setText(
+      "wiktionary-acquisition-boundary",
+      model
+        ? "Verified source-byte custody only · attribution and ShareAlike required · no extraction, query, backup, promotion, teaching acceptance, or Card authority is claimed."
+        : "Byte custody status unavailable. No acquisition, integrity, query, backup, or readiness state is inferred."
+    );
+  }
+
+  async function refreshWiktionaryAcquisition(silent) {
+    const api = dataFoundationApi();
+    const serial = ++state.wiktionaryAcquisitionRequestSerial;
+    const control = byId("wiktionary-acquisition-refresh");
+    control.disabled = true;
+    control.setAttribute("aria-busy", "true");
+    if (!silent || !state.wiktionaryAcquisitionLoaded) {
+      renderWiktionaryAcquisition(null, "loading", "Loading exact-lock status");
+    }
+    try {
+      if (!state.authorized) {
+        state.wiktionaryAcquisitionLoaded = true;
+        renderWiktionaryAcquisition(null, "unauthorized", "Unauthorized");
+        return;
+      }
+      if (!api || typeof api.wiktionaryAcquisition !== "function" || !dataRouteAvailable("GET", ROUTES.dataFoundationWiktionary, ROUTES.dataFoundationWiktionary)) {
+        state.wiktionaryAcquisitionLoaded = true;
+        renderWiktionaryAcquisition(null, "unavailable", "Route unavailable");
+        return;
+      }
+      const model = api.wiktionaryAcquisition(await requestJson(ROUTES.dataFoundationWiktionary));
+      if (serial !== state.wiktionaryAcquisitionRequestSerial) return;
+      if (!model) throw new Error("wiktionary_acquisition_contract_invalid");
+      state.wiktionaryAcquisitionLoaded = true;
+      renderWiktionaryAcquisition(model);
+    } catch (error) {
+      if (serial !== state.wiktionaryAcquisitionRequestSerial) return;
+      state.wiktionaryAcquisitionLoaded = true;
+      const unauthorized = error.status === 401 || error.status === 403;
+      renderWiktionaryAcquisition(null, unauthorized ? "unauthorized" : !navigator.onLine ? "offline" : "error", unauthorized ? "Unauthorized" : !navigator.onLine ? "Offline" : "Unavailable");
+    } finally {
+      if (serial === state.wiktionaryAcquisitionRequestSerial) {
+        control.disabled = !state.authorized;
+        control.removeAttribute("aria-busy");
+      }
+    }
+  }
+
+  function wiktionaryAcquisitionJobActive(job) {
+    return Boolean(job && ["requested", "queued", "running", "partial", "cancelling", "recovered"].includes(job.state));
+  }
+
+  function wiktionaryAcquisitionJobPath(jobId) {
+    return ROUTES.dataFoundationWiktionaryJobs + "/" + encodeURIComponent(jobId);
+  }
+
+  function wiktionaryAcquisitionJobActionPath(jobId) {
+    return wiktionaryAcquisitionJobPath(jobId) + "/actions";
+  }
+
+  function updateWiktionaryAcquisitionJobControls() {
+    const job = state.wiktionaryAcquisitionJob;
+    const canSubmit = Boolean(
+      state.authorized && state.csrf && !state.wiktionaryAcquisitionJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationWiktionaryJobs) &&
+      dataRouteAvailable("POST", ROUTES.dataFoundationWiktionaryJobs, ROUTES.dataFoundationWiktionaryJobs)
+    );
+    byId("wiktionary-acquisition-job-submit").disabled = !canSubmit || wiktionaryAcquisitionJobActive(job);
+    const actionRoute = Boolean(
+      job && state.authorized && state.csrf && !state.wiktionaryAcquisitionJobBusy &&
+      state.capabilityPaths.has(ROUTES.dataFoundationWiktionaryJobActionsTemplate) &&
+      dataRouteAvailable("POST", wiktionaryAcquisitionJobActionPath(job.id), ROUTES.dataFoundationWiktionaryJobActionsTemplate)
+    );
+    byId("wiktionary-acquisition-job-cancel").disabled = !actionRoute || ["complete", "cancelled"].includes(job && job.state);
+    byId("wiktionary-acquisition-job-resume").disabled = !actionRoute || !["cancelled", "failed", "blocked", "interrupted"].includes(job && job.state);
+    byId("wiktionary-acquisition-job-recover").disabled = !actionRoute || !["running", "cancelling", "interrupted"].includes(job && job.state);
+    const acquireSelected = byId("wiktionary-acquisition-job-operation").value === "acquire";
+    byId("wiktionary-acquisition-network-authority").disabled = !canSubmit || wiktionaryAcquisitionJobActive(job) || !acquireSelected;
+    if (!acquireSelected) byId("wiktionary-acquisition-network-authority").checked = false;
+  }
+
+  function renderWiktionaryAcquisitionJob(job, kind, message) {
+    state.wiktionaryAcquisitionJob = job;
+    const badge = byId("wiktionary-acquisition-job-state");
+    const symbols = { requested: "◌", queued: "◌", running: "↻", partial: "◐", cancelling: "↻", cancelled: "×", failed: "!", blocked: "×", interrupted: "!", recovered: "↻", complete: "◆", unavailable: "○", unauthorized: "×", offline: "◇", error: "!" };
+    const stateName = kind || (job ? job.state : "unavailable");
+    badge.dataset.state = stateName;
+    badge.textContent = (symbols[stateName] || "○") + " " + (job ? humanize(job.state) : (message || "No job loaded"));
+    const progress = byId("wiktionary-acquisition-job-progress");
+    progress.value = job && job.progress.basisPoints != null ? job.progress.basisPoints : 0;
+    if (job) {
+      const member = job.progress.totalMembers != null ? " · " + formatFoundationCount(job.progress.completedMembers) + "/" + formatFoundationCount(job.progress.totalMembers) + " members" : "";
+      const capacity = job.progress.capacityExpiresAt ? " · capacity expires " + job.progress.capacityExpiresAt : "";
+      const failure = job.error ? " · " + humanize(job.error.code) + ": " + job.error.message : "";
+      setText("wiktionary-acquisition-job-detail", humanize(job.operation) + " · version " + job.version + " · " + humanize(job.progress.phase) + member + capacity + failure + " · source bytes remain non-queryable and unbacked-up");
+    } else {
+      setText("wiktionary-acquisition-job-detail", message || "Protected job ledger has not been read. No queued, running, or complete state is inferred.");
+    }
+    updateWiktionaryAcquisitionJobControls();
+  }
+
+  function scheduleWiktionaryAcquisitionJobPoll() {
+    if (state.wiktionaryAcquisitionJobPoll) window.clearTimeout(state.wiktionaryAcquisitionJobPoll);
+    state.wiktionaryAcquisitionJobPoll = null;
+    if (wiktionaryAcquisitionJobActive(state.wiktionaryAcquisitionJob) && state.authorized) {
+      state.wiktionaryAcquisitionJobPoll = window.setTimeout(() => refreshWiktionaryAcquisitionJobs(true), 2000);
+    }
+  }
+
+  async function refreshWiktionaryAcquisitionJobs(silent) {
+    const api = dataFoundationApi();
+    if (!silent) renderWiktionaryAcquisitionJob(null, "unavailable", "Reading protected append-only job ledger…");
+    try {
+      if (!state.authorized) {
+        state.wiktionaryAcquisitionJobsLoaded = true;
+        renderWiktionaryAcquisitionJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No job state is inferred.");
+        return;
+      }
+      if (!api || typeof api.wiktionaryAcquisitionJobs !== "function" || !dataRouteAvailable("GET", ROUTES.dataFoundationWiktionaryJobs, ROUTES.dataFoundationWiktionaryJobs)) {
+        renderWiktionaryAcquisitionJob(null, "unavailable", "Durable acquisition job route is unavailable.");
+        return;
+      }
+      const listing = api.wiktionaryAcquisitionJobs(await requestJson(ROUTES.dataFoundationWiktionaryJobs + "?limit=10"));
+      if (!listing) throw new Error("wiktionary_acquisition_job_list_invalid");
+      state.wiktionaryAcquisitionJobsLoaded = true;
+      renderWiktionaryAcquisitionJob(listing.items[0] || null, listing.items.length ? null : "unavailable", listing.items.length ? null : "No durable Wiktionary acquisition job has been requested.");
+    } catch (error) {
+      const unauthorized = error.status === 401 || error.status === 403;
+      renderWiktionaryAcquisitionJob(null, unauthorized ? "unauthorized" : !navigator.onLine ? "offline" : "error", unauthorized ? "Durable job ledger unauthorized." : !navigator.onLine ? "Local service is offline; prior job state is not presented as current." : "Durable job ledger unavailable.");
+    } finally {
+      scheduleWiktionaryAcquisitionJobPoll();
+    }
+  }
+
+  async function submitWiktionaryAcquisitionJob() {
+    const operation = byId("wiktionary-acquisition-job-operation").value;
+    const networkAuthorized = byId("wiktionary-acquisition-network-authority").checked;
+    if (operation === "acquire" && !networkAuthorized) {
+      toast("Acquisition remains blocked until exact locked Wikimedia HTTPS authority is checked.", false);
+      byId("wiktionary-acquisition-network-authority").focus();
+      return;
+    }
+    if (!state.authorized || !state.csrf || !state.capabilityPaths.has(ROUTES.dataFoundationWiktionaryJobs)) {
+      renderWiktionaryAcquisitionJob(null, "unauthorized", "A fresh same-origin session and CSRF authority are required.");
+      return;
+    }
+    const control = byId("wiktionary-acquisition-job-submit");
+    state.wiktionaryAcquisitionJobBusy = true;
+    updateWiktionaryAcquisitionJobControls();
+    control.setAttribute("aria-busy", "true");
+    try {
+      const payload = await requestJson(ROUTES.dataFoundationWiktionaryJobs, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": newIdempotencyKey("wiktionary-acquisition-" + operation) },
+        body: JSON.stringify({
+          operation,
+          expected_state: "absent",
+          expected_version: 0,
+          network_authority: operation === "acquire" ? "allow_exact_locked_wikimedia_https" : "none"
+        })
+      });
+      const job = dataFoundationApi().wiktionaryAcquisitionJob(payload);
+      if (!job) throw new Error("wiktionary_acquisition_job_invalid");
+      renderWiktionaryAcquisitionJob(job);
+      toast("Durable exact-lock acquisition job queued. The request no longer owns the work.", true);
+    } catch (error) {
+      const copy = error.code === "job_conflict" ? "A conflicting acquisition job is already active. Refresh the ledger before acting." : "Job was not acknowledged. Refresh the ledger before retrying; ambiguous requests are not replayed automatically.";
+      renderWiktionaryAcquisitionJob(null, error.status === 401 || error.status === 403 ? "unauthorized" : "error", copy);
+      toast(copy, false);
+    } finally {
+      state.wiktionaryAcquisitionJobBusy = false;
+      control.removeAttribute("aria-busy");
+      updateWiktionaryAcquisitionJobControls();
+      await refreshWiktionaryAcquisitionJobs(true);
+    }
+  }
+
+  async function controlWiktionaryAcquisitionJob(action) {
+    const job = state.wiktionaryAcquisitionJob;
+    if (!job || state.wiktionaryAcquisitionJobBusy) return;
+    if (action === "cancel" && !window.confirm("Cancel this durable acquisition job at its next bounded phase boundary? Verified source objects are retained.")) return;
+    state.wiktionaryAcquisitionJobBusy = true;
+    updateWiktionaryAcquisitionJobControls();
+    const control = byId("wiktionary-acquisition-job-" + action);
+    control.setAttribute("aria-busy", "true");
+    try {
+      const payload = await requestJson(wiktionaryAcquisitionJobActionPath(job.id), {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Hapa-CSRF": state.csrf, "Idempotency-Key": newIdempotencyKey("wiktionary-acquisition-" + action) },
+        body: JSON.stringify({ action, expected_state: job.state, expected_version: job.version })
+      });
+      const updated = dataFoundationApi().wiktionaryAcquisitionJob(payload);
+      if (!updated) throw new Error("wiktionary_acquisition_job_action_invalid");
+      renderWiktionaryAcquisitionJob(updated);
+      toast("Durable " + action + " transition acknowledged.", true);
+    } catch (error) {
+      toast(error.code === "stale_job_state" || error.code === "job_lease_conflict" ? "Job version or lease changed. Refresh before retrying." : "Job action was not acknowledged; no transition is inferred.", false);
+    } finally {
+      state.wiktionaryAcquisitionJobBusy = false;
+      control.removeAttribute("aria-busy");
+      await refreshWiktionaryAcquisitionJobs(true);
+      updateWiktionaryAcquisitionJobControls();
+      if (state.wiktionaryAcquisitionJob && state.wiktionaryAcquisitionJob.state === "complete") refreshWiktionaryAcquisition(true);
     }
   }
 
@@ -9510,6 +10164,9 @@
     updateRecoveryActions();
     byId("data-foundation-refresh").disabled = !state.authorized;
     byId("current-refresh-refresh").disabled = !state.authorized;
+    updateCurrentRefreshJobControls();
+    byId("wiktionary-acquisition-refresh").disabled = !state.authorized;
+    updateWiktionaryAcquisitionJobControls();
     byId("opportunity-refresh").disabled = !state.authorized;
     updateOpportunityActions();
     const conflictPushOption = byId("conflict-publish-mode").querySelector('option[value="push"]');
@@ -9930,6 +10587,15 @@
     renderDataFoundation(null);
     dataFoundationState("unauthorized", "Data foundation unauthorized", "Reconnect through the automatic same-origin session. No corpus, snapshot, disk, backup, or job state is inferred.", false);
     renderCurrentRefresh(null, "unauthorized", "Unauthorized");
+    if (state.currentRefreshJobPoll) window.clearTimeout(state.currentRefreshJobPoll);
+    state.currentRefreshJobPoll = null;
+    state.currentRefreshJobsLoaded = false;
+    renderCurrentRefreshJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No durable job state is inferred.");
+    renderWiktionaryAcquisition(null, "unauthorized", "Unauthorized");
+    if (state.wiktionaryAcquisitionJobPoll) window.clearTimeout(state.wiktionaryAcquisitionJobPoll);
+    state.wiktionaryAcquisitionJobPoll = null;
+    state.wiktionaryAcquisitionJobsLoaded = false;
+    renderWiktionaryAcquisitionJob(null, "unauthorized", "Reconnect through the automatic same-origin session. No durable acquisition job state is inferred.");
     resetOpportunityWorkbench("unauthorized", "Reconnect through the automatic same-origin session. No opportunity detail is inferred.");
     opportunityCollectionState("unauthorized", "Opportunity Lab unauthorized", "Reconnect through the automatic same-origin session. No candidate or resource-gap state is inferred.", false);
     showSessionConnection(
@@ -10084,6 +10750,17 @@
   function bindActions() {
     byId("data-foundation-refresh").addEventListener("click", () => refreshDataFoundation(false));
     byId("current-refresh-refresh").addEventListener("click", () => refreshCurrentRefresh(false));
+    byId("current-refresh-job-operation").addEventListener("change", updateCurrentRefreshJobControls);
+    byId("current-refresh-job-submit").addEventListener("click", submitCurrentRefreshJob);
+    byId("current-refresh-job-cancel").addEventListener("click", () => controlCurrentRefreshJob("cancel"));
+    byId("current-refresh-job-resume").addEventListener("click", () => controlCurrentRefreshJob("resume"));
+    byId("current-refresh-job-recover").addEventListener("click", () => controlCurrentRefreshJob("recover"));
+    byId("wiktionary-acquisition-refresh").addEventListener("click", () => refreshWiktionaryAcquisition(false));
+    byId("wiktionary-acquisition-job-operation").addEventListener("change", updateWiktionaryAcquisitionJobControls);
+    byId("wiktionary-acquisition-job-submit").addEventListener("click", submitWiktionaryAcquisitionJob);
+    byId("wiktionary-acquisition-job-cancel").addEventListener("click", () => controlWiktionaryAcquisitionJob("cancel"));
+    byId("wiktionary-acquisition-job-resume").addEventListener("click", () => controlWiktionaryAcquisitionJob("resume"));
+    byId("wiktionary-acquisition-job-recover").addEventListener("click", () => controlWiktionaryAcquisitionJob("recover"));
     byId("opportunity-refresh").addEventListener("click", () => refreshOpportunities(false, true));
     ["opportunity-source-filter", "opportunity-target-filter", "opportunity-method-filter", "opportunity-domain-filter", "opportunity-status-filter"].forEach((id) => byId(id).addEventListener("change", renderOpportunityList));
     byId("opportunity-clear-filters").addEventListener("click", () => {
@@ -10445,6 +11122,8 @@
         if (voiceRuntime.stream || voiceRuntime.blob || voiceRuntime.objectUrl || ["requesting", "recording", "stopping"].includes(voiceRuntime.state)) disposeVoiceMedia("offline", true);
         dataFoundationState("offline", "Data foundation offline", "Previously rendered values, if any, are not presented as a current protected read. Retry when the local service is reachable.", false);
         renderCurrentRefresh(null, "offline", "Offline");
+        renderWiktionaryAcquisition(null, "offline", "Offline");
+        renderWiktionaryAcquisitionJob(null, "offline", "Local service is offline; prior job state is not presented as current.");
         opportunityCollectionState("offline", "Opportunity Lab offline", "Previously rendered candidates, if any, are not presented as a current protected projection. Mutations are paused.", false);
       } else syncVoiceUi();
       updateGovernanceAvailability();
@@ -10455,6 +11134,8 @@
     window.addEventListener("offline", update);
     window.addEventListener("pagehide", () => {
       if (voiceRuntime.lessonId) disposeVoiceMedia("page_exit", true);
+      if (state.currentRefreshJobPoll) window.clearTimeout(state.currentRefreshJobPoll);
+      if (state.wiktionaryAcquisitionJobPoll) window.clearTimeout(state.wiktionaryAcquisitionJobPoll);
     });
     update();
   }

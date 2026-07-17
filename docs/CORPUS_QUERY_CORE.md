@@ -33,12 +33,15 @@ legacy v1. The example opts into compact v2 explicitly; that invocation publishe
 `state/wikidict-query-core/indexes/v2/profiles/sha256/<profile-prefix>/<profile-digest>/snapshots/sha256/<content-prefix>/<content-digest>`
 and a receipt below
 `state/receipts/query/v2/profiles/sha256/<profile-prefix>/<profile-digest>/`.
-Exact title, prefix,
-directed pair, neighborhood, reciprocal, cycle, coverage, and health queries
-are offline, deterministically sorted, digest-bearing, and capped at 100 rows.
-Exact and prefix cursors are bound to their query and reject reuse elsewhere.
-Compact v2 is not production-active and remains opt-in until its real-scale,
-portability, and traversal gates are proved.
+Full scan, exact title, prefix, directed pair, neighborhood, reciprocal, and
+cycle queries are offline, deterministically sorted, digest-bearing, and
+capped at 100 rows per response. Coverage and health are bounded summaries.
+Every paginated cursor binds the snapshot and complete query semantics, rejects
+cross-provider or cross-query reuse, and has a closed method-specific shape.
+`scan` is the bounded rebuild/audit primitive: consumers must follow its opaque
+cursor until `next_cursor` is null rather than request an unbounded export.
+Compact v2 is not production-active and remains opt-in until its real-scale
+and portability gates are proved.
 
 ## Compact v2 storage profile
 
@@ -95,12 +98,30 @@ SQLite record/page overhead. That is not a measured real-file reduction: the
 18.9-million-row sidecar was not rebuilt for this change. Focused fixtures use
 `dbstat` to prove lower `entries` payload and exact v1/v2 query parity. The
 canonical corpus, retained compaction sessions, current-snapshot state, and
-production routing are untouched. Before compact v2 can be considered for
-production activation, it still needs a complete 18,882,228-row build and
-measurement, full pagination and full-scan validation, explicit treatment or
-pagination of currently bounded/unpaginated graph queries, and portability
-evidence across supported SQLite runtimes. Nested compact-v2 sidecar and
-external-receipt coverage in a full-data backup/restore rehearsal is also open.
+production routing are untouched. The production-parity runner now performs
+full bounded scan traversal, paginates every graph-query fixture, builds v1 and
+v2 sequentially, and compares restored-provider digests. Full-data v3 now
+selects the exact two members of every state-relative registered v1 or v2
+legacy provider and repeats an offline query oracle during verify and restore.
+Those mechanisms are fixture-proven only. Before compact v2 can be considered
+for production activation, it still needs the complete 18,882,228-row run and
+physical measurement, review of that production receipt, and portability
+evidence across supported SQLite runtimes.
+
+## Immutable production-parity rehearsal
+
+`ReadOnlyCorpusStore` opens an explicitly selected quiescent corpus image
+without invoking the owning writer initialization path. It requires an
+owner-held single-link database with no WAL/SHM/journal sidecars, uses SQLite
+immutable read-only mode, and verifies that the file identity did not change.
+`LegacyQueryIndexBuilder` accepts that reader only when its output state root
+is separate from the source.
+
+`hapa_language.corpus_query_parity.run_query_production_parity` regenerates the
+full seal, capacity-gates sequential v1/v2 builds, traverses all bounded pages,
+checks query plans and semantic digests, restores each provider by exact byte
+copy, and removes its temporary trees. It never activates a provider. See the
+[production-parity operator contract](CORPUS_QUERY_PRODUCTION_PARITY.md).
 
 Every row exposes its snapshot, direction, original UTF-8 bytes, source
 custody, eligibility, and uncertainty. Legacy numeric namespace remains
@@ -120,5 +141,6 @@ receipts.
 Run focused verification with:
 
 ```text
-python3 -m unittest -v tests.test_corpus_query_core
+python3 -W error::ResourceWarning -m unittest -v \
+  tests.test_corpus_query_core tests.test_corpus_query_parity
 ```

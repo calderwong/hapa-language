@@ -145,6 +145,15 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/data-foundation/status` | bearer or session | no | available; local corpus/custody/science truth |
 | GET | `/v1/data-foundation/current-refresh` | bearer or session | no | available; pure read-only current-refresh custody and gate projection |
 | GET | `/v1/data-foundation/source-locks` | bearer or session | no | available; pure source, rights, expiry, scope, and extractor-debt projection |
+| GET | `/v1/data-foundation/current-refresh/jobs?limit=…` | bearer or session | no | available; bounded redacted durable-job summaries |
+| GET | `/v1/data-foundation/current-refresh/jobs/{job_id}` | bearer or session | no | available; one redacted durable job and bounded transition history |
+| POST | `/v1/data-foundation/current-refresh/jobs` | bearer or session + CSRF | yes, except `dry_run` | available; queues plan/fetch/build/verify, never activates |
+| POST | `/v1/data-foundation/current-refresh/jobs/{job_id}/actions` | bearer or session + CSRF | yes, except `dry_run` | available; CAS cancel/resume/recover |
+| GET | `/v1/data-foundation/wiktionary-acquisition` | bearer or session | no | available; redacted exact-lock byte-custody and readiness truth |
+| GET | `/v1/data-foundation/wiktionary-acquisition/jobs?limit=…` | bearer or session | no | available; bounded redacted acquisition-job summaries |
+| GET | `/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}` | bearer or session | no | available; one redacted job and bounded transitions |
+| POST | `/v1/data-foundation/wiktionary-acquisition/jobs` | bearer or session + CSRF | yes, except `dry_run` | available; queues plan/acquire/verify, never extracts |
+| POST | `/v1/data-foundation/wiktionary-acquisition/jobs/{job_id}/actions` | bearer or session + CSRF | yes, except `dry_run` | available; CAS cancel/resume/recover |
 | GET | `/v1/data-foundation/catalog` | bearer or session | no | available; validated, minimized source metadata |
 | GET | `/v1/data-foundation/jobs?limit=…` | bearer or session | no | available; bounded redacted summaries |
 | GET | `/v1/lexicon/search?q=…&language=…` | bearer or session | no | available; bounded local exact/prefix query |
@@ -173,7 +182,7 @@ caller-selected filesystem path. WikiDict is a pinned historical title-
 alignment source, not lexical equivalence. Status and catalog responses expose
 historical/current, partial, stale, quarantined, and uncalibrated states.
 Current acquisition requires a live, unexpired capacity receipt; an adapter
-cannot weaken that gate or start a network fetch. The status response exposes
+cannot weaken that gate. The status response exposes
 `volume_total_bytes`, `immediately_free_bytes`, optional
 `important_usage_available_bytes`, optional `estimated_reclaimable_bytes`,
 `build_peak_bytes`, `untouched_reserve_bytes`, `measured_at`, `expires_at`, and
@@ -181,6 +190,13 @@ the immutable receipt digest. A dated failed receipt remains audit evidence but
 does not remain a current blocker after expiry. Optional macOS capacity is never
 fabricated; unavailable providers fall back to the conservative immediately-
 free gate.
+
+Full-data backup create uses a separate closed large-foundation policy: a
+256 GiB logical inventory ceiling and 64 GiB untouched reserve. Dry-run output
+reports both values and explicitly says that live free space has not yet been
+measured. A real create inventories logical bytes, measures the destination
+volume independently, and records a typed rejection reason if either gate
+fails before staging. The API accepts no caller override for these bounds.
 
 `GET /v1/data-foundation/current-refresh` is the non-measuring inspection
 surface for the pinned `20260701` refresh. It does not run a capacity
@@ -220,6 +236,102 @@ and six-edition golden proof; production eligibility remains false while the
 Brown rights decision, real dump dependency closure, backup, and scale/memory
 evidence remain open. See
 [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
+
+### Durable current-refresh jobs
+
+The job routes are a separate mutation boundary; they do not change the pure
+`GET /v1/data-foundation/current-refresh` contract. A submit body is closed to:
+
+```json
+{
+  "operation": "fetch",
+  "expected_state": "absent",
+  "expected_version": 0,
+  "network_authority": "allow_exact_wikimedia_https",
+  "dry_run": false
+}
+```
+
+`operation` is one of `plan`, `fetch`, `build`, or `verify`. Only `fetch`
+accepts `allow_exact_wikimedia_https`; every other operation requires `none`.
+The authority selects only the exact URLs and digests in the locked manifest:
+callers cannot supply a URL, path, redirect, mirror, or filename. A non-dry
+submit requires `Idempotency-Key`, appends `requested` and `queued` events
+before returning `202`, and derives a stable opaque job ID from that key without
+storing or returning the raw key. A duplicate exact request returns the same
+acknowledged event receipt even if the worker has since advanced the job; key
+reuse for another command anywhere in this ledger is `idempotency_conflict`.
+
+An action body is closed to:
+
+```json
+{
+  "action": "cancel",
+  "expected_state": "running",
+  "expected_version": 7,
+  "dry_run": false
+}
+```
+
+`action` is `cancel`, `resume`, or `recover`. The expected state and exact job
+version are mandatory compare-and-set inputs. Dry runs validate the same
+transition and lease rules without appending and do not require an idempotency
+header; stored actions do. Responses expose typed states including
+`requested`, `queued`, `running`, `partial`, `cancelling`, `cancelled`,
+`blocked`, `failed`, `interrupted`, `recovered`, and `complete`.
+
+Each event is an owner-only immutable file in one sequence- and hash-verified
+ledger. It is fsynced and renamed before acknowledgement. A global worker lock
+serializes phases across processes; each claimed job also has a renewable
+lease. On restart, an existing ledger starts the background worker and an
+expired `running` lease is recorded as `interrupted` and then `recovered`
+before work resumes. Live leases reject competing recovery. Capacity is
+measured again before every worker phase and every bounded fetch chunk; a stale
+or failed required gate becomes a typed `blocked` job before backend execution.
+
+The request thread never owns the long operation. The API returns after durable
+enqueue and the service worker continues independently. Fetch is chunked and
+cooperatively cancellable between chunks. The current SQLite build is one
+integrity-bound phase, so a cancellation received during that phase is applied
+at its next safe boundary. No job performs activation, pointer changes,
+rollback, lineage repair, or teaching acceptance.
+
+List limits are 1–100. Public job projections use closed allowlists, bound
+transition history, local-private/export-never labels, and omit worker IDs,
+filesystem paths, raw exception text, request keys, tokens, and private
+receipts. Browser calls use the automatic session and page-memory CSRF contract;
+bearer clients receive the same JSON model.
+
+### Exact core-six Wiktionary acquisition
+
+`GET /v1/data-foundation/wiktionary-acquisition` is a network-free,
+non-mutating projection of the exact `20260701` six-member source lock. It
+reports verified/partial/quarantined/missing members, a downloaded-byte lower
+bound, atomic cohort state, rights, and every readiness blocker. Dump custody
+always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
+and not accepted for teaching.
+
+The separate job submit accepts only this closed body:
+
+```json
+{
+  "operation": "acquire",
+  "expected_state": "absent",
+  "expected_version": 0,
+  "network_authority": "allow_exact_locked_wikimedia_https",
+  "dry_run": false
+}
+```
+
+`operation` is `plan`, `acquire`, or `verify`; only `acquire` accepts network
+authority. Callers cannot supply a URL, path, filename, mirror, `latest` alias,
+redirect, checksum, member, or byte-chunk setting. Acquisition streams bounded
+chunks into an owner-only partial, replays local hashes before every resume,
+requires exact range/length/final-URL behavior, verifies publisher SHA-1 and
+local SHA-256, and quarantines permanent integrity failures. A six-of-six
+cohort receipt is atomic. Jobs use the same immutable hash-chain,
+idempotency, compare-and-set control, lease, cancellation, and recovery model
+described above. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 
 `GET /v1/lexicon/search` requires `q` and `language`. Optional fields are
 `target_language`, `match=exact|prefix`, `limit` (1–100), and the opaque query-

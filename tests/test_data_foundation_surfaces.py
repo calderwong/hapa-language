@@ -194,6 +194,18 @@ class DataFoundationSurfaceTests(unittest.TestCase):
         )
         self.assertEqual(plan["status"], "validated_no_write")
         self.assertTrue(plan["destination_selected_by_service"])
+        self.assertEqual(
+            plan["logical_size_ceiling_bytes"], 256 * 1024 * 1024 * 1024
+        )
+        self.assertEqual(
+            plan["absolute_supported_ceiling_bytes"],
+            plan["logical_size_ceiling_bytes"],
+        )
+        self.assertEqual(
+            plan["untouched_reserve_bytes"], 64 * 1024 * 1024 * 1024
+        )
+        self.assertFalse(plan["live_free_space_measured_at_execution"])
+        self.assertFalse(plan["free_space_inferred_from_logical_size_ceiling"])
         after = sorted(
             path.relative_to(self.state).as_posix()
             for path in self.state.rglob("*")

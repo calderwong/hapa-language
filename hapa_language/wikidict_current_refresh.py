@@ -1736,7 +1736,17 @@ def _sqlite_schema(connection: sqlite3.Connection) -> None:
         PRAGMA user_version=1;
         PRAGMA journal_mode=DELETE;
         PRAGMA synchronous=FULL;
-        PRAGMA temp_store=MEMORY;
+        -- Real six-language derivation creates several multi-million-row
+        -- intermediate relations. Keeping those relations in memory crossed
+        -- the independent 8 GiB process guard on the production corpus even
+        -- though the host and volume had ample capacity. File-backed temp
+        -- storage keeps RSS bounded; the builder's allocation-delta, staging,
+        -- reserve, deadline, and cleanup guards still account for the work.
+        PRAGMA temp_store=FILE;
+        PRAGMA cache_size=-65536;
+        PRAGMA temp.cache_size=-65536;
+        PRAGMA cache_spill=ON;
+        PRAGMA mmap_size=0;
         PRAGMA foreign_keys=ON;
         CREATE TABLE raw_pages(
           language TEXT NOT NULL,
@@ -1815,6 +1825,50 @@ def _sqlite_schema(connection: sqlite3.Connection) -> None:
         CREATE TABLE snapshot_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
         """
     )
+
+
+def _require_sqlite_temp_on_stage_volume(
+    connection: sqlite3.Connection, stage_dir: Path
+) -> None:
+    """Fail closed unless SQLite spill bytes share the measured stage volume."""
+
+    configured = connection.execute("PRAGMA temp_store_directory").fetchone()
+    candidates: List[str] = []
+    if configured and isinstance(configured[0], str) and configured[0]:
+        candidates.append(configured[0])
+    for name in ("SQLITE_TMPDIR", "TMPDIR"):
+        value = os.environ.get(name)
+        if value:
+            candidates.append(value)
+    candidates.extend(("/var/tmp", "/usr/tmp", "/tmp", "."))
+    selected: Optional[Path] = None
+    for raw in candidates:
+        candidate = Path(os.path.abspath(os.path.expanduser(raw)))
+        try:
+            details = candidate.stat()
+        except OSError:
+            continue
+        if stat.S_ISDIR(details.st_mode) and os.access(
+            str(candidate), os.W_OK | os.X_OK
+        ):
+            selected = candidate
+            break
+    if selected is None:
+        raise CurrentRefreshError(
+            "sqlite_temp_unavailable", "SQLite has no writable temporary directory"
+        )
+    try:
+        stage_device = stage_dir.stat().st_dev
+        temp_device = selected.stat().st_dev
+    except OSError as exc:
+        raise CurrentRefreshError(
+            "sqlite_temp_unavailable", "SQLite temporary storage cannot be measured"
+        ) from exc
+    if stage_device != temp_device:
+        raise CurrentRefreshError(
+            "sqlite_temp_volume_mismatch",
+            "SQLite temporary storage is outside the capacity-gated stage volume",
+        )
 
 
 def _insert_batches(
@@ -2680,6 +2734,7 @@ class CurrentRefreshBuilder:
         try:
             _register_sha256(connection)
             _sqlite_schema(connection)
+            _require_sqlite_temp_on_stage_volume(connection, stage_dir)
             for spec, receipt in closure:
                 connection.execute("BEGIN IMMEDIATE")
                 digest = str(receipt["local_sha256"])

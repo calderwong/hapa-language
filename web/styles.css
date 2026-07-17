@@ -1077,6 +1077,14 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 .current-refresh-readouts small { color: var(--hapa-muted); font: .6rem/1.45 var(--hapa-mono); }
 .current-refresh-panel progress { width: 100%; margin-top: .7rem; accent-color: var(--hapa-neon-cyan); }
 .current-refresh-gates { margin: .55rem 0 0; overflow-wrap: anywhere; }
+.current-refresh-job-console { margin-top: .9rem; padding: .85rem; border: 1px solid var(--hapa-line); border-radius: var(--hapa-radius-control); background: rgba(5,12,24,.62); }
+.current-refresh-job-console h4 { margin: 0; }
+.current-refresh-job-controls { display: grid; grid-template-columns: minmax(180px,.5fr) minmax(260px,1fr); gap: .7rem 1rem; align-items: end; }
+.current-refresh-job-controls > label { display: grid; gap: .35rem; color: var(--hapa-muted); font: .68rem/1.35 var(--hapa-mono); }
+.current-refresh-job-controls .check-row { display: flex; align-items: flex-start; gap: .5rem; padding-block: .55rem; }
+.current-refresh-job-controls .check-row input { margin-top: .1rem; }
+.current-refresh-job-controls .button-row { grid-column: 1 / -1; }
+#current-refresh-job-detail, #wiktionary-acquisition-job-detail, #wiktionary-acquisition-blockers { overflow-wrap: anywhere; }
 .language-custody-panel { padding: 1rem; }
 .language-custody-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .7rem; margin-top: .9rem; }
 .language-custody-card { min-width: 0; min-height: 205px; display: flex; flex-direction: column; gap: .65rem; padding: .85rem; --hc-accent: var(--hapa-type-resource); }
@@ -1163,6 +1171,8 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
 @media (max-width: 1120px) {
   .data-foundation-readouts { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .current-refresh-readouts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .current-refresh-job-controls { grid-template-columns: 1fr; }
+  .current-refresh-job-controls .button-row { grid-column: auto; }
   .language-custody-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .opportunity-filter-bar { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .opportunity-console { grid-template-columns: minmax(280px,.66fr) minmax(440px,1.34fr); }
@@ -1397,7 +1407,7 @@ kbd { padding: .12rem .34rem; color: var(--hapa-muted); border: 1px solid var(--
   .recovery-fact-grid div, .recovery-truth-grid div, .recovery-list-item, .recovery-stale-gate, .toast, .toast-dismiss { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .recovery-list-item[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
   .docs-record[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
-  .opportunity-authority-banner, .opportunity-filter-bar, .opportunity-list-item, .opportunity-gap, .opportunity-detail-section, .opportunity-fact-grid > div, .opportunity-receipt-facts > div, .opportunity-value-factors > div, .opportunity-action-state, .data-foundation-readouts .hapa-readout, .current-refresh-readouts > div, .data-job-record { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .opportunity-authority-banner, .opportunity-filter-bar, .opportunity-list-item, .opportunity-gap, .opportunity-detail-section, .opportunity-fact-grid > div, .opportunity-receipt-facts > div, .opportunity-value-factors > div, .opportunity-action-state, .data-foundation-readouts .hapa-readout, .current-refresh-readouts > div, .current-refresh-job-console, .data-job-record { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .opportunity-list-item[aria-selected="true"] { border: 3px solid Highlight; box-shadow: none; }
   .language-custody-badges .status-badge, .opportunity-detail-authority .status-badge { border: 1px solid CanvasText; }
   .hapa-button.danger { color: ButtonText; background: ButtonFace; border: 2px solid CanvasText; }

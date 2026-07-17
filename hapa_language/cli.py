@@ -111,6 +111,82 @@ def _parser() -> argparse.ArgumentParser:
     data_source_lock_actions.add_parser(
         "status", help="show pure source, rights, expiry, scope, and toolchain debt"
     )
+    current_jobs = data_current_actions.add_parser(
+        "jobs", help="list redacted durable current-refresh jobs"
+    )
+    current_jobs.add_argument("--limit", type=int, default=50)
+    current_show = data_current_actions.add_parser(
+        "show", help="show one durable current-refresh job"
+    )
+    current_show.add_argument("job_id")
+    for operation in ("plan", "fetch", "build", "verify"):
+        current_submit = data_current_actions.add_parser(
+            operation, help="queue a durable %s job" % operation
+        )
+        _mutation_arguments(current_submit)
+        current_submit.add_argument("--expected-state", default="absent")
+        current_submit.add_argument("--expected-version", type=int, default=0)
+        current_submit.add_argument(
+            "--network-authority",
+            choices=("none", "allow_exact_wikimedia_https"),
+            default=None,
+        )
+    for action in ("cancel", "resume", "recover"):
+        current_control = data_current_actions.add_parser(
+            action, help="%s a durable current-refresh job" % action
+        )
+        current_control.add_argument("job_id")
+        current_control.add_argument("--expected-state", required=True)
+        current_control.add_argument("--expected-version", required=True, type=int)
+        current_control.add_argument("--idempotency-key")
+        current_control.add_argument("--dry-run", action="store_true")
+    current_worker = data_current_actions.add_parser(
+        "worker", help="run one leased current-refresh worker phase"
+    )
+    current_worker.add_argument("--once", action="store_true", required=True)
+    data_wiktionary = data_actions.add_parser(
+        "wiktionary",
+        help="inspect and operate exact-lock core-six Wiktionary byte custody",
+    )
+    wiktionary_actions = data_wiktionary.add_subparsers(
+        dest="data_wiktionary_action", required=True
+    )
+    wiktionary_actions.add_parser(
+        "status", help="show redacted acquisition, truth, rights, and readiness state"
+    )
+    wiktionary_jobs = wiktionary_actions.add_parser(
+        "jobs", help="list redacted durable Wiktionary acquisition jobs"
+    )
+    wiktionary_jobs.add_argument("--limit", type=int, default=50)
+    wiktionary_show = wiktionary_actions.add_parser(
+        "show", help="show one durable Wiktionary acquisition job"
+    )
+    wiktionary_show.add_argument("job_id")
+    for operation in ("plan", "acquire", "verify"):
+        wiktionary_submit = wiktionary_actions.add_parser(
+            operation, help="queue a durable %s job" % operation
+        )
+        _mutation_arguments(wiktionary_submit)
+        wiktionary_submit.add_argument("--expected-state", default="absent")
+        wiktionary_submit.add_argument("--expected-version", type=int, default=0)
+        wiktionary_submit.add_argument(
+            "--network-authority",
+            choices=("none", "allow_exact_locked_wikimedia_https"),
+            default=None,
+        )
+    for action in ("cancel", "resume", "recover"):
+        wiktionary_control = wiktionary_actions.add_parser(
+            action, help="%s a durable Wiktionary acquisition job" % action
+        )
+        wiktionary_control.add_argument("job_id")
+        wiktionary_control.add_argument("--expected-state", required=True)
+        wiktionary_control.add_argument("--expected-version", required=True, type=int)
+        wiktionary_control.add_argument("--idempotency-key")
+        wiktionary_control.add_argument("--dry-run", action="store_true")
+    wiktionary_worker = wiktionary_actions.add_parser(
+        "worker", help="run one leased Wiktionary acquisition worker phase"
+    )
+    wiktionary_worker.add_argument("--once", action="store_true", required=True)
     data_actions.add_parser("catalog", help="show validated local source catalog summaries")
     data_jobs = data_actions.add_parser("jobs", help="list redacted managed job summaries")
     data_jobs.add_argument("--limit", type=int, default=50)
@@ -1020,7 +1096,11 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
 
         action = getattr(lifecycle, args.server_action)
         return action(args.state_root)
-    if command == "data" and args.data_action == "current":
+    if (
+        command == "data"
+        and args.data_action == "current"
+        and args.data_current_action == "status"
+    ):
         from .constants import state_root as default_state_root
         from .current_refresh_projection import (
             CurrentRefreshProjectionError,
@@ -1057,6 +1137,88 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "cards":
         return service.cards()
     if command == "data":
+        if args.data_action == "current":
+            action = args.data_current_action
+            if action == "jobs":
+                return service.current_refresh_jobs(limit=args.limit)
+            if action == "show":
+                return service.current_refresh_job(args.job_id)
+            if action == "worker":
+                return service.current_refresh_worker_once()
+            if action in {"cancel", "resume", "recover"}:
+                key = _validate_idempotency_key(
+                    getattr(args, "idempotency_key", None),
+                    required=not bool(args.dry_run),
+                )
+                return service.current_refresh_job_action(
+                    args.job_id,
+                    {
+                        "action": action,
+                        "expected_state": args.expected_state,
+                        "expected_version": args.expected_version,
+                        "dry_run": bool(args.dry_run),
+                    },
+                    key,
+                    start_worker=False,
+                )
+            payload = _merge_payload(
+                _payload(args, stdin),
+                operation=action,
+                expected_state=args.expected_state,
+                expected_version=args.expected_version,
+                network_authority=args.network_authority,
+                dry_run=True if args.dry_run else None,
+            )
+            dry_run = payload.get("dry_run") is True
+            key = _validate_idempotency_key(
+                getattr(args, "idempotency_key", None),
+                required=not dry_run,
+            )
+            return service.current_refresh_job_submit(
+                payload, key, start_worker=False
+            )
+        if args.data_action == "wiktionary":
+            action = args.data_wiktionary_action
+            if action == "status":
+                return service.data_foundation_wiktionary_acquisition()
+            if action == "jobs":
+                return service.wiktionary_acquisition_jobs(limit=args.limit)
+            if action == "show":
+                return service.wiktionary_acquisition_job(args.job_id)
+            if action == "worker":
+                return service.wiktionary_acquisition_worker_once()
+            if action in {"cancel", "resume", "recover"}:
+                key = _validate_idempotency_key(
+                    getattr(args, "idempotency_key", None),
+                    required=not bool(args.dry_run),
+                )
+                return service.wiktionary_acquisition_job_action(
+                    args.job_id,
+                    {
+                        "action": action,
+                        "expected_state": args.expected_state,
+                        "expected_version": args.expected_version,
+                        "dry_run": bool(args.dry_run),
+                    },
+                    key,
+                    start_worker=False,
+                )
+            payload = _merge_payload(
+                _payload(args, stdin),
+                operation=action,
+                expected_state=args.expected_state,
+                expected_version=args.expected_version,
+                network_authority=args.network_authority,
+                dry_run=True if args.dry_run else None,
+            )
+            dry_run = payload.get("dry_run") is True
+            key = _validate_idempotency_key(
+                getattr(args, "idempotency_key", None),
+                required=not dry_run,
+            )
+            return service.wiktionary_acquisition_job_submit(
+                payload, key, start_worker=False
+            )
         if args.data_action == "status":
             return service.data_foundation_status()
         if args.data_action == "catalog":

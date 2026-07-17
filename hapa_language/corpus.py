@@ -3813,4 +3813,158 @@ class CorpusStore:
             connection.close()
 
 
+class ReadOnlyCorpusStore(CorpusStore):
+    """Open an explicitly selected, quiescent corpus image without mutation.
+
+    ``CorpusStore`` is intentionally an owning writer: construction can create
+    directories, migrate the schema, repair modes, and initialize WAL.  Those
+    behaviors are correct for application state and wrong for a retained
+    historical or restored-provider artifact.  This reader is a concrete
+    ``CorpusStore`` subtype so existing read-only seal/query algorithms can be
+    reused, while every connection uses SQLite's immutable read-only mode and
+    no owning initializer is invoked.
+
+    The selected image must be a single-link regular file owned by the current
+    user and have no journal/WAL/SHM sidecar.  That closed, quiescent layout is
+    required because immutable SQLite deliberately ignores sidecars.
+    """
+
+    external_query_source_read_only = True
+
+    def __init__(
+        self,
+        state_root: Union[str, Path],
+        *,
+        database_path: Optional[Union[str, Path]] = None,
+        busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
+    ) -> None:
+        if (
+            isinstance(busy_timeout_ms, bool)
+            or not isinstance(busy_timeout_ms, int)
+            or not 1 <= busy_timeout_ms <= MAX_BUSY_TIMEOUT_MS
+        ):
+            raise CorpusError(
+                "busy_timeout_ms must be a positive signed 32-bit integer"
+            )
+        requested_root = Path(
+            os.path.abspath(os.fspath(Path(state_root).expanduser()))
+        )
+        if requested_root.is_symlink() or not requested_root.is_dir():
+            raise CorpusError("read-only corpus state root is unsafe")
+        root_details = requested_root.stat()
+        if (
+            not stat.S_ISDIR(root_details.st_mode)
+            or (hasattr(os, "geteuid") and root_details.st_uid != os.geteuid())
+        ):
+            raise CorpusError("read-only corpus state root is unsafe")
+        self.state_root = Path(os.path.realpath(str(requested_root)))
+        requested_database = Path(
+            os.path.abspath(
+                os.fspath(
+                    Path(database_path).expanduser()
+                    if database_path is not None
+                    else self.state_root / "corpus" / CORPUS_DATABASE_NAME
+                )
+            )
+        )
+        if requested_database.is_symlink():
+            raise CorpusError("read-only corpus database path is unsafe")
+        self.path = Path(os.path.realpath(str(requested_database)))
+        self.root = self.path.parent
+        self.busy_timeout_ms = busy_timeout_ms
+        self.activate_storage_optimization = False
+        self._deferred_operator_migration = True
+        self._database_identity = self._read_only_details()
+        self._assert_quiescent_layout()
+        connection = self.connect()
+        try:
+            if str(connection.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
+                raise CorpusError("read-only corpus integrity check failed")
+            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise CorpusError("read-only corpus foreign keys do not verify")
+        finally:
+            connection.close()
+
+    def _read_only_details(self) -> Tuple[int, int, int, int, int, int]:
+        try:
+            details = os.lstat(str(self.path))
+        except OSError as exc:
+            raise CorpusError("read-only corpus database is unavailable") from exc
+        if (
+            stat.S_ISLNK(details.st_mode)
+            or not stat.S_ISREG(details.st_mode)
+            or details.st_nlink != 1
+            or (hasattr(os, "geteuid") and details.st_uid != os.geteuid())
+        ):
+            raise CorpusError(
+                "read-only corpus database must be owner-held single-link regular custody"
+            )
+        return (
+            int(details.st_dev),
+            int(details.st_ino),
+            int(details.st_size),
+            int(getattr(details, "st_mtime_ns", int(details.st_mtime * 1e9))),
+            int(getattr(details, "st_ctime_ns", int(details.st_ctime * 1e9))),
+            int(stat.S_IMODE(details.st_mode)),
+        )
+
+    def _assert_quiescent_layout(self) -> None:
+        for suffix in ("-journal", "-shm", "-wal"):
+            candidate = Path(str(self.path) + suffix)
+            if candidate.exists() or candidate.is_symlink():
+                raise CorpusError(
+                    "read-only corpus database must not have SQLite sidecars"
+                )
+
+    def assert_unchanged(self) -> Dict[str, Any]:
+        """Return path-redacted custody after proving the selected file is unchanged."""
+
+        self._assert_quiescent_layout()
+        observed = self._read_only_details()
+        if observed != self._database_identity:
+            raise CorpusError("read-only corpus database identity changed")
+        return {
+            "filesystem_device": observed[0],
+            "inode": observed[1],
+            "logical_bytes": observed[2],
+            "mtime_ns": observed[3],
+            "ctime_ns": observed[4],
+            "mode": "%04o" % observed[5],
+            "single_link_regular_file": True,
+            "sqlite_sidecars_absent": True,
+            "path_disclosed": False,
+            "read_only_immutable": True,
+        }
+
+    def connect(self) -> sqlite3.Connection:
+        self.assert_unchanged()
+        try:
+            connection = sqlite3.connect(
+                self.path.as_uri() + "?mode=ro&immutable=1",
+                uri=True,
+                timeout=self.busy_timeout_ms / 1000.0,
+                isolation_level=None,
+            )
+        except (sqlite3.Error, OverflowError) as exc:
+            raise CorpusError("read-only corpus database is unreadable") from exc
+        connection.row_factory = sqlite3.Row
+        try:
+            # The full QA rederivation uses TEMP tables as bounded scratch.
+            # ``mode=ro&immutable=1`` is the main-database write boundary;
+            # leaving query_only disabled permits only process-local TEMP work.
+            connection.execute("PRAGMA temp_store=MEMORY")
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA busy_timeout=%d" % self.busy_timeout_ms)
+            metadata = self._metadata(connection)
+            self._validate_metadata(metadata, allow_supported_prior=True)
+            self._validate_schema_digest(connection, metadata)
+            if metadata[0] != CORPUS_APPLICATION_ID:
+                raise CorpusError("read-only corpus application identity is invalid")
+            self.assert_unchanged()
+            return connection
+        except Exception:
+            connection.close()
+            raise
+
+
 CorpusRepository = CorpusStore

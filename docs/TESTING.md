@@ -52,6 +52,20 @@ digests, capped integrity findings, required index plans, a 2,500-title
 synthetic load, bounded query limits, and a byte-for-byte proof that
 private/public ledger files do not change.
 
+For exact-lock Wiktionary acquisition mechanics and UI/API/CLI parity:
+
+```sh
+python3 -m unittest \
+  tests.test_wiktionary_acquisition \
+  tests.test_wiktionary_acquisition_jobs
+```
+
+These tests use six tiny `fixture://` members and injected in-memory responses.
+They exercise bounded reads, exact resume ranges, SHA-1/SHA-256 closure,
+quarantine, atomic six-of-six sealing, append-only job recovery, security, and
+closed browser models. They make no Wikimedia request and are not production
+download, extraction, or runtime evidence.
+
 Node-backed Hypercore tests require a compatible Node.js runtime and dependencies installed with the pinned `sidecar/package-lock.json`; absence must be reported as unavailable or a deliberate skip, never as a passing integration. Browser speech and live assistive-technology behavior require an explicit manual pass. Historical audit counts are dated evidence, not a current test inventory.
 
 Before release, confirm source and installed-wheel traversal, exact package assets, broken local links, documented command parsing, schema validation, private-data canaries, loopback/auth boundaries, keyboard use, narrow layout, reduced motion, forced colors, rollback, backup, and recovery. Record exact commands, environment, results, skips, and residual limitations.
