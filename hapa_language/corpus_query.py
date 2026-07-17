@@ -9,6 +9,7 @@ snapshots.  It never promotes title alignments to lexical equivalence.
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -37,6 +38,8 @@ QUERY_INDEX_SCHEMA_V2 = "hapa.language.wikidict-query-index.v2"
 QUERY_INDEX_SCHEMA = QUERY_INDEX_SCHEMA_V1
 QUERY_RECEIPT_SCHEMA_V1 = "hapa.language.wikidict-query-receipt.v1"
 QUERY_RECEIPT_SCHEMA_V2 = "hapa.language.wikidict-query-receipt.v2"
+QUERY_RECEIPT_SCHEMA_V3 = "hapa.language.wikidict-query-receipt.v3"
+QUERY_RECEIPT_SCHEMA_V4 = "hapa.language.wikidict-query-receipt.v4"
 QUERY_RECEIPT_SCHEMA = QUERY_RECEIPT_SCHEMA_V1
 QUERY_RESULT_SCHEMA = "hapa.language.wikidict-query-result.v1"
 CURRENT_DEBT_SCHEMA = "hapa.language.wikidict-current-debt.v1"
@@ -46,6 +49,9 @@ QUERY_USER_VERSION_V2 = 2
 QUERY_USER_VERSION = QUERY_USER_VERSION_V1
 QUERY_STORAGE_PROFILE_V1 = "legacy-v1"
 QUERY_STORAGE_PROFILE_V2 = "compact-v2"
+QUERY_BUILD_STRATEGY_LEGACY_VACUUM = "legacy-vacuum-v1"
+QUERY_BUILD_STRATEGY_LOW_PEAK = "bulk-load-indexes-v1"
+QUERY_BUILD_STRATEGY = QUERY_BUILD_STRATEGY_LEGACY_VACUUM
 QUERY_SCHEMA_FINGERPRINT_V2 = (
     "bfb6a7998f7b74907487a2497791e9810d06d4be4111d1d0cd188956bbc5c56b"
 )
@@ -109,6 +115,37 @@ _V2_RECEIPT_FIELDS = {
     "sqlite_runtime",
     "receipt_sha256",
 }
+_V3_RECEIPT_FIELDS = (
+    _V1_RECEIPT_FIELDS
+    - {"corpus_digest", "built_at"}
+    | {
+        "storage_profile",
+        "sqlite_runtime",
+        "build_strategy",
+        "build_strategy_sha256",
+    }
+)
+_V4_RECEIPT_FIELDS = _V2_RECEIPT_FIELDS | {
+    "build_strategy",
+    "build_strategy_sha256",
+}
+_LOW_PEAK_INDEX_ORDER = (
+    "entries_exact_idx",
+    "entries_exact_all_idx",
+    "entries_prefix_idx",
+    "entries_prefix_all_idx",
+    "entries_target_idx",
+    "entries_direction_idx",
+)
+_QUERY_STAGE_FILE_NAMES = frozenset(
+    {
+        "index.sqlite3",
+        "index.sqlite3-journal",
+        "index.sqlite3-shm",
+        "index.sqlite3-wal",
+        "receipt.json",
+    }
+)
 
 
 def _compact_invariant_policy() -> Dict[str, Any]:
@@ -177,6 +214,50 @@ def _digest_json(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
+def _low_peak_build_strategy_policy(
+    storage_profile: str,
+    sqlite_runtime: Mapping[str, Any],
+) -> Dict[str, Any]:
+    if storage_profile not in {
+        QUERY_STORAGE_PROFILE_V1,
+        QUERY_STORAGE_PROFILE_V2,
+    }:
+        raise CorpusQueryError(
+            "storage_profile_invalid", "query storage profile is invalid"
+        )
+    return {
+        "schema": "hapa.language.wikidict-query-build-strategy.v1",
+        "strategy": QUERY_BUILD_STRATEGY_LOW_PEAK,
+        "storage_profile": storage_profile,
+        "sqlite_application_id": QUERY_APPLICATION_ID,
+        "sqlite_user_version": (
+            QUERY_USER_VERSION_V1
+            if storage_profile == QUERY_STORAGE_PROFILE_V1
+            else QUERY_USER_VERSION_V2
+        ),
+        "canonical_schema_fingerprint": _expected_schema_fingerprint(
+            storage_profile
+        ),
+        "sqlite_runtime": json.loads(canonical_json(sqlite_runtime)),
+        "table_creation_order": ["entries", "metadata"],
+        "row_load_order": "source_row_id_ascending",
+        "metadata_load_order": "key_ascending",
+        "index_creation_order": list(_LOW_PEAK_INDEX_ORDER),
+        "index_build_concurrency": 1,
+        "temporary_store": "file",
+        "vacuum_after_build": False,
+    }
+
+
+def _low_peak_build_strategy_sha256(
+    storage_profile: str,
+    sqlite_runtime: Mapping[str, Any],
+) -> str:
+    return _digest_json(
+        _low_peak_build_strategy_policy(storage_profile, sqlite_runtime)
+    )
+
+
 def _receipt_digest(value: Mapping[str, Any]) -> str:
     return _digest_json({key: item for key, item in value.items() if key != "receipt_sha256"})
 
@@ -237,6 +318,145 @@ def _file_hash(path: Path) -> Tuple[int, str]:
     finally:
         os.close(descriptor)
     return length, digest.hexdigest()
+
+
+def _acquire_query_staging_lock(staging_parent: Path) -> int:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    try:
+        descriptor = os.open(str(staging_parent), flags)
+    except OSError as exc:
+        raise CorpusQueryError(
+            "query_staging_unsafe", "query staging root is unavailable"
+        ) from exc
+    try:
+        opened = os.fstat(descriptor)
+        visible = os.lstat(str(staging_parent))
+        if (
+            not stat.S_ISDIR(opened.st_mode)
+            or not stat.S_ISDIR(visible.st_mode)
+            or stat.S_ISLNK(visible.st_mode)
+            or (opened.st_dev, opened.st_ino)
+            != (visible.st_dev, visible.st_ino)
+            or (hasattr(os, "geteuid") and opened.st_uid != os.geteuid())
+        ):
+            raise CorpusQueryError(
+                "query_staging_unsafe",
+                "query staging root is not an owner-held real directory",
+            )
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        after = os.lstat(str(staging_parent))
+        if (
+            not stat.S_ISDIR(after.st_mode)
+            or stat.S_ISLNK(after.st_mode)
+            or (opened.st_dev, opened.st_ino) != (after.st_dev, after.st_ino)
+        ):
+            raise CorpusQueryError(
+                "query_staging_unsafe",
+                "query staging root changed while its lock was acquired",
+            )
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def _release_query_staging_lock(descriptor: int) -> None:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
+
+
+def _validate_stale_query_stage(stage: Path) -> None:
+    root_details = os.lstat(str(stage))
+    if (
+        stat.S_ISLNK(root_details.st_mode)
+        or not stat.S_ISDIR(root_details.st_mode)
+        or (hasattr(os, "geteuid") and root_details.st_uid != os.geteuid())
+    ):
+        raise CorpusQueryError(
+            "query_staging_unsafe",
+            "stale query stage is not an owner-held real directory",
+        )
+    try:
+        members = sorted(os.scandir(str(stage)), key=lambda item: item.name)
+    except OSError as exc:
+        raise CorpusQueryError(
+            "query_staging_unsafe", "stale query stage cannot be enumerated"
+        ) from exc
+    for member in members:
+        if member.name not in _QUERY_STAGE_FILE_NAMES:
+            raise CorpusQueryError(
+                "query_staging_unsafe",
+                "stale query stage contains an unknown member",
+            )
+        details = os.lstat(member.path)
+        if (
+            stat.S_ISLNK(details.st_mode)
+            or not stat.S_ISREG(details.st_mode)
+            or details.st_nlink != 1
+            or (
+                hasattr(os, "geteuid") and details.st_uid != os.geteuid()
+            )
+        ):
+            raise CorpusQueryError(
+                "query_staging_unsafe",
+                "stale query stage contains an unsafe file",
+            )
+    after = os.lstat(str(stage))
+    if (root_details.st_dev, root_details.st_ino) != (
+        after.st_dev,
+        after.st_ino,
+    ):
+        raise CorpusQueryError(
+            "query_staging_unsafe", "stale query stage changed during inspection"
+        )
+
+
+def _reconcile_stale_query_stages(staging_parent: Path) -> int:
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise CorpusQueryError(
+            "query_staging_unsafe",
+            "descriptor-relative stale-stage cleanup is unavailable",
+        )
+    try:
+        entries = sorted(os.scandir(str(staging_parent)), key=lambda item: item.name)
+    except OSError as exc:
+        raise CorpusQueryError(
+            "query_staging_unsafe", "query staging root cannot be enumerated"
+        ) from exc
+    cleaned = 0
+    for entry in entries:
+        if not entry.name.startswith(".query-stage-"):
+            raise CorpusQueryError(
+                "query_staging_unsafe",
+                "query staging root contains an unknown member",
+            )
+        stage = staging_parent / entry.name
+        _remove_validated_query_stage(stage)
+        cleaned += 1
+    if cleaned:
+        _fsync_directory(staging_parent)
+    return cleaned
+
+
+def _remove_validated_query_stage(stage: Path) -> None:
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise CorpusQueryError(
+            "query_staging_unsafe",
+            "descriptor-relative stale-stage cleanup is unavailable",
+        )
+    _validate_stale_query_stage(stage)
+    shutil.rmtree(str(stage))
+    if os.path.lexists(str(stage)):
+        raise CorpusQueryError(
+            "query_staging_cleanup_failed", "query stage remains after cleanup"
+        )
 
 
 def _validate_index_directory_layout(root: Path) -> None:
@@ -473,7 +693,19 @@ def legacy_query_index_directory(
         )
     )
     root = canonical_root / "wikidict-query-core" / "indexes"
-    if receipt_schema == QUERY_RECEIPT_SCHEMA_V2:
+    if receipt_schema in {QUERY_RECEIPT_SCHEMA_V3, QUERY_RECEIPT_SCHEMA_V4}:
+        strategy_digest = validated["build_strategy_sha256"]
+        root = (
+            root
+            / "low-peak"
+            / "v1"
+            / "strategies"
+            / "sha256"
+            / strategy_digest[:2]
+            / strategy_digest
+            / "snapshots"
+        )
+    elif receipt_schema == QUERY_RECEIPT_SCHEMA_V2:
         profile_digest = validated["storage_profile_sha256"]
         root = (
             root
@@ -500,7 +732,21 @@ def legacy_query_receipt_path(
         )
     )
     root = canonical_root / "receipts" / "query"
-    if validated["schema"] == QUERY_RECEIPT_SCHEMA_V2:
+    if validated["schema"] in {
+        QUERY_RECEIPT_SCHEMA_V3,
+        QUERY_RECEIPT_SCHEMA_V4,
+    }:
+        strategy_digest = validated["build_strategy_sha256"]
+        root = (
+            root
+            / "low-peak"
+            / "v1"
+            / "strategies"
+            / "sha256"
+            / strategy_digest[:2]
+            / strategy_digest
+        )
+    elif validated["schema"] == QUERY_RECEIPT_SCHEMA_V2:
         profile_digest = validated["storage_profile_sha256"]
         root = (
             root
@@ -614,6 +860,169 @@ def _schema_v2(connection: sqlite3.Connection) -> None:
         CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
         """
     )
+
+
+def _low_peak_schema_v1(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        PRAGMA application_id=1212961097;
+        PRAGMA user_version=1;
+        PRAGMA journal_mode=DELETE;
+        PRAGMA synchronous=FULL;
+        PRAGMA foreign_keys=ON;
+        PRAGMA temp_store=FILE;
+        CREATE TABLE entries(
+          snapshot_id TEXT NOT NULL,
+          row_id TEXT PRIMARY KEY,
+          file_import_id TEXT NOT NULL,
+          file_id TEXT NOT NULL,
+          source_path TEXT NOT NULL,
+          source_revision TEXT NOT NULL,
+          line_number INTEGER NOT NULL,
+          row_kind TEXT NOT NULL CHECK(row_kind IN ('pair','wordlist')),
+          source_language TEXT NOT NULL,
+          target_language TEXT,
+          source_bytes BLOB NOT NULL,
+          target_bytes BLOB,
+          source_sha256 TEXT NOT NULL,
+          target_sha256 TEXT,
+          classification TEXT NOT NULL,
+          semantic_eligibility TEXT NOT NULL,
+          namespace_status TEXT NOT NULL,
+          semantic_status TEXT NOT NULL,
+          evidence_source TEXT NOT NULL,
+          discovery_eligible INTEGER NOT NULL CHECK(discovery_eligible=0),
+          uncertainty TEXT NOT NULL
+        );
+        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
+        """
+    )
+
+
+def _low_peak_schema_v2(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        PRAGMA application_id=1212961097;
+        PRAGMA user_version=2;
+        PRAGMA journal_mode=DELETE;
+        PRAGMA synchronous=FULL;
+        PRAGMA foreign_keys=ON;
+        PRAGMA temp_store=FILE;
+        CREATE TABLE entries(
+          snapshot_id TEXT NOT NULL,
+          row_id TEXT PRIMARY KEY,
+          file_import_id TEXT NOT NULL,
+          file_id TEXT NOT NULL,
+          source_path TEXT NOT NULL,
+          source_revision TEXT NOT NULL,
+          line_number INTEGER NOT NULL,
+          row_kind TEXT NOT NULL CHECK(row_kind IN ('pair','wordlist')),
+          source_language TEXT NOT NULL,
+          target_language TEXT,
+          source_bytes BLOB NOT NULL,
+          target_bytes BLOB,
+          source_sha256 TEXT NOT NULL,
+          target_sha256 TEXT,
+          classification TEXT NOT NULL,
+          semantic_eligibility TEXT NOT NULL
+        );
+        CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT ROWID;
+        """
+    )
+
+
+_LOW_PEAK_INDEX_DEFINITIONS = (
+    (
+        "entries_exact_idx",
+        """CREATE INDEX entries_exact_idx ON entries(
+          snapshot_id,source_language,target_language,source_sha256,source_bytes,row_id
+        )""",
+    ),
+    (
+        "entries_exact_all_idx",
+        """CREATE INDEX entries_exact_all_idx ON entries(
+          snapshot_id,source_language,source_sha256,source_bytes,row_id
+        )""",
+    ),
+    (
+        "entries_prefix_idx",
+        """CREATE INDEX entries_prefix_idx ON entries(
+          snapshot_id,source_language,target_language,source_bytes,row_id
+        )""",
+    ),
+    (
+        "entries_prefix_all_idx",
+        """CREATE INDEX entries_prefix_all_idx ON entries(
+          snapshot_id,source_language,source_bytes,row_id
+        )""",
+    ),
+    (
+        "entries_target_idx",
+        """CREATE INDEX entries_target_idx ON entries(
+          snapshot_id,source_language,target_language,target_bytes,source_bytes,row_id
+        ) WHERE row_kind='pair'""",
+    ),
+    (
+        "entries_direction_idx",
+        """CREATE INDEX entries_direction_idx ON entries(
+          snapshot_id,source_language,target_language,row_id
+        )""",
+    ),
+)
+
+
+def _low_peak_schema(connection: sqlite3.Connection, storage_profile: str) -> None:
+    if storage_profile == QUERY_STORAGE_PROFILE_V1:
+        _low_peak_schema_v1(connection)
+    elif storage_profile == QUERY_STORAGE_PROFILE_V2:
+        _low_peak_schema_v2(connection)
+    else:
+        raise CorpusQueryError(
+            "storage_profile_invalid", "query storage profile is invalid"
+        )
+
+
+def _validate_low_peak_connection_policy(
+    connection: sqlite3.Connection,
+) -> None:
+    journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0])
+    synchronous = int(connection.execute("PRAGMA synchronous").fetchone()[0])
+    temporary_store = int(connection.execute("PRAGMA temp_store").fetchone()[0])
+    if (
+        journal_mode.lower() != "delete"
+        or synchronous != 2
+        or temporary_store != 1
+    ):
+        raise CorpusQueryError(
+            "query_build_policy_invalid",
+            "low-peak SQLite connection policy is unavailable",
+        )
+
+
+def _build_low_peak_indexes(
+    connection: sqlite3.Connection,
+    progress: Callable[[], None],
+) -> None:
+    if tuple(name for name, _statement in _LOW_PEAK_INDEX_DEFINITIONS) != (
+        _LOW_PEAK_INDEX_ORDER
+    ):
+        raise CorpusQueryError(
+            "query_build_contract_invalid",
+            "low-peak query index order differs from its closed identity",
+        )
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        for _name, statement in _LOW_PEAK_INDEX_DEFINITIONS:
+            connection.execute(statement)
+            progress()
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+def _vacuum_legacy_index(connection: sqlite3.Connection) -> None:
+    connection.execute("VACUUM")
 
 
 def _schema(connection: sqlite3.Connection, storage_profile: str) -> None:
@@ -749,10 +1158,22 @@ def _validate_query_receipt(
         fields = _V1_RECEIPT_FIELDS
         storage_profile = QUERY_STORAGE_PROFILE_V1
         user_version = QUERY_USER_VERSION_V1
+        low_peak = False
     elif schema == QUERY_RECEIPT_SCHEMA_V2:
         fields = _V2_RECEIPT_FIELDS
         storage_profile = QUERY_STORAGE_PROFILE_V2
         user_version = QUERY_USER_VERSION_V2
+        low_peak = False
+    elif schema == QUERY_RECEIPT_SCHEMA_V3:
+        fields = _V3_RECEIPT_FIELDS
+        storage_profile = QUERY_STORAGE_PROFILE_V1
+        user_version = QUERY_USER_VERSION_V1
+        low_peak = True
+    elif schema == QUERY_RECEIPT_SCHEMA_V4:
+        fields = _V4_RECEIPT_FIELDS
+        storage_profile = QUERY_STORAGE_PROFILE_V2
+        user_version = QUERY_USER_VERSION_V2
+        low_peak = True
     else:
         raise CorpusQueryError("query_receipt_invalid", "query receipt schema is unsupported")
     if set(receipt) != fields:
@@ -770,8 +1191,10 @@ def _validate_query_receipt(
     }
     if schema == QUERY_RECEIPT_SCHEMA_V1:
         digest_fields.add("corpus_digest")
-    else:
+    elif schema in {QUERY_RECEIPT_SCHEMA_V2, QUERY_RECEIPT_SCHEMA_V4}:
         digest_fields.add("storage_profile_sha256")
+    if low_peak:
+        digest_fields.add("build_strategy_sha256")
     if any(
         not isinstance(receipt.get(field), str)
         or _DIGEST_RE.fullmatch(receipt[field]) is None
@@ -811,7 +1234,7 @@ def _validate_query_receipt(
     if schema == QUERY_RECEIPT_SCHEMA_V1:
         if not isinstance(receipt.get("built_at"), str) or not receipt["built_at"]:
             raise CorpusQueryError("query_receipt_invalid", "legacy build time is invalid")
-    else:
+    elif schema == QUERY_RECEIPT_SCHEMA_V2:
         runtime = _validate_sqlite_runtime(
             receipt.get("sqlite_runtime"),
             require_current_runtime=require_current_runtime,
@@ -819,6 +1242,34 @@ def _validate_query_receipt(
         if (
             receipt.get("storage_profile") != QUERY_STORAGE_PROFILE_V2
             or canonical_json(receipt.get("invariant_policy"))
+            != canonical_json(_compact_invariant_policy())
+            or receipt.get("storage_profile_sha256")
+            != _storage_profile_sha256(runtime)
+        ):
+            raise CorpusQueryError(
+                "query_invariant_invalid", "compact query storage policy is invalid"
+            )
+    else:
+        runtime = _validate_sqlite_runtime(
+            receipt.get("sqlite_runtime"),
+            require_current_runtime=require_current_runtime,
+        )
+        expected_strategy = _low_peak_build_strategy_policy(
+            storage_profile, runtime
+        )
+        if (
+            receipt.get("storage_profile") != storage_profile
+            or canonical_json(receipt.get("build_strategy"))
+            != canonical_json(expected_strategy)
+            or receipt.get("build_strategy_sha256")
+            != _digest_json(expected_strategy)
+        ):
+            raise CorpusQueryError(
+                "query_build_strategy_invalid",
+                "low-peak query build strategy identity is invalid",
+            )
+        if schema == QUERY_RECEIPT_SCHEMA_V4 and (
+            canonical_json(receipt.get("invariant_policy"))
             != canonical_json(_compact_invariant_policy())
             or receipt.get("storage_profile_sha256")
             != _storage_profile_sha256(runtime)
@@ -916,6 +1367,7 @@ class LegacyQueryIndexBuilder:
         slice_receipt: Mapping[str, Any],
         *,
         storage_profile: str = QUERY_STORAGE_PROFILE_V1,
+        build_strategy: str = QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
         progress: Optional[Callable[[], None]] = None,
     ) -> None:
         requested_root = Path(os.path.abspath(os.fspath(Path(state_root).expanduser())))
@@ -939,14 +1391,51 @@ class LegacyQueryIndexBuilder:
             raise CorpusQueryError(
                 "storage_profile_invalid", "query storage profile is invalid"
             )
+        if build_strategy not in {
+            QUERY_BUILD_STRATEGY_LEGACY_VACUUM,
+            QUERY_BUILD_STRATEGY_LOW_PEAK,
+        }:
+            raise CorpusQueryError(
+                "build_strategy_invalid", "query build strategy is invalid"
+            )
         self.storage_profile = storage_profile
+        self.build_strategy = build_strategy
         self.progress = progress
         indexes = self.state_root / "wikidict-query-core" / "indexes"
         self.storage_profile_sha256: Optional[str] = None
-        if storage_profile == QUERY_STORAGE_PROFILE_V1:
+        self.build_strategy_policy: Optional[Dict[str, Any]] = None
+        self.build_strategy_sha256: Optional[str] = None
+        runtime: Optional[Dict[str, Any]] = None
+        if (
+            storage_profile == QUERY_STORAGE_PROFILE_V2
+            or build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK
+        ):
+            runtime = _current_sqlite_runtime()
+        if storage_profile == QUERY_STORAGE_PROFILE_V2:
+            self.storage_profile_sha256 = _storage_profile_sha256(runtime)
+        if build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+            assert runtime is not None
+            self.build_strategy_policy = _low_peak_build_strategy_policy(
+                storage_profile, runtime
+            )
+            self.build_strategy_sha256 = _digest_json(
+                self.build_strategy_policy
+            )
+            self.root = (
+                indexes
+                / "low-peak"
+                / "v1"
+                / "strategies"
+                / "sha256"
+                / self.build_strategy_sha256[:2]
+                / self.build_strategy_sha256
+                / "snapshots"
+                / "sha256"
+            )
+        elif storage_profile == QUERY_STORAGE_PROFILE_V1:
             self.root = indexes / "sha256"
         else:
-            self.storage_profile_sha256 = _storage_profile_sha256()
+            assert self.storage_profile_sha256 is not None
             self.root = (
                 indexes
                 / "v2"
@@ -963,7 +1452,18 @@ class LegacyQueryIndexBuilder:
         snapshot_id = "urn:hapa:language:wikidict-snapshot:legacy:sha256:" + stable_digest
         final = self.root / stable_digest[:2] / stable_digest
         receipt_root = self.state_root / "receipts" / "query"
-        if self.storage_profile == QUERY_STORAGE_PROFILE_V2:
+        if self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+            assert self.build_strategy_sha256 is not None
+            receipt_root = (
+                receipt_root
+                / "low-peak"
+                / "v1"
+                / "strategies"
+                / "sha256"
+                / self.build_strategy_sha256[:2]
+                / self.build_strategy_sha256
+            )
+        elif self.storage_profile == QUERY_STORAGE_PROFILE_V2:
             assert self.storage_profile_sha256 is not None
             receipt_root = (
                 receipt_root
@@ -974,11 +1474,18 @@ class LegacyQueryIndexBuilder:
                 / self.storage_profile_sha256
             )
         receipt_path = receipt_root / (stable_digest + ".json")
-        expected_receipt_schema = (
-            QUERY_RECEIPT_SCHEMA_V1
-            if self.storage_profile == QUERY_STORAGE_PROFILE_V1
-            else QUERY_RECEIPT_SCHEMA_V2
-        )
+        if self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+            expected_receipt_schema = (
+                QUERY_RECEIPT_SCHEMA_V3
+                if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                else QUERY_RECEIPT_SCHEMA_V4
+            )
+        else:
+            expected_receipt_schema = (
+                QUERY_RECEIPT_SCHEMA_V1
+                if self.storage_profile == QUERY_STORAGE_PROFILE_V1
+                else QUERY_RECEIPT_SCHEMA_V2
+            )
 
         def receipt_binds_request(receipt: Mapping[str, Any]) -> bool:
             return (
@@ -992,6 +1499,11 @@ class LegacyQueryIndexBuilder:
                     self.storage_profile == QUERY_STORAGE_PROFILE_V1
                     or receipt.get("storage_profile_sha256")
                     == self.storage_profile_sha256
+                )
+                and (
+                    self.build_strategy == QUERY_BUILD_STRATEGY_LEGACY_VACUUM
+                    or receipt.get("build_strategy_sha256")
+                    == self.build_strategy_sha256
                 )
             )
 
@@ -1031,12 +1543,39 @@ class LegacyQueryIndexBuilder:
         stable = self.slice["stable_content"]
         staging_parent = self.state_root / "wikidict-query-core" / "staging"
         staging_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        stage = Path(tempfile.mkdtemp(prefix=".query-stage-", dir=str(staging_parent)))
+        staging_lock: Optional[int] = _acquire_query_staging_lock(
+            staging_parent
+        )
+
+        def release_staging_lock() -> None:
+            nonlocal staging_lock
+            if staging_lock is not None:
+                descriptor = staging_lock
+                staging_lock = None
+                _release_query_staging_lock(descriptor)
+
+        try:
+            _reconcile_stale_query_stages(staging_parent)
+            if final.exists() or final.is_symlink():
+                release_staging_lock()
+                return self.build()
+            stage = Path(
+                tempfile.mkdtemp(
+                    prefix=".query-stage-", dir=str(staging_parent)
+                )
+            )
+        except BaseException:
+            release_staging_lock()
+            raise
         database = stage / "index.sqlite3"
         try:
             target = sqlite3.connect(str(database), isolation_level=None)
-        except Exception:
-            shutil.rmtree(str(stage), ignore_errors=True)
+        except BaseException:
+            try:
+                if os.path.lexists(str(stage)):
+                    _remove_validated_query_stage(stage)
+            finally:
+                release_staging_lock()
             raise
         source: Optional[sqlite3.Connection] = None
         progress_failure: List[BaseException] = []
@@ -1058,7 +1597,11 @@ class LegacyQueryIndexBuilder:
         try:
             report_progress()
             source = self.corpus.connect()
-            _schema(target, self.storage_profile)
+            if self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+                _low_peak_schema(target, self.storage_profile)
+                _validate_low_peak_connection_policy(target)
+            else:
+                _schema(target, self.storage_profile)
             sqlite_runtime = _sqlite_runtime(target)
             if (
                 self.storage_profile == QUERY_STORAGE_PROFILE_V2
@@ -1068,6 +1611,17 @@ class LegacyQueryIndexBuilder:
                 raise CorpusQueryError(
                     "query_runtime_changed",
                     "query SQLite runtime changed after profile addressing",
+                )
+            if (
+                self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK
+                and _low_peak_build_strategy_sha256(
+                    self.storage_profile, sqlite_runtime
+                )
+                != self.build_strategy_sha256
+            ):
+                raise CorpusQueryError(
+                    "query_runtime_changed",
+                    "query SQLite runtime changed after strategy addressing",
                 )
             target.execute("BEGIN IMMEDIATE")
             cursor = source.execute(
@@ -1176,6 +1730,8 @@ class LegacyQueryIndexBuilder:
                 "INSERT INTO metadata(key,value) VALUES (?,?)", sorted(metadata.items())
             )
             target.commit()
+            if self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+                _build_low_peak_indexes(target, report_progress)
             if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise CorpusQueryError("index_integrity_failed", "query index integrity failed")
             schema_digest = _schema_fingerprint(target)
@@ -1184,33 +1740,55 @@ class LegacyQueryIndexBuilder:
                     "query_schema_invalid", "built query schema is not canonical"
                 )
             report_progress()
-            target.execute("VACUUM")
-            report_progress()
-        except Exception as exc:
+            if self.build_strategy == QUERY_BUILD_STRATEGY_LEGACY_VACUUM:
+                _vacuum_legacy_index(target)
+                report_progress()
+        except BaseException as exc:
             try:
                 target.rollback()
             except sqlite3.Error:
                 pass
-            target.close()
-            if source is not None:
-                source.close()
-            shutil.rmtree(str(stage), ignore_errors=True)
+            close_failure: Optional[BaseException] = None
+            for connection in (target, source):
+                if connection is None:
+                    continue
+                try:
+                    connection.close()
+                except BaseException as close_exc:
+                    if close_failure is None:
+                        close_failure = close_exc
+            try:
+                if os.path.lexists(str(stage)):
+                    _remove_validated_query_stage(stage)
+            finally:
+                release_staging_lock()
             if progress_failure:
                 raise progress_failure[0] from exc
+            if close_failure is not None:
+                raise close_failure from exc
             raise
-        target.close()
-        if source is not None:
-            source.close()
+        close_failure = None
+        for connection in (target, source):
+            if connection is None:
+                continue
+            try:
+                connection.close()
+            except BaseException as exc:
+                if close_failure is None:
+                    close_failure = exc
+        if close_failure is not None:
+            try:
+                if os.path.lexists(str(stage)):
+                    _remove_validated_query_stage(stage)
+            finally:
+                release_staging_lock()
+            raise close_failure
         published = False
         try:
             os.chmod(str(database), 0o600)
             database_bytes, database_sha256 = _file_hash(database)
             receipt_basis = {
-                "schema": (
-                    QUERY_RECEIPT_SCHEMA_V1
-                    if self.storage_profile == QUERY_STORAGE_PROFILE_V1
-                    else QUERY_RECEIPT_SCHEMA_V2
-                ),
+                "schema": expected_receipt_schema,
                 "snapshot_id": snapshot_id,
                 "snapshot_kind": "legacy_slice",
                 "stable_content_sha256": stable_digest,
@@ -1236,14 +1814,17 @@ class LegacyQueryIndexBuilder:
                 "accepted_for_teaching": False,
                 "discovery_eligible_rows": 0,
             }
-            if self.storage_profile == QUERY_STORAGE_PROFILE_V1:
+            if (
+                self.build_strategy == QUERY_BUILD_STRATEGY_LEGACY_VACUUM
+                and self.storage_profile == QUERY_STORAGE_PROFILE_V1
+            ):
                 receipt_basis["corpus_digest"] = self.corpus.corpus_digest()
                 receipt_basis["built_at"] = (
                     prior_receipt.get("built_at")
                     if prior_receipt is not None
                     else utc_now()
                 )
-            else:
+            if self.storage_profile == QUERY_STORAGE_PROFILE_V2:
                 receipt_basis.update(
                     {
                         "storage_profile": QUERY_STORAGE_PROFILE_V2,
@@ -1252,6 +1833,20 @@ class LegacyQueryIndexBuilder:
                         ),
                         "invariant_policy": _compact_invariant_policy(),
                         "sqlite_runtime": sqlite_runtime,
+                    }
+                )
+            if self.build_strategy == QUERY_BUILD_STRATEGY_LOW_PEAK:
+                strategy_policy = _low_peak_build_strategy_policy(
+                    self.storage_profile, sqlite_runtime
+                )
+                receipt_basis.update(
+                    {
+                        "storage_profile": self.storage_profile,
+                        "sqlite_runtime": sqlite_runtime,
+                        "build_strategy": strategy_policy,
+                        "build_strategy_sha256": _digest_json(
+                            strategy_policy
+                        ),
                     }
                 )
             receipt = {
@@ -1269,10 +1864,14 @@ class LegacyQueryIndexBuilder:
             published = True
             _fsync_directory(final.parent)
             _ensure_external_receipt(receipt_path, receipt)
+            release_staging_lock()
             return receipt
-        except Exception:
-            if not published and stage.exists() and not stage.is_symlink():
-                shutil.rmtree(str(stage), ignore_errors=True)
+        except BaseException:
+            try:
+                if not published and os.path.lexists(str(stage)):
+                    _remove_validated_query_stage(stage)
+            finally:
+                release_staging_lock()
             raise
 
 
@@ -1300,7 +1899,8 @@ class LegacySnapshotIndex:
         user_version = int(self.connection.execute("PRAGMA user_version").fetchone()[0])
         expected_user_version = (
             QUERY_USER_VERSION_V1
-            if receipt_schema == QUERY_RECEIPT_SCHEMA_V1
+            if receipt_schema
+            in {QUERY_RECEIPT_SCHEMA_V1, QUERY_RECEIPT_SCHEMA_V3}
             else QUERY_USER_VERSION_V2
         )
         storage_profile = (
@@ -1319,7 +1919,12 @@ class LegacySnapshotIndex:
             or self.receipt.get("schema_fingerprint") != expected_schema
             or _schema_fingerprint(self.connection) != expected_schema
             or (
-                user_version == QUERY_USER_VERSION_V2
+                receipt_schema
+                in {
+                    QUERY_RECEIPT_SCHEMA_V2,
+                    QUERY_RECEIPT_SCHEMA_V3,
+                    QUERY_RECEIPT_SCHEMA_V4,
+                }
                 and self.receipt.get("sqlite_runtime") != observed_runtime
             )
         ):
@@ -1327,6 +1932,11 @@ class LegacySnapshotIndex:
             raise CorpusQueryError("query_schema_invalid", "query index schema does not verify")
         self.user_version = user_version
         self.storage_profile = storage_profile
+        self.build_strategy = (
+            QUERY_BUILD_STRATEGY_LOW_PEAK
+            if receipt_schema in {QUERY_RECEIPT_SCHEMA_V3, QUERY_RECEIPT_SCHEMA_V4}
+            else QUERY_BUILD_STRATEGY_LEGACY_VACUUM
+        )
         self.invariant_policy = _compact_invariant_policy()
         metadata = {
             str(row[0]): str(row[1])
@@ -2504,12 +3114,17 @@ __all__ = [
     "LegacyQueryIndexBuilder",
     "LegacySnapshotIndex",
     "MAX_QUERY_LIMIT",
+    "QUERY_BUILD_STRATEGY",
+    "QUERY_BUILD_STRATEGY_LEGACY_VACUUM",
+    "QUERY_BUILD_STRATEGY_LOW_PEAK",
     "QUERY_INDEX_SCHEMA",
     "QUERY_INDEX_SCHEMA_V1",
     "QUERY_INDEX_SCHEMA_V2",
     "QUERY_RECEIPT_SCHEMA",
     "QUERY_RECEIPT_SCHEMA_V1",
     "QUERY_RECEIPT_SCHEMA_V2",
+    "QUERY_RECEIPT_SCHEMA_V3",
+    "QUERY_RECEIPT_SCHEMA_V4",
     "QUERY_SCHEMA_FINGERPRINT_V2",
     "QUERY_STORAGE_PROFILE_V1",
     "QUERY_STORAGE_PROFILE_V2",

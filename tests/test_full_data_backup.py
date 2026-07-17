@@ -17,6 +17,17 @@ from hapa_language.capacity_reservations import (
     CapacityReservationError,
 )
 from hapa_language.corpus import CorpusStore
+from hapa_language.corpus_query import (
+    CorpusQueryCore,
+    LegacyQueryIndexBuilder,
+    LegacySnapshotIndex,
+    QUERY_BUILD_STRATEGY_LOW_PEAK,
+    QUERY_RECEIPT_SCHEMA_V3,
+    QUERY_RECEIPT_SCHEMA_V4,
+    QUERY_STORAGE_PROFILE_V1,
+    QUERY_STORAGE_PROFILE_V2,
+    legacy_query_index_directory,
+)
 from hapa_language.events import canonical_json
 from hapa_language.full_data_backup import (
     ABSOLUTE_MAX_LOGICAL_BYTES,
@@ -41,6 +52,9 @@ from hapa_language.opportunity_registry import (
     stable_action_id,
 )
 from hapa_language.storage import Storage
+from hapa_language.wikidict_lineage import SnapshotLineageStore
+from hapa_language.wikidict_slices import WikidictSliceProjector
+from tests.test_wikidict_slices import import_and_qa, make_slice_fixture
 
 
 def sha(value):
@@ -437,6 +451,82 @@ class FullDataBackupTests(unittest.TestCase):
     def tearDown(self):
         self.fixture.corpus.close()
         self.temporary.cleanup()
+
+    def _assert_low_peak_query_provider_backup_roundtrip(
+        self, storage_profile, receipt_schema
+    ):
+        root = Path(self.temporary.name)
+        query_fixture = root / ("query-fixture-" + storage_profile)
+        query_fixture.mkdir()
+        registry, contract = make_slice_fixture(query_fixture)
+        query_state = root / ("query-state-" + storage_profile)
+        corpus, imported, qa, acquisition = import_and_qa(
+            query_fixture,
+            query_state,
+            registry,
+            contract,
+            "2026-07-16T01:00:00.000Z",
+        )
+        seal = WikidictSliceProjector(corpus, registry).seal(
+            imported["import_run_id"], qa["qa_run_id"], acquisition
+        )
+        receipt = LegacyQueryIndexBuilder(
+            query_state,
+            corpus,
+            seal,
+            storage_profile=storage_profile,
+            build_strategy=QUERY_BUILD_STRATEGY_LOW_PEAK,
+        ).build()
+        source_provider = legacy_query_index_directory(query_state, receipt)
+        relative = source_provider.relative_to(
+            Path(os.path.realpath(str(query_state)))
+        )
+        managed_provider = self.fixture.state / relative
+        managed_provider.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source_provider, managed_provider)
+        corpus.close()
+
+        registration = SnapshotLineageStore(
+            self.fixture.state
+        ).register_legacy(managed_provider)
+        self.assertEqual(
+            registration["provider_locator"],
+            {"kind": "state_relative", "path": relative.as_posix()},
+        )
+        created = self.fixture.create("low-peak-" + storage_profile)
+        verified = self.fixture.manager.verify(created["path"])
+        self.assertTrue(verified["ok"], verified["errors"])
+        audit = verified["legacy_query_audit"]
+        self.assertEqual(audit["registered_snapshot_count"], 1)
+        self.assertEqual(audit["snapshots"][0]["storage_profile"], storage_profile)
+        self.assertIn("low-peak/v1/strategies/sha256", audit["snapshots"][0]["provider_path"])
+
+        self.fixture.corpus.close()
+        shutil.rmtree(self.fixture.state)
+        restored = self.fixture.manager.restore(
+            created["path"], self.fixture.state, offline=True
+        )
+        self.assertTrue(restored["ok"])
+        self.assertEqual(restored["legacy_query_audit"], audit)
+        restored_provider = self.fixture.state / relative
+        provider = LegacySnapshotIndex(restored_provider)
+        core = CorpusQueryCore(provider)
+        try:
+            self.assertEqual(provider.receipt["schema"], receipt_schema)
+            self.assertTrue(core.health(receipt["snapshot_id"])["ok"])
+            self.assertTrue(core.query_plan_audit()["ok"])
+        finally:
+            core.close()
+
+    def test_low_peak_v1_query_provider_survives_full_backup_restore(self):
+        self._assert_low_peak_query_provider_backup_roundtrip(
+            QUERY_STORAGE_PROFILE_V1, QUERY_RECEIPT_SCHEMA_V3
+        )
+
+    def test_low_peak_v2_query_provider_survives_full_backup_restore(self):
+        self._assert_low_peak_query_provider_backup_roundtrip(
+            QUERY_STORAGE_PROFILE_V2, QUERY_RECEIPT_SCHEMA_V4
+        )
 
     def test_exact_bundle_and_destructive_network_disabled_restore(self):
         created = self.fixture.create("full-data")
