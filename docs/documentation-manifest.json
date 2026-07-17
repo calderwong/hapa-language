@@ -932,7 +932,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/WIKIDICT_CURRENT_REFRESH_BUILDER.md",
       "reviewed_on": "2026-07-16",
-      "sha256": "8248bd1968874b2471f5882a9f5a71fa5d7f089ed221489d0adeeaef9b8e5390",
+      "sha256": "88147a67fbc02d6ed54266af4971c92207d09df0259c2a5ebea1ac05f749c122",
       "source_path": "docs/WIKIDICT_CURRENT_REFRESH_BUILDER.md",
       "status": "current",
       "summary": "Status: implemented as a staged, non-activating data-foundation component.",

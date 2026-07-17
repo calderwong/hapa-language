@@ -294,12 +294,16 @@ closed fixture-scale proof.
 
 The builder imports each compressed artifact inside one explicit durable SQLite
 transaction; batch inserts never run as row-at-a-time autocommits. SQLite
-temporary data is forced to memory, where the 8 GiB RSS gate applies, rather
-than spilling to an unmeasured filesystem. A SQLite progress handler checks the
-transform deadline, RSS, managed staging bytes, actual volume allocation delta,
-and untouched 64 GiB reserve during long indexes, joins, recursive redirect
-resolution, integrity checks, and `VACUUM`. Parser batches perform the same
-checks outside long SQL statements. It then derives deterministic
+temporary relations are file-backed with explicit 64 MiB main and temporary
+page-cache budgets. This keeps the independent 8 GiB RSS guard meaningful on
+the real six-language corpus instead of consuming RAM in proportion to the
+derivation. A SQLite progress handler checks the transform deadline, RSS,
+managed staging bytes, actual volume allocation delta, and untouched 64 GiB
+reserve during long indexes, joins, recursive redirect resolution, integrity
+checks, and `VACUUM`. Before import, the builder verifies that SQLite's selected
+temporary directory is on the same filesystem as the capacity-gated stage, so
+the volume allocation check includes spill files. Parser batches perform the
+same checks outside long SQL statements. It then derives deterministic
 canonical/alias/edge/coverage/quarantine tables, drops raw staging tables,
 verifies SQLite integrity, vacuums out of WAL, and seals:
 
@@ -353,7 +357,7 @@ production status, forged self-hashed dumpstatus custody, interrupted range
 resume, URL/range/encoding/checksum and managed-path attacks, every-byte SQL
 chunk boundaries, reordered/missing SQL columns, exact NFC/NFD/underscore
 bytes, malformed/conflicting/duplicate QIDs, bounded redirect chains and every
-quarantine class, explicit import transactions, in-memory SQLite temp policy,
+quarantine class, explicit import transactions, bounded file-backed SQLite temp policy,
 progress-handler RSS abort, deterministic receipt arrival order, all 30
 six-language edges, measured vi–ko directions, semantic/path/count rederivation,
 receipt/database tampering, and network-disabled fixture rebuild/query.

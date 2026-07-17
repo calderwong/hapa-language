@@ -39,6 +39,7 @@ from hapa_language.wikidict_current_refresh import (
     _derive_aliases_and_edges,
     _derive_snapshot,
     _register_sha256,
+    _require_sqlite_temp_on_stage_volume,
     _receipt_digest,
     _sqlite_schema,
     capacity_preflight,
@@ -686,11 +687,16 @@ class SnapshotBuilderTests(unittest.TestCase):
         self.assertGreater(raw_inserts, 0)
         self.assertGreaterEqual(transaction_starts, 18)
 
-    def test_sqlite_progress_guard_enforces_rss_and_temp_data_stays_in_memory(self):
+    def test_sqlite_progress_guard_enforces_rss_with_bounded_file_backed_temp(self):
         connection = sqlite3.connect(":memory:", isolation_level=None)
         _register_sha256(connection)
         _sqlite_schema(connection)
-        self.assertEqual(int(connection.execute("PRAGMA temp_store").fetchone()[0]), 2)
+        self.assertEqual(int(connection.execute("PRAGMA temp_store").fetchone()[0]), 1)
+        self.assertEqual(int(connection.execute("PRAGMA cache_size").fetchone()[0]), -65_536)
+        self.assertEqual(
+            int(connection.execute("PRAGMA temp.cache_size").fetchone()[0]), -65_536
+        )
+        self.assertGreater(int(connection.execute("PRAGMA cache_spill").fetchone()[0]), 0)
         connection.close()
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -707,6 +713,33 @@ class SnapshotBuilderTests(unittest.TestCase):
                     builder.build(receipts, synthetic_fixture=True)
             self.assertEqual(caught.exception.code, "process_rss_exceeded")
             self.assertEqual(list(builder.staging.iterdir()), [])
+
+    def test_sqlite_temp_spill_must_share_the_capacity_gated_stage_volume(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage = root / "stage"
+            spill = root / "spill"
+            stage.mkdir()
+            spill.mkdir()
+            connection = sqlite3.connect(str(root / "graph.sqlite3"))
+            _sqlite_schema(connection)
+            original_stat = Path.stat
+
+            def different_device(path, *args, **kwargs):
+                details = original_stat(path, *args, **kwargs)
+                if path == spill:
+                    return mock.Mock(
+                        st_mode=details.st_mode, st_dev=details.st_dev + 1
+                    )
+                return details
+
+            with mock.patch.dict(os.environ, {"SQLITE_TMPDIR": str(spill)}), mock.patch.object(
+                Path, "stat", different_device
+            ):
+                with self.assertRaises(CurrentRefreshError) as caught:
+                    _require_sqlite_temp_on_stage_volume(connection, stage)
+            connection.close()
+            self.assertEqual(caught.exception.code, "sqlite_temp_volume_mismatch")
 
     def test_semantic_path_and_count_seal_rejects_self_rehashed_tampering(self):
         with tempfile.TemporaryDirectory() as temporary:
