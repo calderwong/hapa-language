@@ -1,6 +1,6 @@
 # Data Foundation and Opportunity Lab UI
 
-Status: implemented UI contract, 2026-07-16  
+Status: implemented UI contract, 2026-07-17
 Audience: learners, curators, operators, API/CLI implementers  
 Authority: read surfaces and local-private candidate workflow only
 
@@ -180,9 +180,11 @@ reduced-motion modes preserve the same information.
 
 The separate Wiktionary panel reads
 `GET /v1/data-foundation/wiktionary-acquisition`. Its four readouts show exact
-18-member receipt closure, six edition-relation proofs, downloaded-byte lower
-bound versus the locked 2,161,846,753 bytes, atomic inventory/cohort state, and
-the server-returned production readiness blockers. The browser validates all
+18-member receipt presence, six edition-relation receipt presence, retained-byte
+lower bound versus the locked 2,161,846,753 bytes, cohort receipt presence, and
+the server-returned production readiness blockers. Status explicitly says that
+current deep integrity is not recomputed; only the `verify` worker rehashes and
+reparses the cohort. The browser validates all
 six ordered groups and all three ordered artifact roles per group and drops
 any response that overclaims query, extraction, backup, promotion, or teaching
 authority. Rights copy keeps attribution, contributor-history, and ShareAlike

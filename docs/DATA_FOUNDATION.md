@@ -1,7 +1,7 @@
 # Data Foundation and Opportunity Lab
 
 Status: local software foundation implemented; linguistic evidence acquisition and human calibration remain explicit work  
-Reviewed: 2026-07-16  
+Reviewed: 2026-07-17
 Board milestone: M7–M9 on `hapa-app-hapa-language`
 
 ## What is available
@@ -116,10 +116,19 @@ six-relation, rights, and readiness projection. Durable `plan`, `acquire`, and
 XML, permanent-failure quarantine, publisher SHA-1 plus local SHA-256 receipts,
 offline relation revalidation, five-minute phase capacity gates, leases,
 compare-and-set controls, and an atomic 18-of-18 inventory/cohort receipt.
+Sealing holds one cohort-wide exclusive lock, deep-revalidates every artifact,
+member receipt, relation receipt, and the closed managed namespace immediately
+before publication, and rejects missing, extra, or symlinked active-custody
+entries. CAS deduplication is counted separately from the 18 artifact
+identities. Synthetic fixtures use a distinct lock ID, schema family, marker,
+and storage root that production surfaces cannot accept. Ordinary status shows
+receipt presence and current lengths without claiming a fresh deep rehash;
+the explicit `verify` worker owns current integrity.
 Only `acquire` can receive explicit authority for the exact locked Wikimedia
 HTTPS URLs. Callers cannot provide paths, URLs, mirrors, filenames, or `latest`
-aliases. No real dump byte or extraction is claimed by the fixture-tested
-implementation; acquired source custody remains non-queryable, unbacked-up,
+aliases. No production artifact has been admitted to the vault; the bounded
+official-metadata recheck was in-memory selection evidence and created no
+custody receipt. Any later acquired source custody remains non-queryable, unbacked-up,
 promotion-ineligible, and not accepted for teaching. See
 [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 

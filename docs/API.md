@@ -10,6 +10,7 @@ records and do not accept mutations. The browser Docs workspace renders their
 UTF-8 Markdown as text without executing embedded HTML or scripts.
 
 Status: Prototype 0.1 bounded contract  
+Reviewed: 2026-07-17
 Default origin: `http://127.0.0.1:8893`
 
 The API is an adapter over `HapaLanguageService`; it does not implement a second
@@ -321,9 +322,13 @@ bearer clients receive the same JSON model.
 
 `GET /v1/data-foundation/wiktionary-acquisition` is a network-free,
 non-mutating projection of the exact `20260701` 18-member source lock. It
-reports artifact and six-relation verified/partial/quarantined/missing state,
-a downloaded-byte lower bound across 169,059 metadata bytes and 2,161,677,694
-XML bytes, atomic inventory/cohort state, rights, and every readiness blocker. Dump custody
+reports artifact and six-relation receipt-present/partial/quarantined/missing
+state, a retained-byte lower bound across 169,059 metadata bytes and
+2,161,677,694 XML bytes (2,161,846,753 bytes total), atomic inventory/cohort
+receipt presence, rights, and every readiness blocker. Status checks canonical
+receipts and current lengths but does not rehash or reparse the full cohort, so
+it never labels receipt presence as current verified integrity. The explicit
+`verify` worker owns that deep pass. Dump custody
 always remains unextracted, non-queryable, unbacked-up, promotion-ineligible,
 and not accepted for teaching.
 
@@ -346,7 +351,10 @@ metadata as exact non-resumable objects and streams XML into an owner-only
 partial. XML resume replays hashes and binds ETag plus Last-Modified with
 If-Range. Offline revalidation parses dumpstatus and the SHA-1 manifest,
 verifies bzip2/XML integrity, and quarantines permanent failures. An 18-of-18
-inventory/cohort plus six relation receipts is atomic. Jobs use the same immutable hash-chain,
+inventory/cohort plus six relation receipts is atomic under a cohort-wide
+exclusive lock and final all-member deep revalidation. Production accepts only
+the exact canonical source-lock digest with `synthetic: false`; fixture lock
+and receipt schemas live in a separate root. Jobs use the same immutable hash-chain,
 idempotency, compare-and-set control, lease, cancellation, and recovery model
 described above. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 

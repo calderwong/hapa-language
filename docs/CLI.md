@@ -2,6 +2,7 @@
 
 Status: implemented prototype adapter
 Contract: `hapa.language.operation-result.v1`
+Reviewed: 2026-07-17
 
 The `hapa-language` command is the automation and operator surface for the same
 application core used by the web UI and loopback API. It does not contain a
@@ -209,16 +210,22 @@ cancellation is applied at the next safe phase boundary; no command activates
 or rolls back a snapshot.
 
 `data wiktionary` is a distinct exact-lock byte-custody surface. `status` is
-read-only and network-free. `plan`, `acquire`, and `verify` queue the durable
+read-only and network-free. It reports receipt presence and current lengths,
+not a fresh content hash: `verified_members`, `verified_relations`, and
+`cohort_sealed` remain conservative until the explicit deep `verify` worker
+result. `plan`, `acquire`, and `verify` queue the durable
 job of the same name; `jobs`, `show`, `cancel`, `resume`, `recover`, and
 `worker --once` share the current-job state/version and idempotency mechanics.
 Only `acquire` accepts
 `--network-authority allow_exact_locked_wikimedia_https`. There is no CLI flag
 for a URL, mirror, `latest` alias, filename, checksum, destination, or chunk
-size. A complete acquisition job proves only a verified 18-member source-byte
-cohort plus six offline publisher relation proofs: it does not extract, query,
-back up, promote, create Cards, or establish
-teaching truth. See [exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
+size. A successfully sealed acquisition proves only a 2,161,846,753-byte
+18-member source cohort plus six offline publisher relation proofs at its
+cohort-wide final deep barrier. A later `verify` run recomputes current
+integrity; ordinary status does not extend the earlier proof through time.
+Neither result performs extraction, makes bytes queryable, verifies a backup,
+promotes content, creates Cards, or establishes teaching truth. See
+[exact core-six Wiktionary acquisition](WIKTIONARY_ACQUISITION.md).
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).

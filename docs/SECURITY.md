@@ -1,7 +1,7 @@
 # Security and privacy operations
 
 Status: implemented Prototype 0.1 release boundary  
-Security review: 2026-07-15  
+Security review: 2026-07-17
 Applies to: the local Python service, loopback API, browser UI, JSON CLI,
 SQLite ledgers, backup/recovery, Node identity and Hypercore sidecar, and retained
 peer snapshots
@@ -253,7 +253,15 @@ range/length/final-URL behavior, and replays local hashes before continuation.
 Offline closure reparses both publisher documents, requires one non-conflicting
 job/checksum relation, stream-validates bzip2/XML with no trailing bytes, and
 publishes neither inventory nor cohort before 18/18 artifacts plus six relation
-receipts verify. URLs, paths, validators, and raw metadata are redacted from
+receipts verify. The final seal holds a cohort-wide exclusive lock and
+deep-revalidates every artifact/receipt/relation immediately before cohort
+publication, then deep-checks the result again. Owner-only mode, single-link
+files, checked directory identities, exact managed-namespace enumeration, and
+unknown/symlink rejection fail closed on local replacement or closure drift.
+Synthetic fixtures use a distinct lock/receipt schema and root; production
+binds the exact canonical lock digest and `synthetic: false`. Ordinary status
+reports receipt presence and current lengths, not current content integrity.
+URLs, paths, validators, and raw metadata are redacted from
 operator projections. The separate six-member siteinfo2 namespace dependency
 is not admitted by this source lock.
 Persisted artifact v1
