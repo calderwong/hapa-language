@@ -1,6 +1,27 @@
 {
   "artifacts": [
     {
+      "evidence_class": "trusted_wiktextract_launcher",
+      "path": "hapa_language/wiktextract_launcher.py",
+      "repository": "application",
+      "sha256": "fb710dd872718aff529344305543b41695ead3435b52c87ca48f9e41836e371c",
+      "truth_status": "verified_release_bound_executable_boundary"
+    },
+    {
+      "evidence_class": "trusted_wiktextract_launcher",
+      "path": "hapa_language/wiktextract_fixture_boundary.py",
+      "repository": "application",
+      "sha256": "3086b4fc8342b3594a60bc93d949b0eae61b11e8ffdba67c1adde38163d6d3d9",
+      "truth_status": "verified_release_bound_executable_boundary"
+    },
+    {
+      "evidence_class": "trusted_wiktextract_launcher",
+      "path": "hapa_language/wiktextract_supervisor.py",
+      "repository": "application",
+      "sha256": "1694e2bfb4401efc3266518fbec4d0a301e1b07e39bd80cf869aacdab70e3fdc",
+      "truth_status": "verified_release_bound_executable_boundary"
+    },
+    {
       "evidence_class": "release_evidence",
       "path": "docs/RELEASE_EVIDENCE.md",
       "repository": "application",
@@ -11,7 +32,7 @@
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "33038091a285a3fca5aafe34aefa19eb44bafe5c7bb3ec6f9c8c3e141a5605b2",
+      "sha256": "732b2cf3b343d565ed15b00459d07cb5f7d5f930de115157332a9c3675c96622",
       "truth_status": "verified_local"
     },
     {
