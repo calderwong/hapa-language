@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import resource
 import shutil
 import stat
+import sys
 from typing import Any, Mapping, Optional
 
 from . import wiktextract_supervisor as supervisor
@@ -38,6 +39,10 @@ POLL_INTERVAL_SECONDS = 0.05
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 SANDBOX_PROFILE = "(version 1)(allow default)(deny network*)(deny process-fork)"
 RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v3"
+CHILD_REQUEST_SCHEMA = "hapa.language.wiktextract-fixture-child-request.v1"
+CHILD_RESPONSE_SCHEMA = "hapa.language.wiktextract-fixture-child-response.v1"
+MAX_CHILD_REQUEST_BYTES = 1_048_576
+MAX_CHILD_RESPONSE_BYTES = 65_536
 
 
 def _canonical_json(value: object) -> str:
@@ -564,3 +569,43 @@ def execute_verified_fixture(context: Mapping[str, Any]) -> dict[str, Any]:
         "outputs": outputs,
     }
     return receipt
+
+
+def child_main() -> int:
+    """Execute exactly one launcher request in a fresh package process.
+
+    The parent sends the closed request over stdin and receives one closed
+    response over stdout.  A fresh isolated interpreter prevents any
+    parent-process function replacement from standing in for this boundary.
+    """
+
+    try:
+        raw = sys.stdin.buffer.read(MAX_CHILD_REQUEST_BYTES + 1)
+        if not raw or len(raw) > MAX_CHILD_REQUEST_BYTES:
+            raise ValueError("fixture child request exceeds its closed cap")
+        request = json.loads(raw)
+        request = _closed_mapping(
+            request, ("schema_version", "context"), "fixture child request"
+        )
+        if request["schema_version"] != CHILD_REQUEST_SCHEMA:
+            raise ValueError("fixture child request schema differs")
+        receipt = execute_verified_fixture(request["context"])
+        response = {
+            "schema_version": CHILD_RESPONSE_SCHEMA,
+            "receipt": receipt,
+        }
+        encoded = canonical_json(response).encode("utf-8")
+        if len(encoded) > MAX_CHILD_RESPONSE_BYTES:
+            raise ValueError("fixture child response exceeds its closed cap")
+        sys.stdout.buffer.write(encoded)
+        sys.stdout.buffer.flush()
+        return 0
+    except Exception as exc:
+        message = "%s: %s\n" % (type(exc).__name__, str(exc))
+        sys.stderr.buffer.write(message.encode("utf-8", errors="replace")[:4096])
+        sys.stderr.buffer.flush()
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(child_main())

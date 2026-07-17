@@ -62,7 +62,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "79811ee4009fc2027650607ca44748ebd4c8f7f8205a9fd316441b157dfd0b0e"
+        "9f480756d8ffc2c115e649cdd599906bd60aa927d6a0c5ccfea72fc3ef1f1396"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -806,9 +806,9 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         inventory["path"] == "toolchain/wiktextract/manifest.json"
         and inventory["manifest_sha256"]
-        == "e64dc10a6150c56f36d295270ad943c6dfab59f3b66c4c0e462b79655611e484"
+        == "17664b48d65b1294887ab30b0dcaf9ed0464d83116e235d8397687da42acc86e"
         and inventory["inventory_sha256"]
-        == "e6acb48ea238f9a2693d4528e5673096993f6fa7780b55c70055636e419fb00e"
+        == "59a16b21fb46d48b5a9882d1c726e71af70d709d44aad6273266e22493ecfc26"
         and inventory["artifact_count"] == 184
         and inventory["closed_missing_extra_and_symlink_policy"] is True
         and inventory["custody"] == "repository_checkout_not_application_package",
@@ -953,6 +953,11 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and execution.get("direct_harness_execution_allowed") is False
         and execution.get("checkout_owned_executable_code_imported") is False
         and execution.get("mutable_module_global_launch_capability_absent") is True
+        and execution.get("fresh_isolated_package_child_process") is True
+        and execution.get(
+            "parent_process_function_replacement_cannot_supply_receipt"
+        )
+        is True
         and execution.get("independent_checkout_reverification_before_supervision")
         is True
         and execution.get("descriptor_staged_inputs_and_inert_references") is True
@@ -967,6 +972,17 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         and execution.get("descriptor_postflight_no_follow_fd_hash_and_path_identity")
         is True
         and execution.get("complete_receipt_validated_before_atomic_publication")
+        is True
+        and execution.get("closed_output_directory_before_receipt_publication")
+        is True
+        and execution.get(
+            "claimed_output_no_follow_descriptor_hash_and_path_identity"
+        )
+        is True
+        and execution.get("claimed_output_single_link_regular_mode_0600") is True
+        and execution.get("claimed_output_exact_role_filename_bytes_sha256")
+        is True
+        and execution.get("claimed_outputs_rechecked_across_receipt_publication")
         is True
         and execution.get("stage_cleanup_gates_durable_receipt") is True
         and execution.get("network_during_install") is False

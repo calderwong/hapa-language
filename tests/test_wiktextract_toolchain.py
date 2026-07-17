@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+import hapa_language.wiktextract_launcher as wiktextract_launcher
 from scripts.build_wiktextract_toolchain_manifest import build as build_manifest
 from hapa_language.wiktextract_toolchain import (
     FULL_DUMP_FIXTURE_BINDING,
@@ -20,6 +21,7 @@ from hapa_language.wiktextract_toolchain import (
     PAGE_FIXTURE_BINDINGS,
     WiktextractToolchainError,
     canonicalize_wiktextract_jsonl,
+    exact_supervised_golden_outputs,
     expected_sealed_environment,
     runtime_identity_compatible,
     validate_wiktextract_supervision_receipt,
@@ -41,8 +43,8 @@ from hapa_language.wiktextract_launcher import (
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "e64dc10a6150c56f36d295270ad943c6dfab59f3b66c4c0e462b79655611e484"
-SEALED_AT = "2026-07-17T08:15:31Z"
+MANIFEST_SHA256 = "17664b48d65b1294887ab30b0dcaf9ed0464d83116e235d8397687da42acc86e"
+SEALED_AT = "2026-07-17T11:11:02Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 CANONICAL_SHA256 = {
@@ -60,6 +62,31 @@ def sha256(path: Path) -> str:
 
 
 class WiktextractToolchainTests(unittest.TestCase):
+    def _materialize_en_bound_outputs(self, output: Path):
+        output.mkdir(mode=0o700)
+        output.chmod(0o700)
+        receipt = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
+        receipt["runtime"]["harness_sha256"] = sha256(
+            ROOT / "hapa_language" / "wiktextract_fixture_boundary.py"
+        )
+        receipt["runtime"]["launcher_sha256"] = sha256(
+            ROOT / "hapa_language" / "wiktextract_launcher.py"
+        )
+        sources = {
+            "raw_jsonl": TOOLCHAIN / "golden" / "raw" / "en.jsonl",
+            "parser_errors": TOOLCHAIN / "golden" / "errors" / "en.json",
+        }
+        for row in receipt["outputs"]:
+            raw = sources[row["role"]].read_bytes() if row["role"] in sources else b""
+            self.assertEqual(len(raw), row["bytes"])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["sha256"])
+            target = output / row["filename"]
+            target.write_bytes(raw)
+            target.chmod(0o600)
+        return receipt
+
     def test_closed_inventory_verifies_every_retained_byte(self):
         result = verify_wiktextract_artifact_inventory(
             TOOLCHAIN, expected_manifest_sha256=MANIFEST_SHA256
@@ -443,6 +470,31 @@ class WiktextractToolchainTests(unittest.TestCase):
             receipt["execution"]["process_tree_rss_supervisor_enforced"]
         )
         self.assertTrue(receipt["execution"]["recursive_descendants_accounted"])
+        self.assertTrue(receipt["execution"]["fresh_isolated_package_child_process"])
+        self.assertTrue(
+            receipt["execution"][
+                "parent_process_function_replacement_cannot_supply_receipt"
+            ]
+        )
+        self.assertTrue(
+            receipt["execution"]["closed_output_directory_before_receipt_publication"]
+        )
+        self.assertTrue(
+            receipt["execution"][
+                "claimed_output_no_follow_descriptor_hash_and_path_identity"
+            ]
+        )
+        self.assertTrue(
+            receipt["execution"]["claimed_output_single_link_regular_mode_0600"]
+        )
+        self.assertTrue(
+            receipt["execution"]["claimed_output_exact_role_filename_bytes_sha256"]
+        )
+        self.assertTrue(
+            receipt["execution"][
+                "claimed_outputs_rechecked_across_receipt_publication"
+            ]
+        )
         self.assertEqual(
             receipt["execution"]["process_tree_rss_limit_bytes"], 1_073_741_824
         )
@@ -779,15 +831,21 @@ class WiktextractToolchainTests(unittest.TestCase):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory(
                 dir=ROOT
             ) as temporary:
+                output = Path(temporary) / "output"
+                output.mkdir(mode=0o700)
                 environments = {
                     "pre_environment": copy.deepcopy(expected_sealed_environment()),
                     "post_environment": copy.deepcopy(expected_sealed_environment()),
                 }
                 environments[phase]["staged_file_count"] += 1
-                receipt_path = Path(temporary) / "receipt.json"
+                receipt_path = output / "receipt.json"
                 with self.assertRaises(WiktextractLaunchError) as raised:
                     _finalize_verified_launch_receipt(
-                        receipt_path, receipt, **environments
+                        receipt_path,
+                        receipt,
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                        **environments,
                     )
                 self.assertEqual(
                     raised.exception.code, "sealed_runtime_environment_not_proven"
@@ -800,13 +858,117 @@ class WiktextractToolchainTests(unittest.TestCase):
         )
         retained["runtime"]["sealed_environment"]["staged_file_count"] += 1
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
-            receipt_path = Path(temporary) / "receipt.json"
+            output = Path(temporary) / "output"
+            output.mkdir(mode=0o700)
+            receipt_path = output / "receipt.json"
             with self.assertRaises(WiktextractLaunchError) as raised:
-                _validate_and_publish_receipt(receipt_path, retained)
+                _validate_and_publish_receipt(
+                    receipt_path,
+                    retained,
+                    output_root=output,
+                    expected_outputs=exact_supervised_golden_outputs("en"),
+                )
             self.assertEqual(
                 raised.exception.code, "wiktextract_supervision_receipt_invalid"
             )
             self.assertFalse(receipt_path.exists())
+
+    def test_bound_output_publication_rejects_missing_extra_renamed_symlink_hardlink_and_mode(self):
+        for mutation in (
+            "missing",
+            "extra",
+            "renamed",
+            "symlink",
+            "hardlink",
+            "mode",
+        ):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory(
+                dir=ROOT
+            ) as temporary:
+                root = Path(temporary)
+                output = root / "output"
+                receipt = self._materialize_en_bound_outputs(output)
+                raw = output / "en.jsonl"
+                if mutation == "missing":
+                    raw.unlink()
+                elif mutation == "extra":
+                    extra = output / "extra"
+                    extra.write_bytes(b"extra")
+                    extra.chmod(0o600)
+                elif mutation == "renamed":
+                    raw.rename(output / "renamed.jsonl")
+                elif mutation == "symlink":
+                    target = root / "symlink-target"
+                    target.write_bytes(raw.read_bytes())
+                    target.chmod(0o600)
+                    raw.unlink()
+                    raw.symlink_to(target)
+                elif mutation == "hardlink":
+                    os.link(raw, root / "second-link")
+                else:
+                    raw.chmod(0o644)
+                receipt_path = output / "receipt.json"
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path,
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+                self.assertEqual(
+                    raised.exception.code, "wiktextract_output_binding_failed"
+                )
+                self.assertFalse(receipt_path.exists())
+
+    def test_bound_output_publication_rejects_concurrent_replacement_and_torn_write(self):
+        for mutation in ("replaced", "torn"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory(
+                dir=ROOT
+            ) as temporary:
+                root = Path(temporary)
+                output = root / "output"
+                receipt = self._materialize_en_bound_outputs(output)
+                raw = output / "en.jsonl"
+                original_hash = wiktextract_launcher._sha256_descriptor
+                mutation_applied = False
+
+                def mutate_during_hash(descriptor):
+                    nonlocal mutation_applied
+                    if not mutation_applied:
+                        mutation_applied = True
+                        if mutation == "replaced":
+                            replacement = root / "replacement"
+                            replacement.write_bytes(raw.read_bytes())
+                            replacement.chmod(0o600)
+                            os.replace(replacement, raw)
+                        else:
+                            with raw.open("r+b", buffering=0) as handle:
+                                handle.seek(0)
+                                handle.write(b"X")
+                                os.fsync(handle.fileno())
+                    return original_hash(descriptor)
+
+                receipt_path = output / "receipt.json"
+                with mock.patch(
+                    "hapa_language.wiktextract_launcher._sha256_descriptor",
+                    side_effect=mutate_during_hash,
+                ):
+                    with self.assertRaises(WiktextractLaunchError) as raised:
+                        _finalize_verified_launch_receipt(
+                            receipt_path,
+                            receipt,
+                            pre_environment=expected_sealed_environment(),
+                            post_environment=expected_sealed_environment(),
+                            output_root=output,
+                            expected_outputs=exact_supervised_golden_outputs("en"),
+                        )
+                self.assertTrue(mutation_applied)
+                self.assertEqual(
+                    raised.exception.code, "wiktextract_output_binding_failed"
+                )
+                self.assertFalse(receipt_path.exists())
 
     def test_descriptor_staged_aba_symlink_and_hardlink_fail_postflight(self):
         for mutation in ("aba", "symlink", "hardlink"):
@@ -898,22 +1060,79 @@ class WiktextractToolchainTests(unittest.TestCase):
             self.assertFalse(marker.exists())
 
     @unittest.skipUnless(sys.platform == "darwin", "sealed runtime targets macOS arm64")
-    def test_trusted_launcher_reconstructs_and_cleans_private_stage(self):
+    def test_parent_function_replacement_cannot_forge_fixture_execution(self):
+        forged = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             workspace = Path(temporary) / "sealed-run"
-            result = launch_fixture(
-                toolchain_root=TOOLCHAIN,
-                workspace=workspace,
-                edition="en",
-            )
+            with mock.patch.object(
+                wiktextract_launcher,
+                "execute_verified_fixture",
+                return_value=forged,
+                create=True,
+            ) as replacement:
+                result = launch_fixture(
+                    toolchain_root=TOOLCHAIN,
+                    workspace=workspace,
+                    edition="en",
+                )
+            replacement.assert_not_called()
             self.assertTrue(result["ok"])
+            self.assertNotEqual(result["receipt"], forged)
             self.assertEqual(set(path.name for path in workspace.iterdir()), {"output"})
             validate_wiktextract_supervision_receipt(result["receipt"])
+            self.assertEqual(
+                set(path.name for path in result["output_root"].iterdir()),
+                {
+                    "en.jsonl",
+                    "en-errors.json",
+                    "supervisor.stdout",
+                    "supervisor.stderr",
+                    "receipt.json",
+                },
+            )
             for path in result["output_root"].iterdir():
                 observed = path.lstat()
                 self.assertTrue(stat.S_ISREG(observed.st_mode))
                 self.assertEqual(observed.st_nlink, 1)
                 self.assertEqual(stat.S_IMODE(observed.st_mode), 0o600)
+
+    @unittest.skipUnless(sys.platform == "darwin", "sealed runtime targets macOS arm64")
+    def test_fresh_child_boundary_preserves_all_seven_governed_runs(self):
+        invocations = [
+            ("en", False),
+            ("it", False),
+            ("ja", False),
+            ("zh", False),
+            ("vi", False),
+            ("ko", False),
+            ("en", True),
+        ]
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            for index, (edition, full_dump) in enumerate(invocations):
+                with self.subTest(edition=edition, full_dump=full_dump):
+                    result = launch_fixture(
+                        toolchain_root=TOOLCHAIN,
+                        workspace=root / ("run-%d" % index),
+                        edition=edition,
+                        full_dump=full_dump,
+                    )
+                    self.assertTrue(result["ok"])
+                    validate_wiktextract_supervision_receipt(result["receipt"])
+                    expected = exact_supervised_golden_outputs(
+                        edition, full_dump=full_dump
+                    )
+                    self.assertEqual(result["receipt"]["outputs"], expected)
+                    self.assertEqual(
+                        set(path.name for path in result["output_root"].iterdir()),
+                        {row["filename"] for row in expected} | {"receipt.json"},
+                    )
+                    for row in expected:
+                        target = result["output_root"] / row["filename"]
+                        self.assertEqual(target.stat().st_size, row["bytes"])
+                        self.assertEqual(sha256(target), row["sha256"])
 
     def test_inventory_generator_check_is_pure_and_current(self):
         before = sha256(TOOLCHAIN / "manifest.json")

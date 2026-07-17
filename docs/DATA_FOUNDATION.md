@@ -98,11 +98,13 @@ The exact Wiktextract fixture toolchain is now retained: pinned source archives
 including Scribunto, CPython 3.12.11 arm64, a 31-wheel offline hash closure,
 clean-install and repeated-build receipts, the exact public-domain NLTK English
 word list, and six licensed golden fixtures. Fixture execution includes
-fail-closed recursive process-tree RSS, aggregate output, and wall-deadline
-enforcement with six fresh package-bound success receipts and adversarial
-breach tests. A fresh package-bound tiny full-dump run reproduces the two prior
-clean-run goldens and proves the inline no-fork phase-two and thesaurus paths
-and forced Python BZip2 reader. Production extraction remains
+an isolated package child process, fail-closed recursive process-tree RSS,
+aggregate output, and wall-deadline enforcement with six fresh success
+receipts and adversarial breach tests. The parent verifies a closed output
+directory and binds every claimed role, filename, byte length, and SHA-256
+through stable no-follow descriptors before publishing a receipt. A fresh tiny
+full-dump run reproduces the two prior clean-run goldens and proves the inline
+no-fork phase-two and thesaurus paths and forced Python BZip2 reader. Production extraction remains
 blocked on the dated dump's complete same-XML dependency fixed point, exact
 dated siteinfo companions, an exact local Commons sound-redirect map (or a
 governed exclusion of redirected audio URLs), a bounded production-scale
