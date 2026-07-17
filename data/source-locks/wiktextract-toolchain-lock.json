@@ -5,8 +5,8 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "38020c1cfa4403e7fb2a661b7db19c9f87748a2938804402f67647db6304ed40",
-    "inventory_sha256": "53e5963bf5ca0c14ad30d1ef8fb10c87587307a5f8ad0c2390538a84887a09cf",
+    "manifest_sha256": "e64dc10a6150c56f36d295270ad943c6dfab59f3b66c4c0e462b79655611e484",
+    "inventory_sha256": "e6acb48ea238f9a2693d4528e5673096993f6fa7780b55c70055636e419fb00e",
     "artifact_count": 184,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
@@ -95,13 +95,22 @@
     "offline_commons_redirect_behavior": "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map",
     "sandbox_profile": "(version 1)(allow default)(deny network*)(deny process-fork)",
     "trusted_launcher": "hapa_language.wiktextract_launcher",
+    "trusted_fixture_boundary": "hapa_language.wiktextract_fixture_boundary",
+    "trusted_supervisor": "hapa_language.wiktextract_supervisor",
     "launcher_release_manifest_bound": true,
+    "complete_execution_boundary_release_manifest_bound": true,
     "direct_harness_execution_allowed": false,
-    "descriptor_staged_inputs_and_code": true,
+    "checkout_owned_executable_code_imported": false,
+    "mutable_module_global_launch_capability_absent": true,
+    "independent_checkout_reverification_before_supervision": true,
+    "descriptor_staged_inputs_and_inert_references": true,
     "sealed_runtime_environment_reconstructed": true,
     "sealed_runtime_environment_file_count": 4798,
     "sealed_runtime_environment_file_inventory_sha256": "92352f482f7335d825324ac2738ca0d867612925c667b349b3e2a90113a95d4c",
     "sealed_distribution_inventory_sha256": "ee001d46d0a2ca2a8f9a07a88df729c70b7e23d016b9cac4b48c8252a4db43d5",
+    "exact_expected_sealed_environment_verified_pre_and_post": true,
+    "descriptor_postflight_no_follow_fd_hash_and_path_identity": true,
+    "complete_receipt_validated_before_atomic_publication": true,
     "stage_cleanup_gates_durable_receipt": true,
     "environment": {
       "PATH": "<staged-runtime-bin-only>",
@@ -191,5 +200,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "d005ed499ad193307badb48e7e89a7f140d554f81abc9e805286a28a9cdc51b9"
+  "manifest_sha256": "79811ee4009fc2027650607ca44748ebd4c8f7f8205a9fd316441b157dfd0b0e"
 }

@@ -1,4 +1,3 @@
-import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -7,9 +6,10 @@ import tempfile
 import time
 import unittest
 
+from hapa_language import wiktextract_supervisor as SUPERVISOR
+
 
 ROOT = Path(__file__).resolve().parents[1]
-HARNESS = ROOT / "toolchain" / "wiktextract" / "harness"
 PROBE = (
     ROOT
     / "toolchain"
@@ -18,21 +18,7 @@ PROBE = (
     / "adversarial"
     / "supervisor-probe.py"
 )
-SPEC = importlib.util.spec_from_file_location(
-    "wiktextract_supervisor", HARNESS / "supervisor.py"
-)
-assert SPEC is not None and SPEC.loader is not None
-SUPERVISOR = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = SUPERVISOR
-PREVIOUS_DONT_WRITE_BYTECODE = sys.dont_write_bytecode
-try:
-    sys.dont_write_bytecode = True
-    SPEC.loader.exec_module(SUPERVISOR)
-finally:
-    sys.dont_write_bytecode = PREVIOUS_DONT_WRITE_BYTECODE
-
-
-@unittest.skipUnless(sys.platform == "darwin", "locked supervisor targets macOS")
+@unittest.skipUnless(os.uname().sysname == "Darwin", "locked supervisor targets macOS")
 class WiktextractSupervisorTests(unittest.TestCase):
     def _run(self, command, output, **overrides):
         parameters = {
