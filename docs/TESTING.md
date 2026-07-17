@@ -23,6 +23,21 @@ For packaging or runtime-asset changes:
 python3 -m unittest tests.test_packaging
 ```
 
+For the retained Wiktextract checkout-custody lock:
+
+```sh
+python3 -m unittest tests.test_source_locks tests.test_wiktextract_toolchain
+python3 scripts/build_wiktextract_toolchain_manifest.py \
+  toolchain/wiktextract --sealed-at 2026-07-17T05:24:45Z --check
+```
+
+This verifies all 166 retained artifacts, 31 wheel hashes and notice closure,
+offline-install/build receipts, six edition-specific goldens, the Japanese
+entry-language postfilter, malformed and bounded output failures, runtime
+identity drift, and missing/extra/tampered/symlink refusal. The 62 MiB
+`toolchain/` custody tree is deliberately excluded from the application wheel;
+the small signed source-lock projection remains packaged under `data/`.
+
 For the dedicated multilingual corpus store:
 
 ```sh

@@ -1,0 +1,10 @@
+python_version=3.12.11
+implementation=CPython
+machine=arm64
+platform_tag=macosx-11.0-arm64
+soabi=cpython-312-darwin
+openssl=OpenSSL 3.0.16 11 Feb 2025
+executable_sha256=1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60
+pip=25.0.1
+wiktextract=1.99.7
+wikitextprocessor=0.4.96

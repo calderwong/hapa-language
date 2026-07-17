@@ -24,6 +24,7 @@ This register separates verified controls from assumptions. A passing fixture pr
 | T-13 | XSS or content injection exfiltrates local data | Text-only rendering for authored content, restrictive CSP, no inline script, schema validation | Injection and response-header tests | Browser vulnerabilities are outside app control |
 | T-14 | Scoring becomes decorative or gameable | Evidence-linked reversible ledgers, idempotency, separate credit classes, zero-credit invalid events | Duplicate/out-of-scope/reversal fixtures | Metrics can influence behavior and require ongoing review |
 | T-15 | Arrival order, presentation merging, forged/erased quarantine, identity prose, or a forged terminal action silently settles cultural knowledge | Exact canonically ordered ArtifactRefs, exact-head CAS, set projection, source-basis quarantine validation, pinned projection identity, exact-byte/canonical-object fingerprints, opaque identity/public-label split, exact empty extensions, null-only optional lineage envelope metadata, presentation-only MVR allowlist, scoped supersession, origin-owned terminal receipts whose proof survives ancestor compensation | Unicode/surrogate and prose-ID parity, permutation, replay/byte-variant, collision, fork/synthesis, presentation MVR, cycle/version, source-basis forge/erase, envelope metadata parity, privacy, and two-peer lineage tests | Without the source basis an empty accepted-only view proves internal consistency, not that observations were not omitted; allowed public labels still require semantic privacy review, and technical lineage does not verify cultural authority or truth |
+| T-16 | A fixture-accepted lexical extractor or a mixed-rights dependency is presented as production-ready | Closed artifact inventory, exact runtime and wheels, real revision fixture provenance, separate fixture/production eligibility, typed dump-closure/resource/rights blockers | Offline clean install, repeat builds, six edition goldens, schema/postfilter negatives, inventory tamper tests | Adapted page fixtures do not contain a real dump's template/module graph; Brown remains non-commercial pending Human review; macOS provides no enforced `RLIMIT_AS` for the production envelope |
 
 ## Assumptions to verify or keep bounded
 
@@ -38,6 +39,7 @@ This register separates verified controls from assumptions. A passing fixture pr
 | A-07 | A reviewer has the relevant cultural/teaching authority | Not inferable from account ownership | Store declared scope, role, conflicts, and decision provenance |
 | A-08 | JSON-LD consumers preserve Hapa extensions | Not assumed | Round-trip unknown fields and retain native canonical JSON |
 | A-09 | Local-first use implies one trusted human account | Prototype boundary only | Loopback and scoped sessions; no multi-tenant/public-host claim |
+| A-10 | Six page fixtures predict full-dump extractor cost and coverage | Explicitly unproven | Keep production execution false until the dated dump and dependency closure are backed up and a bounded scale receipt is retained |
 
 ## Stop-ship conditions
 
@@ -48,4 +50,5 @@ This register separates verified controls from assumptions. A passing fixture pr
 - the app reports synced/published without a verifiable acknowledgement;
 - the first Card cannot complete without camera, microphone, network, or English pivot;
 - a mutation works cross-origin, without CSRF/session/bearer authority, or with a credential in the URL;
-- the package writes mutable state into Git or overwrites origin history during replay/restore.
+- the package writes mutable state into Git or overwrites origin history during replay/restore; or
+- production extraction or unrestricted release starts while any Wiktextract rights, real-dump dependency, backup, or scale/memory blocker is open.

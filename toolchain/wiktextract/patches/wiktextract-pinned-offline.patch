@@ -1,0 +1,36 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -32,7 +32,7 @@
+     "levenshtein",
+     "nltk",
+     "pydantic",
+-    "wikitextprocessor @ git+https://github.com/tatuylonen/wikitextprocessor.git",
++    "wikitextprocessor==0.4.96",
+ ]
+ 
+ [project.optional-dependencies]
+--- a/src/wiktextract/extractor/en/english_words.py
++++ b/src/wiktextract/extractor/en/english_words.py
+@@ -6,16 +6,18 @@
+ #
+ # Copyright (c) 2020-2022 Tatu Ylonen.  See file LICENSE and https://ylonen.org
+ 
+-import nltk  # type: ignore[import-untyped]
+ from nltk.corpus import brown  # type: ignore[import-untyped]
+ 
+ from .form_descriptions_known_firsts import known_firsts  # w/ our additions
+ 
+-# Download Brown corpus if not already downloaded
++# A governed offline build must retain Brown as an explicit, hashed artifact.
++# Never let an import silently turn into a mutable network acquisition.
+ try:
+-    nltk.data.find("corpora/brown.zip")
++    brown.ensure_loaded()
+ except LookupError:
+-    nltk.download("brown", quiet=True)
++    raise RuntimeError(
++        "The retained NLTK Brown corpus is required; automatic download is disabled"
++    ) from None
+ 
+ # English words added to the default set from Brown corpus.  Multi-word
+ # expressions separated by spaces can also be added but must match the whole

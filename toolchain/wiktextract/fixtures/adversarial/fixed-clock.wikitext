@@ -1,0 +1,4 @@
+TITLE: clock
+==English==
+===Noun===
+# CURRENTTIMESTAMP is {{CURRENTTIMESTAMP}} and CURRENTDAY is {{CURRENTDAY}}.

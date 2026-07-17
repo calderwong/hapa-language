@@ -192,7 +192,7 @@ class SourceLockTests(unittest.TestCase):
                 with self.assertRaises(SourceLockError):
                     validator(value)
 
-    def test_toolchain_pins_sources_and_keeps_all_unavailable_hashes_as_debt(self):
+    def test_toolchain_closes_fixture_execution_and_retains_production_debt(self):
         lock = self.bundle["wiktextract"]
         commits = {row["name"]: row["commit_oid"] for row in lock["sources"]}
         self.assertEqual(
@@ -200,14 +200,26 @@ class SourceLockTests(unittest.TestCase):
             {
                 "wiktextract": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
                 "wikitextprocessor": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
+                "mediawiki-extensions-Scribunto": "d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
             },
         )
-        self.assertEqual(lock["runtime"]["required_python_series"], "3.12")
-        self.assertIsNone(lock["runtime"]["runtime_artifact_sha256"])
-        self.assertEqual(lock["wheel_lock"]["transitive_wheels"], [])
-        self.assertIsNone(lock["wheel_lock"]["lock_sha256"])
+        self.assertEqual(lock["runtime"]["python_version"], "3.12.11")
+        self.assertRegex(lock["runtime"]["artifact_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(lock["wheel_lock"]["runtime_wheel_count"], 29)
+        self.assertEqual(lock["wheel_lock"]["wheelhouse_artifact_count"], 31)
+        self.assertTrue(lock["wheel_lock"]["clean_offline_install_proven"])
+        self.assertTrue(lock["fixture_execution_eligible"])
+        self.assertFalse(lock["production_execution_eligible"])
         self.assertFalse(lock["execution_eligible"])
         self.assertFalse(lock["source_bytes_acquired"])
+        self.assertEqual(
+            {row["code"] for row in lock["debts"]},
+            {
+                "nltk_brown_noncommercial_release_decision_required",
+                "locked_dump_template_module_dependency_closure_not_acquired",
+                "production_scale_extraction_and_memory_envelope_not_proven",
+            },
+        )
         encoded = json.dumps(lock).lower()
         for placeholder in ("todo", "tbd", "placeholder", "fake_hash"):
             self.assertNotIn(placeholder, encoded)
@@ -224,6 +236,12 @@ class SourceLockTests(unittest.TestCase):
         self.assertFalse(first["human_authority_claimed"])
         self.assertFalse(first["locks"]["tatoeba"]["acquisition_eligible"])
         self.assertFalse(first["locks"]["wiktextract"]["execution_eligible"])
+        self.assertTrue(
+            first["locks"]["wiktextract"]["fixture_execution_eligible"]
+        )
+        self.assertFalse(
+            first["locks"]["wiktextract"]["production_execution_eligible"]
+        )
         self.assertRegex(first["status_sha256"], r"^[0-9a-f]{64}$")
 
     def test_cli_and_api_inventory_expose_only_read_only_status(self):

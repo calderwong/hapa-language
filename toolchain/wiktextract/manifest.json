@@ -1,0 +1,1003 @@
+{
+  "schema_version": "hapa.language.wiktextract-artifact-inventory.v1",
+  "sealed_at": "2026-07-17T05:24:45Z",
+  "entries": [
+    {
+      "path": "README.md",
+      "role": "custody_documentation",
+      "bytes": 3102,
+      "sha256": "089da859903cb8a486f19fb85b84a09470cf2e92b00b43e7e7e3cd3778c3df88"
+    },
+    {
+      "path": "fixtures/adversarial/fixed-clock.wikitext",
+      "role": "adversarial_fixture",
+      "bytes": 113,
+      "sha256": "9d0bcce32115c64af2e63b7be836f76e6f33d0541bfded42cc604170b7b12870"
+    },
+    {
+      "path": "fixtures/adversarial/ja-mixed-entry-languages.wikitext",
+      "role": "adversarial_fixture",
+      "bytes": 177,
+      "sha256": "401dcb9e235b760d91e089b5a0a144e73b05b8af36b4842170384048e15f041c"
+    },
+    {
+      "path": "fixtures/adversarial/malformed-output.jsonl",
+      "role": "adversarial_fixture",
+      "bytes": 43,
+      "sha256": "317462b2be9afcfe263aaaf1e89fc5b536cbbbd8c40ca5f20bae6669739ecc5b"
+    },
+    {
+      "path": "fixtures/adversarial/unicode-nfc-nfd.json",
+      "role": "adversarial_fixture",
+      "bytes": 52,
+      "sha256": "4e2947ba0f84134c1053e016a75eb4337741f6fc9e848ac381f90953d09044f1"
+    },
+    {
+      "path": "fixtures/derived/en-water.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 341,
+      "sha256": "270a147a9bf284b54e1fb9313e633b966d1cb168ae59dee64174b224076d4710"
+    },
+    {
+      "path": "fixtures/derived/it-acqua.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 298,
+      "sha256": "3e11cafa2ffedb1567e6742c1a1325438bf8e00f8a57b8d83ae293e6e1966337"
+    },
+    {
+      "path": "fixtures/derived/it-overrides.json",
+      "role": "derived_parser_fixture",
+      "bytes": 106,
+      "sha256": "e0887a471d0bbd28592510f80910608999e2c784a8870031535df38791feac07"
+    },
+    {
+      "path": "fixtures/derived/ja-water.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 255,
+      "sha256": "92a9a65af28cb28b414efc28881e8c842ac194394695e7dab788c73ac439b42b"
+    },
+    {
+      "path": "fixtures/derived/ko-water.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 147,
+      "sha256": "a7f596e9fc6775a581dee56b5c2ea457d4d4aab6294c6a5e9b721e52b8d4e326"
+    },
+    {
+      "path": "fixtures/derived/vi-water.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 248,
+      "sha256": "4802025f2cf4eda6d2afdb7c0e5fcf481b770748ae7af51177064fd0b39370ee"
+    },
+    {
+      "path": "fixtures/derived/zh-water.wikitext",
+      "role": "derived_parser_fixture",
+      "bytes": 176,
+      "sha256": "9aeda2ac28cf9286651c870aba6c764bdd1626a3efc554e3c557f62d4bba548e"
+    },
+    {
+      "path": "fixtures/provenance.json",
+      "role": "fixture_provenance",
+      "bytes": 5847,
+      "sha256": "7208a4a61e7fa093656c0b0b678116f7ebbcb19a88027442da8b50cb82c5fdcd"
+    },
+    {
+      "path": "fixtures/real/en.json",
+      "role": "licensed_real_fixture",
+      "bytes": 58915,
+      "sha256": "8c681665a8d845893adcac96197480d9f012507033ad23b1905583600457728c"
+    },
+    {
+      "path": "fixtures/real/it.json",
+      "role": "licensed_real_fixture",
+      "bytes": 13983,
+      "sha256": "837c0a74f650181da1328c906142ea3a6e5cd45cb5e6d58d0567a33f4cadc761"
+    },
+    {
+      "path": "fixtures/real/ja.json",
+      "role": "licensed_real_fixture",
+      "bytes": 13453,
+      "sha256": "394121cf452562789f712247f7f6e92866b727567d323c8cfcc6fb1d4af16280"
+    },
+    {
+      "path": "fixtures/real/ko.json",
+      "role": "licensed_real_fixture",
+      "bytes": 14061,
+      "sha256": "68b13eaa3406cf92f22ec6ad654a04d803f2c892c243dd06acb0ea57f2f008e0"
+    },
+    {
+      "path": "fixtures/real/vi.json",
+      "role": "licensed_real_fixture",
+      "bytes": 8155,
+      "sha256": "e8cae2d5c039aa139832149b998d01b2822d0419989b99ca746264ebbf14abbb"
+    },
+    {
+      "path": "fixtures/real/zh.json",
+      "role": "licensed_real_fixture",
+      "bytes": 26297,
+      "sha256": "8ba6863e6af52c22a4ddda59f32dc3be0dd0f4ec766988d67b675d9d71ed2ba8"
+    },
+    {
+      "path": "golden/canonical/en.jsonl",
+      "role": "golden_output",
+      "bytes": 504,
+      "sha256": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25"
+    },
+    {
+      "path": "golden/canonical/it.jsonl",
+      "role": "golden_output",
+      "bytes": 308,
+      "sha256": "be242e2beceff7ae94029c6e8ac4922c71ed150015f014b21b65d577fdcbec2a"
+    },
+    {
+      "path": "golden/canonical/ja.jsonl",
+      "role": "golden_output",
+      "bytes": 302,
+      "sha256": "0c6a3ecbcc406190f5a6764ec967878bcc316df3a1c5eeb8c4c3628cf6be6db8"
+    },
+    {
+      "path": "golden/canonical/ko.jsonl",
+      "role": "golden_output",
+      "bytes": 204,
+      "sha256": "075fa92d948cc78faec37f0bb5289ddb4e97f810f521b2723f2b013ff00439ca"
+    },
+    {
+      "path": "golden/canonical/vi.jsonl",
+      "role": "golden_output",
+      "bytes": 267,
+      "sha256": "8795fc6cbba90fd33131c955a87edef8c936e938efbe0a9b105f7aaeed21a71b"
+    },
+    {
+      "path": "golden/canonical/zh.jsonl",
+      "role": "golden_output",
+      "bytes": 208,
+      "sha256": "0393d3736117e398e55c1e75790eb96296f3832a627b719c45428145728cdabb"
+    },
+    {
+      "path": "golden/errors/en.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/errors/it.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/errors/ja.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/errors/ko.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/errors/vi.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/errors/zh.json",
+      "role": "golden_output",
+      "bytes": 77,
+      "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
+    },
+    {
+      "path": "golden/raw/en.jsonl",
+      "role": "golden_output",
+      "bytes": 531,
+      "sha256": "dd14a756eb31d144d54990df166adc430ee7c932d56d60bd6605bf31e239d7c0"
+    },
+    {
+      "path": "golden/raw/it.jsonl",
+      "role": "golden_output",
+      "bytes": 320,
+      "sha256": "1a545dfebde9d8433246abea2aac3a1e31c330a6dc4a529cc9540282193e855f"
+    },
+    {
+      "path": "golden/raw/ja.jsonl",
+      "role": "golden_output",
+      "bytes": 314,
+      "sha256": "21abc658975816bc66c243c4ef52ae67d09d6c173f0a98612af9a5faf5b4b24b"
+    },
+    {
+      "path": "golden/raw/ko.jsonl",
+      "role": "golden_output",
+      "bytes": 216,
+      "sha256": "4d57f3edac58306a5e7a5f62b584447139ac55f717ced7d4300f1a9e54240cfb"
+    },
+    {
+      "path": "golden/raw/vi.jsonl",
+      "role": "golden_output",
+      "bytes": 279,
+      "sha256": "62fb9be8076e428af23e6a6d0489d8024a63e627fa96e8dd791c26933ac83b17"
+    },
+    {
+      "path": "golden/raw/zh.jsonl",
+      "role": "golden_output",
+      "bytes": 220,
+      "sha256": "8cac4227b5586fccf63de33d6032fc5fb136c254d8c34184258635b53ec2b925"
+    },
+    {
+      "path": "harness/run_fixture.py",
+      "role": "execution_harness",
+      "bytes": 4321,
+      "sha256": "9af50c2c16d815a5c852dd3a90d2b8911a40139a900a4f1f0e69953520a39ffe"
+    },
+    {
+      "path": "licenses/runtime/CPython-3.12.11-LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 13936,
+      "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+    },
+    {
+      "path": "licenses/runtime/pip-24.3.1-LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1093,
+      "sha256": "634300a669d49aeae65b12c6c48c924c51a4cdf3d1ff086dc3456dc8bcaa2104"
+    },
+    {
+      "path": "licenses/sources/nltk-brown-README.txt",
+      "role": "license_notice",
+      "bytes": 387,
+      "sha256": "2c00449b1372f54448b9291036e6e919f6488382837c258fb006f7332a429125"
+    },
+    {
+      "path": "licenses/sources/scribunto-GPL-2.0-or-later-and-MIT.txt",
+      "role": "license_notice",
+      "bytes": 20028,
+      "sha256": "e5184cc2a0f1c37d579b7d409062fbec6abe03d6d8415b2dc2f8afd01d6e170f"
+    },
+    {
+      "path": "licenses/sources/wikitextprocessor-MIT-and-notices.txt",
+      "role": "license_notice",
+      "bytes": 1595,
+      "sha256": "106faeaf0c6c84782627f93819c60d6f3ab398f8b5cabe46a548eccbd8570db7"
+    },
+    {
+      "path": "licenses/sources/wiktextract-MIT.txt",
+      "role": "license_notice",
+      "bytes": 1291,
+      "sha256": "5506352ca350dc33ce7acb818991667566058ff4d5c79466e12453b294c9dd74"
+    },
+    {
+      "path": "licenses/wheels/annotated_types-0.7.0-py3-none-any.whl/annotated_types-0.7.0.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1083,
+      "sha256": "fe1049884b1a0d9342901e88e07f32925d24b3121d9972b6a6805fb9824b095d"
+    },
+    {
+      "path": "licenses/wheels/certifi-2026.6.17-py3-none-any.whl/certifi-2026.6.17.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 989,
+      "sha256": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7"
+    },
+    {
+      "path": "licenses/wheels/charset_normalizer-3.4.9-cp312-cp312-macosx_10_13_universal2.whl/charset_normalizer-3.4.9.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1071,
+      "sha256": "6d0d41bfe170ac6c7dc248c9a63e254d0fb45a60d50a8257d0af92c6e249b887"
+    },
+    {
+      "path": "licenses/wheels/click-8.4.2-py3-none-any.whl/click-8.4.2.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1475,
+      "sha256": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"
+    },
+    {
+      "path": "licenses/wheels/dateparser-1.4.1-py3-none-any.whl/dateparser-1.4.1.dist-info/licenses/AUTHORS.rst",
+      "role": "license_notice",
+      "bytes": 711,
+      "sha256": "c7261e4f6006295aec1d8c683b180313c5e648aed536d24da85cf0db924b1368"
+    },
+    {
+      "path": "licenses/wheels/dateparser-1.4.1-py3-none-any.whl/dateparser-1.4.1.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1468,
+      "sha256": "b75db655bb7a42a8e8561d0db873158bb9dab9d468af244000f02d7dd83e97f4"
+    },
+    {
+      "path": "licenses/wheels/defusedxml-0.7.1-py2.py3-none-any.whl/defusedxml-0.7.1.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 2409,
+      "sha256": "b80ce9da8c42a1f91079627fbbe2bf27210ae108a0ffe5f077d5b08e076c24c8"
+    },
+    {
+      "path": "licenses/wheels/idna-3.18-py3-none-any.whl/idna-3.18.dist-info/licenses/LICENSE.md",
+      "role": "license_notice",
+      "bytes": 1541,
+      "sha256": "1a9a4f0e3d479a27240ddd59a9137a66ab4a0f9dfdc8ca6188cc0bfd85187f04"
+    },
+    {
+      "path": "licenses/wheels/joblib-1.5.3-py3-none-any.whl/joblib-1.5.3.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1527,
+      "sha256": "42612911c1872c5e4b43f6ae0e8ee59467cd350332241cf72ce90640264fae6a"
+    },
+    {
+      "path": "licenses/wheels/levenshtein-0.27.3-cp312-cp312-macosx_11_0_arm64.whl/levenshtein-0.27.3.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 16004,
+      "sha256": "00c45b5cb10b85516da33dacfdaa27e74ef5626268385ca3e78da1825b2b750b"
+    },
+    {
+      "path": "licenses/wheels/lupa-2.8-cp312-cp312-macosx_11_0_arm64.whl/lupa-2.8.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 2231,
+      "sha256": "957afe4913dfc469fd60541d847a581c5bddd6ba0ccb72390ed78c75837768a1"
+    },
+    {
+      "path": "licenses/wheels/lxml-6.1.1-cp312-cp312-macosx_10_13_universal2.whl/lxml-6.1.1.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1507,
+      "sha256": "8fc2b568133516e46845d2147917adeee1648e70ae9ab5ed6c5417afef4ce855"
+    },
+    {
+      "path": "licenses/wheels/lxml-6.1.1-cp312-cp312-macosx_10_13_universal2.whl/lxml-6.1.1.dist-info/licenses/LICENSES.txt",
+      "role": "license_notice",
+      "bytes": 1514,
+      "sha256": "41d49dd406aa0e1548a6d5f21a30d6bf638b3cd96eb7289dd348d83ed2e40392"
+    },
+    {
+      "path": "licenses/wheels/mediawiki_langcodes-0.2.24-py3-none-any.whl/mediawiki_langcodes-0.2.24.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "path": "licenses/wheels/nltk-3.10.0-py3-none-any.whl/nltk-3.10.0.dist-info/licenses/AUTHORS.md",
+      "role": "license_notice",
+      "bytes": 8232,
+      "sha256": "049c5321b3d88c618082d58c9611372f3f524e130c1355c6a3f290918388809a"
+    },
+    {
+      "path": "licenses/wheels/nltk-3.10.0-py3-none-any.whl/nltk-3.10.0.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/wheels/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl/psutil-7.2.2.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1548,
+      "sha256": "b89c063b3786e28e0c0a38f1931db61fed35e69dd2a2966fbecffee0f46c8d10"
+    },
+    {
+      "path": "licenses/wheels/pydantic-2.13.4-py3-none-any.whl/pydantic-2.13.4.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1129,
+      "sha256": "a9e186f3ca16b5eef84318e7a701721351a00cb7b8ae3a4394b67b49e3529ef3"
+    },
+    {
+      "path": "licenses/wheels/pydantic_core-2.46.4-cp312-cp312-macosx_11_0_arm64.whl/pydantic_core-2.46.4.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1080,
+      "sha256": "2afdd30d54b4d62b6f488a6bcc1546e84ec5061f13f4209c03d012348783795a"
+    },
+    {
+      "path": "licenses/wheels/python_dateutil-2.9.0.post0-py2.py3-none-any.whl/python_dateutil-2.9.0.post0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 2889,
+      "sha256": "ba00f51a0d92823b5a1cde27d8b5b9d2321e67ed8da9bc163eff96d5e17e577e"
+    },
+    {
+      "path": "licenses/wheels/pytz-2026.2-py2.py3-none-any.whl/pytz-2026.2.dist-info/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1088,
+      "sha256": "be8b1a37ebe26c592a90f6c0eb33103a7f383ce2f4d7498c0af9a526990a07b8"
+    },
+    {
+      "path": "licenses/wheels/rapidfuzz-3.14.5-cp312-cp312-macosx_11_0_arm64.whl/rapidfuzz-3.14.5.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1092,
+      "sha256": "f34ccdffdff56fc417785915eedf18601d5479755df3c472b2c754c29802d683"
+    },
+    {
+      "path": "licenses/wheels/regex-2026.7.10-cp312-cp312-macosx_11_0_arm64.whl/regex-2026.7.10.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 11584,
+      "sha256": "bff55ef4cdcc8c14ce259f8e8ab60e264418440d6335f4dc138273fbd506144d"
+    },
+    {
+      "path": "licenses/wheels/requests-2.34.2-py3-none-any.whl/requests-2.34.2.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 10142,
+      "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b"
+    },
+    {
+      "path": "licenses/wheels/requests-2.34.2-py3-none-any.whl/requests-2.34.2.dist-info/licenses/NOTICE",
+      "role": "license_notice",
+      "bytes": 38,
+      "sha256": "f5110972dedad2b4e9d314518daf3b7d72d6e02e499acd802181de6f74571dcc"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/autocommand-2.2.2.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 7634,
+      "sha256": "ade78d04982d69972d444a8e14a94f87a2334dd3855cc80348ea8e240aa0df2d"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/backports.tarfile-1.2.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/importlib_metadata-8.0.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/inflect-7.3.1.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/jaraco.collections-5.1.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/jaraco.context-5.3.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/jaraco.functools-4.0.1.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/jaraco.text-3.12.1.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/more_itertools-10.3.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1053,
+      "sha256": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/packaging-24.2.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 197,
+      "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/packaging-24.2.dist-info/LICENSE.APACHE",
+      "role": "license_notice",
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/packaging-24.2.dist-info/LICENSE.BSD",
+      "role": "license_notice",
+      "bytes": 1344,
+      "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/platformdirs-4.2.2.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1089,
+      "sha256": "29e0fd62e929850e86eb28c3fdccf0cefdf4fa94879011cffb3d0d4bed6d4db6"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/tomli-2.0.1.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1072,
+      "sha256": "b80816b0d530b8accb4c2211783790984a6e3b61922c2b5ee92f3372ab2742fe"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/typeguard-4.3.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1130,
+      "sha256": "6163f7987dfb38d6bc320ce2b70b2f02b862bc41126516d552ef1cd43247e758"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/typing_extensions-4.12.2.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 13936,
+      "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel/vendored/packaging/LICENSE",
+      "role": "license_notice",
+      "bytes": 197,
+      "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel/vendored/packaging/LICENSE.APACHE",
+      "role": "license_notice",
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel/vendored/packaging/LICENSE.BSD",
+      "role": "license_notice",
+      "bytes": 1344,
+      "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel-0.45.1.dist-info/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1107,
+      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/zipp-3.19.2.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/config/NOTICE",
+      "role": "license_notice",
+      "bytes": 493,
+      "sha256": "2dddf08818297a3b89d43d95ff659d8da85741108c9136dfa3a4d856c0623bd8"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/config/_validate_pyproject/NOTICE",
+      "role": "license_notice",
+      "bytes": 18737,
+      "sha256": "5d300dbfa643138b013b75ac9caeee591f951b8b0ee24288c34ccd926c4780c8"
+    },
+    {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools-80.9.0.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
+      "path": "licenses/wheels/six-1.17.0-py2.py3-none-any.whl/six-1.17.0.dist-info/LICENSE",
+      "role": "license_notice",
+      "bytes": 1066,
+      "sha256": "4375ba20e2b9c6c4e7cad2940a628fd90e95cc3d50ee92aae755715d8ba1fbd0"
+    },
+    {
+      "path": "licenses/wheels/tqdm-4.68.4-py3-none-any.whl/tqdm-4.68.4.dist-info/licenses/LICENCE",
+      "role": "license_notice",
+      "bytes": 1985,
+      "sha256": "fcff87c3a47ce8028a8512aa182d4fcf0ad1c90544ee75cf9b343684cac194de"
+    },
+    {
+      "path": "licenses/wheels/typing_extensions-4.16.0-py3-none-any.whl/typing_extensions-4.16.0.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 13936,
+      "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+    },
+    {
+      "path": "licenses/wheels/typing_inspection-0.4.2-py3-none-any.whl/typing_inspection-0.4.2.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1090,
+      "sha256": "804b59b25f2c31bd278f9202a19ae49a3945aa2664387e2d0a128c7cacc61ec3"
+    },
+    {
+      "path": "licenses/wheels/tzlocal-5.4.4-py3-none-any.whl/tzlocal-5.4.4.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1060,
+      "sha256": "d99ab209aeb16aad2c25c90ffd83c1a981e290ffff76a420a2ab03e03f041b8c"
+    },
+    {
+      "path": "licenses/wheels/urllib3-2.7.0-py3-none-any.whl/urllib3-2.7.0.dist-info/licenses/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1093,
+      "sha256": "130e3a64d5fdd5d096a752694634a7d9df284469de86e5732100268041e3d686"
+    },
+    {
+      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel/vendored/packaging/LICENSE",
+      "role": "license_notice",
+      "bytes": 197,
+      "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"
+    },
+    {
+      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel/vendored/packaging/LICENSE.APACHE",
+      "role": "license_notice",
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel/vendored/packaging/LICENSE.BSD",
+      "role": "license_notice",
+      "bytes": 1344,
+      "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
+    },
+    {
+      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel-0.45.1.dist-info/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1107,
+      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
+    },
+    {
+      "path": "licenses/wheels/wikitextprocessor-0.4.96-py3-none-any.whl/wikitextprocessor/lua/mediawiki-extensions-Scribunto/COPYING",
+      "role": "license_notice",
+      "bytes": 20028,
+      "sha256": "e5184cc2a0f1c37d579b7d409062fbec6abe03d6d8415b2dc2f8afd01d6e170f"
+    },
+    {
+      "path": "licenses/wheels/wikitextprocessor-0.4.96-py3-none-any.whl/wikitextprocessor-0.4.96.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1595,
+      "sha256": "106faeaf0c6c84782627f93819c60d6f3ab398f8b5cabe46a548eccbd8570db7"
+    },
+    {
+      "path": "licenses/wheels/wiktextract-1.99.7-py3-none-any.whl/wiktextract-1.99.7.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1291,
+      "sha256": "5506352ca350dc33ce7acb818991667566058ff4d5c79466e12453b294c9dd74"
+    },
+    {
+      "path": "locks/build-requirements.lock",
+      "role": "requirement_lock",
+      "bytes": 191,
+      "sha256": "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
+    },
+    {
+      "path": "locks/runtime-requirements.lock",
+      "role": "requirement_lock",
+      "bytes": 2815,
+      "sha256": "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d"
+    },
+    {
+      "path": "nltk-data/corpora/brown.zip",
+      "role": "runtime_data",
+      "bytes": 3314357,
+      "sha256": "9b275f9b3b95d7bd66ccfb7cd259f445a13bbe5d1f4107aba09fd3e8364bafa6"
+    },
+    {
+      "path": "patches/wikitextprocessor-offline-clock.patch",
+      "role": "source_patch",
+      "bytes": 10987,
+      "sha256": "def1e2834051851d960edadf0af4ae1a0aed1c7161c1bcb01206e0996f559255"
+    },
+    {
+      "path": "patches/wiktextract-pinned-offline.patch",
+      "role": "source_patch",
+      "bytes": 1283,
+      "sha256": "ce28dea736a938b593d38c5bad5bf4d91deb1f373d44b66f671b9d2ce1daf79c"
+    },
+    {
+      "path": "receipts/acceptance.json",
+      "role": "acceptance_receipt",
+      "bytes": 4626,
+      "sha256": "001d1d1dd86491fe2e6950519673661d547b549e9263662c0c5acac2db6baf60"
+    },
+    {
+      "path": "receipts/nltk-brown.json",
+      "role": "acceptance_receipt",
+      "bytes": 1364,
+      "sha256": "0c46b55bce0ba538012d5d3bda08314dbcf8691db525eca35396d188d21dbd9d"
+    },
+    {
+      "path": "receipts/nltk-data-index.xml",
+      "role": "acceptance_receipt",
+      "bytes": 78939,
+      "sha256": "97dce5e72320cd9850b7c20130196006710c18f9c03134c822a37da330198bf6"
+    },
+    {
+      "path": "receipts/offline-install/install.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/offline-install/install.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 6617,
+      "sha256": "d13661ead634625acd8017c6b8413172d5910edd72c561c8e79ffec79e7be88a"
+    },
+    {
+      "path": "receipts/offline-install/network-negative-control.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/offline-install/network-negative-control.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 34,
+      "sha256": "c2f4858f01d8933c929ba3f48bb6ec293de3db555069816a4caae9cf1f586c24"
+    },
+    {
+      "path": "receipts/offline-install/pip-check.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/offline-install/pip-check.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 30,
+      "sha256": "9261363b733079a641c2e4cc9bc46ffa1d8336945a87f807b6cf68847dbc9b09"
+    },
+    {
+      "path": "receipts/offline-install/runtime-identity.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 289,
+      "sha256": "10498ecfbc0bde9b80f106cd90e6b50ff10ad104a51090c17e1bfd7171eea4a1"
+    },
+    {
+      "path": "receipts/offline-install/wiktwords-help.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/offline-install/wiktwords-help.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 4904,
+      "sha256": "c5360d8809bfc3d69e7911f68ffa4f9a051e48ca948ec14e1e2980c5feecf798"
+    },
+    {
+      "path": "receipts/python-build-standalone-release-api.json",
+      "role": "acceptance_receipt",
+      "bytes": 1367218,
+      "sha256": "c82ce132ca79bcb5ed31ccea110b9d4eb7901d7ff89fedf125ab8eca6ab5a06b"
+    },
+    {
+      "path": "receipts/repeated-build/build-one.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/repeated-build/build-one.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 1403,
+      "sha256": "81de73ab95650afc71821c7ed2dcc788b479c368648407e6e9497feeae1e55cc"
+    },
+    {
+      "path": "receipts/repeated-build/build-two.stderr",
+      "role": "acceptance_receipt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipts/repeated-build/build-two.stdout",
+      "role": "acceptance_receipt",
+      "bytes": 1403,
+      "sha256": "8b5103a977a1bee21c75865e441d40e8336f72a4f380b9012e1ba7f45adb26fe"
+    },
+    {
+      "path": "receipts/scribunto-commit-api.json",
+      "role": "acceptance_receipt",
+      "bytes": 6944,
+      "sha256": "348e18cb053b02fdc267fe342a5fe6e090595addd514eb68b80f8c46c55ae0c1"
+    },
+    {
+      "path": "receipts/wikitextprocessor-commit-api.json",
+      "role": "acceptance_receipt",
+      "bytes": 7592,
+      "sha256": "760fde8ef5c2d6236be029a53bc741c977624163635dda287d2b59a76c261891"
+    },
+    {
+      "path": "receipts/wiktextract-commit-api.json",
+      "role": "acceptance_receipt",
+      "bytes": 8779,
+      "sha256": "d5a3de45b4d223b4d95b19256e453a51e5de2ff52d738a69d27867f875dc555c"
+    },
+    {
+      "path": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "role": "python_runtime",
+      "bytes": 15629015,
+      "sha256": "bbf0c85d09a8173e50d18a0198f14d1de91eab17a593ccf9445f214fb0555547"
+    },
+    {
+      "path": "sources/mediawiki-extensions-Scribunto-d35ca1f8d5fd23f1a9915e497cc00cac238f28c4.tar.gz",
+      "role": "source_archive",
+      "bytes": 1122605,
+      "sha256": "84165d66bfa4f6234213b97b4ddaca841ba92ea61e2185caec08dbb739bc2819"
+    },
+    {
+      "path": "sources/wikitextprocessor-e7887d54f58ea8a33318dbecb8317bba5e62b933.tar.gz",
+      "role": "source_archive",
+      "bytes": 2478100,
+      "sha256": "a44cbd1ec7378038aa4c27399014d06e1ba724a29a1b991835f2c35fc2fa4d1a"
+    },
+    {
+      "path": "sources/wiktextract-e62056b1f7954ce7b17730606bfa7707b63af3cd.tar.gz",
+      "role": "source_archive",
+      "bytes": 8590907,
+      "sha256": "221293c1a43c974c1a617646fdd457c598e5ae0cc4fd7d0bf899cf311c650693"
+    },
+    {
+      "path": "wheelhouse/annotated_types-0.7.0-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 13643,
+      "sha256": "1f02e8b43a8fbbc3f3e0d4f0f4bfc8131bcb4eebe8849b8e5c773f3a1c582a53"
+    },
+    {
+      "path": "wheelhouse/certifi-2026.6.17-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 133289,
+      "sha256": "2227dcbaafe0d2f59279d1762ddddc37783ed4354594f194ffc31d20f41fc3db"
+    },
+    {
+      "path": "wheelhouse/charset_normalizer-3.4.9-cp312-cp312-macosx_10_13_universal2.whl",
+      "role": "wheel",
+      "bytes": 319300,
+      "sha256": "45b0cc4e3556cd875e09102988d1ab8356c998b596c9fced84547c8138b487a0"
+    },
+    {
+      "path": "wheelhouse/click-8.4.2-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 119243,
+      "sha256": "e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76"
+    },
+    {
+      "path": "wheelhouse/dateparser-1.4.1-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 300503,
+      "sha256": "f25d4e051a84be27a35bd297e3e1dc59ff78373701b89be352ba80372d22d0d0"
+    },
+    {
+      "path": "wheelhouse/defusedxml-0.7.1-py2.py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 25604,
+      "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61"
+    },
+    {
+      "path": "wheelhouse/idna-3.18-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 65455,
+      "sha256": "7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2"
+    },
+    {
+      "path": "wheelhouse/joblib-1.5.3-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 309071,
+      "sha256": "5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713"
+    },
+    {
+      "path": "wheelhouse/levenshtein-0.27.3-cp312-cp312-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 159183,
+      "sha256": "d9b8b29e5d5145a3c958664c85151b1bb4b26e4ca764380b947e6a96a321217c"
+    },
+    {
+      "path": "wheelhouse/lupa-2.8-cp312-cp312-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 1190111,
+      "sha256": "450650f91c48c2415b0d59ab3abfcfda3b6efb5b858205f4d4bda8ad141fa529"
+    },
+    {
+      "path": "wheelhouse/lxml-6.1.1-cp312-cp312-macosx_10_13_universal2.whl",
+      "role": "wheel",
+      "bytes": 8570821,
+      "sha256": "104c09bda8d2a562824c0e319d0768ce26a779b7601e0931d33b09b53c392ef7"
+    },
+    {
+      "path": "wheelhouse/mediawiki_langcodes-0.2.24-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 6931161,
+      "sha256": "764c71548aa9c5e445ac5b0873861a78b40e9b97b6358e750ab8cfd7bb4696ed"
+    },
+    {
+      "path": "wheelhouse/nltk-3.10.0-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 1716144,
+      "sha256": "54ff84d4916d3ef127e8953bee0023f6a6b320b75d634a19e06ef056d3d244bf"
+    },
+    {
+      "path": "wheelhouse/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 129859,
+      "sha256": "1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979"
+    },
+    {
+      "path": "wheelhouse/pydantic-2.13.4-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 472262,
+      "sha256": "45a282cde31d808236fd7ea9d919b128653c8b38b393d1c4ab335c62924d9aba"
+    },
+    {
+      "path": "wheelhouse/pydantic_core-2.46.4-cp312-cp312-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 1951724,
+      "sha256": "962ccbab7b642487b1d8b7df90ef677e03134cf1fd8880bf698649b22a69371f"
+    },
+    {
+      "path": "wheelhouse/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 229892,
+      "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427"
+    },
+    {
+      "path": "wheelhouse/pytz-2026.2-py2.py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 510141,
+      "sha256": "04156e608bee23d3792fd45c94ae47fae1036688e75032eea2e3bf0323d1f126"
+    },
+    {
+      "path": "wheelhouse/rapidfuzz-3.14.5-cp312-cp312-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 1164293,
+      "sha256": "1e910eebca9fd0eba245c0555e764597e8a0cccb673a92da2dc2397050725f48"
+    },
+    {
+      "path": "wheelhouse/regex-2026.7.10-cp312-cp312-macosx_11_0_arm64.whl",
+      "role": "wheel",
+      "bytes": 292110,
+      "sha256": "fe7ff456c22725c9d9017f7a2a7df2b51af6df77314176760b22e2d05278e181"
+    },
+    {
+      "path": "wheelhouse/requests-2.34.2-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 73075,
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0"
+    },
+    {
+      "path": "wheelhouse/setuptools-80.9.0-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 1201486,
+      "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922"
+    },
+    {
+      "path": "wheelhouse/six-1.17.0-py2.py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 11050,
+      "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+    },
+    {
+      "path": "wheelhouse/tqdm-4.68.4-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 676612,
+      "sha256": "5168118b2368f48c561afda8020fd79195b1bdb0bdf8086b88442c267a315dc2"
+    },
+    {
+      "path": "wheelhouse/typing_extensions-4.16.0-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 45571,
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+    },
+    {
+      "path": "wheelhouse/typing_inspection-0.4.2-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 14611,
+      "sha256": "4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7"
+    },
+    {
+      "path": "wheelhouse/tzlocal-5.4.4-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 18115,
+      "sha256": "aae09f0126a8a86fa736be266eb4a471380d26a0de3bc14844e7821fee3e2a15"
+    },
+    {
+      "path": "wheelhouse/urllib3-2.7.0-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 131087,
+      "sha256": "9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897"
+    },
+    {
+      "path": "wheelhouse/wheel-0.45.1-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 72494,
+      "sha256": "708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248"
+    },
+    {
+      "path": "wheelhouse/wikitextprocessor-0.4.96-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 550495,
+      "sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761"
+    },
+    {
+      "path": "wheelhouse/wiktextract-1.99.7-py3-none-any.whl",
+      "role": "wheel",
+      "bytes": 6056148,
+      "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5"
+    }
+  ],
+  "inventory_sha256": "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e"
+}

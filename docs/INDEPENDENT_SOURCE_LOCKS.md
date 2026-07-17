@@ -121,27 +121,44 @@ machine, state volume, or backup destination passes the live start gate.
 
 ## Wiktextract toolchain boundary
 
-The extraction plan pins:
+The checkout-custody toolchain now retains and closes:
 
 - Wiktextract `1.99.7` at commit
   `e62056b1f7954ce7b17730606bfa7707b63af3cd`;
-- Wikitextprocessor at commit
-  `e7887d54f58ea8a33318dbecb8317bba5e62b933`; and
-- a separate Python `3.12` environment targeting macOS arm64.
+- Wikitextprocessor `0.4.96` at commit
+  `e7887d54f58ea8a33318dbecb8317bba5e62b933`;
+- its required Scribunto gitlink at commit
+  `d35ca1f8d5fd23f1a9915e497cc00cac238f28c4`;
+- CPython `3.12.11` for macOS arm64, including publisher and executable
+  identity; and
+- 31 exact wheels, two hash locks, 68 retained notices, build patches, runtime
+  data, fixtures, goldens, and acceptance receipts.
 
-Execution is intentionally blocked. The source-archive SHA-256 values, exact
-Python runtime artifact hash, transitive wheel inventory and hashes, and final
-wheel-lock digest are unavailable because those artifacts have not been
-acquired. Their fields remain `null` or an empty wheel list with typed debt;
-they are never filled with example or placeholder hashes.
+Every retained byte is listed by path, role, length, and SHA-256 in
+`toolchain/wiktextract/manifest.json`. Missing, extra, modified, or symlinked
+artifacts fail closed. The two patched project wheels were built twice under a
+fixed epoch and network denial and were byte-identical. A clean separate venv
+was installed with `--no-index`, `--only-binary`, and `--require-hashes` under
+network denial; its socket negative control failed as expected and `pip check`
+passed.
 
-Before execution, a later bounded implementation must retain and hash both
-source archives, select and hash the exact Python runtime, materialize every
-transitive wheel, generate a `--require-hashes` lock, and prove a clean offline
-install with package indexes and network disabled. It must also retain pinned
-help output, settle the exact one-input command, and produce repeatable golden
-outputs for all six editions. Until then, the command template is absent,
-source bytes remain unacquired, and `execution_eligible` is false.
+One licensed, revision-pinned real response and one disclosed adapted parser
+fixture are retained for each of `en`, `it`, `ja`, `zh`, `vi`, and `ko`.
+Controller-only `--page` execution runs with a fixed clock and environment,
+network and process forks denied, and CPU/file/descriptor limits. All six runs
+were stable and match canonical goldens. The canonicalizer enforces an exact
+64 MiB output boundary and hashes entry-language rejections; this is required
+because the pinned Japanese extractor does not honor the requested capture
+language. Edition-specific schema asymmetry is preserved rather than coerced.
+
+This closes **fixture execution only**. `fixture_execution_eligible` is true;
+the generic and production execution fields remain false. A production dated
+dump needs its exact template/module closure, backed-up source custody, and a
+bounded production-scale resource run. macOS rejects `RLIMIT_AS`, so no memory
+cap is claimed. The English extractor also needs the Brown corpus; its
+publisher marks use non-commercial, so commercial or unrestricted release
+requires an authentic Human decision or a rights-compatible replacement.
+These are typed blockers, not missing implementation disguised as success.
 
 ## Read-only inspection
 
@@ -162,9 +179,10 @@ Authenticated local API clients can read the same bounded projection:
 GET /v1/data-foundation/source-locks
 ```
 
-Both surfaces explicitly report `source_bytes_acquired: false`,
-`human_authority_claimed: false`, and the blocking debt codes. The response
-digest is deterministic for the same manifests and evaluation instant.
+Both surfaces explicitly report production `source_bytes_acquired: false`,
+`human_authority_claimed: false`, fixture versus production eligibility, and
+the blocking debt codes. The response digest is deterministic for the same
+manifests and evaluation instant.
 
 ## Next governed gates
 
@@ -173,12 +191,13 @@ validation only. It does not permit source acquisition. The next sequence is:
 
 1. relock the mutable Tatoeba cohort if expired or drifted;
 2. obtain authentic Human decisions for checksum policy and Mandarin scope;
-3. close the toolchain artifact, runtime, wheel, command, and golden-fixture
-   debts without networked installation at execution time;
+3. obtain the Brown-corpus release decision or lock a compatible replacement;
 4. obtain a fresh live capacity receipt for each phase;
-5. acquire to an isolated staging area, compute local SHA-256 values, and
-   retain exact rights and transport receipts;
-6. verify a complete independent backup before promotion; and
+5. acquire the production dump and template/module closure to an isolated
+   staging area, compute local SHA-256 values, and retain exact rights and
+   transport receipts;
+6. verify a complete independent backup and bounded production-scale resource
+   envelope before extraction or promotion; and
 7. only then build source-specific normalized evidence planes.
 
 No later stage may infer lexical absence, expression equivalence, frequency,

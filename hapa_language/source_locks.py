@@ -1,9 +1,10 @@
 """Deterministic, non-acquiring source locks for independent evidence.
 
 The committed manifests close source selection, transport metadata, rights,
-capacity policy, and typed debt.  They never fetch corpus bytes, manufacture a
-publisher checksum, approve a Mandarin product scope, or make an extractor
-wheelhouse appear complete.  Runtime drift evaluation is pure and read-only.
+capacity policy, and typed debt.  They never fetch production corpus bytes,
+manufacture a publisher checksum, approve a Mandarin product scope, or turn a
+fixture-accepted extractor into production evidence. Runtime drift evaluation
+is pure and read-only.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from .events import canonical_json
 
 
 SOURCE_LOCK_SCHEMA = "hapa.language.source-lock.v1"
-TOOLCHAIN_LOCK_SCHEMA = "hapa.language.wiktextract-toolchain-lock.v1"
+TOOLCHAIN_LOCK_SCHEMA = "hapa.language.wiktextract-toolchain-lock.v2"
 STATUS_SCHEMA = "hapa.language.source-lock-status.v1"
 CORE_LANGUAGES = ("en", "it", "ja", "zh", "vi", "ko")
 TATOEBA_LANGUAGE_CODES = {
@@ -57,7 +58,7 @@ EXPECTED_MANIFEST_DIGESTS = {
         "003163484e70a77af10b1a3cb0cca0f60352e3cf31f880a8f09d8a5fea15ae16"
     ),
     "toolchain-lock:wiktextract:core-six:e62056b1": (
-        "3e0b67695de42c0fdf39ef56e948b2e8e4ee5239951cbd0771a1d77f13249f94"
+        "3724cff6d0c22010bc636b1c907e326e8184b7cb392678d0ec374e132b6c57ec"
     ),
 }
 WIKTIONARY_MEMBERS = (
@@ -71,6 +72,7 @@ WIKTIONARY_MEMBERS = (
 WIKTEXTRACT_COMMITS = {
     "wiktextract": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
     "wikitextprocessor": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
+    "mediawiki-extensions-Scribunto": "d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
 }
 SHA1 = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -597,7 +599,7 @@ def validate_tatoeba_source_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, Any]:
-    """Validate pinned sources while preserving every unavailable hash as debt."""
+    """Validate exact offline fixture acceptance and production blockers."""
 
     top = _closed(
         value,
@@ -606,6 +608,7 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
             "lock_id",
             "truth_status",
             "source_lock_id",
+            "artifact_inventory",
             "sources",
             "runtime",
             "wheel_lock",
@@ -613,7 +616,10 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
             "language_support",
             "rights",
             "debts",
+            "fixture_execution_eligible",
+            "production_execution_eligible",
             "execution_eligible",
+            "source_bytes_scope",
             "source_bytes_acquired",
             "manifest_sha256",
         ),
@@ -623,71 +629,192 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
         top["schema_version"] == TOOLCHAIN_LOCK_SCHEMA
         and top["lock_id"] == "toolchain-lock:wiktextract:core-six:e62056b1"
         and top["source_lock_id"] == "source-lock:wiktionary:core-six:20260701"
-        and top["truth_status"] == "pinned_source_plan_blocked_on_offline_wheelhouse"
+        and top["truth_status"]
+        == "offline_fixture_acceptance_verified_production_blocked"
+        and top["fixture_execution_eligible"] is True
+        and top["production_execution_eligible"] is False
         and top["execution_eligible"] is False
+        and top["source_bytes_scope"] == "production_wiktionary_dump"
         and top["source_bytes_acquired"] is False,
         "toolchain_lock_identity",
         "Wiktextract toolchain lock identity is invalid",
     )
+    inventory = _closed(
+        top["artifact_inventory"],
+        (
+            "path",
+            "manifest_sha256",
+            "inventory_sha256",
+            "artifact_count",
+            "closed_missing_extra_and_symlink_policy",
+            "custody",
+        ),
+        "toolchain_lock_inventory",
+    )
+    _require(
+        inventory["path"] == "toolchain/wiktextract/manifest.json"
+        and inventory["manifest_sha256"]
+        == "d31a7a14cb833c48c94cf33d6a642403b8ef625d473d0d2ebbf0fa48c9a6c139"
+        and inventory["inventory_sha256"]
+        == "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e"
+        and inventory["artifact_count"] == 166
+        and inventory["closed_missing_extra_and_symlink_policy"] is True
+        and inventory["custody"] == "repository_checkout_not_application_package",
+        "toolchain_lock_inventory",
+        "toolchain artifact inventory is invalid",
+    )
     sources = top["sources"]
-    _require(isinstance(sources, list) and len(sources) == 2, "toolchain_lock_source", "toolchain must contain two pinned sources")
-    for source in sources:
-        _require(
-            source.get("name") in WIKTEXTRACT_COMMITS
-            and source.get("commit_oid") == WIKTEXTRACT_COMMITS[source["name"]]
-            and source.get("source_archive_sha256") is None
-            and source.get("source_archive_digest_status")
-            == "not_acquired_required_before_execution"
-            and source.get("license_expression") == "MIT"
-            and source["commit_oid"] in source.get("pinned_tree_url", "")
-            and source["commit_oid"] in source.get("license_url", ""),
-            "toolchain_lock_source",
-            "toolchain source pin or digest debt is invalid",
+    _require(
+        isinstance(sources, list) and len(sources) == 3,
+        "toolchain_lock_source",
+        "toolchain must contain three pinned source archives",
+    )
+    expected_sources = (
+        (
+            "wiktextract",
+            "1.99.7",
+            WIKTEXTRACT_COMMITS["wiktextract"],
+            "96c5df900df12d62b0de8c3cae74bfc8daa19fff",
+            8590907,
+            "221293c1a43c974c1a617646fdd457c598e5ae0cc4fd7d0bf899cf311c650693",
+            "MIT",
+        ),
+        (
+            "wikitextprocessor",
+            "0.4.96",
+            WIKTEXTRACT_COMMITS["wikitextprocessor"],
+            "2b58caa9804bd01b096d6e276d4a9974dd413107",
+            2478100,
+            "a44cbd1ec7378038aa4c27399014d06e1ba724a29a1b991835f2c35fc2fa4d1a",
+            "MIT-with-bundled-Scribunto-GPL-2.0-or-later-and-MIT-exceptions",
+        ),
+        (
+            "mediawiki-extensions-Scribunto",
+            None,
+            WIKTEXTRACT_COMMITS["mediawiki-extensions-Scribunto"],
+            "ed676ff27e02357c194fac8f2f99675bd09c5094",
+            1122605,
+            "84165d66bfa4f6234213b97b4ddaca841ba92ea61e2185caec08dbb739bc2819",
+            "GPL-2.0-or-later-with-named-MIT-exceptions",
+        ),
+    )
+    observed_sources = tuple(
+        (
+            row.get("name"),
+            row.get("version"),
+            row.get("commit_oid"),
+            row.get("tree_oid"),
+            row.get("archive_bytes"),
+            row.get("archive_sha256"),
+            row.get("license_expression"),
         )
+        for row in sources
+        if isinstance(row, Mapping)
+    )
+    _require(
+        observed_sources == expected_sources
+        and all(
+            isinstance(row.get("repository_url"), str)
+            and isinstance(row.get("archive_path"), str)
+            and row["commit_oid"] in row["archive_path"]
+            for row in sources
+        ),
+        "toolchain_lock_source",
+        "toolchain source archive closure is invalid",
+    )
     runtime = top["runtime"]
     _require(
-        runtime.get("required_python_series") == "3.12"
+        runtime.get("python_version") == "3.12.11"
+        and runtime.get("implementation") == "CPython"
+        and runtime.get("target_platform") == "macos-arm64"
+        and runtime.get("platform_tag") == "macosx-11.0-arm64"
+        and runtime.get("soabi") == "cpython-312-darwin"
+        and runtime.get("artifact_bytes") == 15629015
+        and runtime.get("artifact_sha256")
+        == "bbf0c85d09a8173e50d18a0198f14d1de91eab17a593ccf9445f214fb0555547"
+        and runtime.get("executable_sha256")
+        == "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60"
         and runtime.get("isolation") == "separate_from_application_python"
-        and runtime.get("runtime_artifact_sha256") is None
-        and runtime.get("runtime_digest_status")
-        == "unselected_required_before_execution"
         and runtime.get("application_python_is_execution_authority") is False,
         "toolchain_lock_runtime",
         "toolchain runtime debt is invalid",
     )
     wheels = top["wheel_lock"]
     _require(
-        wheels.get("status") == "unmaterialized_typed_debt"
+        wheels.get("status") == "offline_hash_lock_verified"
         and wheels.get("offline_install_required") is True
         and wheels.get("package_index_allowed_during_install") is False
         and wheels.get("require_hashes") is True
-        and wheels.get("transitive_wheels") == []
-        and wheels.get("lock_sha256") is None
-        and wheels.get("debt_code")
-        == "transitive_wheel_hashes_unavailable_not_acquired",
+        and wheels.get("only_binary") is True
+        and wheels.get("runtime_wheel_count") == 29
+        and wheels.get("wheelhouse_artifact_count") == 31
+        and wheels.get("retained_license_notice_count") == 68
+        and wheels.get("runtime_lock_sha256")
+        == "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d"
+        and wheels.get("build_lock_sha256")
+        == "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
+        and wheels.get("all_transitive_hashes_and_notices_closed_by_artifact_inventory")
+        is True
+        and wheels.get("clean_offline_install_proven") is True
+        and wheels.get("repeated_root_wheel_builds_byte_identical") is True
+        and wheels.get("root_wheels")
+        == [
+            {
+                "filename": "wikitextprocessor-0.4.96-py3-none-any.whl",
+                "sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761",
+            },
+            {
+                "filename": "wiktextract-1.99.7-py3-none-any.whl",
+                "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5",
+            },
+        ],
         "toolchain_lock_wheels",
-        "unavailable wheel hashes must remain explicit typed debt",
+        "offline wheel closure is invalid",
     )
     execution = top["execution_profile"]
     _require(
-        execution.get("status") == "planned_not_executed"
-        and execution.get("process_count") == 1
+        execution.get("fixture_status")
+        == "verified_twice_and_reverified_through_bounded_harness"
+        and execution.get("production_status") == "blocked"
+        and execution.get("controller_process_count") == 1
+        and execution.get("worker_process_count") == 0
+        and execution.get("page_mode_bypasses_worker_pool") is True
+        and execution.get("sandbox_profile")
+        == "(version 1)(allow default)(deny network*)(deny process-fork)"
         and execution.get("network_during_install") is False
         and execution.get("network_during_extraction") is False
         and execution.get("package_index_during_install") is False
-        and execution.get("command_template") is None
-        and execution.get("command_status")
-        == "blocked_until_pinned_help_and_golden_fixtures_are_retained"
+        and "harness/run_fixture.py" in execution.get("command_template", "")
+        and execution.get("input_and_output_cap_bytes") == 67108864
+        and execution.get("cpu_soft_limit_seconds") == 300
+        and execution.get("open_file_soft_limit") == 256
+        and execution.get("address_space_limit_enforced") is False
+        and execution.get("japanese_entry_language_postfilter_required") is True
         and execution.get("environment")
-        == {"LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "PYTHONHASHSEED": "0", "TZ": "UTC"},
+        == {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "PYTHONHASHSEED": "0",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "TZ": "UTC",
+            "WTP_FIXED_TIMESTAMP": "2026-07-01T00:00:00Z",
+            "WTP_OFFLINE": "1",
+        },
         "toolchain_lock_execution",
         "toolchain deterministic execution plan is invalid",
     )
     _require(
-        [row.get("edition") for row in top["language_support"]] == list(CORE_LANGUAGES)
+        [row.get("edition") for row in top["language_support"]]
+        == list(CORE_LANGUAGES)
+        and all(row.get("eligible_records") == 1 for row in top["language_support"])
+        and all(SHA256.fullmatch(row.get("canonical_sha256", "")) for row in top["language_support"])
+        and top["language_support"][0].get("top_level_keys")
+        == ["lang", "lang_code", "pos", "senses", "word"]
         and all(
-            row.get("status") == "pinned_source_declared_golden_fixture_required"
-            for row in top["language_support"]
+            row.get("top_level_keys")
+            == ["lang", "lang_code", "pos", "pos_title", "senses", "word"]
+            for row in top["language_support"][1:]
         ),
         "toolchain_lock_language",
         "toolchain language verification debt is invalid",
@@ -696,13 +823,17 @@ def validate_wiktextract_toolchain_lock(value: Mapping[str, Any]) -> Dict[str, A
     _require(
         debt_codes
         == {
-            "source_archive_hashes_unavailable_not_acquired",
-            "python_3_12_runtime_hash_unavailable",
-            "transitive_wheel_hashes_unavailable_not_acquired",
-            "exact_command_and_six_edition_golden_outputs_unverified",
-            "offline_clean_install_not_proven",
+            "nltk_brown_noncommercial_release_decision_required",
+            "locked_dump_template_module_dependency_closure_not_acquired",
+            "production_scale_extraction_and_memory_envelope_not_proven",
         }
-        and all(row.get("status") == "blocks_execution" for row in top["debts"]),
+        and {row.get("authority") for row in top["debts"]}
+        == {"Human", "verified_source_acquisition", "bounded_acceptance_run"}
+        and top["rights"].get("toolchain_license_plane")
+        == "mixed_MIT_GPL-2.0-or-later_and_named_MIT_exceptions"
+        and top["rights"].get("nltk_brown_policy")
+        == "noncommercial_use_only_until_human_release_review"
+        and top["rights"].get("license_notices_retained") is True,
         "toolchain_lock_debt",
         "toolchain debt closure is invalid",
     )
@@ -873,10 +1004,12 @@ def source_lock_status(
                 "state": toolchain["truth_status"],
                 "manifest_sha256": toolchain["manifest_sha256"],
                 "source_commits": {row["name"]: row["commit_oid"] for row in toolchain["sources"]},
-                "runtime": toolchain["runtime"]["required_python_series"],
+                "runtime": toolchain["runtime"]["python_version"],
                 "wheel_lock_status": toolchain["wheel_lock"]["status"],
-                "wheel_count": len(toolchain["wheel_lock"]["transitive_wheels"]),
+                "wheel_count": toolchain["wheel_lock"]["runtime_wheel_count"],
                 "debt_codes": [row["code"] for row in toolchain["debts"]],
+                "fixture_execution_eligible": toolchain["fixture_execution_eligible"],
+                "production_execution_eligible": False,
                 "execution_eligible": False,
             },
         },

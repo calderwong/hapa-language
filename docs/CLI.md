@@ -137,7 +137,10 @@ application stores are initialized, creates no state root, uses no network,
 and exposes no source-acquisition, Human-authority, relock, or extraction
 action. A stale or drifted mutable cohort fails closed; an intact cohort still
 reports the checksum and Mandarin-scope Human gates and remains acquisition
-ineligible. See [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
+ineligible. The Wiktextract projection distinguishes its verified offline
+six-edition fixture boundary from production execution, which stays blocked on
+rights, dump dependency closure, backup, and scale evidence. See
+[independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
 
 Search and list cursors are opaque and bound to the exact query/filter set.
 Limits are 1–100 (discovery source-sense limit: 1–50; rank input maximum: 500).
