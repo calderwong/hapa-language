@@ -68,10 +68,17 @@ Only then does the launcher descriptor-copy the inert retained harness
 references, fixture, optional override, `words.zip`, runtime archive, lock, and
 29 wheels into a fresh mode-0700 stage. Every copied file is mode 0600 and
 single-link. Importing, reloading, resetting globals in, or directly calling a
-retained reference always fails closed. The trusted package fixture boundary
-runs in a fresh isolated interpreter, so a parent-process function replacement
-cannot supply an execution result. The child independently repeats the full
-pinned checkout verification before calling the trusted package supervisor.
+retained reference always fails closed. The trusted launcher constructs the
+closed child request, local bootstrap literal, and direct `subprocess.run`
+boundary in its success path; there is no package application-executor
+callback whose return can become a receipt. The trusted package fixture
+boundary therefore runs in a fresh isolated interpreter, and replacing exposed
+application functions in the parent process does not supply an execution
+result. The child independently repeats the full pinned checkout verification
+before calling the trusted package supervisor. This guarantee assumes the
+release-bound launcher process, its interpreter and standard library, and the
+operating-system process boundary remain intact. It does not claim resistance
+to arbitrary code execution inside that trusted launcher process.
 
 The launcher safely reconstructs the retained CPython runtime and fixed
 site-packages tree without pip or caller-Python authority. Wheel `.data`
@@ -115,6 +122,15 @@ descriptors, requires a closed filename inventory, single-link mode-0600
 regular files, and exact role/name/length/SHA-256 authority, then rechecks each
 descriptor and pathname across descriptor-relative atomic publication. The
 complete owner-private v3 receipt is validated internally before publication.
+Publication creates and file-fsyncs a private mode-0600 temporary inode, uses
+an exclusive hard-link transition that cannot overwrite an occupant created at
+the target name, verifies both names against the same device, inode, mode, link
+count, length, and SHA-256, removes the temporary name, and directory-fsyncs the
+single-link target. If publication or later output verification fails, cleanup
+removes only that exact bound receipt and directory-fsyncs the removal. A
+missing, replaced, or altered receipt is never blindly unlinked; inability to
+prove and durably close cleanup is a typed
+`wiktextract_receipt_cleanup_failed`, never success.
 One fresh package-bound six-edition pass reproduced the raw and error goldens,
 including byte-identical non-English output from the two earlier clean
 acceptance passes. One fresh package-bound full-path run likewise reproduced
@@ -133,6 +149,13 @@ failure never releases a success receipt. Receipt v3 requires exact runtime,
 launcher, package fixture boundary, package supervisor, sandbox, environment,
 command, limits, and golden output identities; a syntactically shaped digest
 is not accepted as evidence.
+
+The launcher is a POSIX/macOS-arm64 release boundary: no-follow directory
+descriptors, descriptor-relative operations, hard links, and directory fsync
+must be available. The caller supplies an absent canonical workspace beneath
+an existing parent; that workspace is dedicated to this run and is removed
+with generated partial outputs on failure. Windows and shared/concurrently
+owned workspaces are outside this fixture profile.
 
 The English vocabulary probe closes the exact 377,223-word effective set and
 its classification deltas. It retains stable cases, newly recognized words,

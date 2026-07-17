@@ -172,12 +172,17 @@ execution, descriptor-copies inputs plus inert retained harness references into
 a private stage, and reconstructs a fixed `python -S` runtime plus 29-wheel
 site-packages tree without caller-Python or pip authority. No checkout-owned
 Python is imported or executed. Importing, reloading, resetting globals in, or
-directly calling either retained reference always fails closed. The package
-fixture boundary runs in a fresh isolated interpreter, so replacing a function
-in the parent process cannot provide an execution result. That child
-independently repeats the pinned checkout verification before its package-owned
-supervisor can start. Wheel `.data` or unproved native layouts remain
-typed-ineligible.
+directly calling either retained reference always fails closed. The launcher
+constructs the closed request and local bootstrap and invokes the operating
+system child directly; its success path has no replaceable application
+executor callback. The package fixture boundary runs in a fresh isolated
+interpreter, so replacing exposed application functions in the parent process
+cannot provide an execution result. That child independently repeats the
+pinned checkout verification before its package-owned supervisor can start.
+This boundary assumes the trusted launcher process, interpreter, standard
+library, and operating-system process mechanism remain intact; arbitrary code
+execution inside the trusted launcher process is out of scope. Wheel `.data`
+or unproved native layouts remain typed-ineligible.
 
 The launcher binds executable/prefix/sys.path/site-packages, all 29
 distributions, and the 4,798-file environment inventory. It requires the exact
@@ -190,8 +195,15 @@ claimed filenames and no other nodes, and opens every claim with `O_NOFOLLOW`.
 Each claim must be a single-link mode-0600 regular file whose descriptor hash,
 before/after facts, final pathname identity, role, filename, byte length, and
 SHA-256 equal the retained authority. Those descriptors remain open and are
-rechecked across descriptor-relative atomic receipt publication. The complete
-supervision receipt is internally validated, and any failure removes the workspace.
+rechecked across descriptor-relative receipt publication. A private mode-0600
+temporary receipt is file-fsynced, exclusively hard-linked at the final name
+without overwriting an occupant, verified at both names against the same
+device, inode, mode, link count, length, and SHA-256, reduced to one link, and
+directory-fsynced. Later failure removes only that exact bound receipt and
+directory-fsyncs the removal. An occupied, replaced, or altered name is never
+blindly deleted; unprovable or non-durable cleanup is a typed failure. The
+complete supervision receipt is internally validated, and any launch failure
+removes its required-absent dedicated workspace and generated partial outputs.
 Supervision receipt v3 records exact fixture and optional override bindings,
 runtime/environment/command hashes, fixed limits, golden outputs, and the
 pre/post no-follow policy. A fresh package-bound pass of all six editions and

@@ -1,6 +1,8 @@
+import ast
 import copy
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import shutil
@@ -8,12 +10,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
 
 import hapa_language.wiktextract_launcher as wiktextract_launcher
+import hapa_language.wiktextract_fixture_boundary as wiktextract_fixture_boundary
+import hapa_language.wiktextract_supervisor as wiktextract_supervisor
 from scripts.build_wiktextract_toolchain_manifest import build as build_manifest
 from hapa_language.wiktextract_toolchain import (
     FULL_DUMP_FIXTURE_BINDING,
@@ -43,8 +48,8 @@ from hapa_language.wiktextract_launcher import (
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "17664b48d65b1294887ab30b0dcaf9ed0464d83116e235d8397687da42acc86e"
-SEALED_AT = "2026-07-17T11:11:02Z"
+MANIFEST_SHA256 = "9c2278caf8c09374a70917bdc0daeb199deca7b0e84c4075e3b48416eedada59"
+SEALED_AT = "2026-07-17T11:41:35Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 CANONICAL_SHA256 = {
@@ -477,6 +482,21 @@ class WiktextractToolchainTests(unittest.TestCase):
             ]
         )
         self.assertTrue(
+            receipt["execution"][
+                "application_executor_callback_absent_from_success_path"
+            ]
+        )
+        self.assertTrue(
+            receipt["execution"][
+                "trusted_launcher_process_interpreter_stdlib_and_os_boundary_assumed_intact"
+            ]
+        )
+        self.assertFalse(
+            receipt["execution"][
+                "arbitrary_code_execution_inside_trusted_launcher_process_resisted"
+            ]
+        )
+        self.assertTrue(
             receipt["execution"]["closed_output_directory_before_receipt_publication"]
         )
         self.assertTrue(
@@ -495,6 +515,14 @@ class WiktextractToolchainTests(unittest.TestCase):
                 "claimed_outputs_rechecked_across_receipt_publication"
             ]
         )
+        for guarantee in (
+            "receipt_publication_atomic_no_clobber_hard_link",
+            "receipt_device_inode_mode_link_count_length_sha256_bound",
+            "receipt_publication_directory_fsync_required",
+            "postpublication_failure_uses_bound_durable_receipt_cleanup",
+            "unknown_or_replaced_receipt_never_unlinked_by_cleanup",
+        ):
+            self.assertTrue(receipt["execution"][guarantee])
         self.assertEqual(
             receipt["execution"]["process_tree_rss_limit_bytes"], 1_073_741_824
         )
@@ -970,6 +998,201 @@ class WiktextractToolchainTests(unittest.TestCase):
                 )
                 self.assertFalse(receipt_path.exists())
 
+    def test_receipt_publication_is_no_clobber_at_the_exact_link_transition(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            output = Path(temporary) / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            receipt_path = output / "receipt.json"
+            occupant = b"racing caller-owned occupant\n"
+            original_link = os.link
+            occupied = False
+
+            def occupy_target_then_link(
+                source,
+                destination,
+                *,
+                src_dir_fd=None,
+                dst_dir_fd=None,
+                follow_symlinks=True,
+            ):
+                nonlocal occupied
+                if destination == "receipt.json" and not occupied:
+                    occupied = True
+                    descriptor = os.open(
+                        destination,
+                        os.O_WRONLY
+                        | os.O_CREAT
+                        | os.O_EXCL
+                        | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=dst_dir_fd,
+                    )
+                    try:
+                        os.write(descriptor, occupant)
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
+                return original_link(
+                    source,
+                    destination,
+                    src_dir_fd=src_dir_fd,
+                    dst_dir_fd=dst_dir_fd,
+                    follow_symlinks=follow_symlinks,
+                )
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher.os.link",
+                side_effect=occupy_target_then_link,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path,
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(occupied)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_receipt_write_failed"
+            )
+            self.assertEqual(receipt_path.read_bytes(), occupant)
+            self.assertEqual(
+                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
+                [],
+            )
+
+    def test_postpublication_directory_fsync_failure_rolls_back_exact_receipt(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            output = Path(temporary) / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            receipt_path = output / "receipt.json"
+            original_fsync = os.fsync
+            injected = False
+
+            def fail_first_published_directory_fsync(descriptor):
+                nonlocal injected
+                observed = os.fstat(descriptor)
+                if (
+                    stat.S_ISDIR(observed.st_mode)
+                    and not injected
+                    and "receipt.json" in os.listdir(descriptor)
+                ):
+                    injected = True
+                    raise OSError("injected postpublication directory fsync failure")
+                return original_fsync(descriptor)
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher.os.fsync",
+                side_effect=fail_first_published_directory_fsync,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path,
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(injected)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_receipt_write_failed"
+            )
+            self.assertFalse(receipt_path.exists())
+            self.assertEqual(
+                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
+                [],
+            )
+
+    def test_persistent_cleanup_fsync_failure_is_typed_and_never_success(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            output = Path(temporary) / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            receipt_path = output / "receipt.json"
+            original_fsync = os.fsync
+            directory_failures = 0
+
+            def fail_every_directory_fsync(descriptor):
+                nonlocal directory_failures
+                if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                    directory_failures += 1
+                    raise OSError("injected persistent directory fsync failure")
+                return original_fsync(descriptor)
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher.os.fsync",
+                side_effect=fail_every_directory_fsync,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path,
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertGreaterEqual(directory_failures, 2)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_receipt_cleanup_failed"
+            )
+            self.assertFalse(receipt_path.exists())
+            self.assertEqual(
+                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
+                [],
+            )
+
+    def test_receipt_replacement_before_failed_fsync_is_preserved_and_typed(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            output = root / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            receipt_path = output / "receipt.json"
+            replacement = root / "replacement"
+            replacement_bytes = b"concurrent replacement must be preserved\n"
+            replacement.write_bytes(replacement_bytes)
+            replacement.chmod(0o600)
+            original_fsync = os.fsync
+            injected = False
+
+            def replace_then_fail_directory_fsync(descriptor):
+                nonlocal injected
+                observed = os.fstat(descriptor)
+                if (
+                    stat.S_ISDIR(observed.st_mode)
+                    and not injected
+                    and "receipt.json" in os.listdir(descriptor)
+                ):
+                    injected = True
+                    os.replace(replacement, receipt_path)
+                    raise OSError("injected postpublication replacement")
+                return original_fsync(descriptor)
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher.os.fsync",
+                side_effect=replace_then_fail_directory_fsync,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path,
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(injected)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_receipt_cleanup_failed"
+            )
+            self.assertEqual(receipt_path.read_bytes(), replacement_bytes)
+            self.assertEqual(
+                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
+                [],
+            )
+
     def test_descriptor_staged_aba_symlink_and_hardlink_fail_postflight(self):
         for mutation in ("aba", "symlink", "hardlink"):
             with self.subTest(mutation=mutation):
@@ -1059,25 +1282,116 @@ class WiktextractToolchainTests(unittest.TestCase):
             )
             self.assertFalse(marker.exists())
 
+    def test_launch_success_path_has_direct_spawn_and_no_application_executor_callback(self):
+        module_tree = ast.parse(inspect.getsource(wiktextract_launcher))
+        function_names = {
+            node.name
+            for node in module_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        self.assertNotIn("_execute_fixture_child", function_names)
+        self.assertFalse(hasattr(wiktextract_launcher, "CHILD_BOOTSTRAP"))
+
+        launch_tree = ast.parse(
+            textwrap.dedent(inspect.getsource(wiktextract_launcher.launch_fixture))
+        )
+        calls = [node for node in ast.walk(launch_tree) if isinstance(node, ast.Call)]
+        direct_spawns = [
+            node
+            for node in calls
+            if isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "subprocess"
+            and node.func.attr == "run"
+        ]
+        self.assertEqual(len(direct_spawns), 1)
+        forbidden_callbacks = {
+            "_execute_fixture_child",
+            "_launch_fixture_local",
+            "execute_verified_fixture",
+        }
+        self.assertFalse(
+            any(
+                isinstance(node.func, ast.Name)
+                and node.func.id in forbidden_callbacks
+                for node in calls
+            )
+        )
+        spawn = direct_spawns[0]
+        keyword_names = {keyword.arg for keyword in spawn.keywords}
+        self.assertTrue(
+            {"cwd", "env", "input", "stdout", "stderr", "timeout"}
+            <= keyword_names
+        )
+        self.assertIn('"-I"', inspect.getsource(wiktextract_launcher.launch_fixture))
+
     @unittest.skipUnless(sys.platform == "darwin", "sealed runtime targets macOS arm64")
     def test_parent_function_replacement_cannot_forge_fixture_execution(self):
         forged = json.loads(
             (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
         )
+
+        def exact_forge(context, **_kwargs):
+            output = Path(context["output"])
+            sources = {
+                "raw_jsonl": TOOLCHAIN / "golden" / "raw" / "en.jsonl",
+                "parser_errors": TOOLCHAIN / "golden" / "errors" / "en.json",
+            }
+            for row in forged["outputs"]:
+                raw = (
+                    sources[row["role"]].read_bytes()
+                    if row["role"] in sources
+                    else b""
+                )
+                self.assertEqual(len(raw), row["bytes"])
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), row["sha256"])
+                target = output / row["filename"]
+                target.write_bytes(raw)
+                target.chmod(0o600)
+            return forged
+
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             workspace = Path(temporary) / "sealed-run"
-            with mock.patch.object(
-                wiktextract_launcher,
-                "execute_verified_fixture",
-                return_value=forged,
-                create=True,
-            ) as replacement:
+            with (
+                mock.patch.object(
+                    wiktextract_launcher,
+                    "_execute_fixture_child",
+                    side_effect=exact_forge,
+                    create=True,
+                ) as executor,
+                mock.patch.object(
+                    wiktextract_launcher,
+                    "_launch_fixture_local",
+                    return_value={"ok": True, "receipt": forged},
+                    create=True,
+                ) as local_launcher,
+                mock.patch.object(
+                    wiktextract_launcher,
+                    "execute_verified_fixture",
+                    return_value=forged,
+                    create=True,
+                ) as launcher_boundary,
+                mock.patch.object(
+                    wiktextract_fixture_boundary,
+                    "execute_verified_fixture",
+                    return_value=forged,
+                ) as boundary,
+                mock.patch.object(
+                    wiktextract_supervisor,
+                    "supervise",
+                    return_value=forged,
+                ) as supervisor,
+            ):
                 result = launch_fixture(
                     toolchain_root=TOOLCHAIN,
                     workspace=workspace,
                     edition="en",
                 )
-            replacement.assert_not_called()
+            executor.assert_not_called()
+            local_launcher.assert_not_called()
+            launcher_boundary.assert_not_called()
+            boundary.assert_not_called()
+            supervisor.assert_not_called()
             self.assertTrue(result["ok"])
             self.assertNotEqual(result["receipt"], forged)
             self.assertEqual(set(path.name for path in workspace.iterdir()), {"output"})

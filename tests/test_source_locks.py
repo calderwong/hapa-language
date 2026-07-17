@@ -277,6 +277,24 @@ class SourceLockTests(unittest.TestCase):
             lock["execution_profile"]["offline_commons_redirect_behavior"],
             "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map",
         )
+        self.assertTrue(
+            lock["execution_profile"][
+                "application_executor_callback_absent_from_success_path"
+            ]
+        )
+        self.assertFalse(
+            lock["execution_profile"][
+                "arbitrary_code_execution_inside_trusted_launcher_process_resisted"
+            ]
+        )
+        for guarantee in (
+            "receipt_publication_atomic_no_clobber_hard_link",
+            "receipt_device_inode_mode_link_count_length_sha256_bound",
+            "receipt_publication_directory_fsync_required",
+            "postpublication_failure_uses_bound_durable_receipt_cleanup",
+            "unknown_or_replaced_receipt_never_unlinked_by_cleanup",
+        ):
+            self.assertTrue(lock["execution_profile"][guarantee])
         self.assertEqual(
             lock["rights"]["nltk_words_policy"],
             "public_domain_exact_words_zip_en_fileid",

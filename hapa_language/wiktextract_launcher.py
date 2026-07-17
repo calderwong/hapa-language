@@ -3,8 +3,15 @@
 The launcher verifies the complete checkout inventory before importing any
 checkout-owned executable code.  It then descriptor-copies every executable
 or input byte into a new private stage, reconstructs the closed interpreter
-and wheel environment, and releases a durable receipt only after postflight
+and wheel environment, directly spawns the package boundary in a fresh
+isolated interpreter, and releases a durable receipt only after postflight
 verification and fail-closed stage cleanup.
+
+The trust boundary assumes this release-bound launcher process, its
+interpreter, the standard library, and the operating-system process boundary
+remain intact.  It prevents a caller from supplying or replacing an
+application executor callback on the normal success path; it does not claim
+resistance to arbitrary code execution inside the trusted launcher process.
 """
 
 from __future__ import annotations
@@ -85,12 +92,6 @@ CHILD_RESPONSE_SCHEMA = "hapa.language.wiktextract-fixture-child-response.v1"
 MAX_CHILD_REQUEST_BYTES = 1_048_576
 MAX_CHILD_RESPONSE_BYTES = 65_536
 CHILD_WALL_DEADLINE_SECONDS = 360
-CHILD_BOOTSTRAP = (
-    "import sys; "
-    "sys.path.insert(0, sys.argv[1]); "
-    "from hapa_language.wiktextract_fixture_boundary import child_main; "
-    "raise SystemExit(child_main())"
-)
 
 
 class WiktextractLaunchError(RuntimeError):
@@ -278,82 +279,6 @@ def _transport_value(value: Any) -> Any:
         return [_transport_value(item) for item in value]
     _fail("wiktextract_fixture_child_failed", "child request value differs")
     raise AssertionError
-
-
-def _execute_fixture_child(
-    context: Mapping[str, Any], *, working_directory: Path, home: Path, tmp: Path
-) -> Dict[str, Any]:
-    """Run the trusted package boundary in a new isolated interpreter."""
-
-    request = {
-        "schema_version": CHILD_REQUEST_SCHEMA,
-        "context": _transport_value(context),
-    }
-    raw = canonical_json(request).encode("utf-8")
-    if len(raw) > MAX_CHILD_REQUEST_BYTES:
-        _fail("wiktextract_fixture_child_failed", "child request exceeds its closed cap")
-    package_parent = Path(__file__).resolve(strict=True).parent.parent
-    interpreter = Path(sys.executable).resolve(strict=True)
-    environment = {
-        "HOME": str(home),
-        "TMPDIR": str(tmp),
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "TZ": "UTC",
-        "PYTHONHASHSEED": "0",
-        "PYTHONNOUSERSITE": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    try:
-        completed = subprocess.run(
-            [
-                str(interpreter),
-                "-I",
-                "-c",
-                CHILD_BOOTSTRAP,
-                str(package_parent),
-            ],
-            cwd=str(working_directory),
-            env=environment,
-            input=raw,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-            timeout=CHILD_WALL_DEADLINE_SECONDS,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise WiktextractLaunchError(
-            "wiktextract_fixture_child_failed",
-            "trusted fixture child could not close",
-        ) from exc
-    if (
-        completed.returncode != 0
-        or len(completed.stdout) > MAX_CHILD_RESPONSE_BYTES
-        or len(completed.stderr) > 4096
-        or completed.stderr
-    ):
-        _fail(
-            "wiktextract_fixture_child_failed",
-            "trusted fixture child failed closed",
-        )
-    try:
-        response = json.loads(completed.stdout)
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        raise WiktextractLaunchError(
-            "wiktextract_fixture_child_failed",
-            "trusted fixture child response is invalid",
-        ) from exc
-    if (
-        not isinstance(response, Mapping)
-        or set(response) != {"schema_version", "receipt"}
-        or response["schema_version"] != CHILD_RESPONSE_SCHEMA
-        or not isinstance(response["receipt"], Mapping)
-    ):
-        _fail(
-            "wiktextract_fixture_child_failed",
-            "trusted fixture child response differs",
-        )
-    return dict(response["receipt"])
 
 
 def _verify_private_file(record: Mapping[str, Any]) -> None:
@@ -920,9 +845,122 @@ def _verify_claimed_output_descriptor(
     return facts
 
 
+def _receipt_binding(observed: os.stat_result, digest: str) -> Dict[str, Any]:
+    return {
+        "device": int(observed.st_dev),
+        "inode": int(observed.st_ino),
+        "mode": stat.S_IMODE(observed.st_mode),
+        "links": int(observed.st_nlink),
+        "bytes": int(observed.st_size),
+        "sha256": digest,
+    }
+
+
+def _verify_receipt_descriptor(
+    descriptor: int,
+    *,
+    directory_descriptor: int,
+    name: str,
+    expected_binding: Mapping[str, Any],
+    failure_code: str = "wiktextract_receipt_cleanup_failed",
+) -> Dict[str, Any]:
+    before = os.fstat(descriptor)
+    path_before = os.stat(
+        name, dir_fd=directory_descriptor, follow_symlinks=False
+    )
+    if (
+        not stat.S_ISREG(before.st_mode)
+        or before.st_nlink != expected_binding["links"]
+        or stat.S_IMODE(before.st_mode) != 0o600
+        or (path_before.st_dev, path_before.st_ino)
+        != (before.st_dev, before.st_ino)
+        or _output_file_facts(path_before) != _output_file_facts(before)
+    ):
+        _fail(
+            failure_code,
+            "published receipt identity differs",
+        )
+    digest = _sha256_descriptor(descriptor)
+    after = os.fstat(descriptor)
+    path_after = os.stat(
+        name, dir_fd=directory_descriptor, follow_symlinks=False
+    )
+    observed_binding = _receipt_binding(after, digest)
+    if (
+        _output_file_facts(after) != _output_file_facts(before)
+        or _output_file_facts(path_after) != _output_file_facts(before)
+        or observed_binding != dict(expected_binding)
+    ):
+        _fail(
+            failure_code,
+            "published receipt content or identity changed",
+        )
+    return observed_binding
+
+
+def _verify_bound_receipt_at(
+    directory_descriptor: int,
+    name: str,
+    expected_binding: Mapping[str, Any],
+    *,
+    failure_code: str = "wiktextract_receipt_cleanup_failed",
+) -> None:
+    descriptor = os.open(
+        name,
+        os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        dir_fd=directory_descriptor,
+    )
+    try:
+        _verify_receipt_descriptor(
+            descriptor,
+            directory_descriptor=directory_descriptor,
+            name=name,
+            expected_binding=expected_binding,
+            failure_code=failure_code,
+        )
+    finally:
+        os.close(descriptor)
+
+
+def _remove_bound_receipt_at(
+    directory_descriptor: int,
+    name: str,
+    expected_binding: Mapping[str, Any],
+) -> None:
+    try:
+        _verify_bound_receipt_at(
+            directory_descriptor, name, expected_binding
+        )
+    except FileNotFoundError:
+        os.fsync(directory_descriptor)
+        return
+    final_path = os.stat(
+        name, dir_fd=directory_descriptor, follow_symlinks=False
+    )
+    if (
+        final_path.st_dev != expected_binding["device"]
+        or final_path.st_ino != expected_binding["inode"]
+    ):
+        _fail(
+            "wiktextract_receipt_cleanup_failed",
+            "published receipt changed before cleanup",
+        )
+    os.unlink(name, dir_fd=directory_descriptor)
+    os.fsync(directory_descriptor)
+    try:
+        os.stat(name, dir_fd=directory_descriptor, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    _fail(
+        "wiktextract_receipt_cleanup_failed",
+        "published receipt name survived cleanup",
+    )
+
+
 def _atomic_receipt_at(
     directory_descriptor: int, name: str, value: Mapping[str, Any]
-) -> None:
+) -> Dict[str, Any]:
+    """Publish one bound receipt without ever replacing a racing target."""
     raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if len(raw) > 65_536:
         _fail("wiktextract_receipt_write_failed", "receipt exceeds its closed cap")
@@ -936,11 +974,15 @@ def _atomic_receipt_at(
         _fail("wiktextract_receipt_write_failed", "receipt target became occupied")
     temporary_name = ".receipt-%s" % secrets.token_hex(16)
     descriptor = None
-    renamed = False
+    temporary_present = False
+    target_linked = False
+    initial_binding: Optional[Dict[str, Any]] = None
+    linked_binding: Optional[Dict[str, Any]] = None
+    final_binding: Optional[Dict[str, Any]] = None
     try:
         descriptor = os.open(
             temporary_name,
-            os.O_WRONLY
+            os.O_RDWR
             | os.O_CREAT
             | os.O_EXCL
             | getattr(os, "O_NOFOLLOW", 0)
@@ -948,6 +990,7 @@ def _atomic_receipt_at(
             0o600,
             dir_fd=directory_descriptor,
         )
+        temporary_present = True
         os.fchmod(descriptor, 0o600)
         view = memoryview(raw)
         while view:
@@ -962,43 +1005,116 @@ def _atomic_receipt_at(
             or before.st_size != len(raw)
         ):
             _fail("wiktextract_receipt_write_failed", "receipt file facts differ")
-        os.rename(
+        digest = _sha256_descriptor(descriptor)
+        stable = os.fstat(descriptor)
+        if digest != _sha256_bytes(raw) or _output_file_facts(
+            stable
+        ) != _output_file_facts(before):
+            _fail(
+                "wiktextract_receipt_write_failed",
+                "receipt bytes changed before publication",
+            )
+        initial_binding = _receipt_binding(stable, digest)
+        os.link(
             temporary_name,
             name,
             src_dir_fd=directory_descriptor,
             dst_dir_fd=directory_descriptor,
+            follow_symlinks=False,
         )
-        renamed = True
-        path_after = os.stat(
-            name, dir_fd=directory_descriptor, follow_symlinks=False
+        target_linked = True
+        linked_binding = {**initial_binding, "links": 2}
+        _verify_receipt_descriptor(
+            descriptor,
+            directory_descriptor=directory_descriptor,
+            name=name,
+            expected_binding=linked_binding,
+            failure_code="wiktextract_receipt_write_failed",
         )
-        after = os.fstat(descriptor)
-        if (
-            (path_after.st_dev, path_after.st_ino)
-            != (after.st_dev, after.st_ino)
-            or (after.st_dev, after.st_ino)
-            != (before.st_dev, before.st_ino)
-            or not stat.S_ISREG(after.st_mode)
-            or after.st_nlink != 1
-            or stat.S_IMODE(after.st_mode) != 0o600
-            or after.st_size != len(raw)
-        ):
-            _fail("wiktextract_receipt_write_failed", "receipt identity changed")
+        _verify_receipt_descriptor(
+            descriptor,
+            directory_descriptor=directory_descriptor,
+            name=temporary_name,
+            expected_binding=linked_binding,
+            failure_code="wiktextract_receipt_write_failed",
+        )
+        os.unlink(temporary_name, dir_fd=directory_descriptor)
+        temporary_present = False
+        final_binding = {**initial_binding, "links": 1}
+        _verify_receipt_descriptor(
+            descriptor,
+            directory_descriptor=directory_descriptor,
+            name=name,
+            expected_binding=final_binding,
+            failure_code="wiktextract_receipt_write_failed",
+        )
         os.fsync(directory_descriptor)
-    except WiktextractLaunchError:
-        raise
-    except OSError as exc:
+        _verify_receipt_descriptor(
+            descriptor,
+            directory_descriptor=directory_descriptor,
+            name=name,
+            expected_binding=final_binding,
+            failure_code="wiktextract_receipt_write_failed",
+        )
+        return final_binding
+    except Exception as exc:
+        try:
+            if temporary_present and initial_binding is None and descriptor is not None:
+                temporary_observed = os.fstat(descriptor)
+                temporary_digest = _sha256_descriptor(descriptor)
+                temporary_stable = os.fstat(descriptor)
+                if _output_file_facts(temporary_observed) != _output_file_facts(
+                    temporary_stable
+                ):
+                    _fail(
+                        "wiktextract_receipt_cleanup_failed",
+                        "temporary receipt changed before cleanup",
+                    )
+                initial_binding = _receipt_binding(
+                    temporary_stable, temporary_digest
+                )
+            if target_linked:
+                cleanup_binding = final_binding
+                if cleanup_binding is None:
+                    cleanup_binding = linked_binding
+                if cleanup_binding is None:
+                    _fail(
+                        "wiktextract_receipt_cleanup_failed",
+                        "published receipt binding is unavailable",
+                    )
+                _remove_bound_receipt_at(
+                    directory_descriptor,
+                    name,
+                    cleanup_binding,
+                )
+                target_linked = False
+                if temporary_present and linked_binding is not None:
+                    initial_binding = {**linked_binding, "links": 1}
+            if temporary_present:
+                if initial_binding is None:
+                    _fail(
+                        "wiktextract_receipt_cleanup_failed",
+                        "temporary receipt binding is unavailable",
+                    )
+                _remove_bound_receipt_at(
+                    directory_descriptor,
+                    temporary_name,
+                    initial_binding,
+                )
+                temporary_present = False
+        except Exception as cleanup_exc:
+            raise WiktextractLaunchError(
+                "wiktextract_receipt_cleanup_failed",
+                "failed receipt publication could not be cleaned durably",
+            ) from cleanup_exc
+        if isinstance(exc, WiktextractLaunchError):
+            raise
         raise WiktextractLaunchError(
             "wiktextract_receipt_write_failed", "receipt publication failed"
         ) from exc
     finally:
         if descriptor is not None:
             os.close(descriptor)
-        if not renamed:
-            try:
-                os.unlink(temporary_name, dir_fd=directory_descriptor)
-            except FileNotFoundError:
-                pass
 
 
 def _validate_and_publish_receipt(
@@ -1064,7 +1180,7 @@ def _validate_and_publish_receipt(
 
     directory_descriptor = None
     opened_files: List[Tuple[int, Mapping[str, Any], Tuple[int, ...]]] = []
-    published = False
+    receipt_binding: Optional[Dict[str, Any]] = None
     try:
         path_before = output.lstat()
         directory_descriptor = os.open(
@@ -1116,8 +1232,9 @@ def _validate_and_publish_receipt(
                 row=row,
                 expected_facts=facts,
             )
-        _atomic_receipt_at(directory_descriptor, path.name, receipt)
-        published = True
+        receipt_binding = _atomic_receipt_at(
+            directory_descriptor, path.name, receipt
+        )
         if set(os.listdir(directory_descriptor)) != set(names) | {path.name}:
             _fail(
                 "wiktextract_output_binding_failed",
@@ -1135,21 +1252,35 @@ def _validate_and_publish_receipt(
                 row=row,
                 expected_facts=facts,
             )
-    except WiktextractLaunchError:
-        if published and directory_descriptor is not None:
+        _verify_bound_receipt_at(
+            directory_descriptor,
+            path.name,
+            receipt_binding,
+            failure_code="wiktextract_output_binding_failed",
+        )
+    except WiktextractLaunchError as exc:
+        if receipt_binding is not None and directory_descriptor is not None:
             try:
-                os.unlink(path.name, dir_fd=directory_descriptor)
-                os.fsync(directory_descriptor)
-            except OSError:
-                pass
+                _remove_bound_receipt_at(
+                    directory_descriptor, path.name, receipt_binding
+                )
+            except Exception as cleanup_exc:
+                raise WiktextractLaunchError(
+                    "wiktextract_receipt_cleanup_failed",
+                    "failed output binding receipt could not be cleaned durably",
+                ) from cleanup_exc
         raise
     except Exception as exc:
-        if published and directory_descriptor is not None:
+        if receipt_binding is not None and directory_descriptor is not None:
             try:
-                os.unlink(path.name, dir_fd=directory_descriptor)
-                os.fsync(directory_descriptor)
-            except OSError:
-                pass
+                _remove_bound_receipt_at(
+                    directory_descriptor, path.name, receipt_binding
+                )
+            except Exception as cleanup_exc:
+                raise WiktextractLaunchError(
+                    "wiktextract_receipt_cleanup_failed",
+                    "failed output binding receipt could not be cleaned durably",
+                ) from cleanup_exc
         raise WiktextractLaunchError(
             "wiktextract_output_binding_failed",
             "output binding verification failed closed",
@@ -1195,7 +1326,7 @@ def launch_fixture(
     edition: str,
     full_dump: bool = False,
 ) -> Dict[str, Any]:
-    """Execute one exact retained fixture through the trusted staged boundary."""
+    """Execute one exact retained fixture through a direct fresh-process boundary."""
 
     release_digests = _verify_launcher_release_custody()
     root = Path(os.path.abspath(os.fspath(Path(toolchain_root))))
@@ -1373,12 +1504,84 @@ def launch_fixture(
             },
             "sealed_environment": sealed_environment,
         }
-        receipt = _execute_fixture_child(
-            context,
-            working_directory=working_directory,
-            home=home,
-            tmp=tmp,
+        child_request = {
+            "schema_version": CHILD_REQUEST_SCHEMA,
+            "context": _transport_value(context),
+        }
+        child_request_raw = canonical_json(child_request).encode("utf-8")
+        if len(child_request_raw) > MAX_CHILD_REQUEST_BYTES:
+            _fail(
+                "wiktextract_fixture_child_failed",
+                "child request exceeds its closed cap",
+            )
+        package_parent = Path(__file__).resolve(strict=True).parent.parent
+        interpreter = Path(sys.executable).resolve(strict=True)
+        child_environment = {
+            "HOME": str(home),
+            "TMPDIR": str(tmp),
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC",
+            "PYTHONHASHSEED": "0",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        child_bootstrap = (
+            "import sys; "
+            "sys.path.insert(0, sys.argv[1]); "
+            "from hapa_language.wiktextract_fixture_boundary import child_main; "
+            "raise SystemExit(child_main())"
         )
+        try:
+            child = subprocess.run(
+                [
+                    str(interpreter),
+                    "-I",
+                    "-c",
+                    child_bootstrap,
+                    str(package_parent),
+                ],
+                cwd=str(working_directory),
+                env=child_environment,
+                input=child_request_raw,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                timeout=CHILD_WALL_DEADLINE_SECONDS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise WiktextractLaunchError(
+                "wiktextract_fixture_child_failed",
+                "trusted fixture child could not close",
+            ) from exc
+        if (
+            child.returncode != 0
+            or len(child.stdout) > MAX_CHILD_RESPONSE_BYTES
+            or len(child.stderr) > 4096
+            or child.stderr
+        ):
+            _fail(
+                "wiktextract_fixture_child_failed",
+                "trusted fixture child failed closed",
+            )
+        try:
+            child_response = json.loads(child.stdout)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise WiktextractLaunchError(
+                "wiktextract_fixture_child_failed",
+                "trusted fixture child response is invalid",
+            ) from exc
+        if (
+            not isinstance(child_response, Mapping)
+            or set(child_response) != {"schema_version", "receipt"}
+            or child_response["schema_version"] != CHILD_RESPONSE_SCHEMA
+            or not isinstance(child_response["receipt"], Mapping)
+        ):
+            _fail(
+                "wiktextract_fixture_child_failed",
+                "trusted fixture child response differs",
+            )
+        receipt = dict(child_response["receipt"])
 
         try:
             postflight = verify_wiktextract_execution_inputs(

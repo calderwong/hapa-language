@@ -1,6 +1,6 @@
 {
   "schema_version": "hapa.language.wiktextract-acceptance-receipt.v5",
-  "sealed_at": "2026-07-17T11:11:02Z",
+  "sealed_at": "2026-07-17T11:41:35Z",
   "scope": "offline_core_six_fixture_and_tiny_full_path_acceptance_not_production_dump_equivalence",
   "runtime": {
     "artifact": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
@@ -97,6 +97,9 @@
     "mutable_module_global_launch_capability_absent": true,
     "fresh_isolated_package_child_process": true,
     "parent_process_function_replacement_cannot_supply_receipt": true,
+    "application_executor_callback_absent_from_success_path": true,
+    "trusted_launcher_process_interpreter_stdlib_and_os_boundary_assumed_intact": true,
+    "arbitrary_code_execution_inside_trusted_launcher_process_resisted": false,
     "exact_expected_sealed_environment_pre_and_post": true,
     "complete_receipt_validated_before_atomic_publication": true,
     "descriptor_postflight_hashes_no_follow_open_file_descriptor": true,
@@ -105,56 +108,61 @@
     "claimed_output_no_follow_descriptor_hash_and_path_identity": true,
     "claimed_output_single_link_regular_mode_0600": true,
     "claimed_output_exact_role_filename_bytes_sha256": true,
-    "claimed_outputs_rechecked_across_receipt_publication": true
+    "claimed_outputs_rechecked_across_receipt_publication": true,
+    "receipt_publication_atomic_no_clobber_hard_link": true,
+    "receipt_device_inode_mode_link_count_length_sha256_bound": true,
+    "receipt_publication_directory_fsync_required": true,
+    "postpublication_failure_uses_bound_durable_receipt_cleanup": true,
+    "unknown_or_replaced_receipt_never_unlinked_by_cleanup": true
   },
   "supervised_fixtures": [
     {
       "edition": "en",
       "receipt_path": "receipts/supervised-fixtures/en.json",
-      "receipt_sha256": "5c19f0440e699a55d28a4eb506bdf765590e0ebc843d5ec21feba428900cf354",
-      "peak_process_tree_rss_bytes": 825933824,
+      "receipt_sha256": "d3c5717788276a7dcbce011a898beb6e5fe125093beaf82d09285b7604d8553e",
+      "peak_process_tree_rss_bytes": 873152512,
       "peak_output_bytes": 119128,
-      "elapsed_ms": 3555
+      "elapsed_ms": 3691
     },
     {
       "edition": "it",
       "receipt_path": "receipts/supervised-fixtures/it.json",
-      "receipt_sha256": "d2513da2d829c42499593648764338b45f5a9ad249bf56a9f07e5c8766418bcf",
-      "peak_process_tree_rss_bytes": 70434816,
+      "receipt_sha256": "63c1987ccbaf4f22da57fa320b83c2046dccfc5257120a9f6053ee62a4149167",
+      "peak_process_tree_rss_bytes": 68583424,
       "peak_output_bytes": 106888,
-      "elapsed_ms": 1645
+      "elapsed_ms": 1505
     },
     {
       "edition": "ja",
       "receipt_path": "receipts/supervised-fixtures/ja.json",
-      "receipt_sha256": "5f0f321e6a625817f9e154e58cf349fd8b94cabcbae4eae7347b35bf5ef41547",
-      "peak_process_tree_rss_bytes": 69697536,
+      "receipt_sha256": "f3f81bfaebc6406fffdc98e1f8fb0e8e4d4d5430c229f2c7ea20640fc101c198",
+      "peak_process_tree_rss_bytes": 67469312,
       "peak_output_bytes": 98648,
       "elapsed_ms": 1500
     },
     {
       "edition": "zh",
       "receipt_path": "receipts/supervised-fixtures/zh.json",
-      "receipt_sha256": "3f8b0000ea778ea4235c2b9e570d511d6c6d530e507934e0faded55f91747a97",
-      "peak_process_tree_rss_bytes": 68796416,
+      "receipt_sha256": "d69a6380f707bdae8d9794c5e61ecf55c3e5d921232944db3f02aa52b1d4134b",
+      "peak_process_tree_rss_bytes": 68583424,
       "peak_output_bytes": 123368,
-      "elapsed_ms": 1516
+      "elapsed_ms": 1447
     },
     {
       "edition": "vi",
       "receipt_path": "receipts/supervised-fixtures/vi.json",
-      "receipt_sha256": "e5a0e51cac8ea1f8a1cc7b9c3013130143cdcc531e379ef517e2647b719c650c",
-      "peak_process_tree_rss_bytes": 69959680,
+      "receipt_sha256": "5962c2cadbf2b40a5f40e3b2e796da51c35d73e37834a2cf5886e7c63be57e72",
+      "peak_process_tree_rss_bytes": 68288512,
       "peak_output_bytes": 98648,
-      "elapsed_ms": 1413
+      "elapsed_ms": 1477
     },
     {
       "edition": "ko",
       "receipt_path": "receipts/supervised-fixtures/ko.json",
-      "receipt_sha256": "80eac65a5ab46f3c6d08094382e5c03e981ada2b19169413ce7659f2749f57b1",
-      "peak_process_tree_rss_bytes": 70074368,
+      "receipt_sha256": "d1761fd7c52b7b6c6be3192bb7ff87ea7b7cabd17c602578e77ea9d13e5b2cd8",
+      "peak_process_tree_rss_bytes": 70156288,
       "peak_output_bytes": 98648,
-      "elapsed_ms": 1504
+      "elapsed_ms": 1475
     }
   ],
   "repeatability": {
@@ -170,7 +178,7 @@
     "fixture_path": "fixtures/adversarial/full-path-en.xml.bz2",
     "fixture_sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730",
     "receipt_path": "receipts/supervised-fixtures/full-dump-en.json",
-    "receipt_sha256": "567339a392121a18a22b8ef368daaa3986bc89c278c447ac5b59ba81f837afb1",
+    "receipt_sha256": "345a7c703fd752c26eda73cb9f5f63aa57be33ee18a3349ad13dd73c289d561f",
     "raw_sha256": "16cccf61427e7560a85427b3451c34c50ae42b7ae13dedbc79ea201d31d8a39a",
     "errors_sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280",
     "peak_process_count": 1,
@@ -224,8 +232,13 @@
       "invalid_complete_receipt_never_published",
       "receipt_rejects_forged_hash_limits_and_outputs",
       "parent_process_function_replacement_cannot_supply_execution_result",
+      "success_path_has_direct_fresh_process_spawn_and_no_application_executor_callback",
       "missing_extra_renamed_symlink_hardlink_and_wrong_mode_outputs_rejected",
       "concurrent_output_replacement_and_torn_write_rejected",
+      "racing_receipt_target_is_not_overwritten_or_deleted",
+      "postpublication_directory_fsync_failure_rolls_back_exact_bound_receipt",
+      "persistent_receipt_cleanup_fsync_failure_is_typed_and_never_success",
+      "receipt_replacement_before_cleanup_is_preserved_and_typed",
       "all_seven_governed_runs_preserved_through_fresh_child_boundary",
       "wheel_data_and_unproven_native_layouts_fail_typed",
       "post_execution_staged_byte_and_cleanup_gate_required"
