@@ -237,21 +237,116 @@ def _read_json(path: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     }
 
 
-def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    raw = (canonical_json(value) + "\n").encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(str(path), flags, 0o600)
+def _write_receipt_payload(descriptor: int, raw: bytes) -> None:
+    view = memoryview(raw)
+    while view:
+        written = os.write(descriptor, view)
+        if written <= 0:
+            _fail("write_stalled", "receipt write stalled")
+        view = view[written:]
+
+
+def _fsync_receipt_file(descriptor: int) -> None:
+    os.fsync(descriptor)
+
+
+def _fsync_receipt_directory(path: Path) -> None:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = os.open(str(path), flags)
     try:
-        view = memoryview(raw)
-        while view:
-            written = os.write(descriptor, view)
-            if written <= 0:
-                _fail("write_stalled", "receipt write stalled")
-            view = view[written:]
+        details = os.fstat(descriptor)
+        if not stat.S_ISDIR(details.st_mode):
+            _fail("unsafe_output", "receipt parent is not a real directory")
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
+    raw = (canonical_json(value) + "\n").encode("utf-8")
+    if len(raw) > JSON_MAX_BYTES:
+        _fail("json_too_large", "receipt exceeds its byte ceiling")
+    temporary = path.parent / (".receipt-stage-" + uuid.uuid4().hex)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = -1
+    identity: Optional[Tuple[int, int]] = None
+    published = False
+    try:
+        descriptor = os.open(str(temporary), flags, 0o600)
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_nlink != 1
+            or (hasattr(os, "geteuid") and opened.st_uid != os.geteuid())
+        ):
+            _fail("unsafe_file", "receipt stage is not an owner-held regular file")
+        identity = (int(opened.st_dev), int(opened.st_ino))
+        _write_receipt_payload(descriptor, raw)
+        _fsync_receipt_file(descriptor)
+        os.close(descriptor)
+        descriptor = -1
+        os.link(str(temporary), str(path), follow_symlinks=False)
+        published = True
+        final = path.lstat()
+        if identity != (int(final.st_dev), int(final.st_ino)):
+            _fail(
+                "receipt_publication_identity_drift",
+                "published receipt identity differs from its durable stage",
+            )
+        _fsync_receipt_directory(path.parent)
+        temporary.unlink()
+        _fsync_receipt_directory(path.parent)
+    except BaseException as original:
+        cleanup_error: Optional[BaseException] = None
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except BaseException as cleanup:
+                cleanup_error = cleanup
+            descriptor = -1
+        for candidate, attempt_owned in (
+            (path, published),
+            (temporary, True),
+        ):
+            if not attempt_owned:
+                continue
+            try:
+                details = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            try:
+                if identity != (int(details.st_dev), int(details.st_ino)):
+                    _fail(
+                        "receipt_publication_cleanup_refused",
+                        "receipt cleanup identity differs from this attempt",
+                    )
+                candidate.unlink()
+                if candidate.exists() or candidate.is_symlink():
+                    _fail(
+                        "receipt_publication_cleanup_incomplete",
+                        "attempt-owned receipt path remains",
+                    )
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+        try:
+            _fsync_receipt_directory(path.parent)
+        except BaseException as cleanup:
+            if cleanup_error is None:
+                cleanup_error = cleanup
+        if cleanup_error is not None:
+            _raise_cleanup_failure(
+                "receipt_publication_cleanup_failed",
+                "exclusive receipt publication did not roll back exactly",
+                original,
+                cleanup_error,
+            )
+        raise
 
 
 def _real_directory(path: Path) -> os.stat_result:
@@ -1254,7 +1349,7 @@ def run_query_production_parity(
             "receipt_path": str(receipt_path),
             "regenerated_seal_path": str(seal_path),
         }
-    except Exception as original:
+    except BaseException as original:
         cleanup_error: Optional[BaseException] = None
         for published in reversed(published_receipts):
             try:

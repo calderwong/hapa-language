@@ -288,6 +288,105 @@ class CapacityReservationTests(unittest.TestCase):
             self.acquire(self.coordinator(probe=probe))
         self.assertEqual(invalid.exception.code, "capacity_measurement_invalid")
 
+    def test_renewal_and_denial_projection_reject_optional_capacity_drift(self):
+        def rewrite(ledger, coordinator, mutate):
+            events = [json.loads(line) for line in ledger.read_text().splitlines()]
+            mutate(events)
+            previous = None
+            for sequence, event in enumerate(events, 1):
+                event["sequence"] = sequence
+                event["previous_event_sha256"] = previous
+                event["event_sha256"] = coordinator._event_digest(event)
+                previous = event["event_sha256"]
+            ledger.write_text(
+                "".join(
+                    json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    + "\n"
+                    for event in events
+                ),
+                encoding="utf-8",
+            )
+
+        renewal_root = self.root / "renewal-projection"
+        renewal_root.mkdir()
+        renewal_target = renewal_root / "target"
+        renewal_target.mkdir()
+        renewal = CapacityReservationCoordinator(
+            renewal_root,
+            pid=101,
+            lease_seconds=30,
+            now=self.clock,
+            boot_marker=lambda: self.boot,
+            process_start_marker=lambda selected: self.markers.get(selected),
+            capacity_probe=capacity(total=1000, free=100, important=150),
+        )
+        renewal_lease = self.acquire(
+            renewal, target=renewal_target, key="renewal-projection"
+        )
+        renewal_lease.renew()
+        renewal_ledger = next(
+            (renewal_root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        rewrite(
+            renewal_ledger,
+            renewal,
+            lambda events: events[1]["measurement"].__setitem__(
+                "estimated_reclaimable_bytes", 49
+            ),
+        )
+        with self.assertRaises(CapacityReservationError) as renewal_tampered:
+            renewal.status(renewal_target)
+        self.assertEqual(
+            renewal_tampered.exception.code, "capacity_ledger_tampered"
+        )
+        renewal_lease._closed = True
+
+        denial_root = self.root / "denial-projection"
+        denial_root.mkdir()
+        denial_target = denial_root / "target"
+        denial_target.mkdir()
+        denial = CapacityReservationCoordinator(
+            denial_root,
+            pid=101,
+            lease_seconds=30,
+            now=self.clock,
+            boot_marker=lambda: self.boot,
+            process_start_marker=lambda selected: self.markers.get(selected),
+            capacity_probe=capacity(total=1000, free=100, important=100),
+        )
+        held = self.acquire(
+            denial, target=denial_target, peak=60, key="denial-held"
+        )
+        with self.assertRaises(CapacityReservationError):
+            self.acquire(
+                denial,
+                target=denial_target,
+                peak=40,
+                key="denial-attempt",
+                operation="denial-attempt",
+            )
+        denial_ledger = next(
+            (denial_root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+
+        def drift_unknown_pair(events):
+            measurement = events[-1]["denial"]["measurement"]
+            measurement["important_usage_available_bytes"] = None
+            measurement["estimated_reclaimable_bytes"] = 0
+            measurement["capacity_basis"] = "immediately_free_conservative_fallback"
+
+        rewrite(denial_ledger, denial, drift_unknown_pair)
+        with self.assertRaises(CapacityReservationError) as denial_tampered:
+            denial.status(denial_target)
+        self.assertEqual(
+            denial_tampered.exception.code, "capacity_ledger_tampered"
+        )
+        held._closed = True
+
     def test_release_write_failure_leaves_close_retryable_and_ledger_active(self):
         coordinator = self.coordinator()
         lease = self.acquire(coordinator, key="retryable-release")
@@ -313,6 +412,51 @@ class CapacityReservationTests(unittest.TestCase):
             self.assertEqual(lease.close()["status"], "released")
         self.assertEqual(
             coordinator.status(self.target_a)["active_reservation_count"], 0
+        )
+
+    def test_torn_release_append_restores_prior_bytes_and_close_retries(self):
+        coordinator = self.coordinator()
+        lease = self.acquire(coordinator, key="torn-release-append")
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        prior = ledger.read_bytes()
+        real_write = os.write
+        calls = {"count": 0}
+
+        def short_then_fail(descriptor, value):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return real_write(descriptor, bytes(value[:11]))
+            if calls["count"] == 2:
+                raise OSError("fixture torn append")
+            return real_write(descriptor, value)
+
+        with mock.patch(
+            "hapa_language.capacity_reservations.os.write",
+            side_effect=short_then_fail,
+        ):
+            with self.assertRaises(CapacityReservationError) as failed:
+                lease.close()
+            self.assertEqual(failed.exception.code, "capacity_ledger_write_failed")
+            self.assertFalse(lease._closed)
+            self.assertEqual(ledger.read_bytes(), prior)
+            self.assertEqual(
+                coordinator.status(self.target_a)["active_reservation_count"], 1
+            )
+            self.assertEqual(lease.close()["status"], "released")
+
+        status = coordinator.status(self.target_a)
+        self.assertEqual(status["active_reservation_count"], 0)
+        events = [json.loads(line) for line in ledger.read_text().splitlines()]
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["admitted", "released"],
+        )
+        self.assertEqual(
+            sum(event["event_type"] == "released" for event in events), 1
         )
 
     def test_torn_release_response_retries_to_already_closed_ledger_truth(self):

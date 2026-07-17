@@ -71,6 +71,9 @@ from .corpus_query import CorpusQueryCore, CorpusQueryError, LegacySnapshotIndex
 
 
 FULL_DATA_BACKUP_FORMAT = "hapa.language.full-data-backup.v3"
+EMBEDDED_CAPACITY_AUTHORITY_SCOPE = (
+    "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority"
+)
 FULL_DATA_MANIFEST = "manifest.json"
 FULL_DATA_MANIFEST_DIGEST = "manifest.sha256"
 MEMBERS_DIRECTORY = "members"
@@ -2877,6 +2880,7 @@ class FullDataBackupManager:
             "measured_at": None,
             "expires_at": None,
             "shared_reservation_recorded": False,
+            "reservation_receipt_authority_scope": EMBEDDED_CAPACITY_AUTHORITY_SCOPE,
         }
         if not size_ok:
             raise FullDataBackupError(
@@ -3302,26 +3306,42 @@ class FullDataBackupManager:
                 "measured_at": reservation_receipt["measured_at"],
                 "expires_at": reservation_receipt["expires_at"],
                 "shared_reservation_recorded": True,
+                "reservation_receipt_authority_scope": EMBEDDED_CAPACITY_AUTHORITY_SCOPE,
             }
         )
         capacity_progress = lambda: self._capacity_progress(capacity_lease)
         prefix = ".full-data-stage-%s-" % hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:16]
+        staging: Optional[Path] = None
         try:
             stale_cleaned = self._cleanup_stale_stages(parent, prefix)
             staging = Path(tempfile.mkdtemp(prefix=prefix, dir=str(parent)))
             os.chmod(str(staging), 0o700)
             self._capacity_progress(capacity_lease, force=True)
-        except Exception as original:
+        except BaseException as original:
+            cleanup_error: Optional[BaseException] = None
+            if staging is not None and (
+                staging.exists() or staging.is_symlink()
+            ):
+                try:
+                    _strict_remove_tree(
+                        staging, code="backup_initial_stage_cleanup_failed"
+                    )
+                except BaseException as cleanup:
+                    cleanup_error = cleanup
             try:
                 capacity_lease.close()
             except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+            if cleanup_error is not None:
                 _raise_cleanup_failure(
-                    "capacity_release_cleanup_failed",
-                    "backup staging failure was followed by a reservation close failure",
+                    "backup_initialization_cleanup_failed",
+                    "backup staging failure cleanup did not complete exactly",
                     original,
-                    cleanup,
+                    cleanup_error,
                 )
             raise
+        assert staging is not None
         try:
             member_root = staging / MEMBERS_DIRECTORY
             member_root.mkdir(mode=0o700)
@@ -3913,6 +3933,7 @@ class FullDataBackupManager:
                 "measured_at",
                 "expires_at",
                 "shared_reservation_recorded",
+                "reservation_receipt_authority_scope",
             }
             if not isinstance(capacity, Mapping) or (
                 capacity.get("schema")
@@ -4095,6 +4116,8 @@ class FullDataBackupManager:
                     )
                     is None
                     or capacity.get("shared_reservation_recorded") is not True
+                    or capacity.get("reservation_receipt_authority_scope")
+                    != EMBEDDED_CAPACITY_AUTHORITY_SCOPE
                 ):
                     raise FullDataBackupError(
                         "capacity_claim_invalid",
@@ -4228,6 +4251,9 @@ class FullDataBackupManager:
                 "data_foundation_job_audit": data_foundation_job_audit,
                 "current_refresh_audit": current_refresh_audit,
                 "legacy_query_audit": legacy_query_audit,
+                "capacity_verification_authority": capacity.get(
+                    "reservation_receipt_authority_scope"
+                ),
                 "errors": [],
             }
         except (OSError, UnicodeError, FullDataBackupError) as exc:
@@ -4258,6 +4284,34 @@ class FullDataBackupManager:
             int(member["byte_length"]),
             progress=progress,
         )
+
+    @staticmethod
+    def _restored_target_matches(
+        target: Path, members: Sequence[Mapping[str, Any]]
+    ) -> bool:
+        """Prove that an installed restore is the exact manifest closure."""
+
+        try:
+            actual = {
+                path.relative_to(target).as_posix(): path
+                for path in _walk_regular(target)
+            }
+        except FullDataBackupError:
+            return False
+        expected = {str(member["path"]): member for member in members}
+        if set(actual) != set(expected):
+            return False
+        for path, member in expected.items():
+            try:
+                digest, length, _allocated = _hash_file(actual[path])
+            except FullDataBackupError:
+                return False
+            if (
+                digest != member.get("sha256")
+                or length != member.get("byte_length")
+            ):
+                return False
+        return True
 
     def restore(
         self,
@@ -4290,6 +4344,7 @@ class FullDataBackupManager:
         verification = self.verify(bundle)
         if verification.get("ok") is not True:
             raise FullDataBackupError("backup_verification_failed", "full-data backup verification failed")
+        manifest = verification["manifest"]
         target = (
             self.state_root
             if target_root is None
@@ -4306,14 +4361,120 @@ class FullDataBackupManager:
             )
         if _inside(bundle, target) or _inside(target, bundle):
             raise FullDataBackupError("restore_path_overlap", "backup and restore paths cannot overlap")
+
+        def cleanup_state(
+            error: Optional[BaseException] = None,
+        ) -> Dict[str, Any]:
+            return {
+                "status": (
+                    "complete" if error is None else "committed_with_cleanup_debt"
+                ),
+                "code": (
+                    None if error is None else "restore_displaced_cleanup_failed"
+                ),
+                "cause_code": None if error is None else _failure_code(error),
+                "path": None if error is None else str(displaced),
+                "retry_safe": True,
+            }
+
+        def committed_result(
+            *,
+            claims: Mapping[str, Any],
+            application: Mapping[str, Any],
+            opportunity_index: Mapping[str, Any],
+            jobs: Mapping[str, Any],
+            current_refresh: Mapping[str, Any],
+            legacy_query: Mapping[str, Any],
+            cleanup: Mapping[str, Any],
+            idempotent: bool,
+        ) -> Dict[str, Any]:
+            return {
+                "ok": True,
+                "committed": True,
+                "idempotent": idempotent,
+                "cleanup": dict(cleanup),
+                "path": str(target),
+                "backup_id": manifest["backup_id"],
+                "manifest_digest": verification["manifest_digest"],
+                "offline": True,
+                "replaced": replace,
+                "member_count": len(manifest["members"]),
+                "corpus_recovery_claims": dict(claims),
+                "application_recovery_audit": dict(application),
+                "opportunity_index_audit": dict(opportunity_index),
+                "data_foundation_job_audit": dict(jobs),
+                "current_refresh_audit": dict(current_refresh),
+                "legacy_query_audit": dict(legacy_query),
+                "empty_planes": [
+                    name
+                    for name, value in sorted(claims["planes"].items())
+                    if value["empty"]
+                ],
+            }
+
+        restore_identity = hashlib.sha256(
+            str(target).encode("utf-8")
+        ).hexdigest()
+        displaced = parent / (".full-data-restore-displaced-" + restore_identity)
         if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_dir():
                 raise FullDataBackupError("unsafe_restore_target", "restore target is unsafe")
             if not replace:
                 raise FullDataBackupError("restore_target_exists", "restore target exists and replace is false")
+        if displaced.exists() or displaced.is_symlink():
+            if displaced.is_symlink() or not displaced.is_dir():
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_unsafe",
+                    "restore cleanup debt is not a real directory",
+                )
+            if not (target.exists() or target.is_symlink()):
+                os.replace(str(displaced), str(target))
+                _fsync_directory(parent)
+                raise FullDataBackupError(
+                    "restore_interrupted_target_recovered",
+                    "an interrupted restore returned its displaced target; retry explicitly",
+                )
+            if not self._restored_target_matches(target, manifest["members"]):
+                raise FullDataBackupError(
+                    "restore_cleanup_debt_conflict",
+                    "cleanup debt exists beside a target that differs from this backup",
+                )
+            debt_error: Optional[BaseException] = None
+            try:
+                _strict_remove_tree(
+                    displaced, code="restore_displaced_cleanup_failed"
+                )
+                _fsync_directory(parent)
+            except BaseException as cleanup:
+                debt_error = cleanup
+            return committed_result(
+                claims=verification["corpus_recovery_claims"],
+                application=verification["application_recovery_audit"],
+                opportunity_index=verification["opportunity_index_audit"],
+                jobs=verification["data_foundation_job_audit"],
+                current_refresh=verification["current_refresh_audit"],
+                legacy_query=verification["legacy_query_audit"],
+                cleanup=cleanup_state(debt_error),
+                idempotent=True,
+            )
+        if (
+            replace
+            and target.exists()
+            and self._restored_target_matches(target, manifest["members"])
+        ):
+            return committed_result(
+                claims=verification["corpus_recovery_claims"],
+                application=verification["application_recovery_audit"],
+                opportunity_index=verification["opportunity_index_audit"],
+                jobs=verification["data_foundation_job_audit"],
+                current_refresh=verification["current_refresh_audit"],
+                legacy_query=verification["legacy_query_audit"],
+                cleanup=cleanup_state(),
+                idempotent=True,
+            )
         restore_logical_bytes = sum(
             int(member["byte_length"])
-            for member in verification["manifest"]["members"]
+            for member in manifest["members"]
         )
         operation = uuid.uuid4().hex
         operation_id = "full-data-restore-" + operation
@@ -4354,12 +4515,10 @@ class FullDataBackupManager:
         assert capacity_lease is not None
         capacity_progress = lambda: self._capacity_progress(capacity_lease)
         stage = parent / (".full-data-restore-stage-" + operation)
-        displaced = parent / (".full-data-restore-displaced-" + operation)
         failed_install = parent / (".full-data-restore-failed-install-" + operation)
         installed = False
         restore_completed = False
         displaced_present = False
-        manifest = verification["manifest"]
         try:
             stage.mkdir(mode=0o700)
             self._capacity_progress(capacity_lease, force=True)
@@ -4491,32 +4650,29 @@ class FullDataBackupManager:
             self._capacity_progress(capacity_lease, force=True)
             capacity_lease.close()
             restore_completed = True
+            displaced_cleanup_error: Optional[BaseException] = None
             if displaced_present:
-                _strict_remove_tree(
-                    displaced, code="restore_displaced_cleanup_failed"
-                )
-                displaced_present = False
-                _fsync_directory(parent)
-            return {
-                "ok": True,
-                "path": str(target),
-                "backup_id": manifest["backup_id"],
-                "manifest_digest": verification["manifest_digest"],
-                "offline": True,
-                "replaced": replace,
-                "member_count": len(manifest["members"]),
-                "corpus_recovery_claims": final_claims,
-                "application_recovery_audit": final_application_audit,
-                "opportunity_index_audit": final_index_audit,
-                "data_foundation_job_audit": final_job_audit,
-                "current_refresh_audit": final_current_refresh_audit,
-                "legacy_query_audit": final_legacy_query_audit,
-                "empty_planes": [
-                    name
-                    for name, value in sorted(final_claims["planes"].items())
-                    if value["empty"]
-                ],
-            }
+                try:
+                    _strict_remove_tree(
+                        displaced, code="restore_displaced_cleanup_failed"
+                    )
+                    displaced_present = False
+                    _fsync_directory(parent)
+                except BaseException as cleanup:
+                    # Installation, exact audits, and reservation release have
+                    # already committed.  Destructive cleanup of the hidden old
+                    # target is post-commit debt, never a false restore failure.
+                    displaced_cleanup_error = cleanup
+            return committed_result(
+                claims=final_claims,
+                application=final_application_audit,
+                opportunity_index=final_index_audit,
+                jobs=final_job_audit,
+                current_refresh=final_current_refresh_audit,
+                legacy_query=final_legacy_query_audit,
+                cleanup=cleanup_state(displaced_cleanup_error),
+                idempotent=False,
+            )
         finally:
             original = sys.exc_info()[1]
             cleanup_error: Optional[BaseException] = None

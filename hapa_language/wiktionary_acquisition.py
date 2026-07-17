@@ -432,25 +432,133 @@ def _write_all(descriptor: int, value: bytes) -> None:
         view = view[written:]
 
 
-def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
+def _fsync_receipt_file(descriptor: int) -> None:
+    os.fsync(descriptor)
+
+
+def _fsync_receipt_directory(path: Path) -> None:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = os.open(str(path), flags)
+    try:
+        details = os.fstat(descriptor)
+        if not stat.S_ISDIR(details.st_mode):
+            _fail("unsafe_managed_path", "receipt parent is not a real directory", 503)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_json_exclusive(
+    path: Path, value: Mapping[str, Any]
+) -> Tuple[int, int]:
     encoded = (canonical_json(value) + "\n").encode("utf-8")
     if len(encoded) > MAX_RECEIPT_BYTES:
         _fail("receipt_oversize", "receipt exceeds its closed byte ceiling", 503)
-    descriptor = _open_regular(path, os.O_RDWR | os.O_CREAT | os.O_EXCL)
+    temporary = path.parent / (".receipt-stage-" + uuid.uuid4().hex)
+    descriptor = -1
+    identity: Optional[Tuple[int, int]] = None
+    published = False
     try:
+        descriptor = _open_regular(
+            temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL
+        )
+        opened = os.fstat(descriptor)
+        identity = _identity(opened)
         _write_all(descriptor, encoded)
-        os.fsync(descriptor)
+        _fsync_receipt_file(descriptor)
         total, _sha1, sha256 = _hash_descriptor(descriptor, DEFAULT_CHUNK_BYTES)
         if total != len(encoded) or sha256 != hashlib.sha256(encoded).hexdigest():
             _fail(
-                "receipt_publication_failed",
-                "published receipt bytes differ from the canonical record",
+                "receipt_stage_verification_failed",
+                "durable receipt stage differs from the canonical record",
                 503,
             )
-        final_details = os.fstat(descriptor)
-        _revalidate_regular(path, descriptor, final_details)
-    finally:
+        stage_details = os.fstat(descriptor)
+        _revalidate_regular(temporary, descriptor, stage_details)
         os.close(descriptor)
+        descriptor = -1
+        os.link(str(temporary), str(path), follow_symlinks=False)
+        published = True
+        final = path.lstat()
+        if identity != _identity(final):
+            _fail(
+                "receipt_publication_identity_drift",
+                "published receipt identity differs from its durable stage",
+                503,
+            )
+        _fsync_receipt_directory(path.parent)
+        temporary.unlink()
+        _fsync_receipt_directory(path.parent)
+        final_descriptor = _open_regular(path, os.O_RDONLY)
+        try:
+            final_details = os.fstat(final_descriptor)
+            total, _sha1, sha256 = _hash_descriptor(
+                final_descriptor, DEFAULT_CHUNK_BYTES
+            )
+            if total != len(encoded) or sha256 != hashlib.sha256(encoded).hexdigest():
+                _fail(
+                    "receipt_publication_failed",
+                    "published receipt bytes differ from the canonical record",
+                    503,
+                )
+            _revalidate_regular(path, final_descriptor, final_details)
+        finally:
+            os.close(final_descriptor)
+        assert identity is not None
+        return identity
+    except BaseException as original:
+        cleanup_error: Optional[BaseException] = None
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except BaseException as cleanup:
+                cleanup_error = cleanup
+            descriptor = -1
+        for candidate, attempt_owned in (
+            (path, published),
+            (temporary, True),
+        ):
+            if not attempt_owned:
+                continue
+            try:
+                details = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            try:
+                if identity != _identity(details):
+                    _fail(
+                        "receipt_publication_cleanup_refused",
+                        "receipt cleanup identity differs from this attempt",
+                        503,
+                    )
+                candidate.unlink()
+                if candidate.exists() or candidate.is_symlink():
+                    _fail(
+                        "receipt_publication_cleanup_incomplete",
+                        "attempt-owned receipt path remains",
+                        503,
+                    )
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+        try:
+            _fsync_receipt_directory(path.parent)
+        except BaseException as cleanup:
+            if cleanup_error is None:
+                cleanup_error = cleanup
+        if cleanup_error is not None:
+            _raise_cleanup_failure(
+                "receipt_publication_cleanup_failed",
+                "exclusive receipt publication did not roll back exactly",
+                original,
+                cleanup_error,
+            )
+        raise
 
 
 def _guarded_replace(source: Path, target: Path) -> None:
@@ -1156,6 +1264,8 @@ class WiktionaryStreamingVault:
 
     @contextmanager
     def _cohort_lock(self, *, exclusive: bool) -> Iterator[None]:
+        """Coordinate member work with the atomic eight-path cohort seal."""
+
         self.ensure_roots()
         descriptor = _open_regular(
             self.cohort_lock_path(), os.O_RDWR | os.O_CREAT
@@ -2039,13 +2149,21 @@ class WiktionaryStreamingVault:
             "member_receipt_sha256": receipt["receipt_sha256"],
         }
 
-    def _relation_basis(self, language: str, *, deep: bool) -> Dict[str, Any]:
+    def _relation_basis(
+        self,
+        language: str,
+        *,
+        deep: bool,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Dict[str, Any]:
         specs = self.specs_by_language[language]
         by_role = {item.role: item for item in specs}
         receipts: Dict[str, Dict[str, Any]] = {}
         rows = []
         for spec in specs:
-            receipt = self.verified_member(spec, deep=deep)
+            receipt = self.verified_member(
+                spec, deep=deep, progress=progress
+            )
             if receipt is None:
                 _fail(
                     "relation_incomplete",
@@ -2144,8 +2262,15 @@ class WiktionaryStreamingVault:
             "truth_boundary": _truth_boundary(),
         }
 
-    def _seal_relation_unlocked(self, language: str) -> Dict[str, Any]:
-        basis = self._relation_basis(language, deep=True)
+    def _seal_relation_unlocked(
+        self,
+        language: str,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+    ) -> Dict[str, Any]:
+        basis = self._relation_basis(
+            language, deep=True, progress=progress
+        )
         receipt = {**basis, "receipt_sha256": _digest_json(basis)}
         path = self.relation_receipt_path(language)
         try:
@@ -2171,6 +2296,46 @@ class WiktionaryStreamingVault:
             _fail("relation_receipt_invalid", "relation receipt does not verify", 503)
         return value
 
+    def _inventory_basis_from_rows(
+        self,
+        members: Sequence[Mapping[str, Any]],
+        relations: Sequence[Mapping[str, Any]],
+        member_receipts: Optional[Sequence[Mapping[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        receipts = list(member_receipts or ())
+        if not receipts:
+            for spec in self.specs:
+                receipt = self.verified_member(spec, deep=False)
+                if receipt is None:
+                    _fail(
+                        "cohort_incomplete",
+                        "all 18 exact artifacts must verify",
+                        409,
+                    )
+                receipts.append(receipt)
+        return {
+            "schema": self.inventory_schema,
+            **self._receipt_identity(),
+            "snapshot_date": SNAPSHOT_DATE,
+            "member_count": 18,
+            "relation_count": 6,
+            "role_counts": {
+                "dumpstatus_json": 6,
+                "publisher_sha1_manifest": 6,
+                "pages_articles_xml_bz2": 6,
+            },
+            "metadata_total_bytes": self.expected_metadata_bytes,
+            "xml_total_bytes": self.expected_xml_bytes,
+            "expected_total_bytes": self.expected_total_bytes,
+            "members": [dict(row) for row in members],
+            "relations": [dict(row) for row in relations],
+            "closed_missing_extra_and_symlink_policy": True,
+            "managed_closure": self._managed_closure(receipts),
+            "offline_revalidated": True,
+            "queryable": False,
+            "extraction_eligible": False,
+        }
+
     def _inventory_basis(self, *, deep: bool) -> Dict[str, Any]:
         members = []
         member_receipts = []
@@ -2195,28 +2360,9 @@ class WiktionaryStreamingVault:
                     "receipt_sha256": relation["receipt_sha256"],
                 }
             )
-        return {
-            "schema": self.inventory_schema,
-            **self._receipt_identity(),
-            "snapshot_date": SNAPSHOT_DATE,
-            "member_count": 18,
-            "relation_count": 6,
-            "role_counts": {
-                "dumpstatus_json": 6,
-                "publisher_sha1_manifest": 6,
-                "pages_articles_xml_bz2": 6,
-            },
-            "metadata_total_bytes": self.expected_metadata_bytes,
-            "xml_total_bytes": self.expected_xml_bytes,
-            "expected_total_bytes": self.expected_total_bytes,
-            "members": members,
-            "relations": relations,
-            "closed_missing_extra_and_symlink_policy": True,
-            "managed_closure": self._managed_closure(member_receipts),
-            "offline_revalidated": True,
-            "queryable": False,
-            "extraction_eligible": False,
-        }
+        return self._inventory_basis_from_rows(
+            members, relations, member_receipts
+        )
 
     def _seal_inventory_unlocked(self) -> Dict[str, Any]:
         # Inventory publication is an integrity assertion, not a receipt-count
@@ -2248,72 +2394,147 @@ class WiktionaryStreamingVault:
             _fail("inventory_invalid", "18-member inventory does not verify", 503)
         return value
 
-    def seal_cohort(self) -> Dict[str, Any]:
+    def seal_cohort(
+        self,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Publish the six relations, inventory, and cohort as one rollback unit.
+
+        The capacity reservation is closed only after all eight immutable
+        targets re-read exactly.  Any capacity, interruption, verification, or
+        close failure removes only files created by this invocation; targets
+        that existed before the transaction are never removed.
+        """
+
         self.ensure_roots()
         with self._cohort_lock(exclusive=True):
-            [self._seal_relation_unlocked(language) for language in LANGUAGES]
-            self._seal_inventory_unlocked()
+            created: List[Tuple[Path, Tuple[int, int]]] = []
 
-            # Final publication barrier: re-open and deep-validate every
-            # object, member receipt, relation receipt, and the inventory
-            # while the cohort-wide exclusive lock excludes cooperative
-            # acquisition mutation.
-            inventory = self.verified_inventory(deep=True)
-            if inventory is None:
-                _fail("cohort_incomplete", "cohort inventory is unavailable", 409)
-            basis = {
-                "schema": self.cohort_receipt_schema,
-                **self._receipt_identity(),
-                "snapshot_date": SNAPSHOT_DATE,
-                "member_count": 18,
-                "relation_count": 6,
-                "expected_total_bytes": self.expected_total_bytes,
-                "observed_total_bytes": self.expected_total_bytes,
-                "inventory_sha256": inventory["inventory_sha256"],
-                "relation_receipt_sha256s": [
-                    row["receipt_sha256"] for row in inventory["relations"]
-                ],
-                "atomic_18_of_18_closure": True,
-                "offline_revalidated": True,
-                "verified": True,
-                "queryable": False,
-                "extraction_eligible": False,
-                "backup_verified": False,
-                "promotion_allowed": False,
-                "rights": _rights_boundary(),
-                "truth_boundary": _truth_boundary(),
-            }
-            receipt = {**basis, "receipt_sha256": _digest_json(basis)}
-            path = self.cohort_receipt_path()
-            published_here = False
+            def track_new(path: Path, existed_before: bool) -> None:
+                if existed_before:
+                    return
+                details = path.lstat()
+                created.append((path, _identity(details)))
+
+            def publish(
+                path: Path,
+                value: Mapping[str, Any],
+                conflict_code: str,
+                conflict_message: str,
+            ) -> None:
+                if path.exists() or path.is_symlink():
+                    if _read_json(path) != value:
+                        _fail(conflict_code, conflict_message, 409)
+                    return
+                try:
+                    identity = _write_json_exclusive(path, value)
+                except FileExistsError:
+                    if _read_json(path) != value:
+                        _fail(conflict_code, conflict_message, 409)
+                else:
+                    created.append((path, identity))
+
             try:
-                _write_json_exclusive(path, receipt)
-                published_here = True
-            except FileExistsError:
-                if self.verified_cohort(deep=True) != receipt:
-                    _fail(
-                        "cohort_receipt_conflict",
-                        "immutable cohort receipt conflicts",
-                        409,
+                if progress is not None:
+                    progress(True)
+                relations = []
+                for language in LANGUAGES:
+                    relation_path = self.relation_receipt_path(language)
+                    relation_existed = (
+                        relation_path.exists() or relation_path.is_symlink()
                     )
-            try:
-                # The receipt itself is not completion evidence until the
-                # canonical reader has repeated the full current-byte and
-                # semantic verification after publication.  This closes the
-                # same-length mutation window at the publication boundary.
-                published = self.verified_cohort(deep=True)
-            except Exception:
-                if published_here:
-                    _guarded_unlink(path, missing_ok=True)
-                raise
-            if published != receipt:
-                if published_here:
-                    _guarded_unlink(path, missing_ok=True)
-                _fail(
-                    "cohort_publication_revalidation_failed",
-                    "published cohort did not survive immediate deep revalidation",
-                    503,
+                    relation = self._seal_relation_unlocked(
+                        language, progress=progress
+                    )
+                    track_new(relation_path, relation_existed)
+                    relations.append(relation)
+
+                # Relations must be visible before the source-hardening
+                # closure can prove its exact namespaces. The inventory and
+                # cohort remain part of this same rollback unit.
+                inventory_path = self.inventory_path()
+                inventory_existed = (
+                    inventory_path.exists() or inventory_path.is_symlink()
                 )
+                inventory = self._seal_inventory_unlocked()
+                track_new(inventory_path, inventory_existed)
+                basis = {
+                    "schema": self.cohort_receipt_schema,
+                    **self._receipt_identity(),
+                    "snapshot_date": SNAPSHOT_DATE,
+                    "member_count": 18,
+                    "relation_count": 6,
+                    "expected_total_bytes": self.expected_total_bytes,
+                    "observed_total_bytes": self.expected_total_bytes,
+                    "inventory_sha256": inventory["inventory_sha256"],
+                    "relation_receipt_sha256s": [
+                        row["receipt_sha256"] for row in relations
+                    ],
+                    "atomic_18_of_18_closure": True,
+                    "offline_revalidated": True,
+                    "verified": True,
+                    "queryable": False,
+                    "extraction_eligible": False,
+                    "backup_verified": False,
+                    "promotion_allowed": False,
+                    "rights": _rights_boundary(),
+                    "truth_boundary": _truth_boundary(),
+                }
+                receipt = {**basis, "receipt_sha256": _digest_json(basis)}
+                publish(
+                    self.cohort_receipt_path(),
+                    receipt,
+                    "cohort_receipt_conflict",
+                    "immutable cohort receipt conflicts",
+                )
+
+                published = self.verified_cohort(deep=True)
+                if published != receipt:
+                    _fail(
+                        "cohort_publication_revalidation_failed",
+                        "published cohort did not survive immediate deep revalidation",
+                        503,
+                    )
+                if progress is not None:
+                    progress(True)
+                if capacity_close is not None:
+                    capacity_close()
+            except BaseException as original:
+                cleanup_errors: List[BaseException] = []
+                for path, identity in reversed(created):
+                    try:
+                        if path.exists() or path.is_symlink():
+                            details = path.lstat()
+                            if _identity(details) != identity:
+                                _fail(
+                                    "cohort_publication_rollback_identity_drift",
+                                    "new cohort publication identity changed before rollback",
+                                    503,
+                                )
+                            _guarded_unlink(path)
+                        if path.exists() or path.is_symlink():
+                            _fail(
+                                "cohort_publication_rollback_incomplete",
+                                "new cohort publication remains after rollback",
+                                503,
+                            )
+                    except BaseException as cleanup:
+                        cleanup_errors.append(cleanup)
+                for parent in sorted({path.parent for path, _identity_value in created}):
+                    try:
+                        _fsync_receipt_directory(parent)
+                    except BaseException as cleanup:
+                        cleanup_errors.append(cleanup)
+                if cleanup_errors:
+                    _raise_cleanup_failure(
+                        "cohort_publication_rollback_failed",
+                        "Wiktionary cohort publication rollback failed",
+                        original,
+                        cleanup_errors[0],
+                    )
+                raise
             return published
 
     def verified_cohort(self, *, deep: bool) -> Optional[Dict[str, Any]]:
@@ -2649,8 +2870,15 @@ class WiktionaryAcquirer:
             capacity_close=capacity_close,
         )
 
-    def seal_cohort(self) -> Dict[str, Any]:
-        return self.vault.seal_cohort()
+    def seal_cohort(
+        self,
+        *,
+        progress: Optional[Callable[[bool], None]] = None,
+        capacity_close: Optional[Callable[[], Mapping[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        return self.vault.seal_cohort(
+            progress=progress, capacity_close=capacity_close
+        )
 
     def verify_cohort(self) -> Dict[str, Any]:
         receipt = self.vault.verified_cohort(deep=True)
