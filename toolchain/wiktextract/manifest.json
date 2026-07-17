@@ -5,8 +5,8 @@
     {
       "path": "README.md",
       "role": "custody_documentation",
-      "bytes": 7255,
-      "sha256": "eaed715f06e43fc796a3b50437a754a4c1ac8755e9c1db101db12e7a4282aa09"
+      "bytes": 9016,
+      "sha256": "2af7a46fc46c93b0a62e230599944ebc7bd4a44fb04a2a13344e5578d2ae6453"
     },
     {
       "path": "fixtures/adversarial/english-vocabulary-probes.json",
@@ -275,14 +275,14 @@
     {
       "path": "harness/run_fixture.py",
       "role": "execution_harness",
-      "bytes": 16769,
-      "sha256": "0db40b010dd9e2903856df9bc858b57847e45cbda93d49dc6b99f55479081bc3"
+      "bytes": 16087,
+      "sha256": "f749421494221d6ac589bfef03abddcca2e2848f1b859c82afbc075fc94cbb22"
     },
     {
       "path": "harness/supervisor.py",
       "role": "execution_harness",
-      "bytes": 14059,
-      "sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630"
+      "bytes": 14385,
+      "sha256": "08457641a6cd4c99c2ef78c53eb22a7c7d3f0f1fd15f963e09300694de324804"
     },
     {
       "path": "licenses/runtime/CPython-3.12.11-LICENSE.txt",
@@ -725,8 +725,8 @@
     {
       "path": "receipts/acceptance.json",
       "role": "acceptance_receipt",
-      "bytes": 10403,
-      "sha256": "aec6107dc71453a861afbc3bd3a235364494a02e2af4c50a33a4282fa9e0e598"
+      "bytes": 11573,
+      "sha256": "e439b4897c03bb6d5c011b38f5dcdd1431f9f674b3c2d28627e2fad3202ee4d6"
     },
     {
       "path": "receipts/english-vocabulary-current.json",
@@ -839,50 +839,50 @@
     {
       "path": "receipts/supervised-fixtures/en.json",
       "role": "acceptance_receipt",
-      "bytes": 2620,
-      "sha256": "46c0658acbf2ac46635f5d40cb8de6e8b5422e5ef36f55a9bee9f0c90cf1ccc6"
+      "bytes": 6381,
+      "sha256": "7c273b612c91f8ade89c3bbe760e5adfa81ff8b8dd4825566f716c85369428bf"
     },
     {
       "path": "receipts/supervised-fixtures/full-dump-en.json",
       "role": "acceptance_receipt",
-      "bytes": 2629,
-      "sha256": "2050ef732d63190549de18b7ae418ac4f24473d4ab92ae0668ee2f1c3608975d"
+      "bytes": 6390,
+      "sha256": "546d33e291e9189add0c10785c623ce00af232f4e0f104958e32a167c301161e"
     },
     {
       "path": "receipts/supervised-fixtures/it.json",
       "role": "acceptance_receipt",
-      "bytes": 2843,
-      "sha256": "08db0d8cc1b4dca307756e140f2d42ac849b9329e33cb58d2c9cfb2ab80a294f"
+      "bytes": 6604,
+      "sha256": "7d672dfc2e27562f9d1c2c6c9be3d731519a9378d1533ca4e9df7f173fcc0c5f"
     },
     {
       "path": "receipts/supervised-fixtures/ja.json",
       "role": "acceptance_receipt",
-      "bytes": 2617,
-      "sha256": "75091048c0d2e0dc11afbff69bdb7ef645dc725c9b3d1f6322a5e42c08667d46"
+      "bytes": 6378,
+      "sha256": "4d3aadf2e3810752d02a1e640ac9ff2f0ffb73f5957f956752f48a6d59df9658"
     },
     {
       "path": "receipts/supervised-fixtures/ko.json",
       "role": "acceptance_receipt",
-      "bytes": 2617,
-      "sha256": "b2385b083e3a6428f3c4e1c1711dd26afa2162c0d95b190b35bd78b9e6536c1d"
+      "bytes": 6378,
+      "sha256": "9178150e80051a3e23022d4f6f0751e1adc969f1452dfe2f0e72588038b1f10b"
     },
     {
       "path": "receipts/supervised-fixtures/vi.json",
       "role": "acceptance_receipt",
-      "bytes": 2617,
-      "sha256": "5e918380a640fb18435a52d78d71b5984e8bd2a108987c5a5fe530bb98b91184"
+      "bytes": 6378,
+      "sha256": "e3ace04e3a11d9257193865829972130f4e7f78da32ea1d2837856173b93f5c4"
     },
     {
       "path": "receipts/supervised-fixtures/zh.json",
       "role": "acceptance_receipt",
-      "bytes": 2617,
-      "sha256": "a6b27b585f96f9ddb7a9f4328dd5ff5b443bd1f5b5660a1324b06244198da128"
+      "bytes": 6379,
+      "sha256": "626eb272037e71abb39495afe23995bab7d210fe79ab504080da64e4e78e5275"
     },
     {
       "path": "receipts/supervisor-immediate-exit-stress.json",
       "role": "acceptance_receipt",
       "bytes": 751,
-      "sha256": "3401e509abd02fa6e593c3e00908a223cdd8b27a3c3057fe74809874be735f51"
+      "sha256": "1fcffeacab3401a541602fdc36736956ae86cfc4ea3a81538fd56246375622df"
     },
     {
       "path": "receipts/wikitextprocessor-commit-api.json",
@@ -1107,5 +1107,5 @@
       "sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb"
     }
   ],
-  "inventory_sha256": "a1189e0b7280069073e7da825558c73c8392360458e00d0e03ec877a337c355e"
+  "inventory_sha256": "53e5963bf5ca0c14ad30d1ef8fb10c87587307a5f8ad0c2390538a84887a09cf"
 }

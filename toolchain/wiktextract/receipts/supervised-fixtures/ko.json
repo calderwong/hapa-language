@@ -1,5 +1,5 @@
 {
-  "schema_version": "hapa.language.wiktextract-supervision-receipt.v2",
+  "schema_version": "hapa.language.wiktextract-supervision-receipt.v3",
   "scope": "offline_core_six_fixture_not_production_dump_equivalence",
   "outcome": "success",
   "failure_code": null,
@@ -7,21 +7,167 @@
   "fixture": {
     "path": "fixtures/derived/ko-water.wikitext",
     "role": "derived_parser_fixture",
-    "filename": "ko-water.wikitext",
     "bytes": 147,
-    "sha256": "a7f596e9fc6775a581dee56b5c2ea457d4d4aab6294c6a5e9b721e52b8d4e326"
+    "sha256": "a7f596e9fc6775a581dee56b5c2ea457d4d4aab6294c6a5e9b721e52b8d4e326",
+    "filename": "ko-water.wikitext"
   },
   "override": null,
   "runtime": {
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
-    "harness_sha256": "0db40b010dd9e2903856df9bc858b57847e45cbda93d49dc6b99f55479081bc3",
-    "supervisor_sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630",
+    "harness_sha256": "f749421494221d6ac589bfef03abddcca2e2848f1b859c82afbc075fc94cbb22",
+    "supervisor_sha256": "08457641a6cd4c99c2ef78c53eb22a7c7d3f0f1fd15f963e09300694de324804",
+    "launcher_sha256": "8b7c84836bf6e7b77361dea3439801d31d3ed0029f4630cab9dec39c10b5e504",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
-    "environment_sha256": "1a32432a89cd7d9acc0cb8fce75ad6c1899b34dd444db09ad88d6ccc06ef1a65",
-    "command_contract_sha256": "2186dbb06ffbf73e75302f373f1a33c701123a22a53a95eae312c0e02049a906",
-    "inventory_verification": "external_manifest_pin_verified_pre_and_post_execution",
-    "no_follow_descendant_scan": true
+    "environment_sha256": "17bf813bb7e21d262c99b3fe5e6610b4bbeb22b8fc33b71378706b5357debe58",
+    "command_contract_sha256": "8cb420987e3da7c488dc34d18ebc4c559a7a05ac87b8ccfa5a2dcb08f5aa1868",
+    "sealed_environment": {
+      "schema_version": "hapa.language.sealed-wiktextract-environment.v1",
+      "python_version": "3.12.11",
+      "implementation": "CPython",
+      "machine": "arm64",
+      "soabi": "cpython-312-darwin",
+      "sys_executable_layout": "<stage>/runtime/python/bin/python3.12",
+      "sys_prefix_layout": "<stage>/runtime/python",
+      "sys_base_prefix_layout": "<stage>/runtime/python",
+      "sys_path_layout": [
+        "<working-directory>",
+        "<stage>/environment/site-packages",
+        "<stage>/runtime/python/lib/python312.zip",
+        "<stage>/runtime/python/lib/python3.12",
+        "<stage>/runtime/python/lib/python3.12/lib-dynload"
+      ],
+      "site_packages_layout": "<stage>/environment/site-packages",
+      "wheel_count": 29,
+      "distributions": [
+        {
+          "name": "annotated-types",
+          "version": "0.7.0"
+        },
+        {
+          "name": "certifi",
+          "version": "2026.6.17"
+        },
+        {
+          "name": "charset-normalizer",
+          "version": "3.4.9"
+        },
+        {
+          "name": "click",
+          "version": "8.4.2"
+        },
+        {
+          "name": "dateparser",
+          "version": "1.4.1"
+        },
+        {
+          "name": "defusedxml",
+          "version": "0.7.1"
+        },
+        {
+          "name": "idna",
+          "version": "3.18"
+        },
+        {
+          "name": "joblib",
+          "version": "1.5.3"
+        },
+        {
+          "name": "levenshtein",
+          "version": "0.27.3"
+        },
+        {
+          "name": "lupa",
+          "version": "2.8"
+        },
+        {
+          "name": "lxml",
+          "version": "6.1.1"
+        },
+        {
+          "name": "mediawiki-langcodes",
+          "version": "0.2.24"
+        },
+        {
+          "name": "nltk",
+          "version": "3.10.0"
+        },
+        {
+          "name": "psutil",
+          "version": "7.2.2"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.4"
+        },
+        {
+          "name": "pydantic-core",
+          "version": "2.46.4"
+        },
+        {
+          "name": "python-dateutil",
+          "version": "2.9.0.post0"
+        },
+        {
+          "name": "pytz",
+          "version": "2026.2"
+        },
+        {
+          "name": "rapidfuzz",
+          "version": "3.14.5"
+        },
+        {
+          "name": "regex",
+          "version": "2026.7.10"
+        },
+        {
+          "name": "requests",
+          "version": "2.34.2"
+        },
+        {
+          "name": "six",
+          "version": "1.17.0"
+        },
+        {
+          "name": "tqdm",
+          "version": "4.68.4"
+        },
+        {
+          "name": "typing-extensions",
+          "version": "4.16.0"
+        },
+        {
+          "name": "typing-inspection",
+          "version": "0.4.2"
+        },
+        {
+          "name": "tzlocal",
+          "version": "5.4.4"
+        },
+        {
+          "name": "urllib3",
+          "version": "2.7.0"
+        },
+        {
+          "name": "wikitextprocessor",
+          "version": "0.4.96"
+        },
+        {
+          "name": "wiktextract",
+          "version": "1.99.7"
+        }
+      ],
+      "distribution_inventory_sha256": "ee001d46d0a2ca2a8f9a07a88df729c70b7e23d016b9cac4b48c8252a4db43d5",
+      "staged_file_count": 4798,
+      "staged_file_inventory_sha256": "92352f482f7335d825324ac2738ca0d867612925c667b349b3e2a90113a95d4c",
+      "wheel_data_layout_present": false,
+      "native_layout_proven": true,
+      "runtime_archive_symlinks_omitted": true,
+      "no_follow_post_execution_verified": true
+    },
+    "inventory_verification": "external_manifest_verified_then_descriptor_staged_and_postchecked",
+    "no_follow_descendant_scan": true,
+    "descriptor_staging": true
   },
   "limits": {
     "process_tree_rss_bytes": 1073741824,
@@ -33,11 +179,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 55656448,
+    "peak_process_tree_rss_bytes": 69419008,
     "peak_process_count": 1,
     "peak_output_bytes": 98648,
-    "sample_count": 6,
-    "elapsed_ms": 333,
+    "sample_count": 97,
+    "elapsed_ms": 5302,
     "extractor_returncode": 0
   },
   "termination": {
