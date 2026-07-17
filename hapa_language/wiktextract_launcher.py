@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -28,6 +27,7 @@ import zipfile
 from .constants import project_root
 from .events import canonical_json
 from .source_locks import load_source_lock_bundle
+from .wiktextract_fixture_boundary import execute_verified_fixture
 from .wiktextract_toolchain import (
     FULL_DUMP_FIXTURE_BINDING,
     NLTK_WORDS_BINDING,
@@ -35,7 +35,9 @@ from .wiktextract_toolchain import (
     PAGE_FIXTURE_BINDINGS,
     WiktextractToolchainError,
     exact_supervised_golden_outputs,
+    expected_sealed_environment,
     scan_no_follow_artifact_tree,
+    validate_wiktextract_supervision_receipt,
     verify_wiktextract_execution_inputs,
 )
 
@@ -182,6 +184,9 @@ def _write_exclusive(path: Path, chunks: Iterable[bytes], *, executable: bool) -
         "mode": mode,
         "device": int(observed.st_dev),
         "inode": int(observed.st_ino),
+        "links": int(observed.st_nlink),
+        "mtime_ns": int(observed.st_mtime_ns),
+        "ctime_ns": int(observed.st_ctime_ns),
     }
 
 
@@ -238,19 +243,83 @@ def _descriptor_copy(
         os.close(descriptor)
 
 
+def _sha256_descriptor(descriptor: int) -> str:
+    digest = hashlib.sha256()
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    while True:
+        chunk = os.read(descriptor, 1024 * 1024)
+        if not chunk:
+            return digest.hexdigest()
+        digest.update(chunk)
+
+
 def _verify_private_file(record: Mapping[str, Any]) -> None:
+    """Hash one staged file through a stable no-follow descriptor.
+
+    Both descriptor snapshots must equal the recorded object facts and the
+    pathname must still identify that same object after hashing.  The path is
+    never reopened to obtain the content digest.
+    """
+
     path = Path(record["path"])
-    observed = path.lstat()
-    if (
-        not stat.S_ISREG(observed.st_mode)
-        or observed.st_nlink != 1
-        or stat.S_IMODE(observed.st_mode) != record["mode"]
-        or observed.st_dev != record["device"]
-        or observed.st_ino != record["inode"]
-        or observed.st_size != record["bytes"]
-        or _sha256_file(path) != record["sha256"]
-    ):
-        _fail("wiktextract_staged_postflight_failed", "staged input changed")
+    try:
+        path_before = path.lstat()
+        descriptor = os.open(
+            str(path),
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+        )
+    except OSError as exc:
+        raise WiktextractLaunchError(
+            "wiktextract_staged_postflight_failed", "staged input cannot be opened safely"
+        ) from exc
+    try:
+        opened = os.fstat(descriptor)
+        expected = (
+            record["device"],
+            record["inode"],
+            record["mode"],
+            record["links"],
+            record["bytes"],
+            record["mtime_ns"],
+            record["ctime_ns"],
+        )
+
+        def facts(observed: os.stat_result) -> Tuple[int, ...]:
+            return (
+                int(observed.st_dev),
+                int(observed.st_ino),
+                stat.S_IMODE(observed.st_mode),
+                int(observed.st_nlink),
+                int(observed.st_size),
+                int(observed.st_mtime_ns),
+                int(observed.st_ctime_ns),
+            )
+
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or facts(path_before) != expected
+            or facts(opened) != expected
+        ):
+            _fail("wiktextract_staged_postflight_failed", "staged input identity changed")
+        observed_sha256 = _sha256_descriptor(descriptor)
+        after = os.fstat(descriptor)
+        path_after = path.lstat()
+        if (
+            observed_sha256 != record["sha256"]
+            or facts(after) != expected
+            or facts(path_after) != expected
+            or (path_after.st_dev, path_after.st_ino)
+            != (after.st_dev, after.st_ino)
+        ):
+            _fail("wiktextract_staged_postflight_failed", "staged input changed")
+    except OSError as exc:
+        raise WiktextractLaunchError(
+            "wiktextract_staged_postflight_failed", "staged input postflight failed"
+        ) from exc
+    finally:
+        os.close(descriptor)
 
 
 def _runtime_extract(archive_path: Path, runtime_root: Path) -> None:
@@ -643,7 +712,7 @@ def _release_root() -> Path:
     raise AssertionError
 
 
-def _verify_launcher_release_custody() -> str:
+def _verify_launcher_release_custody() -> Dict[str, str]:
     root = _release_root()
     manifest_path = root / "manifest.json"
     sidecar_path = root / "manifest.sha256"
@@ -657,27 +726,74 @@ def _verify_launcher_release_custody() -> str:
         ) from exc
     if _sha256_bytes(raw) != sidecar:
         _fail("wiktextract_launcher_custody_unverified", "release manifest sidecar differs")
-    rows = [
-        row
+    package_root = Path(__file__).resolve(strict=True).parent
+    required = {
+        "hapa_language/wiktextract_launcher.py": Path(__file__).resolve(strict=True),
+        "hapa_language/wiktextract_fixture_boundary.py": (
+            package_root / "wiktextract_fixture_boundary.py"
+        ).resolve(strict=True),
+        "hapa_language/wiktextract_supervisor.py": (
+            package_root / "wiktextract_supervisor.py"
+        ).resolve(strict=True),
+    }
+    rows = {
+        row.get("path"): row
         for row in value.get("artifacts", [])
         if isinstance(row, Mapping)
         and row.get("evidence_class") == "trusted_wiktextract_launcher"
-        and row.get("path") == "hapa_language/wiktextract_launcher.py"
-    ]
-    launcher_sha256 = _sha256_file(Path(__file__).resolve(strict=True))
-    if len(rows) != 1 or rows[0].get("sha256") != launcher_sha256:
-        _fail("wiktextract_launcher_custody_unverified", "launcher digest is not release-bound")
-    return launcher_sha256
+        and row.get("path") in required
+    }
+    digests = {relative: _sha256_file(path) for relative, path in required.items()}
+    if set(rows) != set(required) or any(
+        rows[relative].get("sha256") != digest
+        for relative, digest in digests.items()
+    ):
+        _fail(
+            "wiktextract_launcher_custody_unverified",
+            "trusted execution boundary is not release-bound",
+        )
+    return digests
 
 
-def _load_staged_harness(path: Path, capability: object):
-    spec = importlib.util.spec_from_file_location("_hapa_staged_wiktextract_harness", str(path))
-    if spec is None or spec.loader is None:
-        _fail("wiktextract_staged_harness_failed", "staged harness cannot be loaded")
-    module = importlib.util.module_from_spec(spec)
-    module.__dict__["_HAPA_TRUSTED_LAUNCH_CAPABILITY"] = capability
-    spec.loader.exec_module(module)
-    return module
+def _require_expected_sealed_environment(
+    observed: Mapping[str, Any], *, phase: str
+) -> None:
+    if observed != expected_sealed_environment():
+        _fail(
+            "sealed_runtime_environment_not_proven",
+            "sealed runtime environment differs during %s" % phase,
+        )
+
+
+def _validate_and_publish_receipt(path: Path, receipt: Mapping[str, Any]) -> None:
+    try:
+        validate_wiktextract_supervision_receipt(receipt)
+    except WiktextractToolchainError as exc:
+        raise WiktextractLaunchError(
+            "wiktextract_supervision_receipt_invalid",
+            "supervision receipt failed internal validation",
+        ) from exc
+    _atomic_receipt(path, receipt)
+
+
+def _finalize_verified_launch_receipt(
+    path: Path,
+    receipt: Mapping[str, Any],
+    *,
+    pre_environment: Mapping[str, Any],
+    post_environment: Mapping[str, Any],
+) -> None:
+    """Gate publication on both exact environments and the complete receipt."""
+
+    _require_expected_sealed_environment(
+        pre_environment, phase="pre-execution attestation"
+    )
+    _require_expected_sealed_environment(
+        post_environment, phase="post-execution attestation"
+    )
+    if pre_environment != post_environment:
+        _fail("sealed_runtime_environment_not_proven", "sealed environment changed")
+    _validate_and_publish_receipt(path, receipt)
 
 
 def launch_fixture(
@@ -689,7 +805,7 @@ def launch_fixture(
 ) -> Dict[str, Any]:
     """Execute one exact retained fixture through the trusted staged boundary."""
 
-    launcher_sha256 = _verify_launcher_release_custody()
+    release_digests = _verify_launcher_release_custody()
     root = Path(os.path.abspath(os.fspath(Path(toolchain_root))))
     requested_workspace = Path(workspace)
     if (
@@ -828,12 +944,16 @@ def launch_fixture(
             distributions,
             environment_inventory,
         )
-        capability = object()
-        harness = _load_staged_harness(Path(harness_record["path"]), capability)
+        _require_expected_sealed_environment(
+            sealed_environment, phase="pre-execution attestation"
+        )
         context = {
             "workspace": requested_workspace,
             "stage_root": stage,
-            "supervisor": Path(supervisor_record["path"]),
+            "toolchain_root": root,
+            "manifest_sha256": manifest_pin,
+            "source_fixture": fixture,
+            "source_override": override,
             "python": python,
             "site_packages": site_packages,
             "working_directory": working_directory,
@@ -849,15 +969,19 @@ def launch_fixture(
             "expected_outputs": exact_supervised_golden_outputs(edition, full_dump=full_dump),
             "runtime": {
                 "python_sha256": EXPECTED_PYTHON_SHA256,
-                "harness_sha256": harness_record["sha256"],
-                "supervisor_sha256": supervisor_record["sha256"],
-                "launcher_sha256": launcher_sha256,
+                "harness_sha256": release_digests[
+                    "hapa_language/wiktextract_fixture_boundary.py"
+                ],
+                "supervisor_sha256": release_digests[
+                    "hapa_language/wiktextract_supervisor.py"
+                ],
+                "launcher_sha256": release_digests[
+                    "hapa_language/wiktextract_launcher.py"
+                ],
             },
             "sealed_environment": sealed_environment,
         }
-        receipt = harness.run_verified_launch(context, capability)
-        del capability
-        del harness
+        receipt = execute_verified_fixture(context)
 
         try:
             postflight = verify_wiktextract_execution_inputs(
@@ -877,15 +1001,33 @@ def launch_fixture(
             _fail("wiktextract_checkout_postflight_failed", "checkout identity changed")
         for record in copy_records:
             _verify_private_file(record)
-        if _environment_inventory(runtime_root, site_packages) != environment_inventory:
+        post_environment_inventory = _environment_inventory(runtime_root, site_packages)
+        if post_environment_inventory != environment_inventory:
             _fail("sealed_runtime_environment_not_proven", "sealed environment changed during execution")
-        if _sha256_file(python) != EXPECTED_PYTHON_SHA256:
-            _fail("sealed_runtime_environment_not_proven", "runtime executable changed")
-
+        post_sealed_environment = _attest_environment(
+            python,
+            runtime_prefix,
+            site_packages,
+            working_directory,
+            home,
+            tmp,
+            distributions,
+            post_environment_inventory,
+        )
+        _require_expected_sealed_environment(
+            post_sealed_environment, phase="post-execution attestation"
+        )
+        if post_sealed_environment != sealed_environment:
+            _fail("sealed_runtime_environment_not_proven", "sealed environment changed")
         for ephemeral in (stage, home, tmp, working_directory):
             _remove_private_tree(ephemeral)
         receipt_path = output / "receipt.json"
-        _atomic_receipt(receipt_path, receipt)
+        _finalize_verified_launch_receipt(
+            receipt_path,
+            receipt,
+            pre_environment=sealed_environment,
+            post_environment=post_sealed_environment,
+        )
         completed = True
         return {
             "ok": receipt["outcome"] == "success",

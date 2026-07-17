@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import importlib
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from scripts.build_wiktextract_toolchain_manifest import build as build_manifest
 from hapa_language.wiktextract_toolchain import (
@@ -18,6 +20,7 @@ from hapa_language.wiktextract_toolchain import (
     PAGE_FIXTURE_BINDINGS,
     WiktextractToolchainError,
     canonicalize_wiktextract_jsonl,
+    expected_sealed_environment,
     runtime_identity_compatible,
     validate_wiktextract_supervision_receipt,
     verify_wiktextract_artifact_inventory,
@@ -26,6 +29,10 @@ from hapa_language.wiktextract_toolchain import (
 from hapa_language.wiktextract_launcher import (
     WiktextractLaunchError,
     _descriptor_copy,
+    _finalize_verified_launch_receipt,
+    _require_expected_sealed_environment,
+    _sha256_descriptor,
+    _validate_and_publish_receipt,
     _verify_private_file,
     _wheel_extract,
     launch_fixture,
@@ -34,7 +41,7 @@ from hapa_language.wiktextract_launcher import (
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "38020c1cfa4403e7fb2a661b7db19c9f87748a2938804402f67647db6304ed40"
+MANIFEST_SHA256 = "e64dc10a6150c56f36d295270ad943c6dfab59f3b66c4c0e462b79655611e484"
 SEALED_AT = "2026-07-17T08:15:31Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
@@ -568,12 +575,14 @@ class WiktextractToolchainTests(unittest.TestCase):
         self.assertFalse(receipt["state_mutated"])
         self.assertEqual(
             receipt["supervisor_source_sha256"],
-            sha256(TOOLCHAIN / "harness" / "supervisor.py"),
+            "08457641a6cd4c99c2ef78c53eb22a7c7d3f0f1fd15f963e09300694de324804",
         )
 
     def test_supervision_receipts_are_closed_and_fixture_bounded(self):
         receipt_root = TOOLCHAIN / "receipts" / "supervised-fixtures"
-        harness_sha256 = sha256(TOOLCHAIN / "harness" / "run_fixture.py")
+        harness_sha256 = sha256(
+            ROOT / "hapa_language" / "wiktextract_fixture_boundary.py"
+        )
         for edition in CANONICAL_SHA256:
             value = json.loads((receipt_root / f"{edition}.json").read_text())
             result = validate_wiktextract_supervision_receipt(value)
@@ -652,6 +661,64 @@ class WiktextractToolchainTests(unittest.TestCase):
                     validate_wiktextract_supervision_receipt(value)
                 self.assertEqual(raised.exception.code, code)
 
+    def test_retained_harness_import_reload_and_global_reset_never_runs_supervisor(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            name = "_hapa_retained_harness_capability_regression"
+            harness = root / (name + ".py")
+            shutil.copyfile(TOOLCHAIN / "harness" / "run_fixture.py", harness)
+            marker = root / "supervisor-imported"
+            (root / "supervisor.py").write_text(
+                "from pathlib import Path\nPath(%r).write_text('unsafe')\n"
+                % str(marker),
+                encoding="utf-8",
+            )
+            sys.path.insert(0, str(root))
+            try:
+                module = importlib.import_module(name)
+                module.__dict__["_HAPA_TRUSTED_LAUNCH_CAPABILITY"] = object()
+                with self.assertRaises(PermissionError):
+                    module.run_verified_launch({}, object())
+                reloaded = importlib.reload(module)
+                reloaded.__dict__["_HAPA_TRUSTED_LAUNCH_CAPABILITY"] = object()
+                with self.assertRaises(PermissionError):
+                    reloaded.run_verified_launch({}, object())
+            finally:
+                sys.modules.pop(name, None)
+                sys.path.remove(str(root))
+            self.assertFalse(marker.exists())
+
+            completed = subprocess.run(
+                [sys.executable, str(harness)],
+                cwd=root,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("direct harness execution is prohibited", completed.stderr)
+            self.assertFalse(marker.exists())
+
+    def test_retained_supervisor_import_reload_and_global_reset_always_refuses(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            name = "_hapa_retained_supervisor_capability_regression"
+            retained = Path(temporary) / (name + ".py")
+            shutil.copyfile(TOOLCHAIN / "harness" / "supervisor.py", retained)
+            sys.path.insert(0, temporary)
+            try:
+                module = importlib.import_module(name)
+                for action in ("import", "reload", "global_reset"):
+                    with self.subTest(action=action):
+                        if action == "reload":
+                            module = importlib.reload(module)
+                        elif action == "global_reset":
+                            module.__dict__["_HAPA_TRUSTED_LAUNCH_CAPABILITY"] = object()
+                        with self.assertRaises(PermissionError):
+                            module.supervise([])
+            finally:
+                sys.modules.pop(name, None)
+                sys.path.remove(temporary)
+
     def test_direct_harness_refuses_before_adjacent_supervisor_import(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             root = Path(temporary)
@@ -673,6 +740,73 @@ class WiktextractToolchainTests(unittest.TestCase):
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("direct harness execution is prohibited", completed.stderr)
             self.assertFalse(marker.exists())
+
+    def test_postflight_hashes_open_descriptor_and_rejects_concurrent_path_replacement(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            staged = root / "staged"
+            source.write_bytes(b"descriptor source\n")
+            expected = {
+                "bytes": source.stat().st_size,
+                "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            }
+            record = _descriptor_copy(source, staged, expected)
+            replacement = root / "replacement"
+            replacement.write_bytes(staged.read_bytes())
+            replacement.chmod(0o600)
+            original_hash = _sha256_descriptor
+
+            def replace_after_open(descriptor):
+                os.replace(replacement, staged)
+                return original_hash(descriptor)
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher._sha256_descriptor",
+                side_effect=replace_after_open,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _verify_private_file(record)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_staged_postflight_failed"
+            )
+
+    def test_expected_environment_pre_and_post_mismatch_fail_closed(self):
+        receipt = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
+        for phase in ("pre_environment", "post_environment"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory(
+                dir=ROOT
+            ) as temporary:
+                environments = {
+                    "pre_environment": copy.deepcopy(expected_sealed_environment()),
+                    "post_environment": copy.deepcopy(expected_sealed_environment()),
+                }
+                environments[phase]["staged_file_count"] += 1
+                receipt_path = Path(temporary) / "receipt.json"
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        receipt_path, receipt, **environments
+                    )
+                self.assertEqual(
+                    raised.exception.code, "sealed_runtime_environment_not_proven"
+                )
+                self.assertFalse(receipt_path.exists())
+
+    def test_invalid_complete_receipt_is_never_atomically_published(self):
+        retained = json.loads(
+            (TOOLCHAIN / "receipts" / "supervised-fixtures" / "en.json").read_text()
+        )
+        retained["runtime"]["sealed_environment"]["staged_file_count"] += 1
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            receipt_path = Path(temporary) / "receipt.json"
+            with self.assertRaises(WiktextractLaunchError) as raised:
+                _validate_and_publish_receipt(receipt_path, retained)
+            self.assertEqual(
+                raised.exception.code, "wiktextract_supervision_receipt_invalid"
+            )
+            self.assertFalse(receipt_path.exists())
 
     def test_descriptor_staged_aba_symlink_and_hardlink_fail_postflight(self):
         for mutation in ("aba", "symlink", "hardlink"):
@@ -742,13 +876,9 @@ class WiktextractToolchainTests(unittest.TestCase):
             original = harness.read_text(encoding="utf-8")
             harness.unlink()
             harness.write_text(
-                original.replace(
-                    "from __future__ import annotations\n",
-                    "from __future__ import annotations\n"
-                    "from pathlib import Path\nPath(%r).write_text('unsafe')\n"
-                    % str(marker),
-                    1,
-                ),
+                original
+                + "\nfrom pathlib import Path\nPath(%r).write_text('unsafe')\n"
+                % str(marker),
                 encoding="utf-8",
             )
             with self.assertRaises(WiktextractLaunchError) as raised:
@@ -759,7 +889,11 @@ class WiktextractToolchainTests(unittest.TestCase):
                 )
             self.assertIn(
                 raised.exception.code,
-                {"wiktextract_inventory_size", "wiktextract_inventory_artifact_tamper"},
+                {
+                    "wiktextract_inventory_size",
+                    "wiktextract_inventory_artifact_tamper",
+                    "wiktextract_inventory_manifest_tamper",
+                },
             )
             self.assertFalse(marker.exists())
 

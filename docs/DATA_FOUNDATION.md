@@ -99,9 +99,10 @@ including Scribunto, CPython 3.12.11 arm64, a 31-wheel offline hash closure,
 clean-install and repeated-build receipts, the exact public-domain NLTK English
 word list, and six licensed golden fixtures. Fixture execution includes
 fail-closed recursive process-tree RSS, aggregate output, and wall-deadline
-enforcement with six retained success receipts and adversarial breach tests.
-A twice-run tiny full-dump fixture proves the inline no-fork phase-two and
-thesaurus paths and forced Python BZip2 reader. Production extraction remains
+enforcement with six fresh package-bound success receipts and adversarial
+breach tests. A fresh package-bound tiny full-dump run reproduces the two prior
+clean-run goldens and proves the inline no-fork phase-two and thesaurus paths
+and forced Python BZip2 reader. Production extraction remains
 blocked on the dated dump's complete same-XML dependency fixed point, exact
 dated siteinfo companions, an exact local Commons sound-redirect map (or a
 governed exclusion of redirected audio URLs), a bounded production-scale
