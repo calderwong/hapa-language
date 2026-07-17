@@ -75,6 +75,15 @@ never claims production-current coverage or satisfies an integrity-dependent
 build, activation, or rollback gate. The browser gives this projection its own
 read-only refresh control, separate from the measuring Data Foundation status.
 
+A separate protected job ledger queues plan, exact locked-Wikimedia fetch,
+staged build, and deep verification work, with compare-and-set cancel, resume,
+and expired-lease recovery. API requests return after the append-only queue
+entry is durable; a serialized leased worker owns the long phase and rechecks
+live capacity at each boundary. The browser and JSON CLI use the same redacted
+job model. These controls do not activate or roll back a snapshot, repair
+lineage, accept caller URLs or paths, or make the unexecuted production refresh
+real.
+
 ## Why the Opportunity Lab currently shows no production candidates
 
 WikiDict supplies historical interwiki-title alignment and monolingual title

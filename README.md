@@ -33,6 +33,14 @@ progress, staged snapshots, lineage, and closed gate reason codes; inspection
 does not initialize writable stores, measure, download, build, activate,
 repair, or mutate state. Shallow snapshot inventory never becomes a current-
 coverage or lifecycle-integrity claim.
+Separate, protected current-refresh job surfaces now queue `plan`, `fetch`,
+`build`, and deep `verify` work into a local append-only ledger, with
+compare-and-set `cancel`, `resume`, and `recover` controls. HTTP only
+acknowledges the durable queue entry; a leased background worker owns the long
+phase, rechecks live capacity at every phase boundary, and accepts network
+authority only for the exact locked Wikimedia HTTPS fetch. These jobs never
+activate or roll back a snapshot. The real production closure has not been run
+by the fixture-scale verification suite.
 See [Data Foundation and Opportunity Lab](docs/DATA_FOUNDATION.md).
 
 The Today screen now obtains its mission from a deterministic, non-storing

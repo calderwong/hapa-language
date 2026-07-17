@@ -527,7 +527,7 @@ class HttpSecurityReleaseTests(unittest.TestCase):
             and row["mutation"] is True
             and row["path"].startswith("/v1/")
         )
-        self.assertEqual(len(paths), 33)
+        self.assertEqual(len(paths), 40)
         before = self.histories()
         for path in paths:
             with self.subTest(path=path, gate="required"):

@@ -951,6 +951,25 @@
           </div>
           <progress id="current-refresh-progress" max="1" value="0" aria-label="Current refresh downloaded byte progress"></progress>
           <p class="operator-note current-refresh-gates" id="current-refresh-gates">Acquisition, build, activation, and rollback gates unavailable.</p>
+          <section class="current-refresh-job-console" aria-labelledby="current-refresh-job-title">
+            <div class="panel-heading">
+              <div><p class="micro-label">Append-only local work</p><h4 id="current-refresh-job-title">Durable operator job</h4></div>
+              <span class="status-badge" id="current-refresh-job-state" data-state="unavailable" role="status" aria-live="polite">○ No job loaded</span>
+            </div>
+            <p class="operator-note">Plan, fetch, build, and verify run behind a cross-process lease. The HTTP request only appends the command. Activation is never performed by these controls.</p>
+            <div class="current-refresh-job-controls">
+              <label>Operation<select id="current-refresh-job-operation"><option value="plan">Plan</option><option value="fetch">Fetch exact pinned bytes</option><option value="build">Build staged snapshot</option><option value="verify">Deep verify custody</option></select></label>
+              <label class="check-row"><input id="current-refresh-network-authority" type="checkbox" disabled> Authorize network access only to the exact pinned Wikimedia HTTPS URLs</label>
+              <div class="button-row">
+                <button class="hapa-button" id="current-refresh-job-submit" type="button" data-endpoint="/v1/data-foundation/current-refresh/jobs" disabled>Queue durable job</button>
+                <button class="hapa-button secondary" id="current-refresh-job-cancel" type="button" disabled>Cancel</button>
+                <button class="hapa-button secondary" id="current-refresh-job-resume" type="button" disabled>Resume</button>
+                <button class="hapa-button secondary" id="current-refresh-job-recover" type="button" disabled>Recover expired lease</button>
+              </div>
+            </div>
+            <progress id="current-refresh-job-progress" max="10000" value="0" aria-label="Durable current refresh job progress"></progress>
+            <p class="operator-note" id="current-refresh-job-detail" role="status" aria-live="polite">Protected job ledger has not been read. No queued, running, or complete state is inferred.</p>
+          </section>
         </section>
 
         <section class="hapa-panel language-custody-panel" data-variant="notch" aria-labelledby="language-custody-title">
