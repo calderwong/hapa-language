@@ -1,0 +1,118 @@
+{
+  "sha": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
+  "node_id": "C_kwDOCUC0I9oAKGU2MjA1NmIxZjc5NTRjZTdiMTc3MzA2MDZiZmE3NzA3YjYzYWYzY2Q",
+  "commit": {
+    "author": {
+      "name": "kristian-clausal",
+      "email": "93529179+kristian-clausal@users.noreply.github.com",
+      "date": "2026-07-07T09:21:07Z"
+    },
+    "committer": {
+      "name": "GitHub",
+      "email": "noreply@github.com",
+      "date": "2026-07-07T09:21:07Z"
+    },
+    "message": "Merge pull request #1688 from tatuylonen/komitatiivi\n\n[en] Add \"singular-possessive\" and \"plural-possessive\" tags",
+    "tree": {
+      "sha": "96c5df900df12d62b0de8c3cae74bfc8daa19fff",
+      "url": "https://api.github.com/repos/tatuylonen/wiktextract/git/trees/96c5df900df12d62b0de8c3cae74bfc8daa19fff"
+    },
+    "url": "https://api.github.com/repos/tatuylonen/wiktextract/git/commits/e62056b1f7954ce7b17730606bfa7707b63af3cd",
+    "comment_count": 0,
+    "verification": {
+      "verified": true,
+      "reason": "valid",
+      "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJqTMUDCRC1aQ7uu5UhlAAAJD4QADkTN01lVvD2FsF6meXnsYkC\nDfBE24fD3LnekDCLB24GUngz2Z7bU80i/Lr7Ab45ovRdATlbX9WfsA/h7EJCFHNP\n2ZlXYJy8ehlKDMGH2rsZK6QNAu+XQgzlzjdpDrvgmi8f3HWcugOyy1mqrYqxj1+1\nUH0MOHxmoe4C/r4O2M+V2LaxvJJXiaiGPKmT/NtU1JHgJYWIKqDIFU55BI96Aiwj\n6Omq6GEFceasPE6AmLLthaSFMn6g+0PDAGFnTG0xgM+mtdKElYFHOq1FI0DLhISZ\noNxfjqSTYx2JBxP8dpUlmS2bttEuQuyTh4RWmvcuYSmNpAgJqrVk4vTr7vnGoc/6\nGLK3mV5HHCuoBIRdhgw2IE2v+FqDIR/V9Jkw0PDqNyHaTrMl0se/0fX2uJulp1qW\nrBioxkk1p3xP1wXjVON1HCPLghu3WRTBUPN3cvrltkt6zmC50RGS+rrwPfGl2C6G\nUw6D3pkJPLnIDLC1ZmbZOioQK1yRvyCA1cdsRQ2ES7foWKyxNJpHvg/PbPSbyAcr\n1wa9HSETX5aDED3FZ1Sl9nAfWnHdKWmIUacEde+qcyVPeAxhy0o1LS5XiJ2UVHId\nytke7sAl+P1yF13WYLBwJCCkWE8aEq5FMJQSbRUcHbqp12xifu6pn5OUIO4/yocN\nqWEbDgiOTY8WstJsNuTU\n=hhtY\n-----END PGP SIGNATURE-----\n",
+      "payload": "tree 96c5df900df12d62b0de8c3cae74bfc8daa19fff\nparent 936cd864829c1187a90524ad48a60312c46a813b\nparent 80ffe7fa371185f950457fa4b3ed41ce20032ed7\nauthor kristian-clausal <93529179+kristian-clausal@users.noreply.github.com> 1783416067 +0300\ncommitter GitHub <noreply@github.com> 1783416067 +0300\n\nMerge pull request #1688 from tatuylonen/komitatiivi\n\n[en] Add \"singular-possessive\" and \"plural-possessive\" tags",
+      "verified_at": "2026-07-07T09:21:07Z"
+    }
+  },
+  "url": "https://api.github.com/repos/tatuylonen/wiktextract/commits/e62056b1f7954ce7b17730606bfa7707b63af3cd",
+  "html_url": "https://github.com/tatuylonen/wiktextract/commit/e62056b1f7954ce7b17730606bfa7707b63af3cd",
+  "comments_url": "https://api.github.com/repos/tatuylonen/wiktextract/commits/e62056b1f7954ce7b17730606bfa7707b63af3cd/comments",
+  "author": {
+    "login": "kristian-clausal",
+    "id": 93529179,
+    "node_id": "U_kgDOBZMkWw",
+    "avatar_url": "https://avatars.githubusercontent.com/u/93529179?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/kristian-clausal",
+    "html_url": "https://github.com/kristian-clausal",
+    "followers_url": "https://api.github.com/users/kristian-clausal/followers",
+    "following_url": "https://api.github.com/users/kristian-clausal/following{/other_user}",
+    "gists_url": "https://api.github.com/users/kristian-clausal/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/kristian-clausal/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/kristian-clausal/subscriptions",
+    "organizations_url": "https://api.github.com/users/kristian-clausal/orgs",
+    "repos_url": "https://api.github.com/users/kristian-clausal/repos",
+    "events_url": "https://api.github.com/users/kristian-clausal/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/kristian-clausal/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "committer": {
+    "login": "web-flow",
+    "id": 19864447,
+    "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+    "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/web-flow",
+    "html_url": "https://github.com/web-flow",
+    "followers_url": "https://api.github.com/users/web-flow/followers",
+    "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+    "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+    "organizations_url": "https://api.github.com/users/web-flow/orgs",
+    "repos_url": "https://api.github.com/users/web-flow/repos",
+    "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/web-flow/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "parents": [
+    {
+      "sha": "936cd864829c1187a90524ad48a60312c46a813b",
+      "url": "https://api.github.com/repos/tatuylonen/wiktextract/commits/936cd864829c1187a90524ad48a60312c46a813b",
+      "html_url": "https://github.com/tatuylonen/wiktextract/commit/936cd864829c1187a90524ad48a60312c46a813b"
+    },
+    {
+      "sha": "80ffe7fa371185f950457fa4b3ed41ce20032ed7",
+      "url": "https://api.github.com/repos/tatuylonen/wiktextract/commits/80ffe7fa371185f950457fa4b3ed41ce20032ed7",
+      "html_url": "https://github.com/tatuylonen/wiktextract/commit/80ffe7fa371185f950457fa4b3ed41ce20032ed7"
+    }
+  ],
+  "stats": {
+    "total": 8,
+    "additions": 8,
+    "deletions": 0
+  },
+  "files": [
+    {
+      "sha": "d09fa44fc856a10559d138df6960b8f5ba842add",
+      "filename": "src/wiktextract/extractor/en/inflection.py",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 0,
+      "changes": 6,
+      "blob_url": "https://github.com/tatuylonen/wiktextract/blob/e62056b1f7954ce7b17730606bfa7707b63af3cd/src%2Fwiktextract%2Fextractor%2Fen%2Finflection.py",
+      "raw_url": "https://github.com/tatuylonen/wiktextract/raw/e62056b1f7954ce7b17730606bfa7707b63af3cd/src%2Fwiktextract%2Fextractor%2Fen%2Finflection.py",
+      "contents_url": "https://api.github.com/repos/tatuylonen/wiktextract/contents/src%2Fwiktextract%2Fextractor%2Fen%2Finflection.py?ref=e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "patch": "@@ -135,6 +135,12 @@ def set_debug_cell_text(text: str) -> None:\n     \"command form of\": \"imperative\",  # a راتلل/Pashto\n     \"historical inflection of\": \"dummy-skip-this\",  # kork/Norwegian Nynorsk\n     \"obsolete declension\": \"obsolete\",  # März/German 20241111\n+    # käyminen/Finnish 20260707\n+    \"first-person singular possessor\": \"first-person singular singular-possessive\",\n+    \"second-person singular possessor\": \"second-person singular singular-possessive\",\n+    \"first-person plural possessor\": \"first-person plural plural-possessive\",\n+    \"second-person plural possessor\": \"second-person plural plural-possessive\",\n+    \"third-person possessor\": \"third-person possessive\",\n }\n for k, v in title_contains_global_map.items():\n     if any(t not in valid_tags for t in v.split()):"
+    },
+    {
+      "sha": "235ecd3d98321c2db8790b68e1f4ad2ddf0a0d83",
+      "filename": "src/wiktextract/tags.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 0,
+      "changes": 2,
+      "blob_url": "https://github.com/tatuylonen/wiktextract/blob/e62056b1f7954ce7b17730606bfa7707b63af3cd/src%2Fwiktextract%2Ftags.py",
+      "raw_url": "https://github.com/tatuylonen/wiktextract/raw/e62056b1f7954ce7b17730606bfa7707b63af3cd/src%2Fwiktextract%2Ftags.py",
+      "contents_url": "https://api.github.com/repos/tatuylonen/wiktextract/contents/src%2Fwiktextract%2Ftags.py?ref=e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "patch": "@@ -5891,6 +5891,7 @@\n     \"plural-of-variety\": \"misc\",  # Plural indicating different kinds of things (Arabic)\n     \"plural-only\": \"misc\",  # Word only manifested in plural in this sense\n     \"plural-normally\": \"misc\",  # Usually plural, but singular may be possible\n+    \"plural-possessive\": \"number\",  # käymisesi vs. käymistenne\n     \"poetic\": \"misc\",\n     \"polite\": \"register\",  # Politeness degree of verbs etc\n     \"polytonic\": \"misc\",\n@@ -5990,6 +5991,7 @@\n     \"singular\": \"number\",  # Number, cf. plural, dual, trial, paucal\n     \"singular-normally\": \"misc\",\n     \"singular-only\": \"misc\",\n+    \"singular-possessive\": \"number\", # käymisesi vs. käymistenne\n     \"singulative\": \"misc\",  # Individuation of a collective or mass noun, like number\n     \"situative\": \"case\",  # expressing location of things in comparison with one another\n     \"slang\": \"register\","
+    }
+  ]
+}

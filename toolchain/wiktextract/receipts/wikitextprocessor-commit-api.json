@@ -1,0 +1,118 @@
+{
+  "sha": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
+  "node_id": "C_kwDOEgq0-NoAKGU3ODg3ZDU0ZjU4ZWE4YTMzMzE4ZGJlY2I4MzE3YmJhNWU2MmI5MzM",
+  "commit": {
+    "author": {
+      "name": "kristian-clausal",
+      "email": "93529179+kristian-clausal@users.noreply.github.com",
+      "date": "2026-07-03T10:19:46Z"
+    },
+    "committer": {
+      "name": "GitHub",
+      "email": "noreply@github.com",
+      "date": "2026-07-03T10:19:46Z"
+    },
+    "message": "Merge pull request #422 from tatuylonen/dependabot/github_actions/actions-640176b5ab\n\nBump actions/checkout from 6 to 7 in the actions group",
+    "tree": {
+      "sha": "2b58caa9804bd01b096d6e276d4a9974dd413107",
+      "url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/git/trees/2b58caa9804bd01b096d6e276d4a9974dd413107"
+    },
+    "url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/git/commits/e7887d54f58ea8a33318dbecb8317bba5e62b933",
+    "comment_count": 0,
+    "verification": {
+      "verified": true,
+      "reason": "valid",
+      "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJqR4zCCRC1aQ7uu5UhlAAAknwQAJgnory7JwHsN8ajrHI/cvvq\nWu53kNzs0CwybBFTz+gg4/xK5MUN63ejDerZxwlITl9NPcEodAHhj5hydga7Cdi4\nzPxA4bpEIs6MYcnT3ZSQcO1qUcPTgGTnOC6yFSCOK7vsI0QM1MLELBRhCQaq/D1F\neL4mg7+S8b2BZiVprzqQHj1Gd6/5LUHih1YjGj8dCaMamHtyGN/lzmp7RynOicqB\nCqaKmT7PD4WJbYrrBUGumFZ1oJrBQzmRpAxr1cPs7LiZHweHcOOMBfZgUGi16pIU\nxLBYyhugBaKEhG9qOUKsekSi2S2IpVeKPhgcDjckigiQ/+sPZ0nc9PP0HWIxu2WD\n2YWh1xD6hTIoXCG5HVRYqZUrf/K0RBoaop1KjiSuBn6msRlGqZdVPUn0KuVmJlPg\nh45+1tG4bNOt1E3pKSk9UnUOiZ8ptWDlYT1yRqHOwaMBXcZnmMq/LAcPRtmxPZYT\nd0R85ZoivwnOB7jfW4udBXbKi536kq/YoTTCjlO2xP4ishRM792/b1kmoTUtYIcf\n4U+6/dgf1m+Gc+O8p5Jobmt+VUP+o3xkUMA2m6cYSRo8wIypRycUonH/SgpR4tFO\nsyvZCz+uKMoDzsraq5zauCMsgJV5kzOp3H3EPSz641ay4vZEsJ5vJdSOJPJruy24\nDbK86DtvZoPKzdR1wEOm\n=EhHC\n-----END PGP SIGNATURE-----\n",
+      "payload": "tree 2b58caa9804bd01b096d6e276d4a9974dd413107\nparent bef6782506e829c3d1168c3c2a62788835a470da\nparent bdbaa7161c476019a29b06140d5fe4eb765e1018\nauthor kristian-clausal <93529179+kristian-clausal@users.noreply.github.com> 1783073986 +0300\ncommitter GitHub <noreply@github.com> 1783073986 +0300\n\nMerge pull request #422 from tatuylonen/dependabot/github_actions/actions-640176b5ab\n\nBump actions/checkout from 6 to 7 in the actions group",
+      "verified_at": "2026-07-03T10:19:47Z"
+    }
+  },
+  "url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/commits/e7887d54f58ea8a33318dbecb8317bba5e62b933",
+  "html_url": "https://github.com/tatuylonen/wikitextprocessor/commit/e7887d54f58ea8a33318dbecb8317bba5e62b933",
+  "comments_url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/commits/e7887d54f58ea8a33318dbecb8317bba5e62b933/comments",
+  "author": {
+    "login": "kristian-clausal",
+    "id": 93529179,
+    "node_id": "U_kgDOBZMkWw",
+    "avatar_url": "https://avatars.githubusercontent.com/u/93529179?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/kristian-clausal",
+    "html_url": "https://github.com/kristian-clausal",
+    "followers_url": "https://api.github.com/users/kristian-clausal/followers",
+    "following_url": "https://api.github.com/users/kristian-clausal/following{/other_user}",
+    "gists_url": "https://api.github.com/users/kristian-clausal/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/kristian-clausal/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/kristian-clausal/subscriptions",
+    "organizations_url": "https://api.github.com/users/kristian-clausal/orgs",
+    "repos_url": "https://api.github.com/users/kristian-clausal/repos",
+    "events_url": "https://api.github.com/users/kristian-clausal/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/kristian-clausal/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "committer": {
+    "login": "web-flow",
+    "id": 19864447,
+    "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+    "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/web-flow",
+    "html_url": "https://github.com/web-flow",
+    "followers_url": "https://api.github.com/users/web-flow/followers",
+    "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+    "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+    "organizations_url": "https://api.github.com/users/web-flow/orgs",
+    "repos_url": "https://api.github.com/users/web-flow/repos",
+    "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/web-flow/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "parents": [
+    {
+      "sha": "bef6782506e829c3d1168c3c2a62788835a470da",
+      "url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/commits/bef6782506e829c3d1168c3c2a62788835a470da",
+      "html_url": "https://github.com/tatuylonen/wikitextprocessor/commit/bef6782506e829c3d1168c3c2a62788835a470da"
+    },
+    {
+      "sha": "bdbaa7161c476019a29b06140d5fe4eb765e1018",
+      "url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/commits/bdbaa7161c476019a29b06140d5fe4eb765e1018",
+      "html_url": "https://github.com/tatuylonen/wikitextprocessor/commit/bdbaa7161c476019a29b06140d5fe4eb765e1018"
+    }
+  ],
+  "stats": {
+    "total": 4,
+    "additions": 2,
+    "deletions": 2
+  },
+  "files": [
+    {
+      "sha": "c107a3e95c288fefd9e17ee3f11492756e6c4580",
+      "filename": ".github/workflows/lint.yml",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "blob_url": "https://github.com/tatuylonen/wikitextprocessor/blob/e7887d54f58ea8a33318dbecb8317bba5e62b933/.github%2Fworkflows%2Flint.yml",
+      "raw_url": "https://github.com/tatuylonen/wikitextprocessor/raw/e7887d54f58ea8a33318dbecb8317bba5e62b933/.github%2Fworkflows%2Flint.yml",
+      "contents_url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/contents/.github%2Fworkflows%2Flint.yml?ref=e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "patch": "@@ -15,7 +15,7 @@ jobs:\n   lint:\n     runs-on: ubuntu-latest\n     steps:\n-      - uses: actions/checkout@v6\n+      - uses: actions/checkout@v7\n       - uses: actions/setup-python@v6\n         with:\n           python-version: '3.14'"
+    },
+    {
+      "sha": "ec41d13b531612a3fe5119f8e204c304012ea459",
+      "filename": ".github/workflows/test.yml",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "blob_url": "https://github.com/tatuylonen/wikitextprocessor/blob/e7887d54f58ea8a33318dbecb8317bba5e62b933/.github%2Fworkflows%2Ftest.yml",
+      "raw_url": "https://github.com/tatuylonen/wikitextprocessor/raw/e7887d54f58ea8a33318dbecb8317bba5e62b933/.github%2Fworkflows%2Ftest.yml",
+      "contents_url": "https://api.github.com/repos/tatuylonen/wikitextprocessor/contents/.github%2Fworkflows%2Ftest.yml?ref=e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "patch": "@@ -22,7 +22,7 @@ jobs:\n       matrix:\n         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']\n     steps:\n-      - uses: actions/checkout@v6\n+      - uses: actions/checkout@v7\n         with:\n           submodules: \"recursive\"\n       - uses: actions/setup-python@v6"
+    }
+  ]
+}

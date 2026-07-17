@@ -1,0 +1,101 @@
+{
+  "sha": "d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+  "node_id": "C_kwDOAGMdvdoAKGQzNWNhMWY4ZDVmZDIzZjFhOTkxNWU0OTdjYzAwY2FjMjM4ZjI4YzQ",
+  "commit": {
+    "author": {
+      "name": "Translation updater bot",
+      "email": "l10n-bot@translatewiki.net",
+      "date": "2025-01-09T07:23:31Z"
+    },
+    "committer": {
+      "name": "Translation updater bot",
+      "email": "l10n-bot@translatewiki.net",
+      "date": "2025-01-09T07:23:31Z"
+    },
+    "message": "Localisation updates from https://translatewiki.net.\n\nChange-Id: Iba689cfaeb8ed96d591c291b30485de77496f730",
+    "tree": {
+      "sha": "ed676ff27e02357c194fac8f2f99675bd09c5094",
+      "url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/git/trees/ed676ff27e02357c194fac8f2f99675bd09c5094"
+    },
+    "url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/git/commits/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+    "comment_count": 0,
+    "verification": {
+      "verified": true,
+      "reason": "valid",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgb8H21My/fEF4Q1x9Tjyizro75b\nXD2m40gHycTPdMntAAAAADZ2l0AAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQEbCkE7WzoteGBQcZwFtONrQb21ZfL5d/0sq7O5EW35yY0ehG5TbTufPr1L8WowWqD\nUNBf7UagMqnZqKLgdbpAU=\n-----END SSH SIGNATURE-----",
+      "payload": "tree ed676ff27e02357c194fac8f2f99675bd09c5094\nparent 1fb0328bd9a91c675b0f00f294c0bbaea03a23b0\nauthor Translation updater bot <l10n-bot@translatewiki.net> 1736407411 +0100\ncommitter Translation updater bot <l10n-bot@translatewiki.net> 1736407411 +0100\n\nLocalisation updates from https://translatewiki.net.\n\nChange-Id: Iba689cfaeb8ed96d591c291b30485de77496f730\n",
+      "verified_at": "2025-01-09T07:30:17Z"
+    }
+  },
+  "url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/commits/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+  "html_url": "https://github.com/wikimedia/mediawiki-extensions-Scribunto/commit/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+  "comments_url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/commits/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4/comments",
+  "author": {
+    "login": "translatewiki",
+    "id": 24829418,
+    "node_id": "MDQ6VXNlcjI0ODI5NDE4",
+    "avatar_url": "https://avatars.githubusercontent.com/u/24829418?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/translatewiki",
+    "html_url": "https://github.com/translatewiki",
+    "followers_url": "https://api.github.com/users/translatewiki/followers",
+    "following_url": "https://api.github.com/users/translatewiki/following{/other_user}",
+    "gists_url": "https://api.github.com/users/translatewiki/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/translatewiki/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/translatewiki/subscriptions",
+    "organizations_url": "https://api.github.com/users/translatewiki/orgs",
+    "repos_url": "https://api.github.com/users/translatewiki/repos",
+    "events_url": "https://api.github.com/users/translatewiki/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/translatewiki/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "committer": {
+    "login": "translatewiki",
+    "id": 24829418,
+    "node_id": "MDQ6VXNlcjI0ODI5NDE4",
+    "avatar_url": "https://avatars.githubusercontent.com/u/24829418?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/translatewiki",
+    "html_url": "https://github.com/translatewiki",
+    "followers_url": "https://api.github.com/users/translatewiki/followers",
+    "following_url": "https://api.github.com/users/translatewiki/following{/other_user}",
+    "gists_url": "https://api.github.com/users/translatewiki/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/translatewiki/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/translatewiki/subscriptions",
+    "organizations_url": "https://api.github.com/users/translatewiki/orgs",
+    "repos_url": "https://api.github.com/users/translatewiki/repos",
+    "events_url": "https://api.github.com/users/translatewiki/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/translatewiki/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "parents": [
+    {
+      "sha": "1fb0328bd9a91c675b0f00f294c0bbaea03a23b0",
+      "url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/commits/1fb0328bd9a91c675b0f00f294c0bbaea03a23b0",
+      "html_url": "https://github.com/wikimedia/mediawiki-extensions-Scribunto/commit/1fb0328bd9a91c675b0f00f294c0bbaea03a23b0"
+    }
+  ],
+  "stats": {
+    "total": 20,
+    "additions": 19,
+    "deletions": 1
+  },
+  "files": [
+    {
+      "sha": "60b2f873e32467280ee7f1e8b947a5565db977b1",
+      "filename": "i18n/sw.json",
+      "status": "modified",
+      "additions": 19,
+      "deletions": 1,
+      "changes": 20,
+      "blob_url": "https://github.com/wikimedia/mediawiki-extensions-Scribunto/blob/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4/i18n%2Fsw.json",
+      "raw_url": "https://github.com/wikimedia/mediawiki-extensions-Scribunto/raw/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4/i18n%2Fsw.json",
+      "contents_url": "https://api.github.com/repos/wikimedia/mediawiki-extensions-Scribunto/contents/i18n%2Fsw.json?ref=d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+      "patch": "@@ -1,8 +1,26 @@\n {\n \t\"@metadata\": {\n \t\t\"authors\": [\n+\t\t\t\"Kisare\",\n \t\t\t\"Yasen igra\"\n \t\t]\n \t},\n-\t\"scribunto-lua-error\": \"Hitilafu ya Lua: $2\"\n+\t\"content-model-scribunto\": \"Moduli ya Scribunto\",\n+\t\"scribunto-desc\": \"Mfumo wa kuingiza lugha ya hati katika kurasa za MediaWiki\",\n+\t\"scribunto-line\": \"kwenye mstari wa $1\",\n+\t\"scribunto-module-line\": \"katika $1 kwenye mstari wa $2\",\n+\t\"scribunto-parser-dialog-title\": \"Kosa la hati\",\n+\t\"scribunto-error-short\": \"Kosa la hati: $1\",\n+\t\"scribunto-error-long\": \"Makosa ya hati:\\n\\n$1\",\n+\t\"scribunto-doc-page-name\": \"Moduli:$1/hati\",\n+\t\"scribunto-doc-page-does-not-exist\": \"''Hati za moduli hii zinaweza kuanzishwa kwenye [[$1]]''\",\n+\t\"scribunto-doc-page-header\": \"'''Huu ndio ukurasa wa hati wa [[$1]]'''\",\n+\t\"scribunto-common-error-category\": \"Kurasa zenye makosa ya hati\",\n+\t\"scribunto-common-nosuchmodule\": \"Kosa la hati: Hakuna moduli kama \\\"$2\\\".\",\n+\t\"scribunto-common-nosuchfunction\": \"Kosa la hati: Hakuna husisho kama \\\"$2\\\".\",\n+\t\"scribunto-common-notafunction\": \"Kosa la hati: \\\"$2\\\" si husisho.\",\n+\t\"scribunto-lua-in-function\": \"katika husisho \\\"$1\\\"\",\n+\t\"scribunto-lua-error-location\": \"Kosa la Lua $1: $2.\",\n+\t\"scribunto-lua-error\": \"Kosa la Lua: $2\",\n+\t\"nstab-module\": \"Moduli\"\n }"
+    }
+  ]
+}

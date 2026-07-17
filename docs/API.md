@@ -235,14 +235,16 @@ not claim lexical equivalence, current production coverage without a bound
 active pointer, or teaching acceptance.
 
 `GET /v1/data-foundation/source-locks` validates the exact committed six-member
-Wiktionary lock, 33-member mutable Tatoeba lock, and Wiktextract toolchain plan.
+Wiktionary lock, 33-member mutable Tatoeba lock, and Wiktextract toolchain lock.
 It is network-free and read-only. The response exposes exact lock digests,
 member and byte totals, rights planes, typed debts, Tatoeba expiry state, and
-the pinned extractor commits. It never acquires source bytes, records Human
-authority, renews a mutable cohort, or makes the extractor executable. Tatoeba
-expiry and transport-metadata drift fail closed, and unavailable publisher,
-runtime, source-archive, and wheel hashes remain typed debt rather than
-placeholder values. See [independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
+the pinned extractor commits. It never acquires production corpus bytes,
+records Human authority, renews a mutable cohort, or starts extraction.
+Wiktextract fixture eligibility reflects an exact offline runtime, wheelhouse,
+and six-edition golden proof; production eligibility remains false while the
+Brown rights decision, real dump dependency closure, backup, and scale/memory
+evidence remain open. See
+[independent source locks](INDEPENDENT_SOURCE_LOCKS.md).
 
 ### Durable current-refresh jobs
 

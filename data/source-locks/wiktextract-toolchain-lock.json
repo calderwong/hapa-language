@@ -1,126 +1,157 @@
 {
-  "schema_version": "hapa.language.wiktextract-toolchain-lock.v1",
+  "schema_version": "hapa.language.wiktextract-toolchain-lock.v2",
   "lock_id": "toolchain-lock:wiktextract:core-six:e62056b1",
-  "truth_status": "pinned_source_plan_blocked_on_offline_wheelhouse",
+  "truth_status": "offline_fixture_acceptance_verified_production_blocked",
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
+  "artifact_inventory": {
+    "path": "toolchain/wiktextract/manifest.json",
+    "manifest_sha256": "d31a7a14cb833c48c94cf33d6a642403b8ef625d473d0d2ebbf0fa48c9a6c139",
+    "inventory_sha256": "1d778fd159d018ce699adc273e49042a57be624bb7f4bf288a489296d0db317e",
+    "artifact_count": 166,
+    "closed_missing_extra_and_symlink_policy": true,
+    "custody": "repository_checkout_not_application_package"
+  },
   "sources": [
     {
       "name": "wiktextract",
       "version": "1.99.7",
       "repository_url": "https://github.com/tatuylonen/wiktextract",
       "commit_oid": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
-      "pinned_tree_url": "https://github.com/tatuylonen/wiktextract/tree/e62056b1f7954ce7b17730606bfa7707b63af3cd",
-      "source_archive_sha256": null,
-      "source_archive_digest_status": "not_acquired_required_before_execution",
-      "license_expression": "MIT",
-      "license_url": "https://github.com/tatuylonen/wiktextract/blob/e62056b1f7954ce7b17730606bfa7707b63af3cd/LICENSE"
+      "tree_oid": "96c5df900df12d62b0de8c3cae74bfc8daa19fff",
+      "archive_path": "sources/wiktextract-e62056b1f7954ce7b17730606bfa7707b63af3cd.tar.gz",
+      "archive_bytes": 8590907,
+      "archive_sha256": "221293c1a43c974c1a617646fdd457c598e5ae0cc4fd7d0bf899cf311c650693",
+      "license_expression": "MIT"
     },
     {
       "name": "wikitextprocessor",
-      "version": null,
+      "version": "0.4.96",
       "repository_url": "https://github.com/tatuylonen/wikitextprocessor",
       "commit_oid": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
-      "pinned_tree_url": "https://github.com/tatuylonen/wikitextprocessor/tree/e7887d54f58ea8a33318dbecb8317bba5e62b933",
-      "source_archive_sha256": null,
-      "source_archive_digest_status": "not_acquired_required_before_execution",
-      "license_expression": "MIT",
-      "license_url": "https://github.com/tatuylonen/wikitextprocessor/blob/e7887d54f58ea8a33318dbecb8317bba5e62b933/LICENSE"
+      "tree_oid": "2b58caa9804bd01b096d6e276d4a9974dd413107",
+      "archive_path": "sources/wikitextprocessor-e7887d54f58ea8a33318dbecb8317bba5e62b933.tar.gz",
+      "archive_bytes": 2478100,
+      "archive_sha256": "a44cbd1ec7378038aa4c27399014d06e1ba724a29a1b991835f2c35fc2fa4d1a",
+      "license_expression": "MIT-with-bundled-Scribunto-GPL-2.0-or-later-and-MIT-exceptions"
+    },
+    {
+      "name": "mediawiki-extensions-Scribunto",
+      "version": null,
+      "repository_url": "https://github.com/wikimedia/mediawiki-extensions-Scribunto",
+      "commit_oid": "d35ca1f8d5fd23f1a9915e497cc00cac238f28c4",
+      "tree_oid": "ed676ff27e02357c194fac8f2f99675bd09c5094",
+      "archive_path": "sources/mediawiki-extensions-Scribunto-d35ca1f8d5fd23f1a9915e497cc00cac238f28c4.tar.gz",
+      "archive_bytes": 1122605,
+      "archive_sha256": "84165d66bfa4f6234213b97b4ddaca841ba92ea61e2185caec08dbb739bc2819",
+      "license_expression": "GPL-2.0-or-later-with-named-MIT-exceptions"
     }
   ],
   "runtime": {
     "isolation": "separate_from_application_python",
-    "required_python_series": "3.12",
+    "python_version": "3.12.11",
+    "implementation": "CPython",
     "target_platform": "macos-arm64",
-    "runtime_artifact_sha256": null,
-    "runtime_digest_status": "unselected_required_before_execution",
+    "platform_tag": "macosx-11.0-arm64",
+    "soabi": "cpython-312-darwin",
+    "openssl": "OpenSSL 3.0.16 11 Feb 2025",
+    "artifact_path": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "artifact_bytes": 15629015,
+    "artifact_sha256": "bbf0c85d09a8173e50d18a0198f14d1de91eab17a593ccf9445f214fb0555547",
+    "executable_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
     "application_python_is_execution_authority": false
   },
   "wheel_lock": {
-    "status": "unmaterialized_typed_debt",
+    "status": "offline_hash_lock_verified",
     "offline_install_required": true,
     "package_index_allowed_during_install": false,
     "require_hashes": true,
-    "transitive_wheels": [],
-    "lock_sha256": null,
-    "debt_code": "transitive_wheel_hashes_unavailable_not_acquired"
+    "only_binary": true,
+    "runtime_wheel_count": 29,
+    "wheelhouse_artifact_count": 31,
+    "retained_license_notice_count": 68,
+    "runtime_lock_path": "locks/runtime-requirements.lock",
+    "runtime_lock_sha256": "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d",
+    "build_lock_path": "locks/build-requirements.lock",
+    "build_lock_sha256": "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb",
+    "root_wheels": [
+      {"filename": "wikitextprocessor-0.4.96-py3-none-any.whl", "sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761"},
+      {"filename": "wiktextract-1.99.7-py3-none-any.whl", "sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5"}
+    ],
+    "all_transitive_hashes_and_notices_closed_by_artifact_inventory": true,
+    "clean_offline_install_proven": true,
+    "repeated_root_wheel_builds_byte_identical": true
   },
   "execution_profile": {
-    "status": "planned_not_executed",
-    "process_count": 1,
+    "fixture_status": "verified_twice_and_reverified_through_bounded_harness",
+    "production_status": "blocked",
+    "controller_process_count": 1,
+    "worker_process_count": 0,
+    "page_mode_bypasses_worker_pool": true,
+    "sandbox_profile": "(version 1)(allow default)(deny network*)(deny process-fork)",
     "environment": {
       "LANG": "C.UTF-8",
       "LC_ALL": "C.UTF-8",
       "PYTHONHASHSEED": "0",
-      "TZ": "UTC"
+      "PYTHONNOUSERSITE": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "TZ": "UTC",
+      "WTP_FIXED_TIMESTAMP": "2026-07-01T00:00:00Z",
+      "WTP_OFFLINE": "1"
     },
+    "command_template": "sandbox-exec <profile> <python> harness/run_fixture.py --python <python> --edition <edition> --fixture <one-fixture> --db-path <new-db> --out <new-jsonl> --errors <new-errors> --home <empty-home> --tmp <empty-tmp> --nltk-data <retained-nltk-data> [--override <italian-override>]",
+    "input_contract": "one_exact_verified_page_fixture_per_execution",
+    "output_contract": "bounded_canonical_json_lines_plus_typed_parser_error_receipt",
+    "input_and_output_cap_bytes": 67108864,
+    "cpu_soft_limit_seconds": 300,
+    "open_file_soft_limit": 256,
+    "address_space_limit_enforced": false,
+    "japanese_entry_language_postfilter_required": true,
     "network_during_install": false,
     "network_during_extraction": false,
     "package_index_during_install": false,
-    "command_template": null,
-    "command_status": "blocked_until_pinned_help_and_golden_fixtures_are_retained",
-    "input_contract": "one_exact_verified_wiktionary_member_per_execution",
-    "output_contract": "canonical_json_lines_plus_typed_parser_error_receipt"
+    "acceptance_receipt_path": "receipts/acceptance.json"
   },
   "language_support": [
-    {
-      "edition": "en",
-      "status": "pinned_source_declared_golden_fixture_required"
-    },
-    {
-      "edition": "it",
-      "status": "pinned_source_declared_golden_fixture_required"
-    },
-    {
-      "edition": "ja",
-      "status": "pinned_source_declared_golden_fixture_required"
-    },
-    {
-      "edition": "zh",
-      "status": "pinned_source_declared_golden_fixture_required"
-    },
-    {
-      "edition": "vi",
-      "status": "pinned_source_declared_golden_fixture_required"
-    },
-    {
-      "edition": "ko",
-      "status": "pinned_source_declared_golden_fixture_required"
-    }
+    {"edition": "en", "fixture_status": "verified", "eligible_records": 1, "canonical_sha256": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25", "top_level_keys": ["lang", "lang_code", "pos", "senses", "word"]},
+    {"edition": "it", "fixture_status": "verified", "eligible_records": 1, "canonical_sha256": "be242e2beceff7ae94029c6e8ac4922c71ed150015f014b21b65d577fdcbec2a", "top_level_keys": ["lang", "lang_code", "pos", "pos_title", "senses", "word"]},
+    {"edition": "ja", "fixture_status": "verified_with_entry_language_postfilter", "eligible_records": 1, "canonical_sha256": "0c6a3ecbcc406190f5a6764ec967878bcc316df3a1c5eeb8c4c3628cf6be6db8", "top_level_keys": ["lang", "lang_code", "pos", "pos_title", "senses", "word"]},
+    {"edition": "zh", "fixture_status": "verified", "eligible_records": 1, "canonical_sha256": "0393d3736117e398e55c1e75790eb96296f3832a627b719c45428145728cdabb", "top_level_keys": ["lang", "lang_code", "pos", "pos_title", "senses", "word"]},
+    {"edition": "vi", "fixture_status": "verified", "eligible_records": 1, "canonical_sha256": "8795fc6cbba90fd33131c955a87edef8c936e938efbe0a9b105f7aaeed21a71b", "top_level_keys": ["lang", "lang_code", "pos", "pos_title", "senses", "word"]},
+    {"edition": "ko", "fixture_status": "verified", "eligible_records": 1, "canonical_sha256": "075fa92d948cc78faec37f0bb5289ddb4e97f810f521b2723f2b013ff00439ca", "top_level_keys": ["lang", "lang_code", "pos", "pos_title", "senses", "word"]}
   ],
   "rights": {
-    "toolchain_license_plane": "mit_extractor_sources_and_wheels",
+    "toolchain_license_plane": "mixed_MIT_GPL-2.0-or-later_and_named_MIT_exceptions",
     "source_data_license_plane": "wikimedia_wiktionary_text_sharealike",
+    "fixture_text_expression": "CC-BY-SA-4.0-and-GFDL-as-applicable",
+    "derived_fixture_expression": "CC-BY-SA-4.0-or-later",
+    "nltk_brown_policy": "noncommercial_use_only_until_human_release_review",
     "planes_must_not_merge": true,
-    "license_notices_required_in_wheelhouse": true
+    "license_notices_retained": true
   },
   "debts": [
     {
-      "code": "source_archive_hashes_unavailable_not_acquired",
-      "status": "blocks_execution",
-      "resolution": "retain_commit_archives_and_compute_exact_sha256"
+      "code": "nltk_brown_noncommercial_release_decision_required",
+      "status": "blocks_commercial_or_unrestricted_production_release",
+      "authority": "Human",
+      "resolution": "approve a compatible use policy or replace Brown with a rights-compatible locked dependency"
     },
     {
-      "code": "python_3_12_runtime_hash_unavailable",
-      "status": "blocks_execution",
-      "resolution": "select_and_hash_exact_runtime_for_the_target_platform"
+      "code": "locked_dump_template_module_dependency_closure_not_acquired",
+      "status": "blocks_production_dump_equivalence",
+      "authority": "verified_source_acquisition",
+      "resolution": "acquire and bind the dated dump plus its exact template and module closure"
     },
     {
-      "code": "transitive_wheel_hashes_unavailable_not_acquired",
-      "status": "blocks_execution",
-      "resolution": "build_or_retain_every_wheel_then_generate_a_require_hashes_lock"
-    },
-    {
-      "code": "exact_command_and_six_edition_golden_outputs_unverified",
-      "status": "blocks_execution",
-      "resolution": "retain_pinned_help_output_real_licensed_fixtures_and_canonical_output_digests"
-    },
-    {
-      "code": "offline_clean_install_not_proven",
-      "status": "blocks_execution",
-      "resolution": "install_with_package_indexes_disabled_and_network_denied_then_extract_twice"
+      "code": "production_scale_extraction_and_memory_envelope_not_proven",
+      "status": "blocks_production_execution",
+      "authority": "bounded_acceptance_run",
+      "resolution": "run a backed-up dated corpus through the exact profile and retain peak resource and canonical output receipts"
     }
   ],
+  "fixture_execution_eligible": true,
+  "production_execution_eligible": false,
   "execution_eligible": false,
+  "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "3e0b67695de42c0fdf39ef56e948b2e8e4ee5239951cbd0771a1d77f13249f94"
+  "manifest_sha256": "3724cff6d0c22010bc636b1c907e326e8184b7cb392678d0ec374e132b6c57ec"
 }

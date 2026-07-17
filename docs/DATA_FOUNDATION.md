@@ -94,9 +94,13 @@ state writes. They do not download source bytes or claim Human authority.
 Tatoeba expiry or any URL, length, `Last-Modified`, `ETag`, missing, extra, or
 duplicate-member drift requires a new lock. Its absent publisher checksum and
 the `cmn`-means-Mandarin product scope remain non-waivable Human decisions.
-Wiktextract execution remains blocked until exact source archives, Python 3.12
-runtime, transitive wheels, offline hash lock, command, and six-edition golden
-outputs are retained and verified. See the
+The exact Wiktextract fixture toolchain is now retained: pinned source archives
+including Scribunto, CPython 3.12.11 arm64, a 31-wheel offline hash closure,
+clean-install and repeated-build receipts, and six licensed golden fixtures.
+Fixture execution is eligible. Production extraction remains blocked on the
+dated dump's template/module closure, a bounded production-scale memory
+envelope, backed-up source custody, and the Human decision for the
+non-commercial Brown runtime corpus. See the
 [independent source-lock contract](INDEPENDENT_SOURCE_LOCKS.md).
 
 The exact Wiktionary lock now has a separate restart-safe acquisition plane.

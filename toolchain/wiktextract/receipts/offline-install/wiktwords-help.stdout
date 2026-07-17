@@ -1,0 +1,87 @@
+usage: wiktwords.py [-h] [--out OUT] [--errors ERRORS]
+                    --dump-file-language-code
+                    {cs,de,el,en,es,fr,id,it,ja,ko,ku,ms,nl,pl,pt,ru,simple,sv,th,tr,vi,zh}
+                    [--language-code LANGUAGE_CODE]
+                    [--language-name LANGUAGE_NAME] [--all-languages]
+                    [--pages-dir PAGES_DIR] [--all] [--skip-extraction]
+                    [--translations] [--pronunciations] [--linkages]
+                    [--compounds] [--redirects] [--examples] [--etymologies]
+                    [--inflections] [--descendants] [--page PAGE]
+                    [--db-path DB_PATH] [--num-processes NUM_PROCESSES]
+                    [--verbose] [--human-readable] [--override OVERRIDE]
+                    [--use-thesaurus] [--profile]
+                    [--categories-file CATEGORIES_FILE]
+                    [--modules-file MODULES_FILE]
+                    [--templates-file TEMPLATES_FILE]
+                    [--redirects-file REDIRECTS_FILE]
+                    [--inflection-tables-file INFLECTION_TABLES_FILE]
+                    [--debug-cell-text DEBUG_CELL_TEXT] [--quiet]
+                    [--search-pattern SEARCH_PATTERN]
+                    [path]
+
+Multilingual Wiktionary data extractor
+
+positional arguments:
+  path                  Input file (.../enwiktionary-<date>-pages-
+                        articles.xml.bz2)
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             Path where to write output (- for stdout)
+  --errors ERRORS       File in which to save error information
+  --dump-file-language-code {cs,de,el,en,es,fr,id,it,ja,ko,ku,ms,nl,pl,pt,ru,simple,sv,th,tr,vi,zh}, --edition {cs,de,el,en,es,fr,id,it,ja,ko,ku,ms,nl,pl,pt,ru,simple,sv,th,tr,vi,zh}
+                        Language code of the dump file.
+  --language-code LANGUAGE_CODE
+                        Language code to capture (can specify multiple times,
+                        defaults to dump file language code and
+                        `mul`(Translingual))
+  --language-name LANGUAGE_NAME
+                        Language names to capture (can specify multiple times,
+                        defaults to dump file language and Translingual)
+  --all-languages       Extract words for all languages
+  --pages-dir PAGES_DIR
+                        Directory under which to save all pages
+  --all                 Capture everything for the selected languages
+  --skip-extraction     Skip the (usually lengthy) json data extraction
+                        procedure to do other things, like creating a database
+                        file or other files.
+  --translations        Capture translations
+  --pronunciations      Capture pronunciation information
+  --linkages            Capture linkages (hypernyms, synonyms, etc)
+  --compounds           Capture compound words using each word
+  --redirects           Capture redirects
+  --examples            Capture usage examples
+  --etymologies         Capture etymologies
+  --inflections         Capture inflection tables
+  --descendants         Capture descendants
+  --page PAGE           Pass a Wiktionary page title or file path for
+                        debugging. Can be specified multiple times.
+  --db-path DB_PATH     File path of saved database; speeds up processing a
+                        single page tremendously
+  --num-processes NUM_PROCESSES
+                        Number of parallel processes (default: #cpus)
+  --verbose             Print verbose status messages (for debugging)
+  --human-readable      Write output in human-readable JSON
+  --override OVERRIDE   Path of JSON file contains override page data
+  --use-thesaurus       Include thesaurus in single page mode
+  --profile             Enable CPU time profiling
+  --categories-file CATEGORIES_FILE
+                        Extract category tree as JSON in this file
+  --modules-file MODULES_FILE
+                        Extract all modules and save in this .tar file
+  --templates-file TEMPLATES_FILE
+                        Extract all templates and save in this .tar file
+  --redirects-file REDIRECTS_FILE
+                        Optional file containing sound file redirect names
+                        from Wikimedia Commons and what they point to
+  --inflection-tables-file INFLECTION_TABLES_FILE
+                        Extract expanded tables in this file (for test data)
+  --debug-cell-text DEBUG_CELL_TEXT
+                        Print out debug messages when encountering this text
+  --quiet
+  --search-pattern SEARCH_PATTERN
+                        Filter out pages that do not contain this pattern of
+                        text; % is zero, one or more wildcard characters, _ is
+                        exactly one wildcard character. Example:
+                        '%==English==%', '%==Anglo_Saxon==%'; functions only
+                        with ready database file

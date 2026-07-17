@@ -1,0 +1,80 @@
+{
+  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v1",
+  "sealed_at": "2026-07-17T05:24:45Z",
+  "scope": "offline_core_six_fixture_acceptance_not_production_dump_equivalence",
+  "runtime": {
+    "artifact": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "bytes": 15629015,
+    "sha256": "bbf0c85d09a8173e50d18a0198f14d1de91eab17a593ccf9445f214fb0555547",
+    "python_version": "3.12.11",
+    "implementation": "CPython",
+    "machine": "arm64",
+    "platform_tag": "macosx-11.0-arm64",
+    "soabi": "cpython-312-darwin",
+    "openssl": "OpenSSL 3.0.16 11 Feb 2025",
+    "executable_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
+    "pip_version": "25.0.1"
+  },
+  "build": {
+    "source_date_epoch": 1782864000,
+    "network_denied": true,
+    "package_indexes_used": false,
+    "repeated_build_count": 2,
+    "byte_identical_wheels": true,
+    "wikitextprocessor_wheel_sha256": "e646ab84b30c413aa9759e3e745374159a709216d9b3b38b3bcf3eb91a83d761",
+    "wiktextract_wheel_sha256": "16e47f114488bc30c40daaf922c4c334524248a56788904515c3c2a5f64d29f5",
+    "runtime_lock_sha256": "99ee8506ae6e180ec5c05c5f97c825f5422f4bf8370a80bfd38a61e6dcb8416d",
+    "build_lock_sha256": "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
+  },
+  "offline_install": {
+    "fresh_runtime_and_venv": true,
+    "network_denied": true,
+    "negative_socket_control_failed_with_permission_error": true,
+    "pip_no_index": true,
+    "only_binary": true,
+    "require_hashes": true,
+    "pip_check_clean": true,
+    "runtime_wheel_count": 29,
+    "wheelhouse_artifact_count": 31,
+    "install_stdout_sha256": "d13661ead634625acd8017c6b8413172d5910edd72c561c8e79ffec79e7be88a",
+    "pip_check_stdout_sha256": "9261363b733079a641c2e4cc9bc46ffa1d8336945a87f807b6cf68847dbc9b09",
+    "network_negative_stdout_sha256": "c2f4858f01d8933c929ba3f48bb6ec293de3db555069816a4caae9cf1f586c24",
+    "runtime_identity_stdout_sha256": "10498ecfbc0bde9b80f106cd90e6b50ff10ad104a51090c17e1bfd7171eea4a1",
+    "help_stdout_sha256": "c5360d8809bfc3d69e7911f68ffa4f9a051e48ca948ec14e1e2980c5feecf798"
+  },
+  "execution": {
+    "extractor_controller_count": 1,
+    "worker_process_count": 0,
+    "controller_only_page_path": true,
+    "network_denied_by_macos_sandbox": true,
+    "process_fork_denied_by_macos_sandbox": true,
+    "environment_replaced_by_allowlist": true,
+    "fixed_timestamp": "2026-07-01T00:00:00Z",
+    "python_hash_seed": "0",
+    "input_and_output_cap_bytes": 67108864,
+    "cpu_soft_limit_seconds": 300,
+    "open_file_soft_limit": 256,
+    "address_space_limit_enforced": false,
+    "address_space_limit_note": "macOS rejects RLIMIT_AS; production memory envelope remains typed debt"
+  },
+  "goldens": [
+    {"edition": "en", "eligible_records": 1, "raw_sha256": "dd14a756eb31d144d54990df166adc430ee7c932d56d60bd6605bf31e239d7c0", "canonical_sha256": "6bcf1df34fcc747023ff8951832f38d77691ee281cf2f053098eca7985defa25"},
+    {"edition": "it", "eligible_records": 1, "raw_sha256": "1a545dfebde9d8433246abea2aac3a1e31c330a6dc4a529cc9540282193e855f", "canonical_sha256": "be242e2beceff7ae94029c6e8ac4922c71ed150015f014b21b65d577fdcbec2a"},
+    {"edition": "ja", "eligible_records": 1, "raw_sha256": "21abc658975816bc66c243c4ef52ae67d09d6c173f0a98612af9a5faf5b4b24b", "canonical_sha256": "0c6a3ecbcc406190f5a6764ec967878bcc316df3a1c5eeb8c4c3628cf6be6db8"},
+    {"edition": "zh", "eligible_records": 1, "raw_sha256": "8cac4227b5586fccf63de33d6032fc5fb136c254d8c34184258635b53ec2b925", "canonical_sha256": "0393d3736117e398e55c1e75790eb96296f3832a627b719c45428145728cdabb"},
+    {"edition": "vi", "eligible_records": 1, "raw_sha256": "62fb9be8076e428af23e6a6d0489d8024a63e627fa96e8dd791c26933ac83b17", "canonical_sha256": "8795fc6cbba90fd33131c955a87edef8c936e938efbe0a9b105f7aaeed21a71b"},
+    {"edition": "ko", "eligible_records": 1, "raw_sha256": "4d57f3edac58306a5e7a5f62b584447139ac55f717ced7d4300f1a9e54240cfb", "canonical_sha256": "075fa92d948cc78faec37f0bb5289ddb4e97f810f521b2723f2b013ff00439ca"}
+  ],
+  "rights": {
+    "extractor": "MIT",
+    "wikitextprocessor": "MIT-with-bundled-Scribunto-GPL-2.0-or-later-and-MIT-exceptions",
+    "fixture_text": "CC-BY-SA-4.0-and-GFDL-as-applicable",
+    "derived_fixture_text": "CC-BY-SA-4.0-or-later",
+    "nltk_brown": "noncommercial_use_only_until_human_release_review"
+  },
+  "production_blockers": [
+    "nltk_brown_noncommercial_release_decision_required",
+    "locked_dump_template_module_dependency_closure_not_acquired",
+    "production_scale_extraction_and_memory_envelope_not_proven"
+  ]
+}
