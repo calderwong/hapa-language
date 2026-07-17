@@ -51,7 +51,12 @@ offline relation proofs, exact managed-namespace enumeration, and a final
 all-member deep revalidation. Fixture locks/receipts use a distinct synthetic
 schema and root. Ordinary UI/API/CLI status reports receipt presence and
 current lengths; final acquisition closure and the explicit verify worker each
-return separate hash-bound evidence from a fresh canonical deep pass.
+return one atomic hash-bound evidence bundle from a fresh canonical deep pass.
+That bundle is valid only for the canonical production lock ID/schema/digest,
+`synthetic: false`, production member/relation/inventory/cohort receipt schemas,
+the exact 18/6 counts and byte totals, and the matching production vault
+namespace. Fixture custody is tested as fixture custody and is rejected by the
+production job completion boundary.
 The real 2,161,846,753-byte cohort (including 2,161,677,694 XML bytes) has not
 been admitted into local production custody; the documented 169,059-byte
 metadata recheck was bounded in-memory selection evidence and wrote no vault

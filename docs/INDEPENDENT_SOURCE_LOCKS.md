@@ -228,7 +228,9 @@ The separate Wiktionary custody status is a receipt-presence projection, not a
 deep verification shortcut. It reports member/relation/cohort receipt presence
 and current lengths, while final acquisition closure and an explicit `verify`
 worker each rehash and reparse the complete cohort and return hash-bound deep
-evidence. Synthetic fixture locks and receipts use distinct IDs,
+evidence. The evidence is one all-or-nothing production bundle over the exact
+lock ID/schema/digest, receipt schemas, `synthetic: false`, 18/6 counts, byte
+totals, and matching production vault. Synthetic fixture locks and receipts use distinct IDs,
 schemas, markers, storage roots, and are never accepted by production
 surfaces.
 

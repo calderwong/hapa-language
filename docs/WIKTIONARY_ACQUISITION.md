@@ -124,7 +124,10 @@ schema family, explicit `synthetic: true` marker, and
 `wiktionary-acquisition-fixtures` storage root. Production receipts bind the
 exact canonical source-lock digest and `synthetic: false`. Production status,
 jobs, API, CLI, and browser surfaces open only the production root and cannot
-admit fixture receipts.
+admit fixture receipts. The production job backend independently requires the
+canonical lock ID/schema/`LOCK_SHA256`, all four production receipt schemas,
+`synthetic: false`, the exact 18-member/six-relation and byte closure, and a
+cohort receipt returned from the matching `wiktionary-acquisition` vault.
 
 ## Capacity permission
 
@@ -175,11 +178,16 @@ reparsing the 2.16 GB cohort. It therefore reports `receipt_members`,
 false. The final `acquire` worker step completes from the deep seal returned by
 the canonical verifier rather than from that conservative status projection.
 Both successful `acquire` closure and explicit `verify` job results include a
-hash-bound `deep_verification` evidence object: 18 verified members, six
+single atomic hash-bound `deep_verification` evidence object: 18 verified members, six
 verified relations, the cohort/inventory/relation receipt digests, current-byte
 rehash, publisher-metadata revalidation, XML reparse, publication-receipt
-revalidation, and an evidence digest. Receipt presence alone is never
-presented as current content integrity.
+revalidation, exact production lock/receipt/vault identity, exact production
+counts and bytes, readiness digest/blockers, and an evidence digest. A worker
+cannot complete acquire or verify without that whole bundle. On any identity,
+count, digest, cross-field, or evidence-hash mismatch the phase fails; defensive
+projection also atomically removes every deep claim instead of retaining a
+`complete` status, deep truth, 18/6 counts, or custody digests. Receipt presence
+alone is never presented as current content integrity.
 
 ## Separate extraction dependency
 
