@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -475,6 +476,12 @@ class FullDataBackupTests(unittest.TestCase):
                 if installed_identity is None
                 else list(installed_identity)
             ),
+            "recovery_code": None,
+            "target_semantics": "transition_pending",
+            "manual_operator_action_required": False,
+            "automatic_cleanup": False,
+            "retry_permitted": True,
+            "retained_trees": [],
         }
         value = {**basis, "marker_sha256": sha_json(basis)}
         backup_module._write_json_control(marker, value)
@@ -547,6 +554,167 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(recovered, {"state": "installed", "generation": 2})
         self.assertEqual(recovered_identity, marker_identity)
+
+    def test_restore_cleanup_route_matrix_never_deletes_name_replacements(self):
+        from hapa_language import full_data_backup as backup_module
+
+        restore_source = inspect.getsource(FullDataBackupManager.restore)
+        self.assertNotIn("_unlink_owned_file(", restore_source)
+        self.assertNotIn("_strict_remove_tree(", restore_source)
+
+        marker_routes = (
+            "prepared_recovery_marker",
+            "displaced_recovery_marker",
+            "installed_recovery_marker",
+            "committed_recovery_marker",
+            "prepared_collision_marker",
+            "install_failure_marker",
+            "post_install_rollback_marker",
+            "fallback_rollback_marker",
+        )
+        for route in marker_routes:
+            with self.subTest(route=route):
+                route_root = Path(self.temporary.name) / ("matrix-" + route)
+                route_root.mkdir()
+                target = route_root / "valid-target"
+                target.mkdir()
+                target_sentinel = target / "semantic-target"
+                target_sentinel.write_bytes(b"valid target remains")
+                marker = route_root / "restore-control.json"
+                marker_identity = backup_module._write_json_control(
+                    marker, {"route": route, "state": "active"}
+                )
+                survivor = route_root / "owned-control-survivor.json"
+                replacement_bytes = (
+                    "replacement:%s\n" % route
+                ).encode("utf-8")
+                real_write = os.write
+                replaced = {"value": False}
+
+                def replace_name_then_append(descriptor, value):
+                    if not replaced["value"]:
+                        replaced["value"] = True
+                        os.replace(str(marker), str(survivor))
+                        marker.write_bytes(replacement_bytes)
+                        os.chmod(marker, 0o600)
+                    return real_write(descriptor, value)
+
+                with mock.patch(
+                    "hapa_language.full_data_backup.os.write",
+                    side_effect=replace_name_then_append,
+                ):
+                    with self.assertRaises(FullDataBackupError) as blocked:
+                        backup_module._write_json_control(
+                            marker,
+                            {"route": route, "state": "retained"},
+                            replace_identity=marker_identity,
+                        )
+                self.assertEqual(
+                    blocked.exception.code, "operation_marker_identity_drift"
+                )
+                self.assertEqual(marker.read_bytes(), replacement_bytes)
+                recovered, recovered_identity = backup_module._read_json_control(
+                    survivor
+                )
+                self.assertEqual(recovered["route"], route)
+                self.assertEqual(recovered["state"], "retained")
+                self.assertEqual(recovered_identity, marker_identity)
+                self.assertEqual(
+                    target_sentinel.read_bytes(), b"valid target remains"
+                )
+
+        tree_routes = (
+            ("installed_recovery_quarantine", "uncommitted_install"),
+            ("post_install_failed_install", "failed_install"),
+            ("new_target_failed_install", "failed_install_at_target"),
+            ("preinstall_stage", "staged_restore"),
+        )
+        for route, role in tree_routes:
+            with self.subTest(route=route):
+                route_root = Path(self.temporary.name) / ("matrix-" + route)
+                route_root.mkdir()
+                target = route_root / "valid-target"
+                target.mkdir()
+                target_sentinel = target / "semantic-target"
+                target_sentinel.write_bytes(b"valid target remains")
+                owned = route_root / (
+                    ".full-data-restore-stage-owned"
+                    if role == "staged_restore"
+                    else ".full-data-restore-failed-install-owned"
+                )
+                owned.mkdir()
+                (owned / "operation-owned").write_bytes(b"owned tree")
+                details = owned.lstat()
+                identity = (int(details.st_dev), int(details.st_ino))
+                survivor = route_root / "owned-tree-survivor"
+                replacement_bytes = ("replacement:%s" % route).encode("utf-8")
+                real_require = backup_module._require_path_identity
+                raced = {"value": False}
+
+                def replace_after_validation(path, expected, *, kind, code):
+                    real_require(path, expected, kind=kind, code=code)
+                    if Path(path) == owned and not raced["value"]:
+                        raced["value"] = True
+                        os.replace(str(owned), str(survivor))
+                        owned.mkdir()
+                        (owned / "replacement").write_bytes(replacement_bytes)
+
+                with mock.patch(
+                    "hapa_language.full_data_backup._require_path_identity",
+                    side_effect=replace_after_validation,
+                ):
+                    with self.assertRaises(FullDataBackupError) as blocked:
+                        backup_module._retained_tree_identity_receipt(
+                            owned,
+                            expected_identity=identity,
+                            role=role,
+                        )
+                self.assertEqual(
+                    blocked.exception.code,
+                    "restore_cleanup_debt_identity_drift",
+                )
+                self.assertEqual(
+                    (owned / "replacement").read_bytes(), replacement_bytes
+                )
+                self.assertEqual(
+                    (survivor / "operation-owned").read_bytes(), b"owned tree"
+                )
+                self.assertEqual(
+                    target_sentinel.read_bytes(), b"valid target remains"
+                )
+
+    def test_retained_tree_measurement_fails_closed_on_concurrent_change(self):
+        from hapa_language import full_data_backup as backup_module
+
+        root = Path(self.temporary.name) / "retained-measurement-race"
+        root.mkdir()
+        member = root / "member"
+        member.write_bytes(b"before")
+        details = root.lstat()
+        identity = (int(details.st_dev), int(details.st_ino))
+        real_scandir = os.scandir
+        scans = {"root": 0}
+
+        def mutate_before_final_inventory(path):
+            if Path(path) == root:
+                scans["root"] += 1
+                if scans["root"] == 2:
+                    member.write_bytes(b"after-concurrent-change")
+            return real_scandir(path)
+
+        with mock.patch(
+            "hapa_language.full_data_backup.os.scandir",
+            side_effect=mutate_before_final_inventory,
+        ):
+            with self.assertRaises(FullDataBackupError) as blocked:
+                backup_module._retained_tree_storage_receipt(
+                    root, expected_identity=identity
+                )
+        self.assertEqual(
+            blocked.exception.code,
+            "restore_retained_tree_measurement_drift",
+        )
+        self.assertEqual(member.read_bytes(), b"after-concurrent-change")
 
     def test_capacity_control_is_disjoint_from_backup_and_restore_targets(self):
         root = Path(self.temporary.name)
@@ -1731,7 +1899,7 @@ class FullDataBackupTests(unittest.TestCase):
                 copy_strategy="byte_copy",
             )
 
-    def test_restore_install_failure_rolls_back_target_and_cleans_stage(self):
+    def test_restore_install_failure_rolls_back_target_and_retains_stage(self):
         created = self.fixture.create("restore-failpoint-source")
         target = Path(self.temporary.name) / "existing-target"
         target.mkdir()
@@ -1747,13 +1915,21 @@ class FullDataBackupTests(unittest.TestCase):
         with mock.patch(
             "hapa_language.full_data_backup.os.replace", side_effect=fail_install
         ):
-            with self.assertRaisesRegex(OSError, "synthetic install failpoint"):
+            with self.assertRaisesRegex(
+                OSError, "synthetic install failpoint"
+            ) as failed:
                 self.fixture.manager.restore(
                     created["path"], target, offline=True, replace=True
                 )
         self.assertEqual(marker.read_bytes(), b"preserve exact prior target")
+        stages = list(
+            Path(self.temporary.name).glob(".full-data-restore-stage-*")
+        )
+        self.assertEqual(len(stages), 1)
+        self.assertTrue(stages[0].is_dir())
         self.assertEqual(
-            list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
+            failed.exception.cleanup_evidence["status"],
+            "retained_manual_cleanup_required",
         )
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")), []
@@ -1792,13 +1968,16 @@ class FullDataBackupTests(unittest.TestCase):
             list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")),
             [],
         )
+        retained = list(
+            Path(self.temporary.name).glob(
+                ".full-data-restore-failed-install-*"
+            )
+        )
+        self.assertEqual(len(retained), 1)
+        self.assertTrue(retained[0].is_dir())
         self.assertEqual(
-            list(
-                Path(self.temporary.name).glob(
-                    ".full-data-restore-failed-install-*"
-                )
-            ),
-            [],
+            failed.exception.cleanup_evidence["target_semantics"],
+            "original_target_restored",
         )
 
     def test_restore_capacity_close_failure_restores_displaced_target(self):
@@ -1848,7 +2027,7 @@ class FullDataBackupTests(unittest.TestCase):
             list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
         )
 
-    def test_restore_committed_marker_write_failure_rolls_back_and_retry_succeeds(self):
+    def test_restore_committed_marker_write_failure_retains_rollback_debt(self):
         created = self.fixture.create("restore-commit-marker-failure-source")
         target = Path(self.temporary.name) / "restore-commit-marker-failure-target"
         target.mkdir()
@@ -1884,17 +2063,21 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             list(parent.glob(".full-data-restore-displaced-*")), []
         )
-        self.assertEqual(list(parent.glob(".full-data-restore-debt-*")), [])
+        self.assertEqual(len(list(parent.glob(".full-data-restore-debt-*"))), 1)
         self.assertEqual(
-            list(parent.glob(".full-data-restore-uncommitted-install-*")), []
+            len(list(parent.glob(".full-data-restore-failed-install-*"))), 1
         )
-
-        retried = self.fixture.manager.restore(
-            created["path"], target, offline=True, replace=True
+        self.assertEqual(
+            failed.exception.cleanup_evidence["target_semantics"],
+            "original_target_restored",
         )
-        self.assertTrue(retried["ok"])
-        self.assertTrue(retried["committed"])
-        self.assertFalse(original.exists())
+        with self.assertRaises(FullDataBackupError) as gated:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            gated.exception.code, "restore_failure_rolled_back_retained"
+        )
 
     def test_restore_recovers_prepared_marker_before_displacement(self):
         created = self.fixture.create("restore-prepared-recovery-source")
@@ -1919,14 +2102,16 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(original.read_bytes(), b"prepared marker original")
         self.assertFalse(displaced.exists())
-        self.assertFalse(marker.exists())
+        self.assertTrue(marker.exists())
         self.assertFalse(rollback.exists())
-
-        retried = self.fixture.manager.restore(
-            created["path"], target, offline=True, replace=True
+        self.assertFalse(recovered.exception.cleanup_evidence["retry_permitted"])
+        with self.assertRaises(FullDataBackupError) as gated:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            gated.exception.code, "restore_interrupted_prepared_recovered"
         )
-        self.assertTrue(retried["ok"])
-        self.assertTrue(retried["committed"])
 
     def test_restore_rolls_back_installed_uncommitted_marker(self):
         created = self.fixture.create("restore-installed-recovery-source")
@@ -1967,14 +2152,16 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(original.read_bytes(), b"installed marker old target")
         self.assertFalse(displaced.exists())
-        self.assertFalse(marker.exists())
-        self.assertFalse(rollback.exists())
-
-        retried = self.fixture.manager.restore(
-            created["path"], target, offline=True, replace=True
+        self.assertTrue(marker.exists())
+        self.assertTrue(rollback.exists())
+        self.assertFalse(recovered.exception.cleanup_evidence["retry_permitted"])
+        with self.assertRaises(FullDataBackupError) as gated:
+            self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertEqual(
+            gated.exception.code, "restore_interrupted_install_rolled_back"
         )
-        self.assertTrue(retried["ok"])
-        self.assertTrue(retried["committed"])
 
     def test_restore_prepared_marker_preserves_target_replacement(self):
         created = self.fixture.create("restore-prepared-replacement-source")
@@ -2076,6 +2263,16 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertFalse(retained["automatic_deletion"])
         self.assertTrue(retained["manual_operator_action_required"])
         self.assertIn("admission_measurement", retained["capacity_accounting"])
+        retained_marker = committed["cleanup"]["retained_marker"]
+        self.assertEqual(
+            retained_marker["path"], committed["cleanup"]["marker_path"]
+        )
+        self.assertGreater(retained_marker["inode"], 0)
+        self.assertFalse(retained_marker["automatic_deletion"])
+        self.assertEqual(
+            committed["cleanup"]["retry_mode"],
+            "idempotent_verification_only",
+        )
         self.assertTrue(
             self.fixture.manager._restored_target_matches(
                 target, verification["manifest"]["members"]
@@ -2308,8 +2505,14 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(request["build_peak_bytes"], logical_bytes)
         self.assertTrue(lease.closed)
         self.assertEqual(marker.read_bytes(), b"preserve prior target")
+        retained_stages = list(
+            Path(self.temporary.name).glob(".full-data-restore-stage-*")
+        )
+        self.assertEqual(len(retained_stages), 1)
+        self.assertTrue(retained_stages[0].is_dir())
         self.assertEqual(
-            list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
+            aborted.exception.cleanup_evidence["status"],
+            "retained_manual_cleanup_required",
         )
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")), []

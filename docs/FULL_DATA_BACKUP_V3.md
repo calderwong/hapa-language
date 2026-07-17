@@ -282,8 +282,10 @@ recomputes corpus claims, verifies exact tree closure, and swaps the whole
 target root with a single rename. The displaced target is retained until every
 audit of the installed corpus, application ledgers, opportunity index, managed
 jobs, current snapshot, and legacy query provider succeeds. An install or
-post-install audit failure restores the displaced target and removes the failed
-new tree. Backup, restore target, and shared capacity-control paths must be
+post-install audit failure restores the displaced target and retains the failed
+new tree as identity-bound manual cleanup debt. A pre-install failure likewise
+retains its exact stage instead of recursively deleting a pathname after a
+separate identity check. Backup, restore target, and shared capacity-control paths must be
 mutually disjoint. Runtime adapters must stop the application before invoking
 this primitive; a live API restore must remain dry-run only.
 
@@ -294,13 +296,19 @@ in-memory completion. A commit-marker failure returns the marker to `installed`
 and rolls the installation back to the exact displaced target. `prepared` with
 the exact original target recovers without displacement; `displaced` with the
 exact old tree and an absent target restores it; and `installed` without durable
-commit quarantines and removes only the identity-bound new closure after the old
-target is back. Each recovery reports an explicit retry boundary.
+commit quarantines and retains the identity-bound new closure after the old
+target is back. `prepared`, `displaced`, `installed`, committed, install-
+failure, and rollback recovery all append a closed retained state to the same
+journal. They never unlink the journal. Each recovery returns the marker and
+retained-tree device/inode identities, stable-rechecked apparent and allocated
+bytes, target semantics, `automatic_cleanup=false`, and an explicit manual-
+action/retry boundary.
 
 macOS/POSIX provides no atomic compare-and-recursively-delete operation. A
 committed restore therefore never automatically deletes the displaced old tree:
 it revalidates and measures the exact device/inode-bound tree without following
-symlinks, keeps both that tree and the durable marker, and returns
+symlinks, repeats the complete name/identity/size inventory to detect concurrent
+mutation, keeps both that tree and the durable marker, and returns
 `committed_with_retained_rollback` with
 `restore_displaced_retained_manual_cleanup_required`. The receipt exposes the
 retained path, device/inode, entry count, apparent and allocated bytes, and
@@ -315,7 +323,10 @@ Initial creation is atomic no-replace; every state transition is a digest-linked
 record appended through the already-validated descriptor under an exclusive
 lock. The canonical name is checked again after durability. If another writer
 replaces it, the replacement is left untouched and the operation reports
-`operation_marker_identity_drift` for explicit retry.
+`operation_marker_identity_drift` with retained-artifact evidence for explicit
+operator reconciliation. Restore recovery contains no marker unlink or tree
+`rmtree` call. The strict recursive cleanup used by backup creation is a
+separate path and is not used by restore recovery.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup
