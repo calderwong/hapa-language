@@ -9,16 +9,77 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Mapping, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from .events import canonical_json
 
 
 CORE_EDITIONS = ("en", "it", "ja", "zh", "vi", "ko")
 TOOLCHAIN_INVENTORY_SCHEMA = "hapa.language.wiktextract-artifact-inventory.v1"
-SUPERVISION_RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v1"
+SUPERVISION_RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v2"
 SHA256_LENGTH = 64
+PAGE_FIXTURE_BINDINGS: Mapping[str, Mapping[str, Any]] = {
+    "en": {
+        "path": "fixtures/derived/en-water.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 341,
+        "sha256": "270a147a9bf284b54e1fb9313e633b966d1cb168ae59dee64174b224076d4710",
+    },
+    "it": {
+        "path": "fixtures/derived/it-acqua.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 298,
+        "sha256": "3e11cafa2ffedb1567e6742c1a1325438bf8e00f8a57b8d83ae293e6e1966337",
+    },
+    "ja": {
+        "path": "fixtures/derived/ja-water.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 255,
+        "sha256": "92a9a65af28cb28b414efc28881e8c842ac194394695e7dab788c73ac439b42b",
+    },
+    "zh": {
+        "path": "fixtures/derived/zh-water.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 176,
+        "sha256": "9aeda2ac28cf9286651c870aba6c764bdd1626a3efc554e3c557f62d4bba548e",
+    },
+    "vi": {
+        "path": "fixtures/derived/vi-water.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 248,
+        "sha256": "4802025f2cf4eda6d2afdb7c0e5fcf481b770748ae7af51177064fd0b39370ee",
+    },
+    "ko": {
+        "path": "fixtures/derived/ko-water.wikitext",
+        "role": "derived_parser_fixture",
+        "bytes": 147,
+        "sha256": "a7f596e9fc6775a581dee56b5c2ea457d4d4aab6294c6a5e9b721e52b8d4e326",
+    },
+}
+OVERRIDE_FIXTURE_BINDINGS: Mapping[str, Mapping[str, Any]] = {
+    "it": {
+        "path": "fixtures/derived/it-overrides.json",
+        "role": "derived_parser_fixture",
+        "bytes": 106,
+        "sha256": "e0887a471d0bbd28592510f80910608999e2c784a8870031535df38791feac07",
+    }
+}
+FULL_DUMP_FIXTURE_BINDING: Mapping[str, Any] = {
+    "edition": "en",
+    "path": "fixtures/adversarial/full-path-en.xml.bz2",
+    "role": "adversarial_fixture",
+    "bytes": 591,
+    "sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730",
+}
+NLTK_WORDS_BINDING: Mapping[str, Any] = {
+    "path": "nltk-data/corpora/words.zip",
+    "role": "runtime_data",
+    "bytes": 757_777,
+    "sha256": "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015",
+}
 
 
 class WiktextractToolchainError(ValueError):
@@ -125,18 +186,209 @@ def inventory_digest(entries: Sequence[Mapping[str, Any]]) -> str:
     return _sha256(canonical_json(list(entries)).encode("utf-8"))
 
 
-def verify_wiktextract_artifact_inventory(
-    toolchain_root: Path,
-    *,
-    expected_manifest_sha256: str = "",
-) -> Dict[str, Any]:
-    """Verify every retained toolchain byte and reject missing/extra files."""
+def _stable_file_facts(value: os.stat_result) -> Tuple[int, ...]:
+    return (
+        int(value.st_dev),
+        int(value.st_ino),
+        int(value.st_mode),
+        int(value.st_nlink),
+        int(value.st_size),
+        int(value.st_mtime_ns),
+        int(value.st_ctime_ns),
+    )
 
-    root = Path(toolchain_root)
-    manifest_path = root / "manifest.json"
-    if not manifest_path.is_file() or manifest_path.is_symlink():
+
+def _directory_flags() -> int:
+    return (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+
+
+def _file_flags() -> int:
+    return (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+
+
+def scan_no_follow_artifact_tree(
+    root: Path, *, capture_paths: Sequence[str] = ()
+) -> Dict[str, Any]:
+    """Hash every descendant through no-follow descriptors.
+
+    Directory and broken symlinks are rejected before recursion, and FIFOs,
+    sockets, devices, and every other non-regular node fail closed.  The
+    descriptor identity checks also prevent a path replacement from silently
+    changing the object hashed after its ``lstat`` observation.
+    """
+
+    requested = Path(os.path.abspath(os.fspath(Path(root))))
+    captures: Set[str] = set(capture_paths)
+    for value in captures:
+        _safe_relative_path(value)
+    try:
+        root_lstat = requested.lstat()
+    except OSError as exc:
+        raise WiktextractToolchainError(
+            "wiktextract_inventory_root", "toolchain root is unavailable"
+        ) from exc
+    if stat.S_ISLNK(root_lstat.st_mode) or not stat.S_ISDIR(root_lstat.st_mode):
+        _fail("wiktextract_inventory_root", "toolchain root is not a real directory")
+    try:
+        root_descriptor = os.open(str(requested), _directory_flags())
+    except OSError as exc:
+        raise WiktextractToolchainError(
+            "wiktextract_inventory_root", "toolchain root cannot be opened safely"
+        ) from exc
+
+    files: Dict[str, Dict[str, Any]] = {}
+    directories: Set[str] = set()
+    captured: Dict[str, bytes] = {}
+
+    def walk(directory_descriptor: int, prefix: PurePosixPath) -> None:
+        try:
+            with os.scandir(directory_descriptor) as iterator:
+                children = sorted(iterator, key=lambda entry: entry.name)
+        except OSError as exc:
+            raise WiktextractToolchainError(
+                "wiktextract_inventory_scan", "toolchain directory cannot be scanned"
+            ) from exc
+        for child in children:
+            relative = (
+                PurePosixPath(child.name)
+                if prefix == PurePosixPath(".")
+                else prefix / child.name
+            )
+            relative_text = relative.as_posix()
+            try:
+                observed = child.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise WiktextractToolchainError(
+                    "wiktextract_inventory_scan",
+                    "toolchain descendant cannot be inspected safely",
+                ) from exc
+            if stat.S_ISLNK(observed.st_mode):
+                _fail(
+                    "wiktextract_inventory_symlink",
+                    "toolchain descendants cannot be symbolic links",
+                )
+            if stat.S_ISDIR(observed.st_mode):
+                try:
+                    descriptor = os.open(
+                        child.name, _directory_flags(), dir_fd=directory_descriptor
+                    )
+                except OSError as exc:
+                    raise WiktextractToolchainError(
+                        "wiktextract_inventory_scan",
+                        "toolchain directory changed during verification",
+                    ) from exc
+                try:
+                    opened = os.fstat(descriptor)
+                    if (
+                        not stat.S_ISDIR(opened.st_mode)
+                        or (opened.st_dev, opened.st_ino)
+                        != (observed.st_dev, observed.st_ino)
+                    ):
+                        _fail(
+                            "wiktextract_inventory_scan",
+                            "toolchain directory changed during verification",
+                        )
+                    directories.add(relative_text)
+                    walk(descriptor, relative)
+                    after = os.fstat(descriptor)
+                    if _stable_file_facts(opened) != _stable_file_facts(after):
+                        _fail(
+                            "wiktextract_inventory_scan",
+                            "toolchain directory changed during verification",
+                        )
+                finally:
+                    os.close(descriptor)
+                continue
+            if not stat.S_ISREG(observed.st_mode):
+                _fail(
+                    "wiktextract_inventory_node_type",
+                    "toolchain descendants must be regular files or directories",
+                )
+            try:
+                descriptor = os.open(
+                    child.name, _file_flags(), dir_fd=directory_descriptor
+                )
+            except OSError as exc:
+                raise WiktextractToolchainError(
+                    "wiktextract_inventory_scan",
+                    "toolchain file changed during verification",
+                ) from exc
+            try:
+                opened = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or (opened.st_dev, opened.st_ino)
+                    != (observed.st_dev, observed.st_ino)
+                ):
+                    _fail(
+                        "wiktextract_inventory_scan",
+                        "toolchain file changed during verification",
+                    )
+                digest = hashlib.sha256()
+                chunks: Optional[List[bytes]] = [] if relative_text in captures else None
+                while True:
+                    chunk = os.read(descriptor, 1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    if chunks is not None:
+                        chunks.append(chunk)
+                after = os.fstat(descriptor)
+                if _stable_file_facts(opened) != _stable_file_facts(after):
+                    _fail(
+                        "wiktextract_inventory_scan",
+                        "toolchain file changed while it was hashed",
+                    )
+                files[relative_text] = {
+                    "bytes": int(opened.st_size),
+                    "sha256": digest.hexdigest(),
+                }
+                if chunks is not None:
+                    captured[relative_text] = b"".join(chunks)
+            finally:
+                os.close(descriptor)
+
+    try:
+        root_opened = os.fstat(root_descriptor)
+        if (
+            not stat.S_ISDIR(root_opened.st_mode)
+            or (root_opened.st_dev, root_opened.st_ino)
+            != (root_lstat.st_dev, root_lstat.st_ino)
+        ):
+            _fail("wiktextract_inventory_root", "toolchain root changed during access")
+        walk(root_descriptor, PurePosixPath("."))
+        root_after = os.fstat(root_descriptor)
+        if _stable_file_facts(root_opened) != _stable_file_facts(root_after):
+            _fail("wiktextract_inventory_root", "toolchain root changed during scan")
+    finally:
+        os.close(root_descriptor)
+    return {
+        "root": requested,
+        "files": files,
+        "directories": directories,
+        "captured": captured,
+    }
+
+
+def _load_verified_wiktextract_artifact_inventory(
+    toolchain_root: Path, *, expected_manifest_sha256: str = ""
+) -> Tuple[Dict[str, Any], Dict[str, Mapping[str, Any]]]:
+    scan = scan_no_follow_artifact_tree(
+        toolchain_root, capture_paths=("manifest.json",)
+    )
+    facts = scan["files"]
+    manifest_raw = scan["captured"].get("manifest.json")
+    if manifest_raw is None:
         _fail("wiktextract_inventory_missing", "toolchain manifest is unavailable")
-    manifest_raw = manifest_path.read_bytes()
     manifest_sha256 = _sha256(manifest_raw)
     if expected_manifest_sha256 and manifest_sha256 != expected_manifest_sha256:
         _fail("wiktextract_inventory_manifest_tamper", "toolchain manifest digest differs")
@@ -161,7 +413,9 @@ def verify_wiktextract_artifact_inventory(
     if value["inventory_sha256"] != inventory_digest(entries):
         _fail("wiktextract_inventory_digest", "toolchain inventory digest differs")
 
-    expected_paths = set()
+    expected_paths: Set[str] = set()
+    expected_directories: Set[str] = set()
+    entries_by_path: Dict[str, Mapping[str, Any]] = {}
     role_counts: Dict[str, int] = {}
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {
@@ -173,23 +427,27 @@ def verify_wiktextract_artifact_inventory(
             _fail("wiktextract_inventory_entry", "artifact row fields are not closed")
         relative = _safe_relative_path(entry["path"])
         relative_text = relative.as_posix()
-        if relative_text in expected_paths:
+        if relative_text == "manifest.json" or relative_text in expected_paths:
             _fail("wiktextract_inventory_duplicate", "artifact path is duplicated")
         expected_paths.add(relative_text)
-        path = root.joinpath(*relative.parts)
-        if not path.is_file() or path.is_symlink():
+        entries_by_path[relative_text] = entry
+        parent = relative.parent
+        while parent != PurePosixPath("."):
+            expected_directories.add(parent.as_posix())
+            parent = parent.parent
+        observed = facts.get(relative_text)
+        if observed is None:
             _fail("wiktextract_inventory_artifact_missing", "artifact is missing or unsafe")
-        raw = path.read_bytes()
         if (
             not isinstance(entry["bytes"], int)
             or isinstance(entry["bytes"], bool)
-            or entry["bytes"] != len(raw)
+            or entry["bytes"] != observed["bytes"]
         ):
             _fail("wiktextract_inventory_size", "artifact byte length differs")
         if (
             not isinstance(entry["sha256"], str)
             or len(entry["sha256"]) != SHA256_LENGTH
-            or entry["sha256"] != _sha256(raw)
+            or entry["sha256"] != observed["sha256"]
         ):
             _fail("wiktextract_inventory_artifact_tamper", "artifact digest differs")
         role = entry["role"]
@@ -197,19 +455,142 @@ def verify_wiktextract_artifact_inventory(
             _fail("wiktextract_inventory_role", "artifact role is invalid")
         role_counts[role] = role_counts.get(role, 0) + 1
 
-    observed_paths = {
-        path.relative_to(root).as_posix()
-        for path in root.rglob("*")
-        if path.is_file() and path != manifest_path
-    }
-    if observed_paths != expected_paths:
-        _fail("wiktextract_inventory_closure", "toolchain contains missing or extra files")
-    return {
+    observed_paths = set(facts) - {"manifest.json"}
+    if (
+        observed_paths != expected_paths
+        or scan["directories"] != expected_directories
+    ):
+        _fail("wiktextract_inventory_closure", "toolchain contains missing or extra nodes")
+    result = {
         "ok": True,
         "manifest_sha256": manifest_sha256,
         "inventory_sha256": value["inventory_sha256"],
         "artifact_count": len(entries),
         "role_counts": dict(sorted(role_counts.items())),
+        "read_only": True,
+        "network_used": False,
+        "state_mutated": False,
+    }
+    return result, entries_by_path
+
+
+def verify_wiktextract_artifact_inventory(
+    toolchain_root: Path,
+    *,
+    expected_manifest_sha256: str = "",
+) -> Dict[str, Any]:
+    """Verify every retained toolchain byte and reject missing/extra files."""
+
+    result, _entries = _load_verified_wiktextract_artifact_inventory(
+        toolchain_root, expected_manifest_sha256=expected_manifest_sha256
+    )
+    return result
+
+
+def _verify_execution_binding(
+    *,
+    root: Path,
+    requested: Path,
+    expected: Mapping[str, Any],
+    entries: Mapping[str, Mapping[str, Any]],
+    code: str,
+) -> Dict[str, Any]:
+    requested_path = Path(requested)
+    expected_path = root.joinpath(*PurePosixPath(expected["path"]).parts)
+    if not requested_path.is_absolute() or requested_path != expected_path:
+        _fail(code, "execution input is not the exact authorized checkout path")
+    entry = entries.get(expected["path"])
+    if entry is None or any(
+        entry.get(field) != expected[field]
+        for field in ("role", "bytes", "sha256")
+    ):
+        _fail(code, "execution input identity or authorized role differs")
+    return {
+        "path": expected["path"],
+        "role": expected["role"],
+        "bytes": expected["bytes"],
+        "sha256": expected["sha256"],
+    }
+
+
+def verify_wiktextract_execution_inputs(
+    toolchain_root: Path,
+    *,
+    expected_manifest_sha256: str,
+    edition: str,
+    fixture: Path,
+    nltk_data: Path,
+    override: Optional[Path] = None,
+    full_dump: bool = False,
+) -> Dict[str, Any]:
+    """Verify the pinned inventory and authorize one exact fixture invocation."""
+
+    if (
+        not isinstance(expected_manifest_sha256, str)
+        or len(expected_manifest_sha256) != SHA256_LENGTH
+    ):
+        _fail(
+            "wiktextract_inventory_manifest_pin",
+            "an exact external manifest digest is required",
+        )
+    root = Path(os.path.abspath(os.fspath(Path(toolchain_root))))
+    inventory, entries = _load_verified_wiktextract_artifact_inventory(
+        root, expected_manifest_sha256=expected_manifest_sha256
+    )
+    if edition not in CORE_EDITIONS:
+        _fail("wiktextract_fixture_edition", "edition is outside the core-six lock")
+    if full_dump:
+        if edition != FULL_DUMP_FIXTURE_BINDING["edition"] or override is not None:
+            _fail(
+                "wiktextract_fixture_binding",
+                "full-dump fixture edition or override is unauthorized",
+            )
+        fixture_binding = FULL_DUMP_FIXTURE_BINDING
+    else:
+        fixture_binding = PAGE_FIXTURE_BINDINGS[edition]
+    verified_fixture = _verify_execution_binding(
+        root=root,
+        requested=fixture,
+        expected=fixture_binding,
+        entries=entries,
+        code="wiktextract_fixture_binding",
+    )
+    verified_override = None
+    if override is not None:
+        expected_override = OVERRIDE_FIXTURE_BINDINGS.get(edition)
+        if expected_override is None:
+            _fail(
+                "wiktextract_override_binding",
+                "this edition has no authorized override fixture",
+            )
+        verified_override = _verify_execution_binding(
+            root=root,
+            requested=override,
+            expected=expected_override,
+            entries=entries,
+            code="wiktextract_override_binding",
+        )
+    expected_nltk_root = root / "nltk-data"
+    if Path(nltk_data) != expected_nltk_root:
+        _fail(
+            "wiktextract_runtime_data_binding",
+            "NLTK data is not the exact retained checkout path",
+        )
+    words = _verify_execution_binding(
+        root=root,
+        requested=expected_nltk_root / "corpora" / "words.zip",
+        expected=NLTK_WORDS_BINDING,
+        entries=entries,
+        code="wiktextract_runtime_data_binding",
+    )
+    return {
+        "ok": True,
+        "inventory": inventory,
+        "edition": edition,
+        "execution_path": "full_dump" if full_dump else "single_page",
+        "fixture": verified_fixture,
+        "override": verified_override,
+        "runtime_data": words,
         "read_only": True,
         "network_used": False,
         "state_mutated": False,
@@ -257,6 +638,7 @@ def validate_wiktextract_supervision_receipt(
             "failure_code",
             "edition",
             "fixture",
+            "override",
             "runtime",
             "limits",
             "observed",
@@ -278,18 +660,60 @@ def validate_wiktextract_supervision_receipt(
         )
     fixture = _closed_mapping(
         top["fixture"],
-        ("filename", "bytes", "sha256"),
+        ("path", "role", "filename", "bytes", "sha256"),
         "wiktextract_supervision_fixture",
     )
+    page_binding = PAGE_FIXTURE_BINDINGS[top["edition"]]
+    permitted_fixture_bindings = [page_binding]
+    if top["edition"] == FULL_DUMP_FIXTURE_BINDING["edition"]:
+        permitted_fixture_bindings.append(FULL_DUMP_FIXTURE_BINDING)
     if (
         not isinstance(fixture["filename"], str)
         or not fixture["filename"]
         or "/" in fixture["filename"]
+        or not isinstance(fixture["path"], str)
+        or not isinstance(fixture["role"], str)
+        or fixture["filename"] != PurePosixPath(fixture["path"]).name
         or not _positive_integer(fixture["bytes"])
         or not isinstance(fixture["sha256"], str)
         or len(fixture["sha256"]) != SHA256_LENGTH
+        or not any(
+            all(
+                fixture[field] == binding[field]
+                for field in ("path", "role", "bytes", "sha256")
+            )
+            for binding in permitted_fixture_bindings
+        )
     ):
         _fail("wiktextract_supervision_fixture", "fixture identity is invalid")
+    override = top["override"]
+    if override is not None:
+        override = _closed_mapping(
+            override,
+            ("path", "role", "filename", "bytes", "sha256"),
+            "wiktextract_supervision_override",
+        )
+        expected_override = OVERRIDE_FIXTURE_BINDINGS.get(top["edition"])
+        if (
+            expected_override is None
+            or not isinstance(override["path"], str)
+            or not isinstance(override["role"], str)
+            or not isinstance(override["filename"], str)
+            or override["filename"] != PurePosixPath(override["path"]).name
+            or any(
+                override[field] != expected_override[field]
+                for field in ("path", "role", "bytes", "sha256")
+            )
+        ):
+            _fail(
+                "wiktextract_supervision_override",
+                "override fixture identity is invalid",
+            )
+    if fixture["path"] == FULL_DUMP_FIXTURE_BINDING["path"] and override is not None:
+        _fail(
+            "wiktextract_supervision_override",
+            "the full-dump fixture cannot carry an override",
+        )
     runtime = _closed_mapping(
         top["runtime"],
         (
@@ -300,6 +724,8 @@ def validate_wiktextract_supervision_receipt(
             "sandbox_profile_sha256",
             "environment_sha256",
             "command_contract_sha256",
+            "inventory_verification",
+            "no_follow_descendant_scan",
         ),
         "wiktextract_supervision_runtime",
     )
@@ -315,8 +741,10 @@ def validate_wiktextract_supervision_receipt(
             _fail("wiktextract_supervision_runtime", "runtime digest is invalid")
     if runtime["sampler_backend"] != (
         "macos_libproc_proc_listchildpids_proc_pidinfo"
-    ):
-        _fail("wiktextract_supervision_runtime", "RSS sampler is not the locked backend")
+    ) or runtime["inventory_verification"] != (
+        "external_manifest_pin_verified_pre_and_post_execution"
+    ) or runtime["no_follow_descendant_scan"] is not True:
+        _fail("wiktextract_supervision_runtime", "runtime custody identity is invalid")
     limits = _closed_mapping(
         top["limits"],
         (

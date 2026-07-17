@@ -158,7 +158,10 @@ The checkout-custody toolchain now retains and closes:
 
 Every retained byte is listed by path, role, length, and SHA-256 in
 `toolchain/wiktextract/manifest.json`. Missing, extra, modified, or symlinked
-artifacts fail closed. The two patched project wheels were built twice under a
+artifacts fail closed. Builder, verifier, and execution preflight enumerate
+every descendant through `lstat` and no-follow descriptors; directory/broken
+symlinks and unexpected node types fail just like file symlinks. The two
+patched project wheels were built twice under a
 fixed epoch and network denial and were byte-identical. A clean separate venv
 was installed with `--no-index`, `--only-binary`, and `--require-hashes` under
 network denial; its socket negative control failed as expected and `pip check`
@@ -166,6 +169,14 @@ passed.
 
 One licensed, revision-pinned real response and one disclosed adapted parser
 fixture are retained for each of `en`, `it`, `ja`, `zh`, `vi`, and `ko`.
+Execution first verifies the externally pinned manifest and then binds the
+selected edition, optional Italian override, tiny English full dump, and NLTK
+vocabulary to their exact canonical paths, lengths, SHA-256 digests, and
+authorized manifest roles. A modified file, wrong edition, same-basename copy,
+or competing unzipped/symlinked NLTK corpus fails before command construction.
+Supervision receipt v2 records the exact fixture and optional override bindings
+plus the pre/post no-follow policy. Two fresh offline passes reproduced every
+prior raw, error, stdout, and stderr golden byte.
 Controller-only `--page` execution runs with a fixed clock and environment,
 retained-venv-only `PATH`, network and process forks denied, and
 CPU/file/descriptor limits. The governed `--num-processes 1` overlay also keeps
@@ -189,8 +200,10 @@ classifications, gains, and reviewed changes such as `children`, `bandwidth`,
 and `backpack` moving to `romanization`. Missing or modified vocabulary bytes
 fail before extraction. No rights-review blocker remains for this dependency.
 
-This closes **fixture execution only**. `fixture_execution_eligible` is true;
-the generic and production execution fields remain false. A production dated
+This closes **fixture execution only**. The committed lock records fixture
+acceptance, but the live status projection sets `fixture_execution_eligible`
+true only after the complete checkout inventory verifies at that request.
+The generic and production execution fields remain false. A production dated
 dump needs a complete same-XML dependency fixed point (including Template,
 Module, Data, MediaWiki messages, localized namespaces, `/documentation`, and
 `/testcases`), each exact dated `namespacesv2` siteinfo companion, an exact
@@ -215,10 +228,12 @@ The CLI status command dispatches before application-state initialization:
 hapa-language data source-locks status
 ```
 
-It validates the committed manifests, evaluates Tatoeba expiry, and returns a
-`hapa.language.source-lock-status.v1` projection. It creates no state root,
+It validates the committed manifests, evaluates Tatoeba expiry, performs a
+read-only closed checkout verification, and returns a
+`hapa.language.source-lock-status.v3` projection. It creates no state root,
 uses no network, and exposes no acquire, relock, authority, extraction, or
-promotion action.
+promotion action. Missing or drifted checkout custody reports a typed failure
+and forces fixture eligibility false even when the declarative lock is valid.
 
 Authenticated local API clients can read the same bounded projection:
 
