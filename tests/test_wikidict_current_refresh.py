@@ -31,7 +31,9 @@ from hapa_language.wikidict_current_refresh import (
     ResumableArtifactVault,
     SELECTED_MANIFEST_SHA256,
     SNAPSHOT_DATE,
+    StrictHTTPSTransport,
     TABLES,
+    WIKIMEDIA_USER_AGENT,
     _iter_page_rows,
     _important_usage_capacity,
     _derive_aliases_and_edges,
@@ -445,6 +447,28 @@ class ManifestAndCapacityTests(unittest.TestCase):
 
 
 class ResumableAcquisitionTests(unittest.TestCase):
+    def test_https_transport_identifies_hapa_and_preserves_identity_encoding(self):
+        url = "https://dumps.wikimedia.org/enwiki/20260701/dumpstatus.json"
+        response = mock.Mock()
+        response.geturl.return_value = url
+        response.getcode.return_value = 206
+        response.status = 206
+        response.headers = {}
+        transport = StrictHTTPSTransport(timeout_seconds=17)
+        opener = mock.Mock()
+        opener.open.return_value = response
+        transport._opener = opener
+
+        wrapped = transport.open(url, 9)
+        try:
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_header("User-agent"), WIKIMEDIA_USER_AGENT)
+            self.assertEqual(request.get_header("Accept-encoding"), "identity")
+            self.assertEqual(request.get_header("Range"), "bytes=9-")
+            self.assertEqual(opener.open.call_args.kwargs["timeout"], 17)
+        finally:
+            wrapped.close()
+
     def test_self_authored_receipt_cannot_replace_pinned_dumpstatus_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
             acquirer = CurrentDumpAcquirer(Path(temporary) / "state")

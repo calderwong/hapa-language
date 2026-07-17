@@ -89,6 +89,7 @@ QID_RE = re.compile(br"Q[1-9][0-9]*\Z")
 HEX40_RE = re.compile(r"[0-9a-f]{40}\Z")
 HEX64_RE = re.compile(r"[0-9a-f]{64}\Z")
 SAFE_KEY_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,159}\Z")
+WIKIMEDIA_USER_AGENT = "HapaLanguage/0.1.0 (+https://github.com/calderwong)"
 
 EXPECTED_BUDGETS = {
     "selected_compressed_artifacts_max_bytes": 8_589_934_592,
@@ -745,7 +746,14 @@ class StrictHTTPSTransport:
         self._opener = urllib.request.build_opener(_RejectRedirects())
 
     def open(self, url: str, offset: int) -> StrictHTTPSResponse:
-        request = urllib.request.Request(url, method="GET", headers={"Accept-Encoding": "identity"})
+        request = urllib.request.Request(
+            url,
+            method="GET",
+            headers={
+                "Accept-Encoding": "identity",
+                "User-Agent": WIKIMEDIA_USER_AGENT,
+            },
+        )
         if offset:
             request.add_header("Range", "bytes=%d-" % offset)
         try:

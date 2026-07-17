@@ -148,6 +148,11 @@ bound to a closed `AcquisitionSpec` and acquired as follows:
 9. write one immutable receipt binding the source URL, date, byte length,
    official SHA-1, local SHA-256, truth state, and license boundary.
 
+The production HTTPS transport sends identity encoding plus the descriptive
+`HapaLanguage/0.1.0 (+https://github.com/calderwong)` User-Agent. This both
+keeps byte/range verification stable and identifies the client to Wikimedia;
+the generic Python User-Agent is not used.
+
 Checksum, URL, range, encoding, or managed-path failures are quarantined.
 Partial objects remain `partial`, are never queryable, and cannot satisfy a
 builder closure.
