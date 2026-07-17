@@ -4,7 +4,7 @@
       "evidence_class": "trusted_wiktextract_launcher",
       "path": "hapa_language/wiktextract_launcher.py",
       "repository": "application",
-      "sha256": "36155ef528121a823a480a2b97622699ee8f45a1ce047684ff64ccc2ed82372a",
+      "sha256": "7d9142a019a3f841466572e05b4db69fcbf67964ccfaa3df301bce983c50eb3a",
       "truth_status": "verified_release_bound_executable_boundary"
     },
     {
@@ -32,7 +32,7 @@
       "evidence_class": "closed_documentation_registry",
       "path": "docs/documentation-manifest.json",
       "repository": "application",
-      "sha256": "02c506fdb213914424674e304fc41dbbd4b3c2a7811b6bf576c69703b8adb6a7",
+      "sha256": "8d8e958b81e9b97074ebab628c6f0cdd57902989e097546cfdb3009ae348059e",
       "truth_status": "verified_local"
     },
     {

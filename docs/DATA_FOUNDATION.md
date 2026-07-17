@@ -102,7 +102,15 @@ an isolated package child process, fail-closed recursive process-tree RSS,
 aggregate output, and wall-deadline enforcement with six fresh success
 receipts and adversarial breach tests. The parent verifies a closed output
 directory and binds every claimed role, filename, byte length, and SHA-256
-through stable no-follow descriptors before publishing a receipt. A fresh tiny
+through stable no-follow descriptors before publishing a receipt. The normal
+success path contains a direct isolated-process spawn and no replaceable
+application executor callback. Receipt publication uses an exclusive
+no-clobber hard-link transition, exact inode/content binding, and a required
+directory fsync; any later failure performs bound durable cleanup or reports
+typed cleanup debt without deleting an unknown replacement. This assumes the
+trusted launcher process, interpreter, standard library, and operating-system
+boundary remain intact and does not claim resistance to arbitrary code
+execution inside that process. A fresh tiny
 full-dump run reproduces the two prior clean-run goldens and proves the inline
 no-fork phase-two and thesaurus paths and forced Python BZip2 reader. Production extraction remains
 blocked on the dated dump's complete same-XML dependency fixed point, exact

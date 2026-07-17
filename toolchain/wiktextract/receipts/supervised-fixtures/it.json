@@ -22,7 +22,7 @@
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
     "harness_sha256": "cb0b6b210c2eb581723bda65b7c03970bc1b9f5175b65fa92c00b61aa611d144",
     "supervisor_sha256": "1694e2bfb4401efc3266518fbec4d0a301e1b07e39bd80cf869aacdab70e3fdc",
-    "launcher_sha256": "36155ef528121a823a480a2b97622699ee8f45a1ce047684ff64ccc2ed82372a",
+    "launcher_sha256": "7d9142a019a3f841466572e05b4db69fcbf67964ccfaa3df301bce983c50eb3a",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
     "environment_sha256": "17bf813bb7e21d262c99b3fe5e6610b4bbeb22b8fc33b71378706b5357debe58",
@@ -185,11 +185,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 70434816,
+    "peak_process_tree_rss_bytes": 68583424,
     "peak_process_count": 1,
     "peak_output_bytes": 106888,
-    "sample_count": 29,
-    "elapsed_ms": 1645,
+    "sample_count": 26,
+    "elapsed_ms": 1505,
     "extractor_returncode": 0
   },
   "termination": {
