@@ -19,7 +19,7 @@ import stat
 import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .corpus import CorpusStore, ReadOnlyCorpusStore
 from .events import canonical_json, utc_now
@@ -52,6 +52,7 @@ QUERY_SCHEMA_FINGERPRINT_V2 = (
 MAX_QUERY_LIMIT = 100
 MAX_CYCLE_LANGUAGES = 8
 CHUNK_BYTES = 1024 * 1024
+SQLITE_PROGRESS_OPCODES = 100_000
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 _V1_RECEIPT_FIELDS = {
@@ -915,6 +916,7 @@ class LegacyQueryIndexBuilder:
         slice_receipt: Mapping[str, Any],
         *,
         storage_profile: str = QUERY_STORAGE_PROFILE_V1,
+        progress: Optional[Callable[[], None]] = None,
     ) -> None:
         requested_root = Path(os.path.abspath(os.fspath(Path(state_root).expanduser())))
         if requested_root.is_symlink() or not requested_root.is_dir():
@@ -938,6 +940,7 @@ class LegacyQueryIndexBuilder:
                 "storage_profile_invalid", "query storage profile is invalid"
             )
         self.storage_profile = storage_profile
+        self.progress = progress
         indexes = self.state_root / "wikidict-query-core" / "indexes"
         self.storage_profile_sha256: Optional[str] = None
         if storage_profile == QUERY_STORAGE_PROFILE_V1:
@@ -1036,7 +1039,24 @@ class LegacyQueryIndexBuilder:
             shutil.rmtree(str(stage), ignore_errors=True)
             raise
         source: Optional[sqlite3.Connection] = None
+        progress_failure: List[BaseException] = []
+
+        def report_progress() -> None:
+            if self.progress is not None:
+                self.progress()
+
+        def sqlite_progress() -> int:
+            try:
+                report_progress()
+            except BaseException as exc:
+                if not progress_failure:
+                    progress_failure.append(exc)
+                return 1
+            return 0
+
+        target.set_progress_handler(sqlite_progress, SQLITE_PROGRESS_OPCODES)
         try:
+            report_progress()
             source = self.corpus.connect()
             _schema(target, self.storage_profile)
             sqlite_runtime = _sqlite_runtime(target)
@@ -1118,6 +1138,7 @@ class LegacyQueryIndexBuilder:
                     values,
                 )
                 inserted += len(values)
+                report_progress()
             if inserted != expected_rows:
                 raise CorpusQueryError(
                     "slice_row_count_mismatch", "query index row count differs from slice seal"
@@ -1162,8 +1183,10 @@ class LegacyQueryIndexBuilder:
                 raise CorpusQueryError(
                     "query_schema_invalid", "built query schema is not canonical"
                 )
+            report_progress()
             target.execute("VACUUM")
-        except Exception:
+            report_progress()
+        except Exception as exc:
             try:
                 target.rollback()
             except sqlite3.Error:
@@ -1172,6 +1195,8 @@ class LegacyQueryIndexBuilder:
             if source is not None:
                 source.close()
             shutil.rmtree(str(stage), ignore_errors=True)
+            if progress_failure:
+                raise progress_failure[0] from exc
             raise
         target.close()
         if source is not None:

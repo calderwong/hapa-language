@@ -1,8 +1,43 @@
 # Corpus query production-parity runner
 
-Status: implementation and bounded fixture evidence complete; real 18,882,228-row run not yet executed
+The runner holds one renewable device reservation from before seal
+regeneration through cleanup. Caller-provided peak estimates are floors, not
+authority: the effective peak is at least three immutable source-database
+copies plus 1 GiB for SQLite primary/VACUUM and restored-provider transients.
+SQLite progress and bounded restore-copy callbacks enforce the workspace peak
+and untouched reserve continuously. All production jobs use the stable
+owner-private `~/.hapa-language-capacity-control` root, outside immutable source,
+mutable output, and replaceable application state. A deployment can set
+`HAPA_LANGUAGE_CAPACITY_CONTROL_ROOT`; the CLI's `--capacity-control-root` is
+the explicit test/custom-deployment override. See
+[Device-scoped capacity reservations](CAPACITY_RESERVATIONS.md).
 
-Reviewed: 2026-07-16
+Status: implementation and bounded fixture evidence complete; the first real
+18,882,228-row baseline attempt failed closed during `VACUUM` and is not a
+parity pass
+
+Reviewed: 2026-07-17
+
+## Production rehearsal evidence behind the capacity budget
+
+The 2026-07-17 baseline rehearsal proved that the former caller estimate of
+51,539,607,552 bytes could not be treated as authority. During `VACUUM`, the
+visible `index.sqlite3` occupied 56,290,861,056 bytes while a writable,
+unlinked SQLite `etilqs_*` temporary file occupied another 39,832,449,024
+bytes and was still growing. At least 96,123,310,080 operation-owned bytes
+therefore existed at the same time. Immediately free space fell from 89 GiB to
+52 GiB and crossed the 64 GiB untouched reserve, so the worker was terminated
+fail closed.
+
+Guarded cleanup hashed and deleted the remaining 56,290,861,056-byte tree. Its
+cleanup receipt begins `c386bb4c`, its tree digest begins `0a738b22`, and
+immediately free space returned to 141 GiB. These observations are why the
+runner now derives a minimum budget of three source copies plus 1 GiB, counts
+both visible workspace allocations and newly writable process file
+descriptors, and stops at a pre-reserve guard instead of waiting to cross the
+reserve. The regression test opens, unlinks, writes, and synchronizes an exact
+`etilqs_*` file and proves that its allocated blocks are charged to the
+operation peak.
 
 `hapa_language.corpus_query_parity` is the fail-closed rehearsal for rebuilding
 the legacy v1 and compact v2 query sidecars from an explicitly selected sealed
@@ -63,6 +98,7 @@ important_usage_available_bytes
 estimated_reclaimable_bytes
 build_peak_bytes
 untouched_reserve_bytes
+reserve_guard_bytes
 measured_at
 expires_at
 ```
@@ -71,9 +107,11 @@ On macOS, important-usage capacity may include reclaimable space, but
 immediately free space must still preserve the untouched reserve. An
 inconsistent important-usage observation falls back to immediately free
 bytes. Each observation lasts five minutes and authorizes only an attempt; it
-is not proof that a later build completed or stayed below its operator-supplied
-peak. A new observation is taken before the restored-provider copy and after
-verification.
+is not proof that a later build completed or stayed below the effective peak.
+The five-second runtime check aborts at the pre-reserve guard (72 GiB for the
+64 GiB production reserve), while newly opened writable file descriptors catch
+unlinked SQLite temporary allocation. A new observation is taken before the
+restored-provider copy and after verification.
 
 ## Operator CLI
 
@@ -109,10 +147,11 @@ value, community review, or Card acceptance. Every query result remains
 discovery-ineligible.
 
 No production-scale parity receipt was created while implementing this runner.
-The focused tests use synthetic fixture bytes only. A real run still needs
-operator-selected immutable source custody, measured peak budgets, sufficient
-current capacity, and review of the resulting receipt before any separate
-activation decision.
+The first real attempt failed closed as described above; it did not complete a
+baseline or publish a receipt. The focused tests use synthetic fixture bytes
+only. A successful real run still needs operator-selected immutable source
+custody, sufficient current capacity, and review of the resulting receipt
+before any separate activation decision.
 
 Run the bounded evidence with:
 

@@ -1568,6 +1568,13 @@
     const corpus = object(source.corpus);
     const coverage = object(source.coverage);
     const disk = object(source.disk);
+    const reservations = object(disk.capacity_reservations);
+    const reservationDenials = Array.isArray(reservations.recent_denials)
+      ? reservations.recent_denials.map(object)
+      : [];
+    const latestReservationDenial = reservationDenials.length
+      ? reservationDenials[reservationDenials.length - 1]
+      : {};
     const backup = object(source.backup);
     const science = object(source.opportunity_science);
     const hybrid = object(source.hybrid_projection);
@@ -1604,7 +1611,21 @@
         measuredAt: text(disk.measured_at, null, 64),
         expiresAt: text(disk.expires_at, null, 64),
         receiptDigest: /^[0-9a-f]{64}$/.test(disk.capacity_receipt_sha256 || "") ? disk.capacity_receipt_sha256 : null,
-        receiptState: text(disk.capacity_receipt_state, "unavailable", 64)
+        receiptState: text(disk.capacity_receipt_state, "unavailable", 64),
+        reservations: {
+          ledgerPresent: optionalBoolean(reservations.ledger_present),
+          activeCount: optionalInteger(reservations.active_reservation_count),
+          liveCount: optionalInteger(reservations.live_reservation_count),
+          recoverableCount: optionalInteger(reservations.recoverable_reservation_count),
+          queuedCount: optionalInteger(reservations.queued_reservation_count),
+          aggregatePeakBytes: optionalInteger(reservations.aggregate_reserved_peak_bytes),
+          queuePolicy: text(reservations.queue_policy, "unavailable", 160),
+          latestDenialReason: text(latestReservationDenial.reason, null, 96),
+          latestDenialQueueState: text(latestReservationDenial.queue_state, null, 96),
+          pathsRedacted: optionalBoolean(reservations.paths_redacted),
+          processIdentitiesRedacted: optionalBoolean(reservations.process_identities_redacted),
+          idempotencyKeysRedacted: optionalBoolean(reservations.idempotency_keys_redacted)
+        }
       },
       backup: {
         status: text(backup.status, "unavailable", 96),
@@ -2346,6 +2367,7 @@
     recommendationPreview: "/v1/recommendations/preview",
     dataFoundationStatus: "/v1/data-foundation/status",
     dataFoundationHybridProjection: "/v1/data-foundation/hybrid-projection",
+    dataFoundationCapacityReservations: "/v1/data-foundation/capacity-reservations",
     dataFoundationCurrentRefresh: "/v1/data-foundation/current-refresh",
     dataFoundationCurrentJobs: "/v1/data-foundation/current-refresh/jobs",
     dataFoundationCurrentJobTemplate: "/v1/data-foundation/current-refresh/jobs/{job_id}",
@@ -3572,6 +3594,25 @@
     } else {
       setText("data-foundation-disk-copy", "Live capacity fields and receipt expiry not returned");
     }
+    const reservations = model ? model.disk.reservations : null;
+    setText(
+      "data-foundation-reservation-state",
+      reservations
+        ? formatFoundationCount(reservations.liveCount) + " live · " +
+          formatFoundationCount(reservations.recoverableCount) + " recoverable"
+        : "Unavailable"
+    );
+    setText(
+      "data-foundation-reservation-copy",
+      reservations
+        ? formatFoundationBytes(reservations.aggregatePeakBytes) + " aggregate peak reserved · " +
+          formatFoundationCount(reservations.queuedCount) + " queued (" + humanize(reservations.queuePolicy) + ")" +
+          (reservations.latestDenialReason
+            ? " · latest denial " + humanize(reservations.latestDenialReason) + " / " + humanize(reservations.latestDenialQueueState)
+            : " · no denial recorded") +
+          " · paths, process identities, and idempotency keys redacted"
+        : "Redacted device lease ledger not returned"
+    );
     setText("data-foundation-backup-state", model ? humanize(model.backup.status) : "Unavailable");
     setText("data-foundation-backup-copy", model ? (model.backup.verified === true ? "Verified · " : model.backup.verified === false ? "Not verified · " : "Verification not returned · ") + humanize(model.backup.storageTruth) : "Verification and storage truth not returned");
     setText("data-foundation-science-state", model ? humanize(model.science.status) : "Unavailable");

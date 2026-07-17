@@ -268,7 +268,11 @@ class CurrentRefreshProjectionTests(unittest.TestCase):
         lineage = SnapshotLineageStore(self.state)
         registration_a = lineage.register_current(directory_a)
         registration_b = lineage.register_current(directory_b)
-        manager = FullDataBackupManager(self.state, reserve_bytes=0)
+        manager = FullDataBackupManager(
+            self.state,
+            reserve_bytes=0,
+            capacity_control_root=self.root / "capacity-control",
+        )
         backup = self.root / "projection-lineage-backup"
         manager.create(
             backup,

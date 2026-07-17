@@ -47,6 +47,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(("GET", "/v1/sync/doctor"), paths)
         self.assertIn(("GET", "/v1/data-foundation/source-locks"), paths)
         self.assertIn(("GET", "/v1/data-foundation/hybrid-projection"), paths)
+        self.assertIn(("GET", "/v1/data-foundation/capacity-reservations"), paths)
         for action in ("init", "select", "append", "verify", "inspect", "push", "pull"):
             self.assertIn(("POST", "/v1/sync/%s" % action), paths)
         source_locks = self.request("GET", "/v1/data-foundation/source-locks")
@@ -70,6 +71,18 @@ class ApiContractTests(unittest.TestCase):
         self.assertFalse(hybrid[1]["network_used"])
         self.assertFalse(hybrid[1]["state_mutated"])
         self.assertFalse(hybrid[1]["alias_activation_performed"])
+        capacity = self.request(
+            "GET", "/v1/data-foundation/capacity-reservations"
+        )
+        self.assertEqual(capacity[0], 200)
+        self.assertEqual(
+            capacity[1]["schema"],
+            "hapa.language.capacity-reservation-status.v1",
+        )
+        self.assertTrue(capacity[1]["paths_redacted"])
+        self.assertTrue(capacity[1]["process_identities_redacted"])
+        self.assertTrue(capacity[1]["idempotency_keys_redacted"])
+        self.assertEqual(capacity[1]["queued_reservation_count"], 0)
         self.assertEqual(self.request("GET", "/v1/sources")[1]["count"], 23)
         graph = self.request("GET", "/v1/graph/C01")[1]
         self.assertEqual(graph["candidate_code"], "C01")

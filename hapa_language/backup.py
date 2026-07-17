@@ -14,7 +14,7 @@ import stat
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from .events import GENESIS_DIGEST, canonical_json, utc_now, validate_event
 from .card_plane import digest as card_plane_digest, validate_card_event
@@ -768,11 +768,25 @@ class BackupManager:
             "destination": None if destination is None else str(destination_path),
         }
 
-    def _snapshot(self, partition: str, destination: Path) -> None:
+    def _snapshot(
+        self,
+        partition: str,
+        destination: Path,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> None:
         source = self.storage.connect(partition)
         target = sqlite3.connect(str(destination))
         try:
-            source.backup(target)
+            source.backup(
+                target,
+                pages=256,
+                progress=(
+                    None
+                    if progress is None
+                    else lambda _status, _remaining, _total: progress()
+                ),
+            )
             target.commit()
             if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise BackupError("SQLite snapshot integrity check failed")
@@ -789,7 +803,12 @@ class BackupManager:
         os.chmod(str(destination), 0o600)
         _fsync_regular(destination)
 
-    def _snapshot_card_plane(self, destination: Path) -> None:
+    def _snapshot_card_plane(
+        self,
+        destination: Path,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> None:
         live = self.state_root / "card-plane" / CARD_PLANE_LIVE_NAME
         outbox = self._validated_card_plane_outbox()
         target = sqlite3.connect(str(destination))
@@ -800,7 +819,15 @@ class BackupManager:
                 # recheck so backup never bypasses its owner/mode/link/schema
                 # containment boundary.
                 source = outbox._connect(readonly=True)
-                source.backup(target)
+                source.backup(
+                    target,
+                    pages=256,
+                    progress=(
+                        None
+                        if progress is None
+                        else lambda _status, _remaining, _total: progress()
+                    ),
+                )
             else:
                 target.execute(
                     "PRAGMA application_id=%d" % CARD_PLANE_APPLICATION_ID

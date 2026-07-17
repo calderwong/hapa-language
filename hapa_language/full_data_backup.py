@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .backup import (
     BACKUP_FORMAT,
@@ -31,6 +31,11 @@ from .backup import (
     BackupManager,
     _card_plane_audit,
     _database_audit,
+)
+from .capacity_reservations import (
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+    capacity_control_root as canonical_capacity_control_root,
 )
 from .constants import asset_root
 from .corpus import CORPUS_APPLICATION_ID, CORPUS_DATABASE_NAME, CORPUS_SCHEMA_VERSION, CorpusStore
@@ -202,21 +207,29 @@ def _open_regular(path: Path) -> Tuple[int, os.stat_result]:
     return descriptor, details
 
 
-def _hash_descriptor(descriptor: int) -> Tuple[str, int]:
+def _hash_descriptor(
+    descriptor: int, *, progress: Optional[Callable[[], None]] = None
+) -> Tuple[str, int]:
     digest = hashlib.sha256()
     length = 0
+    if progress is not None:
+        progress()
     while True:
         chunk = os.read(descriptor, CHUNK_BYTES)
         if not chunk:
             return digest.hexdigest(), length
         digest.update(chunk)
         length += len(chunk)
+        if progress is not None:
+            progress()
 
 
-def _hash_file(path: Path) -> Tuple[str, int, int]:
+def _hash_file(
+    path: Path, *, progress: Optional[Callable[[], None]] = None
+) -> Tuple[str, int, int]:
     descriptor, details = _open_regular(path)
     try:
-        digest, length = _hash_descriptor(descriptor)
+        digest, length = _hash_descriptor(descriptor, progress=progress)
     finally:
         os.close(descriptor)
     if length != details.st_size:
@@ -1805,6 +1818,7 @@ class FullDataBackupManager:
         reserve_bytes: int = DEFAULT_RESERVE_BYTES,
         max_logical_bytes: int = DEFAULT_MAX_LOGICAL_BYTES,
         legacy_manager: Optional[BackupManager] = None,
+        capacity_control_root: Optional[Union[str, Path]] = None,
     ) -> None:
         self.state_root = Path(os.path.abspath(os.fspath(Path(state_root).expanduser())))
         _real_directory(self.state_root)
@@ -1821,6 +1835,14 @@ class FullDataBackupManager:
             )
         self.reserve_bytes = reserve_bytes
         self.max_logical_bytes = max_logical_bytes
+        self.capacity_control_root = canonical_capacity_control_root(
+            capacity_control_root
+        )
+        if _inside(self.capacity_control_root, self.state_root):
+            raise FullDataBackupError(
+                "capacity_control_replaceable",
+                "capacity coordination must remain outside the replaceable restore target",
+            )
         if catalog_paths is None:
             data = asset_root("data")
             catalog_paths = {
@@ -2268,7 +2290,14 @@ class FullDataBackupManager:
                 )
 
     @staticmethod
-    def _copy_bytes(source: Path, destination: Path, expected_sha256: str, expected_bytes: int) -> Dict[str, Any]:
+    def _copy_bytes(
+        source: Path,
+        destination: Path,
+        expected_sha256: str,
+        expected_bytes: int,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> Dict[str, Any]:
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         source_descriptor, source_details = _open_regular(source)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -2277,6 +2306,8 @@ class FullDataBackupManager:
         length = 0
         try:
             destination_descriptor = os.open(str(destination), flags, 0o600)
+            if progress is not None:
+                progress()
             while True:
                 chunk = os.read(source_descriptor, CHUNK_BYTES)
                 if not chunk:
@@ -2289,8 +2320,12 @@ class FullDataBackupManager:
                     view = view[written:]
                 digest.update(chunk)
                 length += len(chunk)
+                if progress is not None:
+                    progress()
             os.fchmod(destination_descriptor, 0o600)
             os.fsync(destination_descriptor)
+            if progress is not None:
+                progress()
         finally:
             os.close(source_descriptor)
             if destination_descriptor >= 0:
@@ -2310,15 +2345,24 @@ class FullDataBackupManager:
             raise FullDataBackupError("file_changed", "a managed file changed while it was copied")
         if digest.hexdigest() != expected_sha256 or length != expected_bytes:
             raise FullDataBackupError("source_changed", "source bytes changed after inventory")
-        copied_digest, copied_length, allocated = _hash_file(destination)
+        copied_digest, copied_length, allocated = _hash_file(
+            destination, progress=progress
+        )
         if copied_digest != expected_sha256 or copied_length != expected_bytes:
             raise FullDataBackupError("copy_verification_failed", "copied bytes do not verify")
         return {"copy_method": "byte_copy", "allocated_bytes": allocated}
 
     @staticmethod
     def _try_apfs_clone(
-        source: Path, destination: Path, expected_sha256: str, expected_bytes: int
+        source: Path,
+        destination: Path,
+        expected_sha256: str,
+        expected_bytes: int,
+        *,
+        progress: Optional[Callable[[], None]] = None,
     ) -> Optional[Dict[str, Any]]:
+        if progress is not None:
+            progress()
         if source.stat().st_dev != destination.parent.stat().st_dev:
             return None
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -2342,6 +2386,8 @@ class FullDataBackupManager:
             except FileNotFoundError:
                 pass
             return None
+        if progress is not None:
+            progress()
         os.chmod(str(destination), 0o600)
         destination_details = destination.lstat()
         source_after = source.lstat()
@@ -2359,18 +2405,31 @@ class FullDataBackupManager:
             raise FullDataBackupError("file_changed", "clone source changed during publication")
         if destination_details.st_ino == source_after.st_ino or destination_details.st_nlink != 1:
             raise FullDataBackupError("hardlink_rejected", "clone publication produced shared link identity")
-        digest, length, allocated = _hash_file(destination)
+        digest, length, allocated = _hash_file(destination, progress=progress)
         if digest != expected_sha256 or length != expected_bytes:
             raise FullDataBackupError("clone_verification_failed", "cloned bytes do not verify")
         return {"copy_method": "apfs_clone", "allocated_bytes": allocated}
 
     @staticmethod
-    def _snapshot_corpus_online(source: CorpusStore, destination: Path) -> Dict[str, Any]:
+    def _snapshot_corpus_online(
+        source: CorpusStore,
+        destination: Path,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> Dict[str, Any]:
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         incoming = source.connect()
         target = sqlite3.connect(str(destination))
         try:
-            incoming.backup(target)
+            incoming.backup(
+                target,
+                pages=256,
+                progress=(
+                    None
+                    if progress is None
+                    else lambda _status, _remaining, _total: progress()
+                ),
+            )
             target.commit()
             if str(target.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
                 raise FullDataBackupError("corpus_integrity_failed", "SQLite online backup failed integrity")
@@ -2393,7 +2452,13 @@ class FullDataBackupManager:
         return {"copy_method": "sqlite_online_backup", "allocated_bytes": _allocated_bytes(details)}
 
     @classmethod
-    def _snapshot_sqlite_online(cls, source: Path, destination: Path) -> Dict[str, Any]:
+    def _snapshot_sqlite_online(
+        cls,
+        source: Path,
+        destination: Path,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> Dict[str, Any]:
         """Create a consistent snapshot of the fixed local evidence-index path."""
 
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -2413,7 +2478,15 @@ class FullDataBackupManager:
                     "sqlite_source_replaced", "managed SQLite source identity changed"
                 )
             target = sqlite3.connect(str(destination))
-            incoming.backup(target)
+            incoming.backup(
+                target,
+                pages=256,
+                progress=(
+                    None
+                    if progress is None
+                    else lambda _status, _remaining, _total: progress()
+                ),
+            )
             target.commit()
             if str(target.execute("PRAGMA integrity_check").fetchone()[0]) != "ok":
                 raise FullDataBackupError(
@@ -2448,7 +2521,12 @@ class FullDataBackupManager:
             "allocated_bytes": _allocated_bytes(details),
         }
 
-    def _snapshot_application_state(self, member_root: Path) -> List[Dict[str, Any]]:
+    def _snapshot_application_state(
+        self,
+        member_root: Path,
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> List[Dict[str, Any]]:
         """Snapshot the fixed Storage and Card-plane authorities via v2 hardening."""
 
         created: List[Dict[str, Any]] = []
@@ -2457,8 +2535,12 @@ class FullDataBackupManager:
                 logical = "database/%s" % DATABASE_FILENAMES[partition]
                 destination = member_root / PurePosixPath(logical)
                 destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                self.legacy_manager._snapshot(partition, destination)
-                digest, length, allocated = _hash_file(destination)
+                self.legacy_manager._snapshot(
+                    partition, destination, progress=progress
+                )
+                digest, length, allocated = _hash_file(
+                    destination, progress=progress
+                )
                 created.append(
                     {
                         "path": logical,
@@ -2472,8 +2554,12 @@ class FullDataBackupManager:
             logical = "card-plane/outbox.sqlite3"
             destination = member_root / PurePosixPath(logical)
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self.legacy_manager._snapshot_card_plane(destination)
-            digest, length, allocated = _hash_file(destination)
+            self.legacy_manager._snapshot_card_plane(
+                destination, progress=progress
+            )
+            digest, length, allocated = _hash_file(
+                destination, progress=progress
+            )
             created.append(
                 {
                     "path": logical,
@@ -2716,6 +2802,15 @@ class FullDataBackupManager:
                 "clone_fallback_capacity_unavailable",
                 "APFS clone fallback would breach the configured reserve",
             )
+
+    @staticmethod
+    def _capacity_progress(capacity_lease: Any, *, force: bool = False) -> None:
+        """Translate a lease guard into the backup module's typed boundary."""
+
+        try:
+            capacity_lease.check(force=force)
+        except CapacityReservationError as exc:
+            raise FullDataBackupError(exc.code, exc.message) from exc
 
     @staticmethod
     def _acquisition_audit(member_root: Path) -> Dict[str, Any]:
@@ -3009,10 +3104,51 @@ class FullDataBackupManager:
             managed_sqlite_estimate=managed_sqlite_estimate,
             managed_sqlite_allocated=managed_sqlite_allocated,
         )
+        capacity_lease = None
+        try:
+            capacity_lease = CapacityReservationCoordinator(
+                self.capacity_control_root,
+                create_registry=True,
+            ).acquire(
+                target_path=parent,
+                operation_id=operation_id,
+                operation_type="full_data_backup",
+                # Reserve the byte-copy worst case even when APFS clone is
+                # eligible; a later clone fallback must not overcommit the
+                # device behind the coordinator's back.
+                build_peak_bytes=int(capacity["logical_bytes_estimate"]),
+                untouched_reserve_bytes=self.reserve_bytes,
+                idempotency_key="full-data-backup:" + uuid.uuid4().hex,
+            )
+            capacity_lease.start_auto_renew()
+        except CapacityReservationError as exc:
+            if capacity_lease is not None:
+                try:
+                    capacity_lease.close()
+                except CapacityReservationError:
+                    pass
+            raise FullDataBackupError(exc.code, exc.message) from exc
+        except Exception as exc:
+            if capacity_lease is not None:
+                try:
+                    capacity_lease.close()
+                except CapacityReservationError:
+                    pass
+            raise FullDataBackupError(
+                "capacity_reservation_start_failed",
+                "capacity reservation heartbeat could not start",
+            ) from exc
+        assert capacity_lease is not None
+        capacity_progress = lambda: self._capacity_progress(capacity_lease)
         prefix = ".full-data-stage-%s-" % hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:16]
-        stale_cleaned = self._cleanup_stale_stages(parent, prefix)
-        staging = Path(tempfile.mkdtemp(prefix=prefix, dir=str(parent)))
-        os.chmod(str(staging), 0o700)
+        try:
+            stale_cleaned = self._cleanup_stale_stages(parent, prefix)
+            staging = Path(tempfile.mkdtemp(prefix=prefix, dir=str(parent)))
+            os.chmod(str(staging), 0o700)
+            self._capacity_progress(capacity_lease, force=True)
+        except Exception:
+            capacity_lease.close()
+            raise
         try:
             member_root = staging / MEMBERS_DIRECTORY
             member_root.mkdir(mode=0o700)
@@ -3023,21 +3159,31 @@ class FullDataBackupManager:
                 + managed_sqlite_estimate
             )
             for spec in specs:
+                capacity_progress()
                 target = member_root / PurePosixPath(spec["path"])
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 copied: Optional[Dict[str, Any]] = None
                 if clone_eligible and copy_strategy in {"auto", "apfs_clone"}:
                     copied = self._try_apfs_clone(
-                        spec["source_path"], target, spec["sha256"], spec["byte_length"]
+                        spec["source_path"],
+                        target,
+                        spec["sha256"],
+                        spec["byte_length"],
+                        progress=capacity_progress,
                     )
                     if copied is None and copy_strategy == "apfs_clone":
                         raise FullDataBackupError("apfs_clone_unavailable", "APFS clone publication failed")
                 if copied is None:
                     self._require_byte_fallback_capacity(parent, remaining)
                     copied = self._copy_bytes(
-                        spec["source_path"], target, spec["sha256"], spec["byte_length"]
+                        spec["source_path"],
+                        target,
+                        spec["sha256"],
+                        spec["byte_length"],
+                        progress=capacity_progress,
                     )
                 remaining -= int(spec["byte_length"])
+                capacity_progress()
                 members.append(
                     {
                         "path": spec["path"],
@@ -3056,16 +3202,27 @@ class FullDataBackupManager:
                 and corpus_clone_safe
                 and copy_strategy in {"auto", "apfs_clone"}
             ):
-                corpus_digest, corpus_length, _ = _hash_file(corpus.path)
+                corpus_digest, corpus_length, _ = _hash_file(
+                    corpus.path, progress=capacity_progress
+                )
                 corpus_copy = self._try_apfs_clone(
-                    corpus.path, corpus_target, corpus_digest, corpus_length
+                    corpus.path,
+                    corpus_target,
+                    corpus_digest,
+                    corpus_length,
+                    progress=capacity_progress,
                 )
                 if corpus_copy is None and copy_strategy == "apfs_clone":
                     raise FullDataBackupError("apfs_clone_unavailable", "APFS corpus clone failed")
             if corpus_copy is None:
                 self._require_byte_fallback_capacity(parent, corpus_estimate)
-                corpus_copy = self._snapshot_corpus_online(corpus, corpus_target)
-            corpus_digest, corpus_length, corpus_allocated = _hash_file(corpus_target)
+                corpus_copy = self._snapshot_corpus_online(
+                    corpus, corpus_target, progress=capacity_progress
+                )
+            capacity_progress()
+            corpus_digest, corpus_length, corpus_allocated = _hash_file(
+                corpus_target, progress=capacity_progress
+            )
             corpus_claims = _corpus_audit(corpus_target)
             selected_raw_digests = {
                 PurePosixPath(str(member["path"])).name
@@ -3090,7 +3247,10 @@ class FullDataBackupManager:
             )
             remaining = max(0, remaining - corpus_estimate)
             self._require_byte_fallback_capacity(parent, remaining)
-            application_members = self._snapshot_application_state(member_root)
+            application_members = self._snapshot_application_state(
+                member_root, progress=capacity_progress
+            )
+            capacity_progress()
             members.extend(application_members)
             remaining = max(
                 0,
@@ -3100,9 +3260,13 @@ class FullDataBackupManager:
                 self._require_byte_fallback_capacity(parent, remaining)
                 index_target = member_root / PurePosixPath(_OPPORTUNITY_INDEX_PATH)
                 copied_index = self._snapshot_sqlite_online(
-                    opportunity_index_source, index_target
+                    opportunity_index_source,
+                    index_target,
+                    progress=capacity_progress,
                 )
-                index_digest, index_length, index_allocated = _hash_file(index_target)
+                index_digest, index_length, index_allocated = _hash_file(
+                    index_target, progress=capacity_progress
+                )
                 members.append(
                     {
                         "path": _OPPORTUNITY_INDEX_PATH,
@@ -3114,6 +3278,7 @@ class FullDataBackupManager:
                     }
                 )
                 remaining = max(0, remaining - opportunity_index_estimate)
+                capacity_progress()
             members.sort(key=lambda item: item["path"])
             self._validate_member_authorities(members)
             artifact_audit = _artifact_audit(member_root)
@@ -3206,9 +3371,10 @@ class FullDataBackupManager:
                     os.close(descriptor)
             _fsync_directory(member_root)
             _fsync_directory(staging)
-            verification = self.verify(staging)
+            verification = self.verify(staging, progress=capacity_progress)
             if verification.get("ok") is not True:
                 raise FullDataBackupError("staged_verification_failed", "staged full-data bundle does not verify")
+            self._capacity_progress(capacity_lease, force=True)
             os.replace(str(staging), str(destination_path))
             staging = Path()
             _fsync_directory(parent)
@@ -3229,8 +3395,11 @@ class FullDataBackupManager:
                 "stale_stages_cleaned": stale_cleaned,
             }
         finally:
-            if str(staging) not in {"", "."} and staging.exists():
-                shutil.rmtree(str(staging))
+            try:
+                if str(staging) not in {"", "."} and staging.exists():
+                    shutil.rmtree(str(staging))
+            finally:
+                capacity_lease.close()
 
     create_backup = create
 
@@ -3243,7 +3412,12 @@ class FullDataBackupManager:
         result = value.get("format")
         return str(result) if isinstance(result, str) else None
 
-    def verify(self, backup_path: Union[str, Path]) -> Dict[str, Any]:
+    def verify(
+        self,
+        backup_path: Union[str, Path],
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> Dict[str, Any]:
         bundle = Path(backup_path).expanduser().absolute()
         if bundle.is_symlink() or not bundle.is_dir():
             return {"ok": False, "path": str(bundle), "errors": [{"error": "unsafe_backup_directory"}]}
@@ -3265,7 +3439,9 @@ class FullDataBackupManager:
                     raise FullDataBackupError("unsafe_control_member", "bundle control member is unsafe")
             manifest_path = bundle / FULL_DATA_MANIFEST
             digest_path = bundle / FULL_DATA_MANIFEST_DIGEST
-            manifest_digest, _, _ = _hash_file(manifest_path)
+            manifest_digest, _, _ = _hash_file(
+                manifest_path, progress=progress
+            )
             expected_digest = digest_path.read_text(encoding="ascii").strip()
             if expected_digest != manifest_digest or _DIGEST_RE.fullmatch(expected_digest) is None:
                 raise FullDataBackupError("manifest_digest_mismatch", "manifest digest does not verify")
@@ -3344,7 +3520,9 @@ class FullDataBackupManager:
             if set(actual_paths) != set(expected):
                 raise FullDataBackupError("member_closure_inexact", "bundle has missing or unexpected member bytes")
             for logical, member in expected.items():
-                digest, length, allocated = _hash_file(actual_paths[logical])
+                digest, length, allocated = _hash_file(
+                    actual_paths[logical], progress=progress
+                )
                 if digest != member["sha256"] or length != member["byte_length"]:
                     raise FullDataBackupError("member_bytes_invalid", "bundle member bytes do not verify")
                 if allocated != member["allocated_bytes"]:
@@ -3658,6 +3836,12 @@ class FullDataBackupManager:
                 "errors": [],
             }
         except (OSError, UnicodeError, FullDataBackupError) as exc:
+            if (
+                progress is not None
+                and isinstance(exc, FullDataBackupError)
+                and exc.code.startswith("capacity_")
+            ):
+                raise
             code = exc.code if isinstance(exc, FullDataBackupError) else "backup_unreadable"
             errors.append({"error": code})
             return {"ok": False, "path": str(bundle), "errors": errors}
@@ -3665,9 +3849,19 @@ class FullDataBackupManager:
     verify_backup = verify
 
     @staticmethod
-    def _copy_verified_member(source: Path, destination: Path, member: Mapping[str, Any]) -> None:
+    def _copy_verified_member(
+        source: Path,
+        destination: Path,
+        member: Mapping[str, Any],
+        *,
+        progress: Optional[Callable[[], None]] = None,
+    ) -> None:
         FullDataBackupManager._copy_bytes(
-            source, destination, str(member["sha256"]), int(member["byte_length"])
+            source,
+            destination,
+            str(member["sha256"]),
+            int(member["byte_length"]),
+            progress=progress,
         )
 
     def restore(
@@ -3685,9 +3879,10 @@ class FullDataBackupManager:
                 raise FullDataBackupError("legacy_target_unsupported", "v2 restore targets its configured state root")
             if not offline:
                 raise FullDataBackupError("offline_restore_required", "restore requires explicit offline custody")
-            result = self.legacy_manager.restore(bundle)
-            result["compatibility_mode"] = "legacy_v2"
-            return result
+            raise FullDataBackupError(
+                "legacy_restore_capacity_uncoordinated",
+                "legacy v2 restore predates device reservations; migrate to a verified v3 full-data bundle",
+            )
         if not offline:
             raise FullDataBackupError("offline_restore_required", "full-data restore requires explicit offline custody")
         verification = self.verify(bundle)
@@ -3711,27 +3906,67 @@ class FullDataBackupManager:
             int(member["byte_length"])
             for member in verification["manifest"]["members"]
         )
-        if shutil.disk_usage(parent).free < self.reserve_bytes + restore_logical_bytes:
-            raise FullDataBackupError(
-                "insufficient_restore_space",
-                "staged restore would breach the configured disk reserve",
+        operation = uuid.uuid4().hex
+        operation_id = "full-data-restore-" + operation
+        capacity_lease = None
+        try:
+            capacity_lease = CapacityReservationCoordinator(
+                self.capacity_control_root,
+                create_registry=True,
+            ).acquire(
+                target_path=parent,
+                operation_id=operation_id,
+                operation_type="full_data_restore",
+                # The old target remains allocated during the staged copy.
+                # Current free-space measurement already accounts for it, so
+                # the new exact closure is the additional operation peak.
+                build_peak_bytes=restore_logical_bytes,
+                untouched_reserve_bytes=self.reserve_bytes,
+                idempotency_key="full-data-restore:" + operation,
             )
-        operation = str(uuid.uuid4())
+            capacity_lease.start_auto_renew()
+        except CapacityReservationError as exc:
+            if capacity_lease is not None:
+                try:
+                    capacity_lease.close()
+                except CapacityReservationError:
+                    pass
+            raise FullDataBackupError(exc.code, exc.message) from exc
+        except Exception as exc:
+            if capacity_lease is not None:
+                try:
+                    capacity_lease.close()
+                except CapacityReservationError:
+                    pass
+            raise FullDataBackupError(
+                "capacity_reservation_start_failed",
+                "restore capacity reservation heartbeat could not start",
+            ) from exc
+        assert capacity_lease is not None
+        capacity_progress = lambda: self._capacity_progress(capacity_lease)
         stage = parent / (".full-data-restore-stage-" + operation)
         displaced = parent / (".full-data-restore-displaced-" + operation)
-        stage.mkdir(mode=0o700)
         installed = False
         displaced_present = False
         manifest = verification["manifest"]
         try:
+            stage.mkdir(mode=0o700)
+            self._capacity_progress(capacity_lease, force=True)
             for member in manifest["members"]:
                 source = bundle / MEMBERS_DIRECTORY / PurePosixPath(member["path"])
                 destination = stage / PurePosixPath(member["path"])
-                self._copy_verified_member(source, destination, member)
+                self._copy_verified_member(
+                    source,
+                    destination,
+                    member,
+                    progress=capacity_progress,
+                )
+            capacity_progress()
             staged_corpus = stage / "corpus" / CORPUS_DATABASE_NAME
             staged_claims = _corpus_audit(staged_corpus)
             if staged_claims != manifest["corpus_recovery_claims"]:
                 raise FullDataBackupError("staged_restore_claims_mismatch", "staged corpus claims do not verify")
+            capacity_progress()
             staged_application_audit = self._application_state_audit(
                 stage, manifest["members"]
             )
@@ -3740,6 +3975,7 @@ class FullDataBackupManager:
                     "staged_application_restore_mismatch",
                     "staged application recovery snapshots do not verify",
                 )
+            capacity_progress()
             staged_index_audit = self._opportunity_index_member_audit(
                 stage, manifest["members"]
             )
@@ -3748,12 +3984,14 @@ class FullDataBackupManager:
                     "staged_opportunity_index_mismatch",
                     "staged opportunity evidence index does not verify",
                 )
+            capacity_progress()
             staged_job_audit = _data_foundation_job_audit(stage, manifest["members"])
             if staged_job_audit != verification["data_foundation_job_audit"]:
                 raise FullDataBackupError(
                     "staged_data_foundation_jobs_mismatch",
                     "staged data-foundation job receipts do not verify",
                 )
+            capacity_progress()
             staged_current_refresh_audit = (
                 _current_refresh_audit(stage, manifest["members"])
                 if "current_refresh_closure" in manifest
@@ -3764,6 +4002,7 @@ class FullDataBackupManager:
                     "staged_current_refresh_mismatch",
                     "staged current refresh custody or query oracle does not verify",
                 )
+            capacity_progress()
             staged_legacy_query_audit = (
                 _legacy_query_audit(stage, manifest["members"])
                 if "legacy_query_closure" in manifest
@@ -3774,12 +4013,14 @@ class FullDataBackupManager:
                     "staged_legacy_query_mismatch",
                     "staged legacy query custody or query oracle does not verify",
                 )
+            capacity_progress()
             restored_paths = {
                 path.relative_to(stage).as_posix(): path for path in _walk_regular(stage)
             }
             expected_paths = {member["path"] for member in manifest["members"]}
             if set(restored_paths) != expected_paths:
                 raise FullDataBackupError("staged_restore_inexact", "staged restore is not an exact closure")
+            self._capacity_progress(capacity_lease, force=True)
             if target.exists():
                 os.replace(str(target), str(displaced))
                 displaced_present = True
@@ -3850,10 +4091,13 @@ class FullDataBackupManager:
                 ],
             }
         finally:
-            if not installed and stage.exists():
-                shutil.rmtree(str(stage))
-            if displaced_present and displaced.exists() and not target.exists():
-                os.replace(str(displaced), str(target))
+            try:
+                if not installed and stage.exists():
+                    shutil.rmtree(str(stage))
+                if displaced_present and displaced.exists() and not target.exists():
+                    os.replace(str(displaced), str(target))
+            finally:
+                capacity_lease.close()
 
 
 __all__ = [

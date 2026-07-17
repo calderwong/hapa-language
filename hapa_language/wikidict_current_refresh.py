@@ -34,6 +34,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
+from .capacity_reservations import (
+    CapacityReservation,
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+    capacity_control_root as canonical_capacity_control_root,
+)
 from .constants import asset_root
 from .events import canonical_json, utc_now
 
@@ -347,6 +353,14 @@ def _canonical_state_root(value: Union[str, Path], *, create: bool) -> Path:
         raise CurrentRefreshError("unsafe_state_root", "state root must be a real directory")
     os.chmod(str(path), 0o700)
     return path
+
+
+def _inside(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve(strict=False).relative_to(parent.resolve(strict=False))
+        return True
+    except ValueError:
+        return False
 
 
 def _private_directory(path: Path) -> Path:
@@ -826,7 +840,13 @@ def _write_json_replace(path: Path, value: Mapping[str, Any]) -> None:
 class ResumableArtifactVault:
     """Owner-only staged acquisition with content-addressed publication."""
 
-    def __init__(self, state_root: Union[str, Path], *, chunk_bytes: int = DEFAULT_CHUNK_BYTES) -> None:
+    def __init__(
+        self,
+        state_root: Union[str, Path],
+        *,
+        chunk_bytes: int = DEFAULT_CHUNK_BYTES,
+        capacity_control_root: Optional[Union[str, Path]] = None,
+    ) -> None:
         if (
             isinstance(chunk_bytes, bool)
             or not isinstance(chunk_bytes, int)
@@ -836,6 +856,14 @@ class ResumableArtifactVault:
             raise CurrentRefreshError("chunk_limit_invalid", "I/O chunk must be within the locked 8 MiB ceiling")
         self.chunk_bytes = chunk_bytes
         self.state_root = _canonical_state_root(state_root, create=True)
+        self.capacity_control_root = canonical_capacity_control_root(
+            capacity_control_root
+        )
+        if _inside(self.capacity_control_root, self.state_root):
+            raise CurrentRefreshError(
+                "capacity_control_replaceable",
+                "capacity control must remain outside replaceable application state",
+            )
         self.root = _private_directory(self.state_root / "wikidict-current-refresh")
         self.partials = _private_directory(self.root / "partials")
         self.objects = _private_directory(self.root / "objects" / "sha256")
@@ -1227,10 +1255,15 @@ class CurrentDumpAcquirer:
         *,
         decision_path: Optional[Union[str, Path]] = None,
         chunk_bytes: int = DEFAULT_CHUNK_BYTES,
+        capacity_control_root: Optional[Union[str, Path]] = None,
     ) -> None:
         self.decision_path = decision_path
         self.decision = load_refresh_decision(decision_path)
-        self.vault = ResumableArtifactVault(state_root, chunk_bytes=chunk_bytes)
+        self.vault = ResumableArtifactVault(
+            state_root,
+            chunk_bytes=chunk_bytes,
+            capacity_control_root=capacity_control_root,
+        )
         self.artifact_specs = {
             (row["language"], row["table"]): _artifact_spec(row)
             for row in _validated_artifact_rows(self.decision)
@@ -1332,7 +1365,27 @@ class CurrentDumpAcquirer:
             raise CurrentRefreshError("language_invalid", "language is outside the six-language closure")
         self._require_preflight()
         spec = self.dumpstatus_specs[language]
-        receipt = self.vault.acquire(spec, self._transport(transport, allow_network), byte_budget=byte_budget)
+        try:
+            reservation = CapacityReservationCoordinator(
+                self.vault.capacity_control_root,
+                create_registry=True,
+            ).acquire(
+                target_path=self.vault.root,
+                operation_id="wikidict-dumpstatus-%s-%s" % (language, uuid.uuid4().hex),
+                operation_type="wikidict_acquisition",
+                build_peak_bytes=spec.expected_bytes + self.vault.chunk_bytes,
+                untouched_reserve_bytes=EXPECTED_BUDGETS["operating_reserve_bytes"],
+                idempotency_key="wikidict-acquire:" + uuid.uuid4().hex,
+            )
+            with reservation:
+                receipt = self.vault.acquire(
+                    spec,
+                    self._transport(transport, allow_network),
+                    byte_budget=byte_budget,
+                )
+                reservation.check(force=True)
+        except CapacityReservationError as exc:
+            raise CurrentRefreshError(exc.code, exc.message) from exc
         if receipt.get("verified") is True:
             self._validate_dumpstatus(language, receipt)
         return receipt
@@ -1354,11 +1407,30 @@ class CurrentDumpAcquirer:
         if dumpstatus is None:
             raise CurrentRefreshError("dumpstatus_not_verified", "exact dated dumpstatus must verify before an artifact")
         self._validate_dumpstatus(language, dumpstatus)
-        return self.vault.acquire(
-            self.artifact_specs[key],
-            self._transport(transport, allow_network),
-            byte_budget=byte_budget,
-        )
+        spec = self.artifact_specs[key]
+        try:
+            reservation = CapacityReservationCoordinator(
+                self.vault.capacity_control_root,
+                create_registry=True,
+            ).acquire(
+                target_path=self.vault.root,
+                operation_id="wikidict-artifact-%s-%s-%s"
+                % (language, table, uuid.uuid4().hex),
+                operation_type="wikidict_acquisition",
+                build_peak_bytes=spec.expected_bytes + self.vault.chunk_bytes,
+                untouched_reserve_bytes=EXPECTED_BUDGETS["operating_reserve_bytes"],
+                idempotency_key="wikidict-acquire:" + uuid.uuid4().hex,
+            )
+            with reservation:
+                receipt = self.vault.acquire(
+                    spec,
+                    self._transport(transport, allow_network),
+                    byte_budget=byte_budget,
+                )
+                reservation.check(force=True)
+                return receipt
+        except CapacityReservationError as exc:
+            raise CurrentRefreshError(exc.code, exc.message) from exc
 
     def _validate_dumpstatus(self, language: str, receipt: Mapping[str, Any]) -> None:
         digest = receipt.get("local_sha256")
@@ -2528,6 +2600,82 @@ def _managed_tree_bytes(root: Path, maximum_entries: int = 10_000) -> int:
     return total
 
 
+def _managed_tree_allocations(
+    root: Path, maximum_entries: int = 10_000
+) -> Dict[Tuple[int, int], int]:
+    """Return file-block allocations owned by visible staging members."""
+
+    result: Dict[Tuple[int, int], int] = {}
+    entries = 0
+    for directory, names, files in os.walk(str(root), topdown=True, followlinks=False):
+        directory_path = Path(directory)
+        for name in list(names):
+            details = (directory_path / name).lstat()
+            entries += 1
+            if entries > maximum_entries or not stat.S_ISDIR(details.st_mode):
+                raise CurrentRefreshError(
+                    "unsafe_managed_path", "staging tree contains an unsafe directory"
+                )
+        for name in files:
+            details = (directory_path / name).lstat()
+            entries += 1
+            if (
+                entries > maximum_entries
+                or not stat.S_ISREG(details.st_mode)
+                or details.st_nlink != 1
+            ):
+                raise CurrentRefreshError(
+                    "unsafe_managed_file", "staging tree contains an unsafe file"
+                )
+            result[(int(details.st_dev), int(details.st_ino))] = (
+                int(getattr(details, "st_blocks", 0)) * 512
+            )
+    return result
+
+
+def _writable_process_file_allocations(
+    filesystem_device: int,
+) -> Dict[Tuple[int, int], int]:
+    """Measure writable process FDs, including unlinked SQLite temp files."""
+
+    descriptor_root = Path("/proc/self/fd")
+    if not descriptor_root.is_dir():
+        descriptor_root = Path("/dev/fd")
+    if not descriptor_root.is_dir():
+        raise CurrentRefreshError(
+            "operation_allocation_unavailable",
+            "writable process file descriptors cannot be enumerated",
+        )
+    result: Dict[Tuple[int, int], int] = {}
+    try:
+        names = list(descriptor_root.iterdir())
+    except OSError as exc:
+        raise CurrentRefreshError(
+            "operation_allocation_unavailable",
+            "writable process file descriptors cannot be enumerated",
+        ) from exc
+    for entry in names:
+        try:
+            descriptor = int(entry.name)
+        except ValueError:
+            continue
+        try:
+            flags = fcntl.fcntl(descriptor, fcntl.F_GETFL)
+            details = os.fstat(descriptor)
+        except OSError:
+            continue
+        if (
+            flags & os.O_ACCMODE == os.O_RDONLY
+            or not stat.S_ISREG(details.st_mode)
+            or int(details.st_dev) != filesystem_device
+        ):
+            continue
+        result[(int(details.st_dev), int(details.st_ino))] = (
+            int(getattr(details, "st_blocks", 0)) * 512
+        )
+    return result
+
+
 class CurrentRefreshBuilder:
     """Stream a verified 18-artifact closure into an immutable staged graph."""
 
@@ -2537,10 +2685,15 @@ class CurrentRefreshBuilder:
         *,
         decision_path: Optional[Union[str, Path]] = None,
         chunk_bytes: int = DEFAULT_CHUNK_BYTES,
+        capacity_control_root: Optional[Union[str, Path]] = None,
     ) -> None:
         self.decision_path = decision_path
         self.decision = load_refresh_decision(decision_path)
-        self.vault = ResumableArtifactVault(state_root, chunk_bytes=chunk_bytes)
+        self.vault = ResumableArtifactVault(
+            state_root,
+            chunk_bytes=chunk_bytes,
+            capacity_control_root=capacity_control_root,
+        )
         self.chunk_bytes = chunk_bytes
         self.snapshots = _private_directory(self.vault.root / "snapshots" / "sha256")
         self.staging = _private_directory(self.vault.root / "snapshot-staging")
@@ -2673,23 +2826,75 @@ class CurrentRefreshBuilder:
         synthetic_fixture: bool = False,
         dumpstatus_receipts: Optional[Sequence[Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        if not synthetic_fixture:
-            report = capacity_preflight(self.vault.state_root, self.decision_path)
-            if not report["ok"]:
-                raise CurrentRefreshError(
-                    "capacity_blocked",
-                    "current host is below one or more locked production build gates",
+        """Build under one renewable device reservation in production."""
+
+        if synthetic_fixture:
+            return self._build(
+                receipts,
+                synthetic_fixture=True,
+                dumpstatus_receipts=dumpstatus_receipts,
+                capacity_lease=None,
+            )
+        report = capacity_preflight(self.vault.state_root, self.decision_path)
+        if not report["ok"]:
+            raise CurrentRefreshError(
+                "capacity_blocked",
+                "current host is below one or more locked production build gates",
+            )
+        build_peak = (
+            EXPECTED_BUDGETS["staging_temp_max_bytes"]
+            + EXPECTED_BUDGETS["final_index_max_bytes"]
+        )
+        try:
+            reservation = CapacityReservationCoordinator(
+                self.vault.capacity_control_root,
+                create_registry=True,
+            ).acquire(
+                target_path=self.staging,
+                operation_id="wikidict-current-build-" + uuid.uuid4().hex,
+                operation_type="wikidict_current_build",
+                build_peak_bytes=build_peak,
+                untouched_reserve_bytes=EXPECTED_BUDGETS["operating_reserve_bytes"],
+                idempotency_key="wikidict-current-build:" + uuid.uuid4().hex,
+            )
+            with reservation:
+                return self._build(
+                    receipts,
+                    synthetic_fixture=False,
+                    dumpstatus_receipts=dumpstatus_receipts,
+                    capacity_lease=reservation,
                 )
+        except CapacityReservationError as exc:
+            raise CurrentRefreshError(exc.code, exc.message) from exc
+
+    def _build(
+        self,
+        receipts: Sequence[Mapping[str, Any]],
+        *,
+        synthetic_fixture: bool = False,
+        dumpstatus_receipts: Optional[Sequence[Mapping[str, Any]]] = None,
+        capacity_lease: Optional[CapacityReservation] = None,
+    ) -> Dict[str, Any]:
         closure, bindings = self._validate_closure(receipts, synthetic_fixture)
         dumpstatus_bindings = self._validate_dumpstatus_closure(
             dumpstatus_receipts, synthetic_fixture
         )
         transform_started = time.monotonic()
+        stage_device = int(self.staging.stat().st_dev)
+        baseline_writable_files = (
+            set(_writable_process_file_allocations(stage_device))
+            if capacity_lease is not None
+            else set()
+        )
         stage_dir = _private_directory(self.staging / uuid.uuid4().hex)
         database = stage_dir / "graph.sqlite3"
-        transform_start_free = shutil.disk_usage(str(stage_dir)).free
 
         def require_runtime_budget(*, final: bool = False) -> None:
+            if capacity_lease is not None:
+                try:
+                    capacity_lease.check()
+                except CapacityReservationError as exc:
+                    raise CurrentRefreshError(exc.code, exc.message) from exc
             elapsed = time.monotonic() - transform_started
             if elapsed > EXPECTED_BUDGETS["transform_max_seconds"]:
                 raise CurrentRefreshError(
@@ -2702,17 +2907,28 @@ class CurrentRefreshBuilder:
                 )
             stage_bytes = _managed_tree_bytes(stage_dir)
             current_free = shutil.disk_usage(str(stage_dir)).free
-            allocation_delta = max(0, transform_start_free - current_free)
             ceiling = (
                 EXPECTED_BUDGETS["final_index_max_bytes"]
                 if final
                 else EXPECTED_BUDGETS["staging_temp_max_bytes"]
                 + EXPECTED_BUDGETS["final_index_max_bytes"]
             )
-            if stage_bytes > ceiling or allocation_delta > ceiling:
+            if stage_bytes > ceiling:
                 raise CurrentRefreshError(
-                    "builder_disk_budget_exceeded", "staged SQLite bytes exceed the locked disk ceiling"
+                    "builder_disk_budget_exceeded",
+                    "builder-owned staged SQLite bytes exceed the locked disk ceiling",
                 )
+            if capacity_lease is not None:
+                owned = _managed_tree_allocations(stage_dir)
+                process_files = _writable_process_file_allocations(stage_device)
+                for identity, allocated in process_files.items():
+                    if identity not in baseline_writable_files:
+                        owned[identity] = max(owned.get(identity, 0), allocated)
+                if sum(owned.values()) > ceiling:
+                    raise CurrentRefreshError(
+                        "builder_allocation_budget_exceeded",
+                        "builder-owned file blocks, including hidden SQLite temp files, exceed the reserved peak",
+                    )
             if current_free < EXPECTED_BUDGETS["operating_reserve_bytes"]:
                 raise CurrentRefreshError(
                     "builder_reserve_exceeded", "builder crossed the locked operating reserve"

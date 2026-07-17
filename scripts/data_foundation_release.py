@@ -979,6 +979,7 @@ def run_golden_journey(work_root: Optional[Path] = None) -> Dict[str, Any]:
             },
             reserve_bytes=0,
             max_logical_bytes=64 * 1024 * 1024,
+            capacity_control_root=work / "capacity-control",
         )
         created = manager.create(
             backup,

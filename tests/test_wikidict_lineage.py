@@ -61,7 +61,11 @@ class WikidictLineageTests(unittest.TestCase):
             )
             try:
                 SnapshotLineageStore(state).register_legacy(external_directory)
-                manager = FullDataBackupManager(state, reserve_bytes=0)
+                manager = FullDataBackupManager(
+                    state,
+                    reserve_bytes=0,
+                    capacity_control_root=root / "capacity-control",
+                )
                 with self.assertRaises(FullDataBackupError) as blocked:
                     manager.create(
                         root / "unsafe-external-cut",
@@ -128,7 +132,11 @@ class WikidictLineageTests(unittest.TestCase):
             resolution = lineage.resolve_evidence(query_a["snapshot_id"], row_id)
             self.assertEqual(resolution["status"], "resolved_historical_source_row")
 
-            manager = FullDataBackupManager(state_a, reserve_bytes=0)
+            manager = FullDataBackupManager(
+                state_a,
+                reserve_bytes=0,
+                capacity_control_root=root / "capacity-control",
+            )
             backup_path = root / "full-data-v3"
             manager.create(
                 backup_path,
@@ -194,7 +202,11 @@ class WikidictLineageTests(unittest.TestCase):
             lineage = SnapshotLineageStore(state)
             legacy_registration = lineage.register_legacy(legacy_directory)
             current_registration = lineage.register_current(current_directory)
-            manager = FullDataBackupManager(state, reserve_bytes=0)
+            manager = FullDataBackupManager(
+                state,
+                reserve_bytes=0,
+                capacity_control_root=root / "capacity-control",
+            )
             backup_path = root / "full-data-current-v3"
             created = manager.create(
                 backup_path,

@@ -12,6 +12,10 @@ from unittest import mock
 
 from hapa_language.artifacts import ArtifactStore, _record_digest
 from hapa_language.backup import BackupManager
+from hapa_language.capacity_reservations import (
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+)
 from hapa_language.corpus import CorpusStore
 from hapa_language.events import canonical_json
 from hapa_language.full_data_backup import (
@@ -21,6 +25,7 @@ from hapa_language.full_data_backup import (
     FULL_DATA_BACKUP_FORMAT,
     FullDataBackupError,
     FullDataBackupManager,
+    _hash_file,
 )
 from hapa_language.opportunity_evidence import (
     OpportunityEvidenceIndex,
@@ -289,6 +294,7 @@ class FullDataFixture:
             },
             reserve_bytes=0,
             max_logical_bytes=32 * 1024 * 1024,
+            capacity_control_root=self.root / "capacity-control",
         )
 
     def populate_data_foundation(self):
@@ -803,6 +809,7 @@ class FullDataBackupTests(unittest.TestCase):
                 "wikidict": self.fixture.wikidict_catalog,
                 "evidence": self.fixture.evidence_catalog,
             },
+            capacity_control_root=Path(self.temporary.name) / "capacity-control",
         )
         self.assertEqual(DEFAULT_MAX_LOGICAL_BYTES, 256 * 1024 * 1024 * 1024)
         self.assertEqual(ABSOLUTE_MAX_LOGICAL_BYTES, DEFAULT_MAX_LOGICAL_BYTES)
@@ -824,6 +831,7 @@ class FullDataBackupTests(unittest.TestCase):
             },
             reserve_bytes=0,
             max_logical_bytes=1,
+            capacity_control_root=Path(self.temporary.name) / "capacity-control",
         )
         with self.assertRaises(FullDataBackupError) as size_blocked:
             tiny_ceiling.create(
@@ -904,6 +912,112 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-stage-*no-capacity*")), []
         )
+
+    def test_shared_control_blocks_backup_behind_other_operation_type(self):
+        huge = 10**15
+
+        def probe(_path):
+            return {
+                "volume_total_bytes": huge * 3,
+                "immediately_free_bytes": huge * 2,
+                "important_usage_available_bytes": huge * 2,
+                "estimated_reclaimable_bytes": 0,
+                "important_usage_measurement": {
+                    "status": "fixture",
+                    "provider": "test",
+                },
+            }
+
+        coordinator = CapacityReservationCoordinator(
+            self.fixture.manager.capacity_control_root,
+            create_registry=True,
+            capacity_probe=probe,
+        )
+        held = coordinator.acquire(
+            target_path=self.fixture.state / "wikidict-current-refresh",
+            operation_id="held-current-build",
+            operation_type="wikidict_current_build",
+            build_peak_bytes=huge,
+            untouched_reserve_bytes=0,
+            idempotency_key="held-current-build",
+        )
+        destination = Path(self.temporary.name) / "cross-operation-blocked"
+        try:
+            with self.assertRaises(FullDataBackupError) as blocked:
+                self.fixture.manager.create(
+                    destination,
+                    operation_id="cross-operation-backup",
+                    copy_strategy="byte_copy",
+                )
+            self.assertEqual(blocked.exception.code, "capacity_reservation_denied")
+            self.assertFalse(destination.exists())
+        finally:
+            held.close()
+
+    def test_chunk_hash_and_sqlite_snapshot_progress_can_abort_promptly(self):
+        source = Path(self.temporary.name) / "large-source.bin"
+        source.write_bytes(b"x" * (3 * 1024 * 1024))
+        destination = Path(self.temporary.name) / "large-copy.bin"
+        calls = {"count": 0}
+
+        def stop_copy():
+            calls["count"] += 1
+            if calls["count"] == 3:
+                raise FullDataBackupError(
+                    "capacity_reserve_breached", "fixture capacity guard"
+                )
+
+        with self.assertRaises(FullDataBackupError) as copy_abort:
+            FullDataBackupManager._copy_bytes(
+                source,
+                destination,
+                sha(source.read_bytes()),
+                source.stat().st_size,
+                progress=stop_copy,
+            )
+        self.assertEqual(copy_abort.exception.code, "capacity_reserve_breached")
+        self.assertEqual(calls["count"], 3)
+
+        hash_calls = {"count": 0}
+
+        def stop_hash():
+            hash_calls["count"] += 1
+            if hash_calls["count"] == 2:
+                raise FullDataBackupError(
+                    "capacity_reserve_breached", "fixture hash capacity guard"
+                )
+
+        with self.assertRaises(FullDataBackupError) as hash_abort:
+            _hash_file(source, progress=stop_hash)
+        self.assertEqual(hash_abort.exception.code, "capacity_reserve_breached")
+        self.assertEqual(hash_calls["count"], 2)
+
+        sqlite_source = Path(self.temporary.name) / "progress.sqlite3"
+        connection = sqlite3.connect(sqlite_source)
+        try:
+            connection.execute("CREATE TABLE payload(value BLOB NOT NULL)")
+            connection.execute(
+                "INSERT INTO payload(value) VALUES (?)", (b"y" * (2 * 1024 * 1024),)
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        sqlite_calls = {"count": 0}
+
+        def stop_sqlite():
+            sqlite_calls["count"] += 1
+            raise FullDataBackupError(
+                "capacity_reserve_breached", "fixture SQLite capacity guard"
+            )
+
+        with self.assertRaises(FullDataBackupError) as sqlite_abort:
+            FullDataBackupManager._snapshot_sqlite_online(
+                sqlite_source,
+                Path(self.temporary.name) / "progress-copy.sqlite3",
+                progress=stop_sqlite,
+            )
+        self.assertEqual(sqlite_abort.exception.code, "capacity_reserve_breached")
+        self.assertGreaterEqual(sqlite_calls["count"], 1)
 
     def test_private_annotations_are_encrypted_only_and_secret_fields_fail_closed(self):
         private_root = self.fixture.state / "private-annotations"
@@ -1002,6 +1116,12 @@ class FullDataBackupTests(unittest.TestCase):
         result = dispatcher.verify(legacy_bundle["path"])
         self.assertTrue(result["ok"], result["errors"])
         self.assertEqual(result["compatibility_mode"], "legacy_v2")
+        with self.assertRaises(FullDataBackupError) as restore_debt:
+            dispatcher.restore(legacy_bundle["path"], offline=True)
+        self.assertEqual(
+            restore_debt.exception.code,
+            "legacy_restore_capacity_uncoordinated",
+        )
 
     def test_pre_application_snapshot_v3_remains_truthfully_verifiable(self):
         created = self.fixture.create("legacy-v3-application-gap")
@@ -1107,6 +1227,76 @@ class FullDataBackupTests(unittest.TestCase):
                     created["path"], target, offline=True, replace=True
                 )
         self.assertEqual(marker.read_bytes(), b"preserve exact prior target")
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
+        )
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")), []
+        )
+
+    def test_restore_capacity_denial_and_runtime_abort_never_install(self):
+        created = self.fixture.create("restore-capacity-source")
+        manifest = self.fixture.manager.verify(created["path"])["manifest"]
+        logical_bytes = sum(row["byte_length"] for row in manifest["members"])
+        target = Path(self.temporary.name) / "capacity-protected-target"
+        target.mkdir()
+        marker = target / "owner-marker"
+        marker.write_bytes(b"preserve prior target")
+
+        with mock.patch(
+            "hapa_language.full_data_backup.CapacityReservationCoordinator"
+        ) as coordinator_type:
+            coordinator_type.return_value.acquire.side_effect = (
+                CapacityReservationError(
+                    "capacity_reservation_denied", "fixture aggregate denial"
+                )
+            )
+            with self.assertRaises(FullDataBackupError) as denied:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(denied.exception.code, "capacity_reservation_denied")
+        self.assertEqual(marker.read_bytes(), b"preserve prior target")
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
+        )
+
+        class AbortingLease:
+            def __init__(self):
+                self.checks = 0
+                self.closed = False
+
+            def start_auto_renew(self):
+                return self
+
+            def check(self, *, force=False):
+                self.checks += 1
+                if self.checks >= 4:
+                    raise CapacityReservationError(
+                        "capacity_reserve_breached", "fixture runtime breach"
+                    )
+                return {"ok": True, "force": force}
+
+            def close(self):
+                self.closed = True
+                return {"ok": True, "status": "released"}
+
+        lease = AbortingLease()
+        with mock.patch(
+            "hapa_language.full_data_backup.CapacityReservationCoordinator"
+        ) as coordinator_type:
+            coordinator_type.return_value.acquire.return_value = lease
+            with self.assertRaises(FullDataBackupError) as aborted:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+            request = coordinator_type.return_value.acquire.call_args.kwargs
+        self.assertEqual(aborted.exception.code, "capacity_reserve_breached")
+        self.assertEqual(request["operation_type"], "full_data_restore")
+        self.assertEqual(request["target_path"], target.parent)
+        self.assertEqual(request["build_peak_bytes"], logical_bytes)
+        self.assertTrue(lease.closed)
+        self.assertEqual(marker.read_bytes(), b"preserve prior target")
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
         )
