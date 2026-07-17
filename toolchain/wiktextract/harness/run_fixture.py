@@ -28,12 +28,16 @@ PROCESS_TREE_RSS_BYTES = 1_073_741_824
 WALL_DEADLINE_SECONDS = 300
 POLL_INTERVAL_SECONDS = 0.05
 EXPECTED_PYTHON_SHA256 = "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60"
-EXPECTED_WORDS_BYTES = 757_777
-EXPECTED_WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 SANDBOX_PROFILE = "(version 1)(allow default)(deny network*)(deny process-fork)"
-RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v1"
+RECEIPT_SCHEMA = "hapa.language.wiktextract-supervision-receipt.v2"
 TOOLCHAIN_ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = TOOLCHAIN_ROOT.parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from hapa_language.source_locks import load_source_lock_bundle
+from hapa_language.wiktextract_toolchain import verify_wiktextract_execution_inputs
 
 
 def existing_absolute_file(value: str) -> Path:
@@ -83,55 +87,6 @@ def canonical_json(value: object) -> str:
         separators=(",", ":"),
         sort_keys=True,
     )
-
-
-def assert_no_symlink_ancestry(path: Path, boundary: Path) -> None:
-    current = path
-    while True:
-        if current.is_symlink():
-            raise ValueError("symlinked paths are not allowed")
-        if current == boundary:
-            return
-        if current.parent == current:
-            raise ValueError("path escapes its required boundary")
-        current = current.parent
-
-
-def require_retained_input(path: Path, directory: str) -> None:
-    boundary = TOOLCHAIN_ROOT / directory
-    if path.resolve() != path:
-        raise ValueError("retained input path must be canonical")
-    try:
-        path.relative_to(boundary)
-    except ValueError as exc:
-        raise ValueError("input is outside retained checkout custody") from exc
-    assert_no_symlink_ancestry(path, boundary)
-
-
-def require_retained_words_data(path: Path) -> None:
-    """Close the exact public-domain English vocabulary artifact at runtime."""
-
-    if path != TOOLCHAIN_ROOT / "nltk-data":
-        raise ValueError("NLTK data must be the retained checkout artifact")
-    assert_no_symlink_ancestry(path, TOOLCHAIN_ROOT)
-    if not path.is_dir() or path.is_symlink():
-        raise ValueError("retained NLTK data is unavailable")
-    artifact = path / "corpora" / "words.zip"
-    if (
-        not artifact.is_file()
-        or artifact.is_symlink()
-        or artifact.resolve() != artifact
-        or artifact.stat().st_size != EXPECTED_WORDS_BYTES
-        or sha256(artifact) != EXPECTED_WORDS_SHA256
-    ):
-        raise ValueError("retained NLTK English word list differs")
-    observed = {
-        candidate.relative_to(path).as_posix()
-        for candidate in path.rglob("*")
-        if candidate.is_file()
-    }
-    if observed != {"corpora/words.zip"}:
-        raise ValueError("retained NLTK data closure differs")
 
 
 def require_empty_directory(path: Path) -> None:
@@ -214,24 +169,32 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if Path(__file__).absolute() != Path(__file__).resolve(strict=True):
+            raise ValueError("the execution harness must not be reached through a symlink")
+        source_locks = load_source_lock_bundle(REPOSITORY_ROOT / "data")
+        expected_manifest_sha256 = source_locks["wiktextract"][
+            "artifact_inventory"
+        ]["manifest_sha256"]
+        input_verification = verify_wiktextract_execution_inputs(
+            TOOLCHAIN_ROOT,
+            expected_manifest_sha256=expected_manifest_sha256,
+            edition=args.edition,
+            fixture=args.fixture,
+            override=args.override,
+            full_dump=args.full_dump,
+            nltk_data=args.nltk_data,
+        )
         if Path(sys.executable).resolve() != args.python.resolve():
             raise ValueError("the supervisor must run under the retained interpreter")
         if sha256(args.python.resolve()) != EXPECTED_PYTHON_SHA256:
             raise ValueError("retained interpreter digest differs")
-        require_retained_input(args.fixture, "fixtures")
-        if args.fixture.stat().st_size > MAX_FILE_BYTES:
+        if input_verification["fixture"]["bytes"] > MAX_FILE_BYTES:
             raise ValueError("fixture exceeds the closed input byte cap")
-        if args.override is not None:
-            require_retained_input(args.override, "fixtures")
-            if args.override.stat().st_size > MAX_FILE_BYTES:
-                raise ValueError("override exceeds the closed input byte cap")
-        if args.full_dump and (
-            args.edition != "en"
-            or args.fixture.name != "full-path-en.xml.bz2"
-            or args.override is not None
+        if (
+            input_verification["override"] is not None
+            and input_verification["override"]["bytes"] > MAX_FILE_BYTES
         ):
-            raise ValueError("full-dump fixture identity is not governed")
-        require_retained_words_data(args.nltk_data)
+            raise ValueError("override exceeds the closed input byte cap")
         output_parent = args.db_path.parent
         if len({output_parent, args.out.parent, args.errors.parent, args.receipt.parent}) != 1:
             raise ValueError("all durable outputs must share one dedicated directory")
@@ -301,8 +264,24 @@ def main() -> int:
     command_contract = {
         "module": "wiktextract.wiktwords",
         "edition": args.edition,
-        "fixture_sha256": sha256(args.fixture),
-        "override_sha256": sha256(args.override) if args.override else None,
+        "fixture_sha256": input_verification["fixture"]["sha256"],
+        "fixture_path": input_verification["fixture"]["path"],
+        "fixture_role": input_verification["fixture"]["role"],
+        "override_sha256": (
+            input_verification["override"]["sha256"]
+            if input_verification["override"] is not None
+            else None
+        ),
+        "override_path": (
+            input_verification["override"]["path"]
+            if input_verification["override"] is not None
+            else None
+        ),
+        "override_role": (
+            input_verification["override"]["role"]
+            if input_verification["override"] is not None
+            else None
+        ),
         "execution_path": "full_dump" if args.full_dump else "single_page",
         "controller_only": True,
         "worker_process_count": 0,
@@ -329,6 +308,23 @@ def main() -> int:
         parser.error("supervision failed closed: %s" % exc)
 
     success = result.outcome == "success"
+    failure_code = None if success else result.failure_code
+    if success:
+        try:
+            postflight = verify_wiktextract_execution_inputs(
+                TOOLCHAIN_ROOT,
+                expected_manifest_sha256=expected_manifest_sha256,
+                edition=args.edition,
+                fixture=args.fixture,
+                override=args.override,
+                full_dump=args.full_dump,
+                nltk_data=args.nltk_data,
+            )
+            if postflight != input_verification:
+                raise ValueError("execution input verification changed during the run")
+        except (OSError, ValueError):
+            success = False
+            failure_code = "execution_input_postflight_failed"
     outputs = []
     if success:
         required = (
@@ -343,9 +339,6 @@ def main() -> int:
         else:
             failure_code = None
             outputs = [output_row(role, path) for role, path in required]
-    else:
-        failure_code = result.failure_code
-
     # The parser database and runtime directories are scratch.  Remove them on
     # success; remove every partial output on failure before writing the only
     # durable failure artifact, the typed receipt.
@@ -372,10 +365,23 @@ def main() -> int:
         "failure_code": None if success else failure_code,
         "edition": args.edition,
         "fixture": {
-            "filename": args.fixture.name,
-            "bytes": args.fixture.stat().st_size,
-            "sha256": sha256(args.fixture),
+            "path": input_verification["fixture"]["path"],
+            "role": input_verification["fixture"]["role"],
+            "filename": Path(input_verification["fixture"]["path"]).name,
+            "bytes": input_verification["fixture"]["bytes"],
+            "sha256": input_verification["fixture"]["sha256"],
         },
+        "override": (
+            {
+                "path": input_verification["override"]["path"],
+                "role": input_verification["override"]["role"],
+                "filename": Path(input_verification["override"]["path"]).name,
+                "bytes": input_verification["override"]["bytes"],
+                "sha256": input_verification["override"]["sha256"],
+            }
+            if input_verification["override"] is not None
+            else None
+        ),
         "runtime": {
             "python_sha256": EXPECTED_PYTHON_SHA256,
             "harness_sha256": sha256(Path(__file__).resolve()),
@@ -392,6 +398,8 @@ def main() -> int:
             "command_contract_sha256": hashlib.sha256(
                 canonical_json(command_contract).encode("utf-8")
             ).hexdigest(),
+            "inventory_verification": "external_manifest_pin_verified_pre_and_post_execution",
+            "no_follow_descendant_scan": True,
         },
         "limits": {
             "process_tree_rss_bytes": PROCESS_TREE_RSS_BYTES,

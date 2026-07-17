@@ -1,22 +1,27 @@
 {
-  "schema_version": "hapa.language.wiktextract-supervision-receipt.v1",
+  "schema_version": "hapa.language.wiktextract-supervision-receipt.v2",
   "scope": "offline_core_six_fixture_not_production_dump_equivalence",
   "outcome": "success",
   "failure_code": null,
   "edition": "zh",
   "fixture": {
+    "path": "fixtures/derived/zh-water.wikitext",
+    "role": "derived_parser_fixture",
     "filename": "zh-water.wikitext",
     "bytes": 176,
     "sha256": "9aeda2ac28cf9286651c870aba6c764bdd1626a3efc554e3c557f62d4bba548e"
   },
+  "override": null,
   "runtime": {
     "python_sha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
-    "harness_sha256": "d0d5dff2f1cf78dbab61ff5e494bf18d68fa5a7507ef96c211ac6c858d8c3fea",
+    "harness_sha256": "0db40b010dd9e2903856df9bc858b57847e45cbda93d49dc6b99f55479081bc3",
     "supervisor_sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630",
     "sampler_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "sandbox_profile_sha256": "490435d01602eb2ee0e96a8dc59eb55c9378832c67f3b926d8dc96e50bcdae24",
     "environment_sha256": "1a32432a89cd7d9acc0cb8fce75ad6c1899b34dd444db09ad88d6ccc06ef1a65",
-    "command_contract_sha256": "90d5f4dfe70b43cc9c1145739ff0b030f65422971d240c35a8480f99735e6323"
+    "command_contract_sha256": "fc6ae5477cd09aee81b986ada5a36ea24881931eb3fa01e03353997d4cb3774e",
+    "inventory_verification": "external_manifest_pin_verified_pre_and_post_execution",
+    "no_follow_descendant_scan": true
   },
   "limits": {
     "process_tree_rss_bytes": 1073741824,
@@ -28,11 +33,11 @@
     "poll_interval_ms": 50
   },
   "observed": {
-    "peak_process_tree_rss_bytes": 53444608,
+    "peak_process_tree_rss_bytes": 56344576,
     "peak_process_count": 1,
-    "peak_output_bytes": 123368,
+    "peak_output_bytes": 61737,
     "sample_count": 6,
-    "elapsed_ms": 347,
+    "elapsed_ms": 332,
     "extractor_returncode": 0
   },
   "termination": {
@@ -44,13 +49,13 @@
   "outputs": [
     {
       "role": "raw_jsonl",
-      "filename": "raw.jsonl",
+      "filename": "zh.jsonl",
       "bytes": 220,
       "sha256": "8cac4227b5586fccf63de33d6032fc5fb136c254d8c34184258635b53ec2b925"
     },
     {
       "role": "parser_errors",
-      "filename": "errors.json",
+      "filename": "zh-errors.json",
       "bytes": 77,
       "sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280"
     },

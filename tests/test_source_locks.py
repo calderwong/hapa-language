@@ -308,10 +308,19 @@ class SourceLockTests(unittest.TestCase):
         self.assertFalse(first["state_mutated"])
         self.assertFalse(first["source_bytes_acquired"])
         self.assertFalse(first["human_authority_claimed"])
+        self.assertEqual(
+            first["schema_version"], "hapa.language.source-lock-status.v3"
+        )
         self.assertFalse(first["locks"]["tatoeba"]["acquisition_eligible"])
         self.assertFalse(first["locks"]["wiktextract"]["execution_eligible"])
         self.assertTrue(
             first["locks"]["wiktextract"]["fixture_execution_eligible"]
+        )
+        self.assertTrue(
+            first["locks"]["wiktextract"]["checkout_custody_verified"]
+        )
+        self.assertIsNone(
+            first["locks"]["wiktextract"]["checkout_custody_failure_code"]
         )
         self.assertTrue(
             first["locks"]["wiktextract"]["fixture_process_tree_rss_enforced"]
@@ -326,6 +335,25 @@ class SourceLockTests(unittest.TestCase):
             first["locks"]["wiktextract"]["production_execution_eligible"]
         )
         self.assertRegex(first["status_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_status_never_projects_fixture_eligibility_without_live_checkout(self):
+        at = datetime(2026, 7, 17, 5, 0, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "no-toolchain-custody"
+            status = source_lock_status(
+                data_root=DATA, toolchain_root=missing, at=at
+            )
+        projected = status["locks"]["wiktextract"]
+        self.assertFalse(projected["checkout_custody_verified"])
+        self.assertFalse(projected["fixture_execution_eligible"])
+        self.assertEqual(
+            projected["state"],
+            "checkout_custody_unverified_production_blocked",
+        )
+        self.assertEqual(
+            projected["checkout_custody_failure_code"],
+            "wiktextract_inventory_root",
+        )
 
     def test_cli_and_api_inventory_expose_only_read_only_status(self):
         with tempfile.TemporaryDirectory() as temporary:

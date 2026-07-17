@@ -5,8 +5,8 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac",
-    "inventory_sha256": "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd",
+    "manifest_sha256": "240c1174a0d85ca566ae5854dac774ca8a91c853cba27aee82d51e5374291a7b",
+    "inventory_sha256": "a1189e0b7280069073e7da825558c73c8392360458e00d0e03ec877a337c355e",
     "artifact_count": 184,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
@@ -181,5 +181,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "d549cf17476453785f1e1ad76d3937632d1cad8683d02a1ec9407b7150e40532"
+  "manifest_sha256": "55d096162d4c45d221445ed21fab7449591b60d5f7b0db7640a7fd1c2adc66da"
 }
