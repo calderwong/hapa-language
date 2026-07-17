@@ -1,10 +1,12 @@
 import bz2
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from hapa_language.wiktionary_acquisition import (
     EXPECTED_MEMBER_COUNT,
@@ -207,6 +209,13 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
             self.vault.acquire(spec, transport, byte_budget=spec.expected_bytes)
         return transport
 
+    def _cohort_publication_paths(self):
+        return [
+            *(self.vault.relation_receipt_path(language) for language in LANGUAGES),
+            self.vault.inventory_path(),
+            self.vault.cohort_receipt_path(),
+        ]
+
     def test_bounded_xml_resume_exact_hashes_and_atomic_18_member_closure(self):
         transport = FixtureTransport(self.data)
         for spec in self.specs[:2]:
@@ -328,6 +337,149 @@ class WiktionaryStreamingVaultTests(unittest.TestCase):
         )
         self.assertTrue(receipt["verified"])
         self.assertFalse(self.vault.partial_path(xml).exists())
+
+    def test_receipt_partial_write_or_fsync_failure_is_cleanly_retryable(self):
+        from hapa_language import wiktionary_acquisition as acquisition_module
+
+        for mode in ("partial_write", "fsync"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                vault = WiktionaryStreamingVault(
+                    Path(temporary), self.specs, chunk_bytes=7, create=True
+                )
+                transport = FixtureTransport(self.data)
+                for relation_spec in self.specs[:2]:
+                    vault.acquire(
+                        relation_spec,
+                        transport,
+                        byte_budget=relation_spec.expected_bytes,
+                    )
+                xml = self.specs[2]
+                if mode == "partial_write":
+                    real_write_all = acquisition_module._write_all
+                    failed_once = {"value": False}
+
+                    def partial_then_fail(descriptor, value):
+                        if (
+                            not failed_once["value"]
+                            and bytes(value).startswith(b"{")
+                        ):
+                            failed_once["value"] = True
+                            os.write(descriptor, bytes(value[:17]))
+                            raise OSError("fixture torn receipt write")
+                        return real_write_all(descriptor, value)
+
+                    patcher = mock.patch(
+                        "hapa_language.wiktionary_acquisition._write_all",
+                        side_effect=partial_then_fail,
+                    )
+                else:
+                    real_fsync = acquisition_module._fsync_receipt_file
+                    fsync_calls = {"count": 0}
+
+                    def fail_first_fsync(descriptor):
+                        fsync_calls["count"] += 1
+                        if fsync_calls["count"] == 1:
+                            raise OSError("fixture receipt fsync failure")
+                        return real_fsync(descriptor)
+
+                    patcher = mock.patch(
+                        "hapa_language.wiktionary_acquisition._fsync_receipt_file",
+                        side_effect=fail_first_fsync,
+                    )
+                with patcher:
+                    with self.assertRaises(OSError):
+                        vault.acquire(
+                            xml, transport, byte_budget=xml.expected_bytes
+                        )
+                receipt_path = vault.member_receipt_path(xml)
+                digest = hashlib.sha256(self.data[xml.source_url]).hexdigest()
+                self.assertFalse(receipt_path.exists())
+                self.assertFalse(vault.object_path(digest).exists())
+                self.assertEqual(
+                    vault.partial_path(xml).read_bytes(), self.data[xml.source_url]
+                )
+                self.assertEqual(
+                    list(receipt_path.parent.glob(".receipt-stage-*")), []
+                )
+
+                receipt = vault.acquire(
+                    xml, transport, byte_budget=xml.expected_bytes
+                )
+                prior = receipt_path.read_bytes()
+                self.assertTrue(receipt["verified"])
+                with self.assertRaises(FileExistsError):
+                    acquisition_module._write_json_exclusive(receipt_path, receipt)
+                self.assertEqual(receipt_path.read_bytes(), prior)
+                self.assertEqual(
+                    vault.acquire(xml, transport, byte_budget=xml.expected_bytes),
+                    receipt,
+                )
+
+    def test_cohort_seal_is_one_capacity_transaction_and_preserves_prior_targets(self):
+        self._acquire_all()
+        publications = self._cohort_publication_paths()
+        forced = {"count": 0}
+
+        def fail_old_post_seal_check(force=False):
+            if force:
+                forced["count"] += 1
+                if forced["count"] == 3:
+                    raise WiktionaryAcquisitionError(
+                        "capacity_reserve_breached",
+                        "fixture third forced reservation check",
+                        409,
+                    )
+
+        # Reproduce the job's first forced check before entering the cohort
+        # transaction.  The transaction's pre/post checks are numbers two and
+        # three, so the old post-seal failure occurs after all eight writes.
+        fail_old_post_seal_check(True)
+        with self.assertRaises(WiktionaryAcquisitionError) as capacity_failed:
+            self.vault.seal_cohort(progress=fail_old_post_seal_check)
+        self.assertEqual(
+            capacity_failed.exception.code, "capacity_reserve_breached"
+        )
+        self.assertEqual(forced["count"], 3)
+        self.assertTrue(all(not path.exists() for path in publications))
+
+        prior_relation = self.vault.seal_relation("en")
+        prior_path = self.vault.relation_receipt_path("en")
+        prior_bytes = prior_path.read_bytes()
+
+        def fail_close():
+            raise WiktionaryAcquisitionError(
+                "capacity_ledger_write_failed", "fixture close failure", 503
+            )
+
+        with self.assertRaises(WiktionaryAcquisitionError) as close_failed:
+            self.vault.seal_cohort(capacity_close=fail_close)
+        self.assertEqual(
+            close_failed.exception.code, "capacity_ledger_write_failed"
+        )
+        self.assertEqual(prior_path.read_bytes(), prior_bytes)
+        self.assertEqual(self.vault.verified_relation("en", deep=True), prior_relation)
+        self.assertTrue(
+            all(not path.exists() for path in publications if path != prior_path)
+        )
+
+        interrupted = {"count": 0}
+
+        def interrupt_post_publication(force=False):
+            if force:
+                interrupted["count"] += 1
+                if interrupted["count"] == 2:
+                    raise KeyboardInterrupt("fixture interruption")
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.vault.seal_cohort(progress=interrupt_post_publication)
+        self.assertEqual(prior_path.read_bytes(), prior_bytes)
+        self.assertTrue(
+            all(not path.exists() for path in publications if path != prior_path)
+        )
+
+        cohort = self.vault.seal_cohort()
+        self.assertEqual(self.vault.verified_cohort(deep=True), cohort)
+        self.assertTrue(all(path.is_file() for path in publications))
 
     def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
         spec = self.specs[2]

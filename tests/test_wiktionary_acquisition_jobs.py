@@ -13,7 +13,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 from hapa_language.api import create_server
-from hapa_language.capacity_reservations import CapacityReservationCoordinator
+from hapa_language.capacity_reservations import (
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+)
 from hapa_language.cli import main
 from hapa_language.events import canonical_json
 from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
@@ -118,6 +121,59 @@ class WiktionaryAcquisitionJobLedgerTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_capacity_adapter_preserves_nested_body_and_close_evidence(self):
+        class NestedFailureLease:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                combined = CapacityReservationError(
+                    "capacity_reservation_close_failed_after_operation",
+                    "fixture nested body and close failure",
+                )
+                combined.original_error_code = getattr(
+                    exc, "code", type(exc).__name__
+                )
+                combined.cleanup_evidence = {
+                    "status": "failed",
+                    "cleanup_error": "capacity_ledger_write_failed",
+                }
+                raise combined from exc
+
+        state = self.state / "nested-capacity-adapter"
+        state.mkdir()
+        backend = WiktionaryAcquisitionJobBackend(
+            state, capacity_registry_root=self.state / "nested-capacity-control"
+        )
+        with mock.patch.object(
+            backend, "_reserve_acquisition", return_value=NestedFailureLease()
+        ), mock.patch.object(
+            backend,
+            "_acquire_reserved",
+            side_effect=WiktionaryAcquisitionError(
+                "fixture_acquisition_body_failed",
+                "fixture acquisition body failed",
+                503,
+            ),
+        ):
+            with self.assertRaises(WiktionaryAcquisitionError) as failed:
+                backend._acquire(NETWORK_EXACT_WIKIMEDIA, {})
+        self.assertEqual(
+            failed.exception.code,
+            "capacity_reservation_close_failed_after_operation",
+        )
+        self.assertEqual(
+            failed.exception.original_error_code,
+            "fixture_acquisition_body_failed",
+        )
+        self.assertEqual(
+            failed.exception.cleanup_evidence,
+            {
+                "status": "failed",
+                "cleanup_error": "capacity_ledger_write_failed",
+            },
+        )
 
     @staticmethod
     def command(operation="plan"):

@@ -191,6 +191,81 @@ class CorpusQueryParityTests(unittest.TestCase):
             )
             self.assertEqual(calls["count"], 2)
 
+    def test_receipt_publication_is_torn_write_safe_and_retryable(self):
+        from hapa_language import corpus_query_parity as parity_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected, database, registry, acquisition, seal, output, _ = (
+                self._fixture(root)
+            )
+
+            def run():
+                return run_query_production_parity(
+                    source_state_root=selected,
+                    source_database_path=database,
+                    output_root=output,
+                    registry_path=registry,
+                    acquisition_receipt_path=acquisition,
+                    seal_authority_path=seal,
+                    baseline_peak_bytes=64 * 1024 * 1024,
+                    compact_peak_bytes=64 * 1024 * 1024,
+                    reserve_bytes=0,
+                    page_limit=2,
+                    fixture_mode=True,
+                    capacity_control_root=root / "capacity-control",
+                )
+
+            def partial_then_fail(descriptor, raw):
+                os.write(descriptor, bytes(raw[:19]))
+                raise OSError("fixture torn parity receipt write")
+
+            with mock.patch(
+                "hapa_language.corpus_query_parity._write_receipt_payload",
+                side_effect=partial_then_fail,
+            ):
+                with self.assertRaises(OSError):
+                    run()
+            receipts_root = output / "query-parity-receipts"
+            self.assertFalse(receipts_root.exists())
+            self.assertFalse(
+                any(
+                    path.name.startswith(".hapa-language-query-parity-")
+                    for path in output.iterdir()
+                )
+            )
+
+            first = run()
+            seal_path = Path(first["regenerated_seal_path"])
+            prior = {
+                path.name: path.read_bytes()
+                for path in receipts_root.iterdir()
+                if path.is_file()
+            }
+            self.assertIn(seal_path.name, prior)
+
+            with mock.patch(
+                "hapa_language.corpus_query_parity._fsync_receipt_file",
+                side_effect=OSError("fixture parity receipt fsync failure"),
+            ):
+                with self.assertRaises(OSError):
+                    run()
+            self.assertTrue(receipts_root.is_dir())
+            self.assertEqual(
+                {
+                    path.name: path.read_bytes()
+                    for path in receipts_root.iterdir()
+                    if path.is_file()
+                },
+                prior,
+            )
+            self.assertEqual(list(receipts_root.glob(".receipt-stage-*")), [])
+            self.assertEqual(seal_path.read_bytes(), prior[seal_path.name])
+
+            retried = run()
+            self.assertTrue(Path(retried["receipt_path"]).is_file())
+            self.assertEqual(seal_path.read_bytes(), prior[seal_path.name])
+
     def test_fail_closed_overlap_sidecar_capacity_and_direct_registry(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

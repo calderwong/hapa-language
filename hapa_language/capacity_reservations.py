@@ -699,15 +699,50 @@ class CapacityReservationCoordinator:
             _fail("capacity_event_oversize", "capacity ledger event exceeds its byte ceiling")
         descriptor = _safe_regular(path, create=True)
         assert descriptor is not None
+        prior_bytes = 0
         try:
-            os.lseek(descriptor, 0, os.SEEK_END)
-            view = memoryview(raw)
-            while view:
-                written = os.write(descriptor, view)
-                if written <= 0:
-                    _fail("capacity_ledger_write_failed", "capacity ledger append stalled")
-                view = view[written:]
-            os.fsync(descriptor)
+            prior_bytes = os.lseek(descriptor, 0, os.SEEK_END)
+            try:
+                view = memoryview(raw)
+                while view:
+                    written = os.write(descriptor, view)
+                    if written <= 0:
+                        _fail(
+                            "capacity_ledger_write_failed",
+                            "capacity ledger append stalled",
+                        )
+                    view = view[written:]
+                os.fsync(descriptor)
+            except BaseException as original:
+                try:
+                    # The per-device ledger lock is still held by the caller,
+                    # so truncating to the descriptor's exact pre-append size
+                    # restores every prior byte without racing another writer.
+                    os.ftruncate(descriptor, prior_bytes)
+                    os.fsync(descriptor)
+                    if os.fstat(descriptor).st_size != prior_bytes:
+                        _fail(
+                            "capacity_ledger_rollback_failed",
+                            "capacity ledger append rollback did not restore its prior length",
+                        )
+                except BaseException as rollback:
+                    error = CapacityReservationError(
+                        "capacity_ledger_rollback_failed",
+                        "capacity ledger append failed and its prior byte boundary could not be restored",
+                    )
+                    error.original_error_code = getattr(  # type: ignore[attr-defined]
+                        original, "code", type(original).__name__
+                    )
+                    error.rollback_error_code = getattr(  # type: ignore[attr-defined]
+                        rollback, "code", type(rollback).__name__
+                    )
+                    raise error from original
+                if isinstance(original, OSError):
+                    raise CapacityReservationError(
+                        "capacity_ledger_write_failed",
+                        "capacity ledger append failed before durable commit",
+                    ) from original
+                raise
         finally:
             os.close(descriptor)
         events.append(basis)
@@ -902,6 +937,7 @@ class CapacityReservationCoordinator:
                         or denial[field] < 0
                     ):
                         _fail("capacity_ledger_tampered", "capacity denial arithmetic is invalid")
+                measurement = denial.get("measurement")
                 if (
                     denial["required_capacity_bytes"]
                     != denial["active_reserved_peak_bytes"]
@@ -913,18 +949,21 @@ class CapacityReservationCoordinator:
                     or not isinstance(denial.get("process_identity"), Mapping)
                     or set(denial["process_identity"])
                     != {"pid", "process_start_marker", "boot_marker"}
-                    or not isinstance(denial.get("measurement"), Mapping)
-                    or set(denial["measurement"])
-                    != {
-                        "volume_total_bytes",
-                        "immediately_free_bytes",
-                        "important_usage_available_bytes",
-                        "estimated_reclaimable_bytes",
-                        "important_usage_measurement",
-                        "capacity_basis",
-                    }
+                    or not isinstance(measurement, Mapping)
                 ):
                     _fail("capacity_ledger_tampered", "capacity denial binding is invalid")
+                self._validate_projected_measurement(
+                    measurement, label="capacity denial"
+                )
+                expected_available = max(
+                    int(measurement["immediately_free_bytes"]),
+                    int(measurement["important_usage_available_bytes"] or 0),
+                )
+                if denial["available_for_admission_bytes"] != expected_available:
+                    _fail(
+                        "capacity_ledger_tampered",
+                        "capacity denial available capacity is invalid",
+                    )
                 continue
             if event_type == "admitted":
                 receipt = self._validate_receipt(event.get("receipt"), device)
@@ -951,26 +990,11 @@ class CapacityReservationCoordinator:
                 if expires <= measured:
                     _fail("capacity_ledger_tampered", "renewal lease window is invalid")
                 measurement = event.get("measurement")
-                if (
-                    not isinstance(measurement, Mapping)
-                    or set(measurement)
-                    != {
-                        "volume_total_bytes",
-                        "immediately_free_bytes",
-                        "important_usage_available_bytes",
-                        "estimated_reclaimable_bytes",
-                        "important_usage_measurement",
-                        "capacity_basis",
-                    }
-                ):
+                if not isinstance(measurement, Mapping):
                     _fail("capacity_ledger_tampered", "renewal measurement is invalid")
-                for field in ("volume_total_bytes", "immediately_free_bytes"):
-                    if (
-                        isinstance(measurement.get(field), bool)
-                        or not isinstance(measurement.get(field), int)
-                        or measurement[field] < 0
-                    ):
-                        _fail("capacity_ledger_tampered", "renewal measurement is invalid")
+                self._validate_projected_measurement(
+                    measurement, label="renewal"
+                )
                 active[reservation_id]["measured_at"] = event["measured_at"]
                 active[reservation_id]["expires_at"] = event["expires_at"]
                 for key in (
@@ -996,6 +1020,74 @@ class CapacityReservationCoordinator:
                 _fail("capacity_ledger_tampered", "closure reason is invalid")
             del active[reservation_id]
         return all_receipts, active
+
+    @staticmethod
+    def _validate_projected_measurement(
+        measurement: Mapping[str, Any], *, label: str
+    ) -> None:
+        """Validate the closed capacity observation carried by ledger events."""
+
+        expected = {
+            "volume_total_bytes",
+            "immediately_free_bytes",
+            "important_usage_available_bytes",
+            "estimated_reclaimable_bytes",
+            "important_usage_measurement",
+            "capacity_basis",
+        }
+        if set(measurement) != expected:
+            _fail(
+                "capacity_ledger_tampered",
+                "%s measurement fields are invalid" % label,
+            )
+        for field in ("volume_total_bytes", "immediately_free_bytes"):
+            if (
+                isinstance(measurement.get(field), bool)
+                or not isinstance(measurement.get(field), int)
+                or measurement[field] < 0
+            ):
+                _fail(
+                    "capacity_ledger_tampered",
+                    "%s measurement is invalid" % label,
+                )
+        important = measurement.get("important_usage_available_bytes")
+        reclaimable = measurement.get("estimated_reclaimable_bytes")
+        for value in (important, reclaimable):
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+            ):
+                _fail(
+                    "capacity_ledger_tampered",
+                    "%s optional capacity is invalid" % label,
+                )
+        if important is not None and important < measurement["immediately_free_bytes"]:
+            _fail(
+                "capacity_ledger_tampered",
+                "%s important-use capacity is invalid" % label,
+            )
+        expected_reclaimable = (
+            None
+            if important is None
+            else important - measurement["immediately_free_bytes"]
+        )
+        if reclaimable != expected_reclaimable:
+            _fail(
+                "capacity_ledger_tampered",
+                "%s reclaimable capacity arithmetic is invalid" % label,
+            )
+        expected_basis = (
+            "macos_important_usage_with_immediate_reserve"
+            if important is not None
+            else "immediately_free_conservative_fallback"
+        )
+        if (
+            measurement.get("capacity_basis") != expected_basis
+            or not isinstance(measurement.get("important_usage_measurement"), Mapping)
+        ):
+            _fail(
+                "capacity_ledger_tampered",
+                "%s capacity basis is invalid" % label,
+            )
 
     def _liveness_reason(
         self, receipt: Mapping[str, Any], *, now: datetime

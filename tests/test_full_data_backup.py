@@ -599,6 +599,10 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertTrue(capacity["immediate_reserve_sufficient"])
         self.assertTrue(capacity["shared_reservation_recorded"])
+        self.assertEqual(
+            capacity["reservation_receipt_authority_scope"],
+            "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority",
+        )
         self.assertRegex(capacity["reservation_receipt_sha256"], r"^[0-9a-f]{64}$")
         bound_reservation = capacity["reservation_receipt"]
         self.assertEqual(
@@ -953,6 +957,49 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertFalse(verified["ok"])
         self.assertEqual(verified["errors"], [{"error": "capacity_claim_invalid"}])
 
+    def test_coherent_receipt_replacement_is_explicitly_not_offline_authority(self):
+        created = self.fixture.create("capacity-authority-scope")
+        bundle = Path(created["path"])
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        receipt = manifest["capacity"]["reservation_receipt"]
+        receipt["operation_id"] = "coherent-replacement-operation"
+        receipt["operation_type"] = "coherent_replacement"
+        receipt["idempotency_key"] = "coherent-replacement-key"
+        receipt["device"] = {
+            "filesystem_device": receipt["device"]["filesystem_device"] + 1,
+            "device_key": "b" * 64,
+        }
+        receipt["receipt_sha256"] = sha_json(
+            {
+                key: value
+                for key, value in receipt.items()
+                if key != "receipt_sha256"
+            }
+        )
+        manifest["capacity"]["reservation_receipt_sha256"] = receipt[
+            "receipt_sha256"
+        ]
+        manifest["operation_id"] = receipt["operation_id"]
+        encoded = (canonical_json(manifest) + "\n").encode("utf-8")
+        manifest_path.write_bytes(encoded)
+        (bundle / "manifest.sha256").write_text(
+            sha(encoded) + "\n", encoding="ascii"
+        )
+
+        verified = self.fixture.manager.verify(bundle)
+        self.assertTrue(verified["ok"], verified["errors"])
+        self.assertEqual(
+            verified["capacity_verification_authority"],
+            "embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority",
+        )
+        self.assertEqual(
+            verified["manifest"]["capacity"][
+                "reservation_receipt_authority_scope"
+            ],
+            verified["capacity_verification_authority"],
+        )
+
     def test_backup_publication_rolls_back_when_capacity_close_fails(self):
         destination = Path(self.temporary.name) / "backup-close-failure"
         real_close = CapacityReservation.close
@@ -979,6 +1026,53 @@ class FullDataBackupTests(unittest.TestCase):
             list(Path(self.temporary.name).glob(".full-data-stage-*")), []
         )
         self.assertEqual(calls["count"], 2)
+
+    def test_initial_stage_capacity_failure_removes_attempt_owned_stage(self):
+        parent = Path(self.temporary.name)
+        destination = parent / "initial-stage-capacity-failure"
+        before = {}
+        real_progress = FullDataBackupManager._capacity_progress
+
+        def fail_after_mkdtemp(capacity_lease, *, force=False):
+            if force and list(parent.glob(".full-data-stage-*")):
+                before.update(
+                    {
+                        path.relative_to(parent).as_posix(): path.read_bytes()
+                        for root in (
+                            self.fixture.state,
+                            self.fixture.catalog_root,
+                        )
+                        for path in root.rglob("*")
+                        if path.is_file() and not path.is_symlink()
+                    }
+                )
+                raise FullDataBackupError(
+                    "capacity_reserve_breached",
+                    "fixture failure immediately after stage creation",
+                )
+            return real_progress(capacity_lease, force=force)
+
+        with mock.patch.object(
+            FullDataBackupManager,
+            "_capacity_progress",
+            side_effect=fail_after_mkdtemp,
+        ):
+            with self.assertRaises(FullDataBackupError) as failed:
+                self.fixture.manager.create(
+                    destination,
+                    operation_id="initial-stage-capacity-failure",
+                    copy_strategy="byte_copy",
+                )
+        self.assertEqual(failed.exception.code, "capacity_reserve_breached")
+        self.assertFalse(destination.exists())
+        self.assertEqual(list(parent.glob(".full-data-stage-*")), [])
+        after = {
+            path.relative_to(parent).as_posix(): path.read_bytes()
+            for root in (self.fixture.state, self.fixture.catalog_root)
+            for path in root.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        }
+        self.assertEqual(after, before)
 
     def test_capacity_idempotence_stale_cleanup_storage_truth_and_crash_cleanup(self):
         default_manager = FullDataBackupManager(
@@ -1547,6 +1641,74 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-stage-*")), []
+        )
+
+    def test_restore_displaced_cleanup_failure_is_committed_debt_and_retry_safe(self):
+        created = self.fixture.create("restore-cleanup-debt-source")
+        parent = Path(self.temporary.name)
+        target = parent / "restore-cleanup-debt-target"
+        target.mkdir()
+        marker = target / "owner-marker"
+        marker.write_bytes(b"old target retained only as cleanup debt")
+        from hapa_language import full_data_backup as backup_module
+
+        real_remove = backup_module._strict_remove_tree
+        calls = {"count": 0}
+
+        def fail_displaced(path, *, original=None, code="backup_cleanup_failed"):
+            if code == "restore_displaced_cleanup_failed":
+                calls["count"] += 1
+                raise FullDataBackupError(
+                    "restore_displaced_cleanup_failed",
+                    "fixture displaced cleanup failure",
+                )
+            return real_remove(path, original=original, code=code)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._strict_remove_tree",
+            side_effect=fail_displaced,
+        ):
+            committed = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertTrue(committed["ok"])
+        self.assertTrue(committed["committed"])
+        self.assertFalse(committed["idempotent"])
+        self.assertEqual(
+            committed["cleanup"]["status"], "committed_with_cleanup_debt"
+        )
+        self.assertEqual(
+            committed["cleanup"]["code"], "restore_displaced_cleanup_failed"
+        )
+        debt_path = Path(committed["cleanup"]["path"])
+        self.assertTrue(debt_path.is_dir())
+        self.assertEqual(
+            (debt_path / "owner-marker").read_bytes(),
+            b"old target retained only as cleanup debt",
+        )
+        self.assertFalse(marker.exists())
+        self.assertEqual(calls["count"], 1)
+        self.assertEqual(
+            len(list(parent.glob(".full-data-restore-displaced-*"))), 1
+        )
+
+        with mock.patch(
+            "hapa_language.full_data_backup.CapacityReservationCoordinator",
+            side_effect=AssertionError("retry must not reserve or reinstall"),
+        ):
+            retried = self.fixture.manager.restore(
+                created["path"], target, offline=True, replace=True
+            )
+        self.assertTrue(retried["ok"])
+        self.assertTrue(retried["committed"])
+        self.assertTrue(retried["idempotent"])
+        self.assertEqual(retried["cleanup"]["status"], "complete")
+        self.assertFalse(debt_path.exists())
+        self.assertEqual(
+            list(parent.glob(".full-data-restore-displaced-*")), []
+        )
+        self.assertEqual(
+            list(parent.glob(".full-data-restore-stage-*")), []
         )
 
     def test_restore_capacity_denial_and_runtime_abort_never_install(self):

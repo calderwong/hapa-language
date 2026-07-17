@@ -13,13 +13,21 @@ admission may use a valid macOS important-usage measurement for the copy peak,
 but immediately free space must independently preserve the untouched reserve
 plus its safety guard. The manifest binds the actual shared reservation digest,
 measurement/expiry, peak, aggregate-before/after values, reserve, and guard.
+For portable offline verification, “binds” means embedded byte and arithmetic
+self-consistency only. The required authority-scope claim explicitly excludes
+live-ledger and operation authority; proving actual admission still requires the
+trusted local capacity ledger.
 
 A reserve breach removes staging and leaves the old target uninstalled and
 untouched. During replacement restore, the displaced target remains intact
 through every installed-tree corpus, application, opportunity, job, current,
 and legacy-provider audit. Only a fully audited new target commits. Any final
 audit failure atomically restores the displaced target and removes the failed
-installation. Capacity control storage is rejected if it overlaps state,
+installation. Once installed audits and reservation release commit, failure to
+delete the hidden old target returns `ok=true`, `committed=true`, and a typed
+`committed_with_cleanup_debt` state. A retry verifies the installed target,
+removes the same deterministic debt path, and never stages or displaces another
+copy. Capacity control storage is rejected if it overlaps state,
 backup output, or a restore target. Legacy v2 bundles remain verifiable, but v2 restore is blocked as
 `legacy_restore_capacity_uncoordinated` until migrated to a verified v3 bundle.
 Applies to: the private/public event ledgers and dedicated Card-plane spool under

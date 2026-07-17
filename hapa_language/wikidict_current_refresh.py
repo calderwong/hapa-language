@@ -127,6 +127,19 @@ def _failure_code(error: BaseException) -> str:
     return str(value) if isinstance(value, str) and value else type(error).__name__
 
 
+def _translate_capacity_error(error: CapacityReservationError) -> CurrentRefreshError:
+    """Preserve typed operation/cleanup evidence across the domain boundary."""
+
+    translated = CurrentRefreshError(error.code, error.message)
+    original_code = getattr(error, "original_error_code", None)
+    if isinstance(original_code, str) and original_code:
+        translated.original_error_code = original_code  # type: ignore[attr-defined]
+    cleanup = getattr(error, "cleanup_evidence", None)
+    if isinstance(cleanup, Mapping):
+        translated.cleanup_evidence = dict(cleanup)  # type: ignore[attr-defined]
+    return translated
+
+
 def _raise_cleanup_failure(
     code: str,
     message: str,
@@ -902,6 +915,29 @@ def _write_all(descriptor: int, value: bytes) -> None:
         view = view[written:]
 
 
+def _fsync_receipt_file(descriptor: int) -> None:
+    os.fsync(descriptor)
+
+
+def _fsync_receipt_directory(path: Path) -> None:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = os.open(str(path), flags)
+    try:
+        details = os.fstat(descriptor)
+        if not stat.S_ISDIR(details.st_mode):
+            raise CurrentRefreshError(
+                "unsafe_managed_path", "receipt parent is not a real directory"
+            )
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _hash_descriptor(
     descriptor: int,
     chunk_bytes: int,
@@ -930,12 +966,77 @@ def _write_json_exclusive(path: Path, value: Mapping[str, Any]) -> None:
     payload = (canonical_json(value) + "\n").encode("utf-8")
     if len(payload) > MAX_RECEIPT_BYTES:
         raise CurrentRefreshError("receipt_oversize", "receipt exceeds its byte ceiling")
-    descriptor = _open_regular(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    temporary = path.parent / (".receipt-stage-" + uuid.uuid4().hex)
+    descriptor = -1
+    identity: Optional[Tuple[int, int]] = None
+    published = False
     try:
+        descriptor = _open_regular(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        )
+        opened = os.fstat(descriptor)
+        identity = (int(opened.st_dev), int(opened.st_ino))
         _write_all(descriptor, payload)
-        os.fsync(descriptor)
-    finally:
+        _fsync_receipt_file(descriptor)
         os.close(descriptor)
+        descriptor = -1
+        os.link(str(temporary), str(path), follow_symlinks=False)
+        published = True
+        final = path.lstat()
+        if identity != (int(final.st_dev), int(final.st_ino)):
+            raise CurrentRefreshError(
+                "receipt_publication_identity_drift",
+                "published receipt identity differs from its durable stage",
+            )
+        _fsync_receipt_directory(path.parent)
+        temporary.unlink()
+        _fsync_receipt_directory(path.parent)
+    except BaseException as original:
+        cleanup_error: Optional[BaseException] = None
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except BaseException as cleanup:
+                cleanup_error = cleanup
+            descriptor = -1
+        for candidate, attempt_owned in (
+            (path, published),
+            (temporary, True),
+        ):
+            if not attempt_owned:
+                continue
+            try:
+                details = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            try:
+                if identity != (int(details.st_dev), int(details.st_ino)):
+                    raise CurrentRefreshError(
+                        "receipt_publication_cleanup_refused",
+                        "receipt cleanup identity differs from this attempt",
+                    )
+                candidate.unlink()
+                if candidate.exists() or candidate.is_symlink():
+                    raise CurrentRefreshError(
+                        "receipt_publication_cleanup_incomplete",
+                        "attempt-owned receipt path remains",
+                    )
+            except BaseException as cleanup:
+                if cleanup_error is None:
+                    cleanup_error = cleanup
+        try:
+            _fsync_receipt_directory(path.parent)
+        except BaseException as cleanup:
+            if cleanup_error is None:
+                cleanup_error = cleanup
+        if cleanup_error is not None:
+            _raise_cleanup_failure(
+                "receipt_publication_cleanup_failed",
+                "exclusive receipt publication did not roll back exactly",
+                original,
+                cleanup_error,
+            )
+        raise
 
 
 def _write_json_replace(path: Path, value: Mapping[str, Any]) -> None:
@@ -1616,7 +1717,7 @@ class CurrentDumpAcquirer:
         try:
             reservation.check(force=force)
         except CapacityReservationError as exc:
-            raise CurrentRefreshError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
 
     def acquire_dumpstatus(
         self,
@@ -1654,7 +1755,7 @@ class CurrentDumpAcquirer:
                     capacity_close=reservation.close,
                 )
         except CapacityReservationError as exc:
-            raise CurrentRefreshError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
         if receipt.get("verified") is True:
             self._validate_dumpstatus(language, receipt)
         return receipt
@@ -1703,7 +1804,7 @@ class CurrentDumpAcquirer:
                 )
                 return receipt
         except CapacityReservationError as exc:
-            raise CurrentRefreshError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
 
     def _validate_dumpstatus(self, language: str, receipt: Mapping[str, Any]) -> None:
         digest = receipt.get("local_sha256")
@@ -3139,7 +3240,7 @@ class CurrentRefreshBuilder:
                     capacity_close=reservation.close,
                 )
         except CapacityReservationError as exc:
-            raise CurrentRefreshError(exc.code, exc.message) from exc
+            raise _translate_capacity_error(exc) from exc
 
     def _build(
         self,
@@ -3171,7 +3272,7 @@ class CurrentRefreshBuilder:
                 try:
                     capacity_lease.check()
                 except CapacityReservationError as exc:
-                    raise CurrentRefreshError(exc.code, exc.message) from exc
+                    raise _translate_capacity_error(exc) from exc
             elapsed = time.monotonic() - transform_started
             if elapsed > EXPECTED_BUDGETS["transform_max_seconds"]:
                 raise CurrentRefreshError(
@@ -3411,8 +3512,14 @@ class CurrentRefreshBuilder:
             ),
         }
         receipt["receipt_digest"] = _receipt_digest(receipt)
-        _write_json_exclusive(stage_dir / "receipt.json", receipt)
-        final_parent = _private_directory(self.snapshots / semantic_digest[:2])
+        try:
+            _write_json_exclusive(stage_dir / "receipt.json", receipt)
+            final_parent = _private_directory(
+                self.snapshots / semantic_digest[:2]
+            )
+        except BaseException as original:
+            _strict_remove_stage(stage_dir, original=original)
+            raise
         final = final_parent / semantic_digest
         if os.path.lexists(str(final)):
             final_details = final.lstat()

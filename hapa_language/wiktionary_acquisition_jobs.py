@@ -88,6 +88,21 @@ SAFE_PUBLIC_TOKEN_RE = re.compile(r"[A-Za-z0-9._:>\-]{1,160}\Z")
 LEASE_ID_RE = re.compile(r"lease:sha256:[0-9a-f]{64}\Z")
 WORKER_ID_RE = re.compile(r"worker:sha256:[0-9a-f]{64}\Z")
 MAX_EVENTS = 100_000
+
+
+def _translate_capacity_error(
+    error: CapacityReservationError, message: str
+) -> WiktionaryAcquisitionError:
+    """Keep nested operation/close evidence when crossing adapter domains."""
+
+    translated = WiktionaryAcquisitionError(error.code, message, 409)
+    original_code = getattr(error, "original_error_code", None)
+    if isinstance(original_code, str) and original_code:
+        translated.original_error_code = original_code  # type: ignore[attr-defined]
+    cleanup = getattr(error, "cleanup_evidence", None)
+    if isinstance(cleanup, Mapping):
+        translated.cleanup_evidence = dict(cleanup)  # type: ignore[attr-defined]
+    return translated
 MAX_LIST_LIMIT = 100
 MAX_PUBLIC_TRANSITIONS = 32
 DEFAULT_LEASE_SECONDS = 30
@@ -559,10 +574,9 @@ class WiktionaryAcquisitionJobBackend:
         try:
             reservation.check(force=force)
         except CapacityReservationError as exc:
-            raise WiktionaryAcquisitionError(
-                exc.code,
+            raise _translate_capacity_error(
+                exc,
                 "shared capacity reservation failed during Wiktionary acquisition",
-                409,
             ) from exc
 
     @staticmethod
@@ -651,10 +665,9 @@ class WiktionaryAcquisitionJobBackend:
                     network_authority, checkpoint, reservation
                 )
         except CapacityReservationError as exc:
-            raise WiktionaryAcquisitionError(
-                exc.code,
+            raise _translate_capacity_error(
+                exc,
                 "shared capacity reservation denied Wiktionary acquisition",
-                409,
             ) from exc
 
     def _acquire_reserved(
@@ -674,9 +687,15 @@ class WiktionaryAcquisitionJobBackend:
                 "job_checkpoint_invalid", "durable acquisition checkpoint is invalid", 503
             )
         if index == len(members):
-            self._reservation_progress(reservation, True)
-            acquirer.seal_cohort()
-            self._reservation_progress(reservation, True)
+            close_callback = getattr(reservation, "close", None)
+            acquirer.seal_cohort(
+                progress=lambda force=False: self._reservation_progress(
+                    reservation, force
+                ),
+                capacity_close=(
+                    close_callback if callable(close_callback) else None
+                ),
+            )
             status = acquirer.status()
             if status.get("cohort_sealed") is not True:
                 raise WiktionaryAcquisitionError(

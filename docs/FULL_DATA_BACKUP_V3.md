@@ -184,9 +184,15 @@ V3 embeds the complete closed admission receipt alongside its digest. Offline
 verification recomputes that digest, validates the receipt's exact field set,
 device binding, numeric and aggregate arithmetic, lease window, and the exact
 reclaimable formula, then compares the capacity projection back to the bound
-receipt. An arbitrary self-chosen 64-hex value is not evidence. This is an
-immutable artifact binding; current live-ledger presence remains a separate
-coordination fact and is not claimed by offline verification.
+receipt. An arbitrary self-chosen 64-hex value is not evidence. The required
+`reservation_receipt_authority_scope` value is
+`embedded_receipt_self_consistency_only_not_live_ledger_or_operation_authority`.
+That limit is normative: a party able to rewrite the receipt and outer manifest
+can create a different self-consistent receipt. Offline verification proves the
+embedded closure only; it does not prove that the admission occurred, that the
+named operation held the lease, or that the receipt exists in the local device
+ledger. Those facts require live trusted-ledger/operation evidence outside the
+portable bundle.
 
 Every copy strategy reserves the complete logical byte-copy worst case, so an
 APFS clone fallback cannot escape aggregate admission. On macOS, a consistent

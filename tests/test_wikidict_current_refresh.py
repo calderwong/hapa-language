@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from hapa_language.capacity_reservations import CapacityReservationError
 from hapa_language.events import canonical_json
 from hapa_language.wikidict_current_refresh import (
     ACQUISITION_RECEIPT_SCHEMA,
@@ -448,6 +449,62 @@ class ManifestAndCapacityTests(unittest.TestCase):
 
 
 class ResumableAcquisitionTests(unittest.TestCase):
+    def test_capacity_adapter_preserves_nested_body_and_close_evidence(self):
+        class NestedFailureLease:
+            def __enter__(self):
+                return self
+
+            def close(self):
+                raise AssertionError("context exit owns the synthetic close")
+
+            def __exit__(self, exc_type, exc, traceback):
+                combined = CapacityReservationError(
+                    "capacity_reservation_close_failed_after_operation",
+                    "fixture nested body and close failure",
+                )
+                combined.original_error_code = getattr(
+                    exc, "code", type(exc).__name__
+                )
+                combined.cleanup_evidence = {
+                    "status": "failed",
+                    "cleanup_error": "capacity_ledger_write_failed",
+                }
+                raise combined from exc
+
+        with tempfile.TemporaryDirectory() as temporary:
+            builder = CurrentRefreshBuilder(Path(temporary) / "state")
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh.capacity_preflight",
+                return_value={"ok": True},
+            ), mock.patch(
+                "hapa_language.wikidict_current_refresh.CapacityReservationCoordinator"
+            ) as coordinator_type, mock.patch.object(
+                builder,
+                "_build",
+                side_effect=CurrentRefreshError(
+                    "fixture_build_body_failed", "fixture build body failed"
+                ),
+            ):
+                coordinator_type.return_value.acquire.return_value = (
+                    NestedFailureLease()
+                )
+                with self.assertRaises(CurrentRefreshError) as failed:
+                    builder.build([], synthetic_fixture=False)
+        self.assertEqual(
+            failed.exception.code,
+            "capacity_reservation_close_failed_after_operation",
+        )
+        self.assertEqual(
+            failed.exception.original_error_code, "fixture_build_body_failed"
+        )
+        self.assertEqual(
+            failed.exception.cleanup_evidence,
+            {
+                "status": "failed",
+                "cleanup_error": "capacity_ledger_write_failed",
+            },
+        )
+
     def test_https_transport_identifies_hapa_and_preserves_identity_encoding(self):
         url = "https://dumps.wikimedia.org/enwiki/20260701/dumpstatus.json"
         response = mock.Mock()
@@ -610,6 +667,54 @@ class ResumableAcquisitionTests(unittest.TestCase):
             receipt = vault.acquire(spec, transport)
             self.assertTrue(receipt["verified"])
             self.assertFalse(vault.partial_path(spec).exists())
+
+    def test_receipt_partial_write_or_fsync_failure_is_cleanly_retryable(self):
+        from hapa_language import wikidict_current_refresh as refresh_module
+
+        payload = b"transactional-exclusive-current-receipt" * 7
+        spec = self.make_spec(payload)
+        for mode in ("partial_write", "fsync"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                vault = ResumableArtifactVault(
+                    Path(temporary) / "state", chunk_bytes=11
+                )
+                transport = FixtureTransport({spec.source_url: payload})
+                if mode == "partial_write":
+                    real_write_all = refresh_module._write_all
+
+                    def partial_then_fail(descriptor, value):
+                        if bytes(value).startswith(b"{"):
+                            os.write(descriptor, bytes(value[:13]))
+                            raise OSError("fixture torn receipt write")
+                        return real_write_all(descriptor, value)
+
+                    patcher = mock.patch(
+                        "hapa_language.wikidict_current_refresh._write_all",
+                        side_effect=partial_then_fail,
+                    )
+                else:
+                    patcher = mock.patch(
+                        "hapa_language.wikidict_current_refresh._fsync_receipt_file",
+                        side_effect=OSError("fixture receipt fsync failure"),
+                    )
+                with patcher:
+                    with self.assertRaises(OSError):
+                        vault.acquire(spec, transport)
+                receipt_path = vault.receipt_path(spec)
+                self.assertFalse(receipt_path.exists())
+                self.assertFalse(vault.object_path(spec.expected_sha256).exists())
+                self.assertEqual(vault.partial_path(spec).read_bytes(), payload)
+                self.assertEqual(
+                    list(receipt_path.parent.glob(".receipt-stage-*")), []
+                )
+
+                receipt = vault.acquire(spec, transport)
+                prior = receipt_path.read_bytes()
+                self.assertTrue(receipt["verified"])
+                with self.assertRaises(FileExistsError):
+                    refresh_module._write_json_exclusive(receipt_path, receipt)
+                self.assertEqual(receipt_path.read_bytes(), prior)
+                self.assertEqual(vault.acquire(spec, transport), receipt)
 
     def test_quarantine_publication_rolls_back_at_every_capacity_boundary(self):
         payload = b"current-quarantine-rollback"
@@ -791,6 +896,76 @@ class StreamingSQLParserTests(unittest.TestCase):
 
 
 class SnapshotBuilderTests(unittest.TestCase):
+    def test_receipt_write_failure_removes_complete_snapshot_stage(self):
+        from hapa_language import wikidict_current_refresh as refresh_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            builder = CurrentRefreshBuilder(state)
+            real_write = refresh_module._write_json_exclusive
+
+            def fail_snapshot_receipt(path, value):
+                if path.name == "receipt.json" and path.parent.parent == builder.staging:
+                    raise CurrentRefreshError(
+                        "receipt_write_failed", "fixture snapshot receipt failure"
+                    )
+                return real_write(path, value)
+
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh._write_json_exclusive",
+                side_effect=fail_snapshot_receipt,
+            ):
+                with self.assertRaises(CurrentRefreshError) as failed:
+                    builder._build(receipts, synthetic_fixture=True)
+            self.assertEqual(failed.exception.code, "receipt_write_failed")
+            self.assertEqual(list(builder.staging.iterdir()), [])
+            self.assertEqual(
+                [path for path in builder.snapshots.rglob("*") if path.is_file()],
+                [],
+            )
+
+    def test_final_parent_failure_removes_stage_without_touching_prior_snapshot(self):
+        from hapa_language import wikidict_current_refresh as refresh_module
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            _vault, receipts, _ = acquire_fixture(state)
+            builder = CurrentRefreshBuilder(state)
+            first = builder._build(receipts, synthetic_fixture=True)
+            final = builder.snapshots / first["semantic_digest"][:2] / first["semantic_digest"]
+            prior = {
+                path.relative_to(final).as_posix(): path.read_bytes()
+                for path in final.rglob("*")
+                if path.is_file()
+            }
+            real_private_directory = refresh_module._private_directory
+
+            def fail_final_parent(path):
+                if path == final.parent:
+                    raise CurrentRefreshError(
+                        "snapshot_parent_failed", "fixture final-parent failure"
+                    )
+                return real_private_directory(path)
+
+            with mock.patch(
+                "hapa_language.wikidict_current_refresh._private_directory",
+                side_effect=fail_final_parent,
+            ):
+                with self.assertRaises(CurrentRefreshError) as failed:
+                    builder._build(receipts, synthetic_fixture=True)
+            self.assertEqual(failed.exception.code, "snapshot_parent_failed")
+            self.assertEqual(list(builder.staging.iterdir()), [])
+            self.assertTrue(final.is_dir())
+            self.assertEqual(
+                {
+                    path.relative_to(final).as_posix(): path.read_bytes()
+                    for path in final.rglob("*")
+                    if path.is_file()
+                },
+                prior,
+            )
+
     def test_snapshot_publication_rolls_back_when_capacity_close_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "state"
