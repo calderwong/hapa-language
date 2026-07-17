@@ -43,13 +43,14 @@ from hapa_language.wiktextract_launcher import (
     _verify_private_file,
     _wheel_extract,
     launch_fixture,
+    recover_verified_launch_receipt,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = ROOT / "toolchain" / "wiktextract"
-MANIFEST_SHA256 = "9c2278caf8c09374a70917bdc0daeb199deca7b0e84c4075e3b48416eedada59"
-SEALED_AT = "2026-07-17T11:41:35Z"
+MANIFEST_SHA256 = "9f1f9860324adae2aaf335e6f505dd4fc5a7b3ce26d2085d8c9f73a00493a2ea"
+SEALED_AT = "2026-07-17T17:22:18Z"
 WORDS_BYTES = 757_777
 WORDS_SHA256 = "54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"
 CANONICAL_SHA256 = {
@@ -102,6 +103,66 @@ class WiktextractToolchainTests(unittest.TestCase):
         self.assertEqual(result["role_counts"]["license_notice"], 68)
         self.assertFalse(result["network_used"])
         self.assertFalse(result["state_mutated"])
+
+    def test_current_boundary_custody_is_split_from_historical_release_evidence(self):
+        release = ROOT / "release"
+        custody_path = release / "wiktextract-boundary-manifest.json"
+        custody_raw = custody_path.read_bytes()
+        custody_sidecar = (
+            release / "wiktextract-boundary-manifest.sha256"
+        ).read_text(encoding="ascii").split()[0]
+        self.assertEqual(hashlib.sha256(custody_raw).hexdigest(), custody_sidecar)
+        custody = json.loads(custody_raw)
+        self.assertEqual(
+            custody["authority_scope"],
+            "current_application_package_wiktextract_executable_boundary",
+        )
+        self.assertEqual(
+            custody["historical_release_packet"],
+            "manifest.json_is_dated_evidence_only_not_executable_custody",
+        )
+        rows = {row["path"]: row for row in custody["artifacts"]}
+        expected = {
+            "hapa_language/wiktextract_launcher.py": ROOT
+            / "hapa_language"
+            / "wiktextract_launcher.py",
+            "hapa_language/wiktextract_fixture_boundary.py": ROOT
+            / "hapa_language"
+            / "wiktextract_fixture_boundary.py",
+            "hapa_language/wiktextract_supervisor.py": ROOT
+            / "hapa_language"
+            / "wiktextract_supervisor.py",
+        }
+        self.assertEqual(set(rows), set(expected))
+        for relative, path in expected.items():
+            self.assertEqual(
+                rows[relative],
+                {
+                    "path": relative,
+                    "sha256": sha256(path),
+                    "authority": "current_executable_boundary",
+                },
+            )
+        self.assertEqual(
+            wiktextract_launcher._verify_launcher_release_custody(),
+            {relative: sha256(path) for relative, path in expected.items()},
+        )
+
+        historical = json.loads((release / "manifest.json").read_text())
+        self.assertEqual(
+            historical["authority_scope"],
+            "dated_prototype_evidence_index_not_current_executable_custody",
+        )
+        self.assertEqual(
+            historical["current_executable_custody"],
+            "release/wiktextract-boundary-manifest.json",
+        )
+        self.assertFalse(
+            any(
+                row.get("evidence_class") == "trusted_wiktextract_launcher"
+                for row in historical["artifacts"]
+            )
+        )
 
     def _hardlink_copy(self, target: Path) -> None:
         shutil.copytree(TOOLCHAIN, target, copy_function=os.link)
@@ -463,7 +524,7 @@ class WiktextractToolchainTests(unittest.TestCase):
         receipt = json.loads((TOOLCHAIN / "receipts" / "acceptance.json").read_text())
         self.assertEqual(
             receipt["schema_version"],
-            "hapa.language.wiktextract-acceptance-receipt.v5",
+            "hapa.language.wiktextract-acceptance-receipt.v6",
         )
         self.assertTrue(receipt["execution"]["checkout_inventory_verified_pre_and_post"])
         self.assertTrue(receipt["execution"]["no_follow_descendant_scan"])
@@ -516,13 +577,22 @@ class WiktextractToolchainTests(unittest.TestCase):
             ]
         )
         for guarantee in (
-            "receipt_publication_atomic_no_clobber_hard_link",
-            "receipt_device_inode_mode_link_count_length_sha256_bound",
-            "receipt_publication_directory_fsync_required",
-            "postpublication_failure_uses_bound_durable_receipt_cleanup",
-            "unknown_or_replaced_receipt_never_unlinked_by_cleanup",
+            "launcher_current_boundary_custody_manifest_bound",
+            "publication_transaction_withheld_until_stage_cleanup",
+            "complete_receipt_validated_before_intent_receipt_commit_publication",
+            "receipt_control_files_direct_final_name_no_clobber",
+            "receipt_control_files_device_inode_mode_link_count_length_sha256_verified",
+            "receipt_control_file_and_directory_fsync_each_transition",
+            "commit_binds_directory_intent_receipt_and_outputs",
+            "committed_publication_reverified_before_success",
+            "committed_publication_recovery_reverifies_after_directory_fsync",
+            "publication_failure_preserves_transaction_for_recovery",
+            "receipt_protocol_has_no_unlink_rename_or_replace",
         ):
             self.assertTrue(receipt["execution"][guarantee])
+        self.assertFalse(
+            receipt["execution"]["historical_release_packet_executable_authority"]
+        )
         self.assertEqual(
             receipt["execution"]["process_tree_rss_limit_bytes"], 1_073_741_824
         )
@@ -998,51 +1068,42 @@ class WiktextractToolchainTests(unittest.TestCase):
                 )
                 self.assertFalse(receipt_path.exists())
 
-    def test_receipt_publication_is_no_clobber_at_the_exact_link_transition(self):
+    def test_receipt_publication_is_no_clobber_at_the_exact_final_name_transition(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             output = Path(temporary) / "output"
             receipt = self._materialize_en_bound_outputs(output)
             receipt_path = output / "receipt.json"
             occupant = b"racing caller-owned occupant\n"
-            original_link = os.link
+            original_open = os.open
             occupied = False
 
-            def occupy_target_then_link(
-                source,
-                destination,
-                *,
-                src_dir_fd=None,
-                dst_dir_fd=None,
-                follow_symlinks=True,
-            ):
+            def occupy_target_then_open(path, flags, mode=0o777, *, dir_fd=None):
                 nonlocal occupied
-                if destination == "receipt.json" and not occupied:
+                if (
+                    path == wiktextract_launcher.RECEIPT_NAME
+                    and flags & os.O_CREAT
+                    and not occupied
+                ):
                     occupied = True
-                    descriptor = os.open(
-                        destination,
+                    descriptor = original_open(
+                        path,
                         os.O_WRONLY
                         | os.O_CREAT
                         | os.O_EXCL
                         | os.O_NOFOLLOW,
                         0o600,
-                        dir_fd=dst_dir_fd,
+                        dir_fd=dir_fd,
                     )
                     try:
                         os.write(descriptor, occupant)
                         os.fsync(descriptor)
                     finally:
                         os.close(descriptor)
-                return original_link(
-                    source,
-                    destination,
-                    src_dir_fd=src_dir_fd,
-                    dst_dir_fd=dst_dir_fd,
-                    follow_symlinks=follow_symlinks,
-                )
+                return original_open(path, flags, mode, dir_fd=dir_fd)
 
             with mock.patch(
-                "hapa_language.wiktextract_launcher.os.link",
-                side_effect=occupy_target_then_link,
+                "hapa_language.wiktextract_launcher.os.open",
+                side_effect=occupy_target_then_open,
             ):
                 with self.assertRaises(WiktextractLaunchError) as raised:
                     _finalize_verified_launch_receipt(
@@ -1055,15 +1116,14 @@ class WiktextractToolchainTests(unittest.TestCase):
                     )
             self.assertTrue(occupied)
             self.assertEqual(
-                raised.exception.code, "wiktextract_receipt_write_failed"
+                raised.exception.code,
+                "wiktextract_receipt_publication_indeterminate",
             )
             self.assertEqual(receipt_path.read_bytes(), occupant)
-            self.assertEqual(
-                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
-                [],
-            )
+            self.assertTrue((output / "receipt.intent.json").is_file())
+            self.assertFalse((output / "receipt.commit.json").exists())
 
-    def test_postpublication_directory_fsync_failure_rolls_back_exact_receipt(self):
+    def test_intent_directory_fsync_failure_is_preserved_and_non_actionable(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             output = Path(temporary) / "output"
             receipt = self._materialize_en_bound_outputs(output)
@@ -1071,21 +1131,21 @@ class WiktextractToolchainTests(unittest.TestCase):
             original_fsync = os.fsync
             injected = False
 
-            def fail_first_published_directory_fsync(descriptor):
+            def fail_first_intent_directory_fsync(descriptor):
                 nonlocal injected
                 observed = os.fstat(descriptor)
                 if (
                     stat.S_ISDIR(observed.st_mode)
                     and not injected
-                    and "receipt.json" in os.listdir(descriptor)
+                    and "receipt.intent.json" in os.listdir(descriptor)
                 ):
                     injected = True
-                    raise OSError("injected postpublication directory fsync failure")
+                    raise OSError("injected intent directory fsync failure")
                 return original_fsync(descriptor)
 
             with mock.patch(
                 "hapa_language.wiktextract_launcher.os.fsync",
-                side_effect=fail_first_published_directory_fsync,
+                side_effect=fail_first_intent_directory_fsync,
             ):
                 with self.assertRaises(WiktextractLaunchError) as raised:
                     _finalize_verified_launch_receipt(
@@ -1098,15 +1158,21 @@ class WiktextractToolchainTests(unittest.TestCase):
                     )
             self.assertTrue(injected)
             self.assertEqual(
-                raised.exception.code, "wiktextract_receipt_write_failed"
+                raised.exception.code,
+                "wiktextract_receipt_publication_indeterminate",
             )
             self.assertFalse(receipt_path.exists())
-            self.assertEqual(
-                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
-                [],
-            )
+            self.assertTrue((output / "receipt.intent.json").is_file())
+            self.assertFalse((output / "receipt.commit.json").exists())
+            with self.assertRaises(WiktextractLaunchError) as recovery:
+                recover_verified_launch_receipt(
+                    output,
+                    receipt=receipt,
+                    expected_outputs=exact_supervised_golden_outputs("en"),
+                )
+            self.assertEqual(recovery.exception.code, "wiktextract_receipt_not_committed")
 
-    def test_persistent_cleanup_fsync_failure_is_typed_and_never_success(self):
+    def test_persistent_publication_fsync_failure_is_typed_and_never_removes(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             output = Path(temporary) / "output"
             receipt = self._materialize_en_bound_outputs(output)
@@ -1134,22 +1200,21 @@ class WiktextractToolchainTests(unittest.TestCase):
                         output_root=output,
                         expected_outputs=exact_supervised_golden_outputs("en"),
                     )
-            self.assertGreaterEqual(directory_failures, 2)
+            self.assertGreaterEqual(directory_failures, 1)
             self.assertEqual(
-                raised.exception.code, "wiktextract_receipt_cleanup_failed"
+                raised.exception.code,
+                "wiktextract_receipt_publication_indeterminate",
             )
             self.assertFalse(receipt_path.exists())
-            self.assertEqual(
-                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
-                [],
-            )
+            self.assertTrue((output / "receipt.intent.json").exists())
+            self.assertFalse((output / "receipt.commit.json").exists())
 
-    def test_receipt_replacement_before_failed_fsync_is_preserved_and_typed(self):
+    def test_intent_replacement_before_failed_fsync_is_preserved_and_typed(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
             root = Path(temporary)
             output = root / "output"
             receipt = self._materialize_en_bound_outputs(output)
-            receipt_path = output / "receipt.json"
+            intent_path = output / "receipt.intent.json"
             replacement = root / "replacement"
             replacement_bytes = b"concurrent replacement must be preserved\n"
             replacement.write_bytes(replacement_bytes)
@@ -1163,10 +1228,10 @@ class WiktextractToolchainTests(unittest.TestCase):
                 if (
                     stat.S_ISDIR(observed.st_mode)
                     and not injected
-                    and "receipt.json" in os.listdir(descriptor)
+                    and "receipt.intent.json" in os.listdir(descriptor)
                 ):
                     injected = True
-                    os.replace(replacement, receipt_path)
+                    os.replace(replacement, intent_path)
                     raise OSError("injected postpublication replacement")
                 return original_fsync(descriptor)
 
@@ -1176,7 +1241,7 @@ class WiktextractToolchainTests(unittest.TestCase):
             ):
                 with self.assertRaises(WiktextractLaunchError) as raised:
                     _finalize_verified_launch_receipt(
-                        receipt_path,
+                        output / "receipt.json",
                         receipt,
                         pre_environment=expected_sealed_environment(),
                         post_environment=expected_sealed_environment(),
@@ -1185,13 +1250,172 @@ class WiktextractToolchainTests(unittest.TestCase):
                     )
             self.assertTrue(injected)
             self.assertEqual(
-                raised.exception.code, "wiktextract_receipt_cleanup_failed"
+                raised.exception.code,
+                "wiktextract_receipt_publication_indeterminate",
             )
-            self.assertEqual(receipt_path.read_bytes(), replacement_bytes)
+            self.assertEqual(intent_path.read_bytes(), replacement_bytes)
+            self.assertFalse((output / "receipt.json").exists())
+            self.assertFalse((output / "receipt.commit.json").exists())
+
+    def test_commit_directory_fsync_failure_is_recoverable_but_not_returned_success(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            output = Path(temporary) / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            original_fsync = os.fsync
+            injected = False
+
+            def fail_commit_directory_fsync(descriptor):
+                nonlocal injected
+                if (
+                    stat.S_ISDIR(os.fstat(descriptor).st_mode)
+                    and not injected
+                    and "receipt.commit.json" in os.listdir(descriptor)
+                ):
+                    injected = True
+                    raise OSError("injected commit directory fsync failure")
+                return original_fsync(descriptor)
+
+            with mock.patch(
+                "hapa_language.wiktextract_launcher.os.fsync",
+                side_effect=fail_commit_directory_fsync,
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        output / "receipt.json",
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(injected)
             self.assertEqual(
-                [path.name for path in output.iterdir() if path.name.startswith(".receipt-")],
-                [],
+                raised.exception.code,
+                "wiktextract_receipt_publication_indeterminate",
             )
+            recovered = recover_verified_launch_receipt(
+                output,
+                receipt=receipt,
+                expected_outputs=exact_supervised_golden_outputs("en"),
+            )
+            self.assertEqual(recovered["state"], "committed")
+
+    def test_final_reverification_replacement_is_preserved_without_cleanup(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            root = Path(temporary)
+            output = root / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            replacement = root / "unrelated"
+            replacement_bytes = b"last-transition replacement survives\n"
+            replacement.write_bytes(replacement_bytes)
+            replacement.chmod(0o600)
+            original_verify = wiktextract_launcher._verify_committed_publication_at
+            injected = False
+
+            def replace_before_final_verify(*args, **kwargs):
+                nonlocal injected
+                if not injected:
+                    injected = True
+                    os.replace(replacement, output / "receipt.json")
+                return original_verify(*args, **kwargs)
+
+            with (
+                mock.patch.object(
+                    wiktextract_launcher,
+                    "_verify_committed_publication_at",
+                    side_effect=replace_before_final_verify,
+                ),
+                mock.patch.object(
+                    wiktextract_launcher.os,
+                    "unlink",
+                    side_effect=AssertionError("publication must never unlink"),
+                ),
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        output / "receipt.json",
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(injected)
+            self.assertEqual(raised.exception.code, "wiktextract_receipt_not_committed")
+            self.assertEqual((output / "receipt.json").read_bytes(), replacement_bytes)
+            self.assertTrue((output / "receipt.intent.json").exists())
+            self.assertTrue((output / "receipt.commit.json").exists())
+
+    def test_outer_error_preserves_all_transaction_and_unrelated_files(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            output = Path(temporary) / "output"
+            receipt = self._materialize_en_bound_outputs(output)
+            original_verify = wiktextract_launcher._verify_committed_publication_at
+            injected = False
+
+            def add_unrelated_before_outer_verify(directory_descriptor, **kwargs):
+                nonlocal injected
+                if not injected:
+                    injected = True
+                    descriptor = os.open(
+                        "unrelated.marker",
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=directory_descriptor,
+                    )
+                    try:
+                        os.write(descriptor, b"preserve me\n")
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
+                return original_verify(directory_descriptor, **kwargs)
+
+            with (
+                mock.patch.object(
+                    wiktextract_launcher,
+                    "_verify_committed_publication_at",
+                    side_effect=add_unrelated_before_outer_verify,
+                ),
+                mock.patch.object(
+                    wiktextract_launcher.os,
+                    "unlink",
+                    side_effect=AssertionError("publication must never unlink"),
+                ),
+            ):
+                with self.assertRaises(WiktextractLaunchError) as raised:
+                    _finalize_verified_launch_receipt(
+                        output / "receipt.json",
+                        receipt,
+                        pre_environment=expected_sealed_environment(),
+                        post_environment=expected_sealed_environment(),
+                        output_root=output,
+                        expected_outputs=exact_supervised_golden_outputs("en"),
+                    )
+            self.assertTrue(injected)
+            self.assertEqual(raised.exception.code, "wiktextract_receipt_not_committed")
+            self.assertEqual((output / "unrelated.marker").read_bytes(), b"preserve me\n")
+            self.assertTrue((output / "receipt.intent.json").exists())
+            self.assertTrue((output / "receipt.json").exists())
+            self.assertTrue((output / "receipt.commit.json").exists())
+
+    def test_publication_source_has_no_receipt_temp_or_destructive_cleanup_path(self):
+        source = inspect.getsource(wiktextract_launcher)
+        publication_source = "\n".join(
+            inspect.getsource(function)
+            for function in (
+                wiktextract_launcher._write_publication_value_at,
+                wiktextract_launcher._verify_committed_publication_at,
+                wiktextract_launcher.recover_verified_launch_receipt,
+                wiktextract_launcher._validate_and_publish_receipt,
+            )
+        )
+        self.assertNotIn("_remove_bound_receipt_at", source)
+        self.assertNotIn("_atomic_receipt_at", source)
+        self.assertNotIn("os.unlink", publication_source)
+        self.assertNotIn(".unlink(", publication_source)
+        self.assertNotIn("os.replace", publication_source)
+        self.assertNotIn("os.rename", publication_source)
+        self.assertNotIn(".receipt-", publication_source)
 
     def test_descriptor_staged_aba_symlink_and_hardlink_fail_postflight(self):
         for mutation in ("aba", "symlink", "hardlink"):
@@ -1403,7 +1627,9 @@ class WiktextractToolchainTests(unittest.TestCase):
                     "en-errors.json",
                     "supervisor.stdout",
                     "supervisor.stderr",
+                    "receipt.intent.json",
                     "receipt.json",
+                    "receipt.commit.json",
                 },
             )
             for path in result["output_root"].iterdir():
@@ -1441,7 +1667,12 @@ class WiktextractToolchainTests(unittest.TestCase):
                     self.assertEqual(result["receipt"]["outputs"], expected)
                     self.assertEqual(
                         set(path.name for path in result["output_root"].iterdir()),
-                        {row["filename"] for row in expected} | {"receipt.json"},
+                        {row["filename"] for row in expected}
+                        | {
+                            "receipt.intent.json",
+                            "receipt.json",
+                            "receipt.commit.json",
+                        },
                     )
                     for row in expected:
                         target = result["output_root"] / row["filename"]

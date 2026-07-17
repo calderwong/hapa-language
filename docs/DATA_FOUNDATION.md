@@ -104,10 +104,14 @@ receipts and adversarial breach tests. The parent verifies a closed output
 directory and binds every claimed role, filename, byte length, and SHA-256
 through stable no-follow descriptors before publishing a receipt. The normal
 success path contains a direct isolated-process spawn and no replaceable
-application executor callback. Receipt publication uses an exclusive
-no-clobber hard-link transition, exact inode/content binding, and a required
-directory fsync; any later failure performs bound durable cleanup or reports
-typed cleanup debt without deleting an unknown replacement. This assumes the
+application executor callback. Current executable custody comes from the
+separate `release/wiktextract-boundary-manifest.json`; the dated Prototype
+release packet is historical evidence only. Receipt publication directly
+creates exclusive final-name intent, receipt, and commit files, fsyncs and
+reverifies every transition, and binds the directory plus exact output and
+control-file identities. No publication path unlinks, renames, or replaces a
+name. Ambiguous failure preserves the transaction for exact recovery, and an
+incomplete or altered transaction is never actionable. This assumes the
 trusted launcher process, interpreter, standard library, and operating-system
 boundary remain intact and does not claim resistance to arbitrary code
 execution inside that process. A fresh tiny

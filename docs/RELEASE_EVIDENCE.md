@@ -15,7 +15,11 @@ bounded Card-plane handoff. This is not a production, cultural-validation, or
 pedagogical-effect claim.
 
 The machine-readable packet is `release/manifest.json`. It ships in the wheel
-but is not a live health response or a source of learner state.
+but is not a live health response or a source of learner state. It is a dated
+Prototype evidence index, not a current-worktree digest inventory or executable
+custody authority. Current Wiktextract launcher, fixture-boundary, and
+supervisor custody is deliberately scoped to
+`release/wiktextract-boundary-manifest.json` and its SHA-256 sidecar.
 
 ## Automatic same-machine browser session
 

@@ -29,7 +29,7 @@ For the retained Wiktextract checkout-custody lock:
 python3 -m unittest tests.test_source_locks tests.test_wiktextract_toolchain \
   tests.test_wiktextract_supervisor
 python3 scripts/build_wiktextract_toolchain_manifest.py \
-  toolchain/wiktextract --sealed-at 2026-07-17T11:41:35Z --check
+  toolchain/wiktextract --sealed-at 2026-07-17T17:22:18Z --check
 ```
 
 This verifies all 184 retained artifacts, 31 wheel hashes and notice closure,
@@ -40,7 +40,9 @@ wall-deadline termination, unsafe output-root refusal, and
 missing/extra/tampered/symlink refusal. It also proves the direct fresh child
 spawn has no application execution callback, closes output bytes through
 stable descriptors, and publishes receipts through an exclusive no-clobber
-hard-link plus directory-fsync transaction with bound cleanup. The 62 MiB
+final-name intention/commit transaction. Each transition is file- and
+directory-fsynced, ambiguous state is preserved for exact recovery, and the
+protocol contains no unlink, rename, or replace cleanup path. The 62 MiB
 `toolchain/` custody tree is deliberately excluded from the application wheel;
 the small signed source-lock projection remains packaged under `data/`.
 
