@@ -20,6 +20,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from .capacity_reservations import (
+    CapacityReservationCoordinator,
+    CapacityReservationError,
+    capacity_control_root,
+)
 from .events import canonical_json
 from .mutation_lock import (
     CrossProcessMutationLock,
@@ -36,6 +41,7 @@ from .wiktionary_acquisition import (
     LOCK_SHA256,
     LANGUAGES,
     MEMBER_RECEIPT_SCHEMA,
+    MAX_CHUNK_BYTES,
     NETWORK_EXACT_WIKIMEDIA,
     NETWORK_NONE,
     RELATION_RECEIPT_SCHEMA,
@@ -49,6 +55,7 @@ from .wiktionary_acquisition import (
     capacity_receipt_is_live,
     production_readiness,
 )
+from .source_locks import load_source_lock_bundle
 
 
 EVENT_SCHEMA = "hapa.language.wiktionary-acquisition-job-event.v2"
@@ -292,6 +299,26 @@ def _safe_progress(value: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any
         selected["capacity_result"] = capacity_result
     if isinstance(value.get("capacity_ok"), bool):
         selected["capacity_ok"] = value["capacity_ok"]
+    shared_digest = value.get("shared_capacity_receipt_sha256")
+    if isinstance(shared_digest, str) and HEX64_RE.fullmatch(shared_digest):
+        selected["shared_capacity_receipt_sha256"] = shared_digest
+    for key in ("shared_capacity_measured_at", "shared_capacity_expires_at"):
+        item = value.get(key)
+        if _parse_time(item) is not None:
+            selected[key] = item
+    for key in (
+        "shared_capacity_build_peak_bytes",
+        "shared_capacity_untouched_reserve_bytes",
+    ):
+        item = value.get(key)
+        if (
+            isinstance(item, int)
+            and not isinstance(item, bool)
+            and 0 <= item <= (1 << 63) - 1
+        ):
+            selected[key] = item
+    if isinstance(value.get("shared_capacity_reserved"), bool):
+        selected["shared_capacity_reserved"] = value["shared_capacity_reserved"]
     return selected
 
 
@@ -706,6 +733,7 @@ class JobStepResult:
     done: bool
     progress: Mapping[str, Any]
     result: Mapping[str, Any]
+    capacity_reservation: Optional[Mapping[str, Any]] = None
 
 
 class WiktionaryAcquisitionJobBackend:
@@ -717,8 +745,24 @@ class WiktionaryAcquisitionJobBackend:
         *,
         acquire_step_bytes: int = DEFAULT_ACQUIRE_STEP_BYTES,
         acquirer_factory: Optional[Callable[..., WiktionaryAcquirer]] = None,
+        capacity_registry_root: Optional[Union[str, Path]] = None,
+        capacity_coordinator: Optional[CapacityReservationCoordinator] = None,
     ) -> None:
-        self.state_root = Path(state_root)
+        self.state_root = Path(
+            os.path.abspath(os.fspath(Path(state_root).expanduser()))
+        )
+        self.capacity_registry_root = capacity_control_root(capacity_registry_root)
+        if (
+            self.state_root == self.capacity_registry_root
+            or self.state_root in self.capacity_registry_root.parents
+            or self.capacity_registry_root in self.state_root.parents
+        ):
+            raise WiktionaryAcquisitionJobError(
+                "capacity_control_state_overlap",
+                "capacity control storage must be disjoint from application state",
+                503,
+            )
+        self._capacity_coordinator = capacity_coordinator
         self.acquire_step_bytes = _bounded_int(
             acquire_step_bytes, "acquire_step_bytes", 1024, 512 * 1024 * 1024
         )
@@ -726,6 +770,52 @@ class WiktionaryAcquisitionJobBackend:
 
     def _new_acquirer(self, *, create: bool) -> WiktionaryAcquirer:
         return self._acquirer_factory(self.state_root, create=create)
+
+    def _coordinator(self) -> CapacityReservationCoordinator:
+        if self._capacity_coordinator is None:
+            self._capacity_coordinator = CapacityReservationCoordinator(
+                self.capacity_registry_root, create_registry=True
+            )
+        return self._capacity_coordinator
+
+    def _reserve_acquisition(self) -> Any:
+        caps = load_source_lock_bundle()["wiktionary"]["capacity"]["caps_bytes"]
+        nonce = uuid.uuid4().hex
+        return self._coordinator().acquire(
+            target_path=self.state_root,
+            operation_id="wiktionary-acquisition:" + nonce,
+            operation_type="wiktionary_acquisition",
+            build_peak_bytes=(
+                EXPECTED_TOTAL_BYTES + int(caps["quarantine"]) + MAX_CHUNK_BYTES
+            ),
+            untouched_reserve_bytes=int(caps["untouched_reserve"]),
+            idempotency_key="wiktionary-acquisition-step:" + nonce,
+        )
+
+    @staticmethod
+    def _reservation_progress(reservation: Any, force: bool = False) -> None:
+        try:
+            reservation.check(force=force)
+        except CapacityReservationError as exc:
+            raise WiktionaryAcquisitionError(
+                exc.code,
+                "shared capacity reservation failed during Wiktionary acquisition",
+                409,
+            ) from exc
+
+    @staticmethod
+    def _reservation_summary(reservation: Any) -> Dict[str, Any]:
+        receipt = reservation.receipt
+        return {
+            "shared_capacity_receipt_sha256": receipt["receipt_sha256"],
+            "shared_capacity_measured_at": receipt["measured_at"],
+            "shared_capacity_expires_at": receipt["expires_at"],
+            "shared_capacity_build_peak_bytes": receipt["build_peak_bytes"],
+            "shared_capacity_untouched_reserve_bytes": receipt[
+                "untouched_reserve_bytes"
+            ],
+            "shared_capacity_reserved": True,
+        }
 
     def preflight(self, operation: str) -> Mapping[str, Any]:
         if operation not in OPERATIONS:
@@ -1035,6 +1125,26 @@ class WiktionaryAcquisitionJobBackend:
                 "acquire requires explicit exact locked Wikimedia HTTPS authority",
                 409,
             )
+        try:
+            with self._reserve_acquisition() as reservation:
+                return self._acquire_reserved(
+                    network_authority, checkpoint, reservation
+                )
+        except CapacityReservationError as exc:
+            raise WiktionaryAcquisitionError(
+                exc.code,
+                "shared capacity reservation denied Wiktionary acquisition",
+                409,
+            ) from exc
+
+    def _acquire_reserved(
+        self,
+        network_authority: str,
+        checkpoint: Mapping[str, Any],
+        reservation: Any,
+    ) -> JobStepResult:
+        reservation_summary = self._reservation_summary(reservation)
+        self._reservation_progress(reservation, True)
         acquirer = self._new_acquirer(create=True)
         members = list(acquirer.specs)
         raw_index = checkpoint.get("member_index", 0)
@@ -1044,7 +1154,9 @@ class WiktionaryAcquisitionJobBackend:
                 "job_checkpoint_invalid", "durable acquisition checkpoint is invalid", 503
             )
         if index == len(members):
+            self._reservation_progress(reservation, True)
             receipt = acquirer.seal_cohort()
+            self._reservation_progress(reservation, True)
             status = acquirer.status()
             result = self._deep_result(
                 "acquire", acquirer, status, receipt, network_used=True
@@ -1059,13 +1171,18 @@ class WiktionaryAcquisitionJobBackend:
                     "basis_points": 10_000,
                 },
                 result,
+                reservation_summary,
             )
         spec = members[index]
         receipt = acquirer.acquire_artifact(
             spec.member_id,
             allow_network=True,
             byte_budget=self.acquire_step_bytes,
+            progress=lambda force=False: self._reservation_progress(
+                reservation, force
+            ),
         )
+        self._reservation_progress(reservation, True)
         verified = receipt.get("verified") is True
         next_index = index + 1 if verified else index
         expected = receipt.get("expected_bytes", spec.expected_bytes)
@@ -1093,6 +1210,7 @@ class WiktionaryAcquisitionJobBackend:
                 "status": "partial" if not verified else "member_verified",
                 "network_used": True,
             },
+            reservation_summary,
         )
 
     def _verify(self) -> JobStepResult:
@@ -2212,7 +2330,12 @@ class WiktionaryAcquisitionJobManager:
                 lease = job.get("lease") if isinstance(job.get("lease"), Mapping) else {}
                 if lease.get("lease_id") != lease_id:
                     raise WiktionaryAcquisitionJobError("job_lease_conflict", "job lease changed", 409)
-                progress = {**dict(step.progress), **capacity}
+                shared_capacity = (
+                    dict(step.capacity_reservation)
+                    if isinstance(step.capacity_reservation, Mapping)
+                    else {}
+                )
+                progress = {**dict(step.progress), **capacity, **shared_capacity}
                 result = dict(step.result)
                 if job.get("state") == "cancelling" and not step.done:
                     event_type = "job.cancelled"

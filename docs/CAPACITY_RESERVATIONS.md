@@ -1,7 +1,8 @@
 # Device-scoped capacity reservations
 
-Status: implemented for current WikiDict acquisition/build, legacy query
-production parity, and full-data v3 backup/restore.
+Status: implemented for current WikiDict acquisition/build, exact-lock
+Wiktionary acquisition, legacy query production parity, and full-data v3
+backup/restore.
 
 Large local operations coordinate through
 `hapa_language.capacity_reservations`. The coordinator does not partition the
@@ -68,7 +69,10 @@ aborts when immediately free space reaches 72 GiB. Lease-renewal events are
 bounded to at most one every 30 seconds. A later admission recovers a holder
 only when its lease expired, its process ended, its exact process-start marker
 shows PID reuse, or its boot marker proves a reboot. Renewal and normal release
-are explicit events.
+are explicit events. Closing a handle performs one final forced capacity and
+liveness check. A heartbeat or reserve failure is returned to the caller and
+recorded with a typed release reason; an already expired handle is recovered,
+not falsely recorded as a normal release.
 
 Denied admissions are also append-only evidence. They are not silently queued:
 the queue contract is `fail_closed_no_implicit_queue_explicit_retry_required`.
@@ -98,12 +102,27 @@ Reservation is an admission promise, not permission to trust a stale estimate.
   existing target remains allocated, checks every bounded copy chunk, and
   installs only after a forced final guard. Legacy v2 restore is typed
   compatibility debt rather than an uncoordinated write path.
+- Exact-lock Wiktionary acquisition reserves the full compressed-custody,
+  quarantine, and bounded-I/O peak for every durable worker step. Existing
+  partial replay, transport reads, writes, compressed XML validation, object
+  publication, and member-receipt publication all pass through a cooperative
+  lease callback. A detected capacity failure preserves only a validator-bound
+  resumable XML partial and cannot publish a verified object or member receipt.
+
+The control root must be mutually disjoint from immutable sources, application
+state, mutable output, backup destinations, and restore targets. This is
+checked before a coordinator creates its ledger, so cleanup, replacement, or
+restore can never erase the capacity authority it depends on.
 
 Acquisition and extraction implementations can use the generic
-`reserve_capacity(...)` hook with operation types such as
-`wikidict_acquisition`, `wiktionary_acquisition`, or
-`wiktextract_extraction`. A hook does not grant network, source, rights,
-activation, or teaching authority.
+`reserve_capacity(...)` hook. Current WikiDict and Wiktionary paths use the
+shared coordinator directly. No production Wiktextract extraction worker
+exists yet, so no extraction reservation is claimed. Its future durable worker
+is blocked until it acquires `wiktextract_extraction` for the locked production
+peak, feeds cooperative checks into the process supervisor and every output
+stage, cleans partial output on failure, and stores a digest-bound reservation
+summary. A hook does not grant network, source, rights, activation, or teaching
+authority.
 
 ## Surfaces
 

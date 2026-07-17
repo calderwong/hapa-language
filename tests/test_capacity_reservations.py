@@ -262,7 +262,47 @@ class CapacityReservationTests(unittest.TestCase):
         self.assertEqual(guarded.exception.code, "capacity_reserve_breached")
         # Ten bytes remain: the guard fired at reserve + one, before free
         # space fell below the ten-byte untouched reserve itself.
-        lease.close()
+        with self.assertRaises(CapacityReservationError) as close_guarded:
+            lease.close()
+        self.assertEqual(close_guarded.exception.code, "capacity_reserve_breached")
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        self.assertEqual(
+            json.loads(ledger.read_text().splitlines()[-1])["reason"],
+            "capacity_guard_failed",
+        )
+
+    def test_close_surfaces_heartbeat_failure_and_release_recovers_expiry(self):
+        coordinator = self.coordinator()
+        failed = self.acquire(coordinator, key="heartbeat-failed")
+        failed._error = CapacityReservationError(
+            "capacity_reserve_breached", "fixture heartbeat guard"
+        )
+        with self.assertRaises(CapacityReservationError) as heartbeat:
+            failed.close()
+        self.assertEqual(heartbeat.exception.code, "capacity_reserve_breached")
+
+        expired = self.acquire(
+            coordinator,
+            key="expiry-close",
+            operation="expiry-close",
+        )
+        self.clock.advance(31)
+        with self.assertRaises(CapacityReservationError) as closed:
+            expired.close()
+        self.assertEqual(closed.exception.code, "capacity_reservation_expired")
+        ledger = next(
+            (self.root / "capacity-reservations" / "devices").glob(
+                "*/events.jsonl"
+            )
+        )
+        events = [json.loads(line) for line in ledger.read_text().splitlines()]
+        self.assertEqual(events[-2]["event_type"], "admitted")
+        self.assertEqual(events[-1]["event_type"], "recovered")
+        self.assertEqual(events[-1]["reason"], "lease_expired")
 
     def test_expiry_crash_pid_reuse_and_reboot_recovery(self):
         cases = (

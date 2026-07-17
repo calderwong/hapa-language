@@ -8,9 +8,19 @@ when an APFS clone is initially eligible. This prevents a clone fallback or a
 concurrent builder from spending the same capacity promise. V3 restore also
 reserves the target device for the entire staged logical closure while any
 replaced target remains allocated. Byte copies, large hashes, and SQLite
-online snapshots invoke the lease guard at bounded progress intervals; a
-reserve breach removes staging and leaves the old target uninstalled and
-untouched. Legacy v2 bundles remain verifiable, but v2 restore is blocked as
+online snapshots invoke the lease guard at bounded progress intervals. Backup
+admission may use a valid macOS important-usage measurement for the copy peak,
+but immediately free space must independently preserve the untouched reserve
+plus its safety guard. The manifest binds the actual shared reservation digest,
+measurement/expiry, peak, aggregate-before/after values, reserve, and guard.
+
+A reserve breach removes staging and leaves the old target uninstalled and
+untouched. During replacement restore, the displaced target remains intact
+through every installed-tree corpus, application, opportunity, job, current,
+and legacy-provider audit. Only a fully audited new target commits. Any final
+audit failure atomically restores the displaced target and removes the failed
+installation. Capacity control storage is rejected if it overlaps state,
+backup output, or a restore target. Legacy v2 bundles remain verifiable, but v2 restore is blocked as
 `legacy_restore_capacity_uncoordinated` until migrated to a verified v3 bundle.
 Applies to: the private/public event ledgers and dedicated Card-plane spool under
 `HAPA_LANGUAGE_STATE_ROOT`

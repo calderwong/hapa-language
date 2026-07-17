@@ -60,6 +60,14 @@ class StaticUiTests(unittest.TestCase):
             "/v1/data-foundation/capacity-reservations", self.js
         )
         self.assertIn("process identities, and idempotency keys redacted", self.js)
+        self.assertIn("redaction proof unavailable", self.js)
+        self.assertIn("reservationRedactionsVerified", self.js)
+        for flag in (
+            "paths_redacted",
+            "process_identities_redacted",
+            "idempotency_keys_redacted",
+        ):
+            self.assertIn(flag, self.js)
 
     def test_landmarks_skip_link_labels_and_live_regions_exist(self):
         for tag in ("header", "nav", "main", "aside"):

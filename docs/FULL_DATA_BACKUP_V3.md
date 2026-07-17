@@ -159,20 +159,24 @@ bytes. The ceiling bounds accidental inventory growth; it is never interpreted
 as free disk space. The service and CLI use this safe default without a hidden
 operator override, and reject programmatic overrides above 256 GiB.
 
-A new capacity receipt records the measured logical-byte estimate, configured
-and absolute ceilings, whether the estimate is within the ceiling, independently
-measured live free bytes, a 64 GiB untouched reserve, working headroom, whether
-live capacity is sufficient, and a typed rejection reason. A successful
-receipt has `rejection_reason=null`. A ceiling or live-capacity failure raises
-before staging and attaches the corresponding blocked receipt to the internal
-error. Adapter errors remain path- and capacity-detail-minimized. Older valid
-v1 capacity receipts remain verifiable.
+The v3 capacity receipt records the measured logical-byte estimate, configured
+and absolute ceilings, whether the estimate is within the ceiling, volume
+total, immediately free, optional important-usage/reclaimable capacity, the
+logical byte-copy peak, a 64 GiB untouched reserve, its safety guard, aggregate
+reserved peak before and after admission, measurement/expiry, and the digest
+of the actual shared reservation. A successful receipt has
+`rejection_reason=null` and `shared_reservation_recorded=true`. A ceiling or
+live-capacity failure raises before staging and attaches the corresponding
+blocked receipt to the internal error. Adapter errors remain path- and
+capacity-detail-minimized. Older valid v1 and v2 capacity receipts remain
+verifiable.
 
-Normal byte/SQLite copies require their logical size in addition to the
-untouched reserve. Clone planning uses bounded metadata headroom, then checks
-free space again against every remaining logical byte plus the reserve before
-any fallback. Neither the 256 GiB logical ceiling nor macOS purgeable-space UI
-labels substitute for this live destination-volume measurement.
+Every copy strategy reserves the complete logical byte-copy worst case, so an
+APFS clone fallback cannot escape aggregate admission. On macOS, a consistent
+important-usage measurement may cover that peak only while immediately free
+space independently preserves the untouched reserve plus its guard. Neither
+the 256 GiB logical ceiling nor a purgeable-space UI label substitutes for
+this live destination-device measurement.
 
 Storage truth has three non-interchangeable states:
 
@@ -241,13 +245,16 @@ receipt = manager.restore(
 )
 ```
 
-The bundle is deep-verified first. Restore materializes every member in a
-sibling stage only after a second logical-bytes-plus-reserve capacity check,
-recomputes corpus claims, verifies exact tree closure, then swaps
-the whole target root with a single rename. If the install rename fails, the
-displaced target is restored. Backup and target paths may not overlap. Runtime
-adapters must stop the application before invoking this primitive; a live API
-restore must remain dry-run only.
+The bundle is deep-verified first. Restore reserves the target device, then
+materializes every member in a sibling stage with bounded cooperative checks,
+recomputes corpus claims, verifies exact tree closure, and swaps the whole
+target root with a single rename. The displaced target is retained until every
+audit of the installed corpus, application ledgers, opportunity index, managed
+jobs, current snapshot, and legacy query provider succeeds. An install or
+post-install audit failure restores the displaced target and removes the failed
+new tree. Backup, restore target, and shared capacity-control paths must be
+mutually disjoint. Runtime adapters must stop the application before invoking
+this primitive; a live API restore must remain dry-run only.
 
 For snapshot activation, create the backup only after registering the provider.
 `SnapshotLineageStore.make_activation_safety_proof` requires the backup

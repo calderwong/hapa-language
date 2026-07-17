@@ -438,6 +438,49 @@ class FullDataBackupTests(unittest.TestCase):
         self.fixture.corpus.close()
         self.temporary.cleanup()
 
+    def test_capacity_control_is_disjoint_from_backup_and_restore_targets(self):
+        root = Path(self.temporary.name)
+        destination = root / "replaceable-backup"
+        create_manager = FullDataBackupManager(
+            self.fixture.state,
+            catalog_paths={
+                "wikidict": self.fixture.wikidict_catalog,
+                "evidence": self.fixture.evidence_catalog,
+            },
+            reserve_bytes=0,
+            max_logical_bytes=32 * 1024 * 1024,
+            capacity_control_root=destination / "capacity-control",
+        )
+        with self.assertRaises(FullDataBackupError) as create_overlap:
+            create_manager.create(
+                destination,
+                operation_id="capacity-overlap-create",
+                copy_strategy="byte_copy",
+            )
+        self.assertEqual(
+            create_overlap.exception.code, "capacity_control_output_overlap"
+        )
+        self.assertFalse(destination.exists())
+
+        created = self.fixture.create("control-overlap-source")
+        target = root / "replaceable-restore"
+        restore_manager = FullDataBackupManager(
+            self.fixture.state,
+            catalog_paths={
+                "wikidict": self.fixture.wikidict_catalog,
+                "evidence": self.fixture.evidence_catalog,
+            },
+            reserve_bytes=0,
+            max_logical_bytes=32 * 1024 * 1024,
+            capacity_control_root=target / "capacity-control",
+        )
+        with self.assertRaises(FullDataBackupError) as restore_overlap:
+            restore_manager.restore(created["path"], target, offline=True)
+        self.assertEqual(
+            restore_overlap.exception.code, "capacity_control_restore_overlap"
+        )
+        self.assertFalse(target.exists())
+
     def test_exact_bundle_and_destructive_network_disabled_restore(self):
         created = self.fixture.create("full-data")
         self.assertTrue(created["ok"])
@@ -455,7 +498,7 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(manifest["acquisition_closure"]["readme_members"], 1)
         capacity = manifest["capacity"]
         self.assertEqual(
-            capacity["schema"], "hapa.language.full-data-capacity-receipt.v2"
+            capacity["schema"], "hapa.language.full-data-capacity-receipt.v3"
         )
         self.assertEqual(
             capacity["logical_size_ceiling_bytes"], 32 * 1024 * 1024
@@ -475,6 +518,12 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertIsNone(capacity["rejection_reason"])
         self.assertTrue(capacity["ok"])
+        self.assertEqual(
+            capacity["build_peak_bytes"], capacity["logical_bytes_estimate"]
+        )
+        self.assertTrue(capacity["immediate_reserve_sufficient"])
+        self.assertTrue(capacity["shared_reservation_recorded"])
+        self.assertRegex(capacity["reservation_receipt_sha256"], r"^[0-9a-f]{64}$")
         scopes = {member["scope"] for member in manifest["members"]}
         self.assertTrue(
             {
@@ -889,10 +938,18 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(cleaned["stale_stages_cleaned"], 1)
         self.assertFalse(stale.exists())
 
-        usage = shutil.disk_usage(Path(self.temporary.name))
-        low = type(usage)(usage.total, usage.used, 1)
         with mock.patch(
-            "hapa_language.full_data_backup.shutil.disk_usage", return_value=low
+            "hapa_language.full_data_backup._shared_capacity_probe",
+            return_value={
+                "volume_total_bytes": 1000,
+                "immediately_free_bytes": 1,
+                "important_usage_available_bytes": None,
+                "estimated_reclaimable_bytes": None,
+                "important_usage_measurement": {
+                    "status": "fixture_unavailable",
+                    "provider": None,
+                },
+            },
         ):
             with self.assertRaisesRegex(FullDataBackupError, "reserve") as no_space:
                 self.fixture.manager.create(
@@ -912,6 +969,33 @@ class FullDataBackupTests(unittest.TestCase):
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-stage-*no-capacity*")), []
         )
+
+        specs = [{"byte_length": 40, "source_allocated_bytes": 40}]
+        with mock.patch(
+            "hapa_language.full_data_backup._shared_capacity_probe",
+            return_value={
+                "volume_total_bytes": 1000,
+                "immediately_free_bytes": 10,
+                "important_usage_available_bytes": 500,
+                "estimated_reclaimable_bytes": 490,
+                "important_usage_measurement": {
+                    "status": "fixture",
+                    "provider": "important-use-fixture",
+                },
+            },
+        ):
+            reclaimable = self.fixture.manager._capacity_receipt(
+                Path(self.temporary.name),
+                specs,
+                20,
+                clone_eligible=False,
+            )
+        self.assertTrue(reclaimable["ok"])
+        self.assertEqual(
+            reclaimable["capacity_basis"],
+            "macos_important_usage_with_immediate_reserve",
+        )
+        self.assertEqual(reclaimable["estimated_reclaimable_bytes"], 490)
 
     def test_shared_control_blocks_backup_behind_other_operation_type(self):
         huge = 10**15
@@ -1173,21 +1257,34 @@ class FullDataBackupTests(unittest.TestCase):
             "private_annotations": "not_present",
             "secrets": "excluded_fail_closed",
         }
-        manifest["capacity"]["schema"] = (
-            "hapa.language.full-data-capacity-receipt.v1"
+        capacity_v1_fields = {
+            "schema",
+            "logical_bytes_estimate",
+            "source_allocated_bytes_reported",
+            "free_bytes_before",
+            "reserve_bytes",
+            "working_headroom_bytes",
+            "required_free_bytes",
+            "accounting_basis",
+            "allocated_bytes_are_file_blocks_not_unique_extent_ownership",
+        }
+        manifest["capacity"] = {
+            key: value
+            for key, value in manifest["capacity"].items()
+            if key in capacity_v1_fields
+        }
+        manifest["capacity"]["schema"] = "hapa.language.full-data-capacity-receipt.v1"
+        manifest["capacity"]["required_free_bytes"] = (
+            manifest["capacity"]["reserve_bytes"]
+            + manifest["capacity"]["working_headroom_bytes"]
         )
-        for field in (
-            "logical_size_ceiling_bytes",
-            "absolute_supported_ceiling_bytes",
-            "logical_size_policy",
-            "logical_size_within_ceiling",
-            "live_free_space_sufficient",
-            "rejection_reason",
-            "ok",
-            "free_space_measured_independently_from_logical_ceiling",
-            "untouched_reserve_bytes",
-        ):
-            manifest["capacity"].pop(field)
+        manifest["capacity"]["free_bytes_before"] = max(
+            manifest["capacity"]["free_bytes_before"],
+            manifest["capacity"]["required_free_bytes"],
+        )
+        manifest["capacity"]["accounting_basis"] = (
+            "logical_byte_copy_or_sqlite_snapshot"
+        )
         encoded = (canonical_json(manifest) + "\n").encode("utf-8")
         (bundle / "manifest.json").write_bytes(encoded)
         (bundle / "manifest.sha256").write_text(
@@ -1232,6 +1329,48 @@ class FullDataBackupTests(unittest.TestCase):
         )
         self.assertEqual(
             list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")), []
+        )
+
+    def test_restore_post_install_audit_failure_restores_displaced_target(self):
+        created = self.fixture.create("restore-post-install-failpoint-source")
+        target = Path(self.temporary.name) / "post-install-existing-target"
+        target.mkdir()
+        marker = target / "owner-marker"
+        marker.write_bytes(b"preserve prior target through final audits")
+        from hapa_language import full_data_backup as backup_module
+
+        real_audit = backup_module._corpus_audit
+
+        def fail_final_audit(path):
+            if Path(path) == target / "corpus" / "corpus.sqlite3":
+                raise FullDataBackupError(
+                    "synthetic_post_install_failure", "fixture final audit failure"
+                )
+            return real_audit(path)
+
+        with mock.patch(
+            "hapa_language.full_data_backup._corpus_audit",
+            side_effect=fail_final_audit,
+        ):
+            with self.assertRaises(FullDataBackupError) as failed:
+                self.fixture.manager.restore(
+                    created["path"], target, offline=True, replace=True
+                )
+        self.assertEqual(failed.exception.code, "synthetic_post_install_failure")
+        self.assertEqual(
+            marker.read_bytes(), b"preserve prior target through final audits"
+        )
+        self.assertEqual(
+            list(Path(self.temporary.name).glob(".full-data-restore-displaced-*")),
+            [],
+        )
+        self.assertEqual(
+            list(
+                Path(self.temporary.name).glob(
+                    ".full-data-restore-failed-install-*"
+                )
+            ),
+            [],
         )
 
     def test_restore_capacity_denial_and_runtime_abort_never_install(self):

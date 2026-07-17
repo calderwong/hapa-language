@@ -942,7 +942,7 @@ class CapacityReservationCoordinator:
                 _fail("capacity_ledger_tampered", "reservation was closed more than once")
             reason = event.get("reason")
             allowed_reasons = (
-                {"operation_finished"}
+                {"operation_finished", "capacity_guard_failed", "heartbeat_failed"}
                 if event_type == "released"
                 else {"lease_expired", "reboot_detected", "process_exited", "pid_reused"}
             )
@@ -1263,8 +1263,18 @@ class CapacityReservationCoordinator:
         return measurement
 
     def release(
-        self, target_path: Union[str, Path], reservation_id: str
+        self,
+        target_path: Union[str, Path],
+        reservation_id: str,
+        *,
+        reason: str = "operation_finished",
     ) -> Dict[str, Any]:
+        if reason not in {
+            "operation_finished",
+            "capacity_guard_failed",
+            "heartbeat_failed",
+        }:
+            _fail("capacity_request_invalid", "reservation release reason is invalid")
         identity = self.process_identity
         with self._locked(target_path, create=False) as (_anchor, device, ledger_path):
             if ledger_path is None:
@@ -1285,13 +1295,29 @@ class CapacityReservationCoordinator:
                     "capacity_reservation_owner_mismatch",
                     "reservation belongs to a different process identity",
                 )
+            liveness_reason = self._liveness_reason(
+                receipt, now=self._now().astimezone(timezone.utc)
+            )
+            if liveness_reason is not None:
+                self._append_event(
+                    ledger_path,
+                    events,
+                    device,
+                    "recovered",
+                    reservation_id,
+                    {"reason": liveness_reason},
+                )
+                _fail(
+                    "capacity_reservation_expired",
+                    "reservation is no longer active",
+                )
             event = self._append_event(
                 ledger_path,
                 events,
                 device,
                 "released",
                 reservation_id,
-                {"reason": "operation_finished"},
+                {"reason": reason},
             )
             return {
                 "ok": True,
@@ -1506,10 +1532,53 @@ class CapacityReservation:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
+        heartbeat_error = self._error
+        if heartbeat_error is None:
+            try:
+                self.check(force=True)
+            except BaseException as exc:
+                heartbeat_error = exc
+        release_reason = "operation_finished"
+        if heartbeat_error is not None:
+            release_reason = (
+                "capacity_guard_failed"
+                if isinstance(heartbeat_error, CapacityReservationError)
+                and heartbeat_error.code == "capacity_reserve_breached"
+                else "heartbeat_failed"
+            )
+        result: Optional[Dict[str, Any]] = None
+        release_error: Optional[BaseException] = None
         try:
-            result = self.coordinator.release(self.target_path, self.reservation_id)
+            result = self.coordinator.release(
+                self.target_path,
+                self.reservation_id,
+                reason=release_reason,
+            )
+        except BaseException as exc:
+            release_error = exc
         finally:
             self._closed = True
+        # A ledger/ownership failure while closing is stronger evidence than
+        # the earlier heartbeat symptom and must never be hidden by it.  The
+        # one expected exception is expiry recovery: in that case the
+        # heartbeat failure remains the caller-facing cause while the ledger
+        # truthfully records the recovered close.
+        if release_error is not None and not (
+            heartbeat_error is not None
+            and isinstance(release_error, CapacityReservationError)
+            and release_error.code == "capacity_reservation_expired"
+        ):
+            raise release_error
+        if heartbeat_error is not None:
+            if isinstance(heartbeat_error, CapacityReservationError):
+                raise heartbeat_error
+            raise CapacityReservationError(
+                "capacity_reservation_heartbeat_failed",
+                "capacity reservation heartbeat failed",
+            ) from heartbeat_error
+        if release_error is not None:
+            raise release_error
+        assert result is not None
         return result
 
     def __enter__(self) -> "CapacityReservation":

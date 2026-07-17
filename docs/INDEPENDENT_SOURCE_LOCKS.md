@@ -127,7 +127,15 @@ caps are:
 | Backup destination minimum | 137,438,953,472 | 17,179,869,184 |
 
 An independent backup is required. These caps do not prove that the present
-machine, state volume, or backup destination passes the live start gate.
+machine, state volume, or backup destination passes the live start gate. The
+implemented Wiktionary acquisition worker now combines its fresh observation
+with the canonical device-scoped shared reservation and cooperative chunk
+checks. The toolchain still has no production extraction worker, so it claims
+no `wiktextract_extraction` lease. Such a worker remains blocked until it binds
+the 137,438,953,472-byte production peak and 68,719,476,736-byte reserve to the
+shared ledger, checks the lease from its process-tree supervisor and every
+large output stage, and cleans partial output on a typed capacity failure.
+
 The Wiktionary planning input includes all 169,059 raw metadata bytes as well
 as the 2,161,677,694 XML bytes; the XML subtotal is not the acquisition total.
 

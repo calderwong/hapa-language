@@ -167,6 +167,27 @@ class CorpusQueryParityTests(unittest.TestCase):
                 )
             self.assertEqual(overlap.exception.code, "source_output_overlap")
 
+            nested_control = output / "replaceable-capacity-control"
+            with self.assertRaises(CorpusQueryParityError) as control_overlap:
+                run_query_production_parity(
+                    source_state_root=selected,
+                    source_database_path=database,
+                    output_root=output,
+                    registry_path=registry,
+                    acquisition_receipt_path=acquisition,
+                    seal_authority_path=seal,
+                    baseline_peak_bytes=1,
+                    compact_peak_bytes=1,
+                    reserve_bytes=0,
+                    page_limit=2,
+                    fixture_mode=True,
+                    capacity_control_root=nested_control,
+                )
+            self.assertEqual(
+                control_overlap.exception.code, "capacity_control_output_overlap"
+            )
+            self.assertFalse(nested_control.exists())
+
             Path(str(database) + "-wal").write_bytes(b"not-quiescent")
             with self.assertRaises(CorpusError):
                 ReadOnlyCorpusStore(selected, database_path=database)
