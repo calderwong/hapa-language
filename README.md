@@ -85,6 +85,7 @@ HttpOnly and SameSite=Strict.
 
 ## Read first
 
+- [First Language Cards: false friends, expression contrasts, ranking, skills, translation, and execution plan](docs/FIRST_LANGUAGE_CARDS_PLAN.md)
 - [Canonical product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md)
 - [Architecture](docs/ARCHITECTURE.md)

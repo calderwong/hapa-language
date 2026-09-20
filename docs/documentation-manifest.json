@@ -239,6 +239,20 @@
       "title": "First Card end-to-end acceptance"
     },
     {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.first.language.cards.plan.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/FIRST_LANGUAGE_CARDS_PLAN.md",
+      "reviewed_on": "2026-07-15",
+      "sha256": "69a90e17d0b3ae7a635bd99cdb005a764c256286db2725df94baae35d9fadbbc",
+      "source_path": "docs/FIRST_LANGUAGE_CARDS_PLAN.md",
+      "status": "current",
+      "summary": "Status: proposed implementation plan; no new Cards accepted or runtime features implemented by this document",
+      "title": "First Hapa Language Cards: discovery, ranking, skills, and translation"
+    },
+    {
       "category": "learning",
       "evidence_class": "normative_contract",
       "id": "docs.gesture.timeline.md",
@@ -288,7 +302,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HAPA_CONNECTIVITY.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "2b2b82fbd0664b5619e9fe806d249e8a063560aa949134891aba5d21fba9cbb1",
+      "sha256": "8294a0b0d59f75c8f9950a09d2f34f7bc8de49ddc69385c9b844b9341eda1d41",
       "source_path": "docs/HAPA_CONNECTIVITY.md",
       "status": "current",
       "summary": "Status: verified local core with optional integrations",
@@ -540,7 +554,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "90e4c35fb2b550aa972d608e5d195c3b19b5b165ddb1d5205810754e152b37c6",
+      "sha256": "88f0facc910a55790820c39c426d411945bd2d28799b05441afc569562a6bf50",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1385,6 +1399,20 @@
       "status": "historical_evidence",
       "summary": "Machine-readable evidence or contract distributed with the application.",
       "title": "Ui Unauthorized Desktop"
+    },
+    {
+      "category": "product",
+      "evidence_class": "normative_contract",
+      "id": "docs.first.language.cards.tasking.json",
+      "kind": "document",
+      "media_type": "application/json; charset=utf-8",
+      "request_path": "/docs/first-language-cards-tasking.json",
+      "reviewed_on": "2026-07-15",
+      "sha256": "3409809f54a0015ffb0fd254785dd8e627d519404374a864334e3e7e295ab2e1",
+      "source_path": "docs/first-language-cards-tasking.json",
+      "status": "current",
+      "summary": "Machine-readable evidence or contract distributed with the application.",
+      "title": "First Language Cards Tasking"
     },
     {
       "category": "developer",

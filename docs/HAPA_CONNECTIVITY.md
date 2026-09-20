@@ -81,6 +81,12 @@ an acknowledged Overwind round trip are not a completed production chain.
 
 ## Incremental evidence-to-Lesson Card contract
 
+The initial content priorities, source-gap audit, false-friend and expression
+contrast methods, ranking vectors, persistent Card custody, Language Skills,
+translation preview, and ordered tasking are specified in
+[First Language Cards](FIRST_LANGUAGE_CARDS_PLAN.md). This is a proposed
+implementation plan; current runtime capability claims below remain bounded.
+
 Large-corpus completeness must not prevent a small, honest end-to-end proof.
 Every real-language lesson slice follows the same gates:
 

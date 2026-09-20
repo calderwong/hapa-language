@@ -116,6 +116,8 @@ docs/CURATOR_GUIDE.md
 docs/DATA_AND_CARD_MODEL.md
 docs/DESIGN_AUDIT.md
 docs/DOCUMENTATION_SUITE.md
+docs/FIRST_LANGUAGE_CARDS_PLAN.md
+docs/first-language-cards-tasking.json
 docs/FIRST_CARD_ACCEPTANCE.md
 docs/FEATURE_PARITY.md
 docs/GESTURE_TIMELINE.md

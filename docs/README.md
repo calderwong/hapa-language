@@ -26,6 +26,8 @@ This index routes each audience to current contracts and keeps dated evidence se
 
 ## Developers and integrators
 
+- [First Language Cards discovery, ranking and execution plan](FIRST_LANGUAGE_CARDS_PLAN.md)
+- [First Language Cards machine-readable task packet](first-language-cards-tasking.json)
 - [Architecture](ARCHITECTURE.md)
 - [Data and Hapa Card model](DATA_AND_CARD_MODEL.md)
 - [Local corpus store](CORPUS_STORE.md)

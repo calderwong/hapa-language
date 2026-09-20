@@ -1,0 +1,721 @@
+{
+  "schema_version": "hapa.language.first-wave-task-plan.v1",
+  "status": "proposed_execution_not_runtime_implementation",
+  "reviewed_on": "2026-09-20",
+  "project_id": "hapa-app-hapa-language",
+  "plan_document": "docs/FIRST_LANGUAGE_CARDS_PLAN.md",
+  "board_policy": "Append-only; preserve existing tasks; zero new starts; global WIP 3/per-owner 1.",
+  "new_tasks": [
+    {
+      "id": "hlang-first-wave-contracts",
+      "title": "Define false-friend, residual, ranking and assessment contracts",
+      "owner": "Blue",
+      "priority": "P0",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 5,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-real-lesson-slice-contract"
+      ],
+      "description": "Effect: Define false-friend, residual, ranking and assessment contracts. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Version closed contracts for form/sense/pronunciation/context contrasts, directed relations and per-factor evidence, uncertainty and calibration status.",
+        "Specify compatibility with v1 opportunity/score/brief contracts; false-friend confidence never reuses p_gap_bp; all migration truth states explicit.",
+        "Specify stable Card identity versus evidence revisions and assessed-language attribution; validate partial overlap and multi-language non-transitivity fixtures."
+      ],
+      "evidenceRequirements": [
+        "Schemas, migration fixtures, identity and source-truth decision record",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Define false-friend, residual, ranking and assessment contracts",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-pronunciation",
+      "title": "Build the bounded pronunciation and sound-evidence inventory",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 5,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-real-lesson-slice-custody",
+        "hlang-first-wave-contracts"
+      ],
+      "description": "Effect: Build the bounded pronunciation and sound-evidence inventory. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Record language/variety, reading/IPA, stress/tone/length/pitch fields, source/rights and audio digest where available; audit every pilot entry.",
+        "Separate attested, inferred G2P, synthetic practice audio, missing and unavailable; missing audio blocks listening claims but not written research.",
+        "Select and pin a segment-distance adapter after coverage evaluation; preserve non-segmental features; prove romanization collisions cannot self-promote."
+      ],
+      "evidenceRequirements": [
+        "Per-field coverage matrix, source/audio receipts and phonology negative controls",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Build the bounded pronunciation and sound-evidence inventory",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-false-friends",
+      "title": "Identify written OR spoken false friends with scoped meanings",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-real-lesson-slice-evidence-graph",
+        "hlang-first-wave-pronunciation"
+      ],
+      "description": "Effect: Identify written OR spoken false friends with scoped meanings. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Union exact-written, near-written and sound-led retrieval; preserve channel scores and exact forms; bound neighborhood search and disclose recall caps.",
+        "Compare senses/context and retain true-friend counterexamples, partial overlap, register and pronunciation variants; no unsupported etymology.",
+        "Generate stable directed candidate edges and three-language clusters without transitive assumptions; evaluate short strings, inflections, names, tone/stress and script confounds."
+      ],
+      "evidenceRequirements": [
+        "Detector fixtures, bounded benchmark, candidate lineage and false-positive audit",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Identify written OR spoken false friends with scoped meanings",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-expression-residuals",
+      "title": "Identify expression contrasts and evaluate translation residuals",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-false-friends"
+      ],
+      "description": "Effect: Identify expression contrasts and evaluate translation residuals. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Reuse existing ensemble for sense splits, colexification, constructions, paraphrase, context dispersion and model disagreement; record independent signal lineage.",
+        "Search actual target words, MWEs and grammar before proposing a residual; preserve best concise/expanded alternatives and six-axis rubric with unknowns.",
+        "Evaluate casino and koi no yokan as scoped research seeds; exclude song/entity hits, expose counterevidence, and support resource-repair/ordinary-phrase/no-Card outcomes."
+      ],
+      "evidenceRequirements": [
+        "Candidate packets, residual vectors, search coverage and entity/ordinary-phrase controls",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Identify expression contrasts and evaluate translation residuals",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-benchmark",
+      "title": "Build the blinded first-wave benchmark and calibration report",
+      "owner": "Green",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-expression-residuals"
+      ],
+      "description": "Effect: Build the blinded first-wave benchmark and calibration report. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Prepare 180 nominations/controls and 60/60/60 family-disjoint splits across both types; inverse pairs and source passages cannot leak across splits.",
+        "Record two independently scoped bilingual review decisions, disagreements and unresolved labels; never manufacture reviewer availability.",
+        "Report per-pair/method precision@K, recall on annotated universe, review yield, error classes and uncertainty; preserve existing 50-calibration-item per-pair minimum and null probabilities for insufficient strata."
+      ],
+      "evidenceRequirements": [
+        "Frozen split manifest, reviewer-scope records, disagreement log and held-out metrics",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Build the blinded first-wave benchmark and calibration report",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-rank-policy",
+      "title": "Define and audit multiple opportunity ranking profiles",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 5,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-benchmark"
+      ],
+      "description": "Effect: Define and audit multiple opportunity ranking profiles. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Implement versioned teaching, assessment and translation profiles with ten disclosed factors and exact basis-point arithmetic.",
+        "Keep evidence confidence, quality and readiness gates separate from utility; unknown factors retain intervals without renormalization.",
+        "Prove documented worked examples, cost inversion, stable ties, sensitivity under weight changes and authoring/learner-policy separation; no hidden popularity or model score."
+      ],
+      "evidenceRequirements": [
+        "Policy JSON, hand-worked score goldens and sensitivity report",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Define and audit multiple opportunity ranking profiles",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-ranking-lab",
+      "title": "Expose ranked discovery and reviewed-Card queues",
+      "owner": "Green",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-rank-policy"
+      ],
+      "description": "Effect: Expose ranked discovery and reviewed-Card queues. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Provide shared-core UI/API/CLI filters and explanations for profile, pair/variety, modality, family, source scope, eligibility and uncertainty.",
+        "Implement inspectable Pareto view, deterministic ties, de-duplicated marginal coverage and a disclosed 20 percent research exploration allocation.",
+        "Preserve Today obligation-first learner ordering and privacy; show why an otherwise high-scoring candidate is held, and verify empty/partial/stale states."
+      ],
+      "evidenceRequirements": [
+        "Core/API/CLI golden parity, accessible rendered operator journey and nonmutation proof",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Expose ranked discovery and reviewed-Card queues",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-incremental-deltas",
+      "title": "Process source deltas and invalidate affected guidance",
+      "owner": "Red",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-ranking-lab"
+      ],
+      "description": "Effect: Process source deltas and invalidate affected guidance. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Diff immutable forms/senses/examples/pronunciations/rights by identity and digest; recompute bounded affected neighborhoods and dependency closure.",
+        "Append sense split/merge mappings and revised scores without changing compatible Card identity; suspension/retraction invalidates stale translation and assessment dependencies.",
+        "Prove incremental/full rebuild parity, interruption/resume, atomic activation, rollback, bounded capacity, backup scope and owned worker cleanup."
+      ],
+      "evidenceRequirements": [
+        "Delta/replay fixture matrix, source-to-Card invalidation proof and bounded job report",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Process source deltas and invalidate affected guidance",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-card-custody",
+      "title": "Give each forged Card durable origin custody and portable history",
+      "owner": "Red",
+      "priority": "P0",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Discovery",
+      "milestone": "M8.5 — Real-Language Lesson Vertical Slice",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-real-lesson-slice-bilingual-review"
+      ],
+      "description": "Effect: Give each forged Card durable origin custody and portable history. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Allocate real per-Card Hypercore at explicit Card birth with Card/core/revision/digest/source root; missing custody leaves a labelled draft.",
+        "Replace exact C01-C10 export membership lock with a reviewed evolving catalog contract; upgrade legacy Cards lazily with aliases, idempotency and no startup bulk minting.",
+        "Bundle claims, lessons/items, media pointers, reviews/dissent, revisions and provenance; prove two replicas, restart/restore, forks and selective missing-media behavior while preserving private overlays."
+      ],
+      "evidenceRequirements": [
+        "Birth/replay receipts, evolving-catalog migration, portable dossier and private-canary proof",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Give each forged Card durable origin custody and portable history",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-twelve-card-deck",
+      "title": "Curate and release the first twelve reviewed Language Cards",
+      "owner": "Green",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-real-lesson-slice-closeout"
+      ],
+      "description": "Effect: Curate and release the first twelve reviewed Language Cards. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Target six false-friend and six expression-contrast Cards, all six languages, six directed relations, two non-English relations, two sound-led contrasts and two three-language clusters.",
+        "Require scoped linguistic/teaching decisions, exact origin custody and acknowledgement for released revisions; report evidence or coverage shortfalls instead of lowering gates.",
+        "Record evidence-backed editorial ranking, no-Card findings, review cost, accessible lesson variants and complete accepted/rejected/deferred inventory."
+      ],
+      "evidenceRequirements": [
+        "Reviewed deck manifest, coverage matrix, exact revision receipts and shortfall report",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Curate and release the first twelve reviewed Language Cards",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-language-assessment",
+      "title": "Attribute assessment evidence to the language actually demonstrated",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-twelve-card-deck"
+      ],
+      "description": "Effect: Attribute assessment evidence to the language actually demonstrated. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Bind assessed/prompt/response language and variety, modality, construct, domain, assistance, evaluator provenance and Card/item revision in private evidence.",
+        "Keep individual language skill and directed translation/bridge skill separate; one multilingual Card must not award every language.",
+        "Verify observer provenance tiers, held-out prompts, anti-double-credit, accommodation labels, retraction and legacy evidence migration without retrospective mastery claims."
+      ],
+      "evidenceRequirements": [
+        "Versioned assessment schema, private replay/migration fixtures and attribution parity",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Attribute assessment evidence to the language actually demonstrated",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-skill-leveling",
+      "title": "Implement evidence-based Language Skills and comparable portfolios",
+      "owner": "Green",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-language-assessment"
+      ],
+      "description": "Effect: Implement evidence-based Language Skills and comparable portfolios. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Implement encountered/recognized/novel-use/delayed-retention/transfer stages with declared blueprint and uncertainty gates; separate reversible XP from proficiency.",
+        "Cap repeated-item rewards, preserve separate learning/teaching/discovery ledgers, and recalculate after withdrawal or invalidated items.",
+        "Compare the individual's own languages only on equated constructs and difficulty; otherwise report insufficient comparability; scope results to tested skills, no general-fluency or CEFR claim.",
+        "Define opt-in peer comparison as a later evidence-gated mode with representative cohorts, fairness and privacy; unsupported cohorts stay unavailable."
+      ],
+      "evidenceRequirements": [
+        "Level policy, replay/anti-farming tests, language fairness and accessibility audit",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Implement evidence-based Language Skills and comparable portfolios",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-translation-preview",
+      "title": "Build Card-guided translation preview and adapter contract",
+      "owner": "Blue",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-skill-leveling"
+      ],
+      "description": "Effect: Build Card-guided translation preview and adapter contract. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Implement contextual span/MWE and sense retrieval over accepted current scoped Card revisions; return alternatives, preserved/lost facets, gloss, provenance and abstention.",
+        "Preserve original/baseline text and private query custody; conflicts, stale/offline content, retractions and unclear context remain explicit.",
+        "Verify Hapa Air Translate or another named consumer's current interface before a bounded adapter; shared core UI/API/CLI preview with latency/error limits."
+      ],
+      "evidenceRequirements": [
+        "Guidance contract, local contextual fixtures, receiving-app contract and privacy/parity proof",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Build Card-guided translation preview and adapter contract",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-translation-evaluation",
+      "title": "Evaluate Card-assisted translation against the unassisted baseline",
+      "owner": "Green",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-translation-preview"
+      ],
+      "description": "Effect: Evaluate Card-assisted translation against the unassisted baseline. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Use held-out family/context cases and blinded qualified review of baseline versus guidance; freeze evaluator rubric before scoring.",
+        "Measure adequacy, pragmatic/register fit, cultural explanation, naturalness, omissions/additions, over-explanation, false triggers, abstention and latency with uncertainty.",
+        "Record improvements and regressions by supported direction/variety/domain, preserve baseline/rollback and release only evidenced scopes; no sole LLM-judge or string-score proof."
+      ],
+      "evidenceRequirements": [
+        "Blinded comparative report, reviewer agreement and scoped release decision",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Evaluate Card-assisted translation against the unassisted baseline",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-shared-improvement",
+      "title": "Propagate reviewed improvements without exposing private practice",
+      "owner": "Red",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 8,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-translation-evaluation"
+      ],
+      "description": "Effect: Propagate reviewed improvements without exposing private practice. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Implement consented minimized Card-linked outcome proposals, source lineage, independent review and versioned public improvements.",
+        "Add repeated-release/differencing protection and small-cell suppression beyond the existing five-learner threshold; prove consent revocation and artifact withdrawal invalidate dependent selection.",
+        "Expose pinned-versus-subscribed revisions, visible conflicts, subscriber acknowledgements and safe offline behavior; private learner overlays survive shared Card updates."
+      ],
+      "evidenceRequirements": [
+        "Consent/privacy adversarial matrix, revision propagation and withdrawal/replay evidence",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Propagate reviewed improvements without exposing private practice",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    },
+    {
+      "id": "hlang-first-wave-release",
+      "title": "Verify and document the complete first-wave Language Card journey",
+      "owner": "Overwatch",
+      "priority": "P1",
+      "column": "backlog",
+      "node": "hapa-language",
+      "lane": "First Cards / Product",
+      "milestone": "M10 — First Language Cards",
+      "epic": "False friends and expression contrasts",
+      "estimate": 5,
+      "estimateScale": "fibonacci",
+      "dependsOn": [
+        "hlang-first-wave-shared-improvement"
+      ],
+      "description": "Effect: Verify and document the complete first-wave Language Card journey. Risk: unsupported linguistic or learner claims must remain explicitly scoped. Writeback: docs/FIRST_LANGUAGE_CARDS_PLAN.md, the owning feature contract, sanitized Wiki/Second Brain, and exact evidence on this board task.",
+      "acceptance": [
+        "Verify evidence discovery through ranked review, durable Cards, lessons, scoped Language Skills, translation guidance and shared correction using exact released revisions.",
+        "Pass backup/restore, stale/retraction, rights, privacy, accessibility and UI/API/CLI acceptance appropriate to the supported scopes.",
+        "Update app contracts/manifest, Wiki and Second Brain retrieval plus append-only board evidence; list unsupported pairs, uncalibrated strata and next scale actions; no full-corpus completion claim."
+      ],
+      "evidenceRequirements": [
+        "Release dossier, source commits, exact Card receipts, parity/recovery evidence and retrieval verification",
+        "Source commit and truthful evidence class; fixture success cannot stand in for reviewed real evidence."
+      ],
+      "provenance": {
+        "source": "Calder request 2026-09-20 and inspected local source",
+        "truthStatus": "proposed_work_not_implemented"
+      },
+      "effect": "Verify and document the complete first-wave Language Card journey",
+      "risk": "Preserve eligibility, provenance, privacy, uncertainty and independent acceptance boundaries.",
+      "writeback": "Owning app docs, Wiki/Second Brain and hapa-app-hapa-language",
+      "tags": [
+        "hapa-language",
+        "first-language-cards",
+        "false-friends",
+        "expression-contrasts"
+      ]
+    }
+  ],
+  "updates": [
+    {
+      "id": "hlang-real-lesson-slice-contract",
+      "title": "Freeze the first false-friend and expression-contrast Card pilots",
+      "acceptanceAdd": [
+        "Reconcile Desktop bad1b36 with development checkout 7d2eae1 and board-linked release work; record exact selected module commits and current acquisition receipts before implementing.",
+        "Select C09 casino family and koi no yokan as research seeds; freeze exact directional scopes, evidence/search minimum, reviewer needs, bounded cost/time and alternative/no-Card outcomes.",
+        "Record staged topic data versus lexical/usage/pronunciation gaps and a twelve-Card six-language coverage target without forced acceptance."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-slice-custody",
+      "dependsOnAdd": [
+        "hlang-first-wave-contracts"
+      ],
+      "acceptanceAdd": [
+        "Retain lexical, usage and counterevidence for both Card families; audit edition language versus entry/gloss language and source independence.",
+        "Use bounded existing-source evidence packs; new source rights and pronunciation availability remain explicit; no whole-corpus acquisition prerequisite."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-slice-evidence-graph",
+      "dependsOnAdd": [
+        "hlang-first-wave-pronunciation"
+      ],
+      "acceptanceAdd": [
+        "Reuse inspected opportunity_evidence/gap_discovery modules through a reviewed baseline integration; encode exact form/sense/variety/context and directed relations.",
+        "Retain true-friend, ordinary-expression, song/entity and coverage-gap controls; graph connectivity cannot promote semantic truth."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-slice-bilingual-review",
+      "dependsOnAdd": [
+        "hlang-first-wave-incremental-deltas"
+      ],
+      "acceptanceAdd": [
+        "Review both initial families with scored target alternatives/residuals and exact provenance; record scoped teaching eligibility separately.",
+        "Compare detector confidence and editorial utility without self-approval or invented reviewer status; unresolved candidates remain unresolved."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-card-forge",
+      "dependsOnAdd": [
+        "hlang-first-wave-card-custody"
+      ],
+      "acceptanceAdd": [
+        "Forge the two-Card proof through the existing source-closed brief/draft validators or an explicitly tested compatible adapter; preserve C09 identity for compatible revisions.",
+        "Each Card has real birth custody, evolving-catalog registration, versioned lessons/items, target alternatives, counterexamples and no-fabrication evidence."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-product-parity",
+      "acceptanceAdd": [
+        "Include written false-friend, sound-led gated/degraded, and expression-alternatives experiences; require perspective-taking and novel-context tasks.",
+        "Use the same stable Card and exact lesson revision across UI/API/CLI; keep private overlays outside the shared dossier."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-pedagogy-evaluation",
+      "acceptanceAdd": [
+        "Use immediate, novel-context and delayed evidence for the two pilots; preserve candidate/baseline truth and report uncertainty without claiming general fluency.",
+        "Assess interpretation, contextual empathy and ambiguity handling; no moral score or culture-wide generalization."
+      ]
+    },
+    {
+      "id": "hlang-authentic-reviewed-card-overwind-gate",
+      "dependsOnReplace": [
+        "hlang-real-lesson-card-forge",
+        "hlang-real-lesson-pedagogy-evaluation",
+        "hlang-card-plane",
+        "hlang-review-workbench"
+      ],
+      "acceptanceAdd": [
+        "For the bounded first-wave route, bind exact real per-Card core/revision/digest and verified draft validation; scope acknowledgement to the explicitly reviewed revision.",
+        "This dependency refinement removes the full-corpus generator bottleneck for one authentic bounded proof; original authority, rights, receipt and failure criteria all remain mandatory."
+      ]
+    },
+    {
+      "id": "hlang-real-lesson-slice-closeout",
+      "acceptanceAdd": [
+        "Close the two-Card method proof (or justified no-Card outcomes) and record lessons for the first-wave twelve-Card task; no full-data release credit."
+      ]
+    }
+  ]
+}
