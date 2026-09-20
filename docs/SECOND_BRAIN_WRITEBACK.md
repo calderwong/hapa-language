@@ -2,7 +2,7 @@
 
 Status: sanitized outbound packet implemented
 
-Reviewed: 2026-07-15
+Reviewed: 2026-09-20
 
 Origin owner: `hapa-language-node`
 
@@ -68,6 +68,34 @@ Generic keyword search can return broader linguistic material and is not the
 acceptance oracle for project handles. The evidence must distinguish a
 successful local node-space lookup from live
 Overwind delivery, public publication, or external production availability.
+
+The current retrieval contract also requires these phrases to resolve to the
+updated Wiki/app documentation after an ecosystem sync:
+
+- `Hapa Language evidence to Lesson Card`
+- `Hapa Language real-language vertical slice`
+- `Hapa Language integration`
+- `Hapa Language documentation continuity`
+
+The indexed record should expose the current split truth: the application is a
+verified local prototype; the staged six-language topic graph is substantial
+but not activated lexical or pedagogical truth; and the real-evidence →
+reviewed Lesson Card → acknowledged Card path remains incomplete.
+
+## Maintenance transaction
+
+When implementation, data custody, review status, integrations, or board state
+changes, the owning agent must update repository documentation and the Wiki
+first, run `sync-ecosystem --reason <bounded-reason>`, refresh the relevant
+ecosystem/node-skill/capability projections, and verify the stable retrieval
+handles. The final Overwatch evidence must name what changed, which source
+commit or artifact owns the new truth, what remained private, and what is still
+blocked. Direct writes to Second Brain SQLite are forbidden.
+
+Second Brain should retain a sanitized summary and source links, not duplicate
+the corpus, private learner ledger, raw attempt text, recordings, credentials,
+reviewer-private material, or application outbox. If the projection becomes
+stale, source repository and append-only board evidence win.
 
 ## Truth boundaries carried forward
 

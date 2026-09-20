@@ -288,10 +288,10 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HAPA_CONNECTIVITY.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "76eb4e6731c0e2845498e409586339c90cb8c53c3cb627837a097d9a4924dfd1",
+      "sha256": "2b2b82fbd0664b5619e9fe806d249e8a063560aa949134891aba5d21fba9cbb1",
       "source_path": "docs/HAPA_CONNECTIVITY.md",
       "status": "current",
-      "summary": "Status: verified local core with optional integrations Reviewed: 2026-07-15 Runtime owner: `hapa-language-node`",
+      "summary": "Status: verified local core with optional integrations",
       "title": "Hapa connectivity"
     },
     {
@@ -596,7 +596,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/SECOND_BRAIN_WRITEBACK.md",
       "reviewed_on": "2026-07-15",
-      "sha256": "2622bb08c55b1e8e9847a8d7b16f97c0324147e437f7e2c822ca38c6f9b0b482",
+      "sha256": "e3bd911f75c071bcf1ffbf7aa377f2aefb5653814bf8cb9620dc69ad821f70bb",
       "source_path": "docs/SECOND_BRAIN_WRITEBACK.md",
       "status": "current",
       "summary": "Status: sanitized outbound packet implemented",

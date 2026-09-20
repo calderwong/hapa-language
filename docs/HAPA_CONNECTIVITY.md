@@ -1,7 +1,9 @@
 # Hapa connectivity
 
-Status: verified local core with optional integrations  
-Reviewed: 2026-07-15  
+Status: verified local core with optional integrations
+
+Reviewed: 2026-09-20
+
 Runtime owner: `hapa-language-node`
 
 Hapa Language is useful as a local application without another Hapa process.
@@ -52,3 +54,104 @@ and declared exceptions. The front door and registry own resolved local paths
 and launch inventory; the repository uses `.` instead of embedding one
 workstation path. Internet discovery, NAT traversal, hostile-peer resistance,
 and production network scale are not claimed.
+
+## Current data-to-lesson status
+
+The application and the language-data program are at different maturity
+levels. Prototype 0.1 is a verified local application with ten candidate Cards,
+the lesson/practice/review surfaces, and an offline Card-plane boundary. The
+real-language data program has a large staged topic graph, but no machine
+result is thereby a lexical equivalence, a language gap, an accepted lesson, or
+evidence of learning effectiveness.
+
+The current staged WikiDict refresh evidence records a 5,787,709,440-byte
+SQLite graph with 14,189,722 canonical pages, 16,621,336 redirect aliases,
+14,742,118 directed topic edges, 3,982,599 quarantined rows, all 30 directed
+pairs, and 156,846 observations in each Vietnamese/Korean direction. It is
+queryable in the audited builder but is not the activated application corpus.
+The frozen legacy import remains a lossless bootstrap and regression source;
+its rows are not teaching claims.
+
+The board's full-corpus route still has three active infrastructure repairs and
+many dependency-blocked scientific/pedagogical stages. In particular, lexical
+sense evidence, usage evidence, concept alignment, artifact filtering,
+realization classification, blinded bilingual evaluation, confidence
+calibration, ranking, review, Card drafting, authentic teaching approval, and
+an acknowledged Overwind round trip are not a completed production chain.
+
+## Incremental evidence-to-Lesson Card contract
+
+Large-corpus completeness must not prevent a small, honest end-to-end proof.
+Every real-language lesson slice follows the same gates:
+
+1. Select one bounded directional language pair, one meaning distinction, one
+   domain/variety, and a stop condition. English is not a required pivot.
+2. Lock immutable lexical, usage, context, rights, and source metadata for only
+   that slice. Missing evidence stays missing.
+3. Normalize forms, senses, constructions, contexts, and counterevidence while
+   retaining exact source lineage and language-aware text handling.
+4. Classify the observation as a resource gap, mapping artifact, expression
+   opportunity, or no opportunity. A pipeline is allowed to produce no Card.
+5. Have appropriately scoped bilingual/community reviewers inspect both the
+   positive evidence and counterevidence. Record dissent and adjudication.
+6. Generate a deterministic `card-candidate-brief`, then a lesson Card whose
+   scenes, contrasts, prompts, assessment, variants, accessibility, and known
+   limits are traceable to reviewed evidence.
+7. Exercise the same Card through UI, API, and CLI; keep learner evidence in
+   the private plane; evaluate usability, transfer, and delayed recall without
+   overstating effectiveness.
+8. Only after explicit review may the origin append a Card revision and stage
+   it for Anvil validation and Overwind acknowledgement. Delivery, validation,
+   review, canon, and teaching acceptance remain different facts.
+9. Record the result—including a justified no-Card result—in Overwatch, update
+   repository and Wiki documentation, and refresh Second Brain projections.
+
+This slice route reuses the production contracts and algorithms. It does not
+waive their guardrails or manufacture a production claim from a fixture.
+
+## Hapa stack integration opportunities
+
+| Surface | Useful integration | Authority and present boundary |
+| --- | --- | --- |
+| Hapa front door / Node Space | Discovery, launch, health, capability and degraded-state routing | Registry/probe projection only; it must not auto-launch or convert static registration into live health |
+| Worldbuilding Wiki / Wiki Viewer | Canonical human explanation, flow diagrams, integration map and maintenance contract | Documentation truth, never learner/runtime truth |
+| Second Brain | Sanitized retrieval for node, capabilities, evidence-to-lesson flow, board and next actions | No raw corpus bytes, learner attempts, recordings, private review identities or secrets; stale retrieval cannot override sources |
+| Overwatch / Quest Keeper | Append-only tasks, blockers, evidence, decisions and dependency optimization | Coordination memory, not linguistic or pedagogical authority |
+| Hapa Anvil | Schema, provenance, rights and policy validation of a candidate Card package | Validation-only until separately authorized; no custody or automatic promotion |
+| Universal Card Plane / Overwind | Acknowledged immutable Card revisions, relationships, dissent, supersession and retraction | Only reviewed Card events cross; Postgres is acknowledged subscriber truth, Redis/Elasticsearch are rebuildable projections |
+| Hapa Lore / Consul | Scoped cultural context, claims, dissent, reviewer roles and governance decisions | Source- and scope-bound interpretation; no whole-language authority inferred from one reviewer |
+| Catalog | Discovery/distribution of reviewed decks and declared licenses | Optional downstream catalog projection; never evidence, review or learner-state authority |
+| Lance | Bounded benchmark, evaluation and aggregate reporting projections | Derived analytics only; pair/variety coverage and uncertainty must remain visible |
+| Media Hub / OmniVoice | Rights-cleared pronunciation, prosody, gesture and scene media jobs | Media provenance and consent remain attached; generated media inherits candidate status |
+| Avatar / Agent Registry / Skills | Route curator, linguist, educator, red-team and accessibility roles | Identity and capability routing does not confer review authority without a scoped grant |
+| Telemetry / Maintenance Console | Service health, job progress, freshness and documentation drift | Operational metadata only; never raw learner or linguistic-content telemetry |
+
+Priority order is: (1) bounded real-language slice, (2) reviewed Lesson Card,
+(3) exact Card custody/Overwind acknowledgement, then (4) optional discovery,
+analytics, media, catalog, and agent-routing projections.
+
+## Documentation continuity protocol
+
+Any change to a capability, schema, source cohort, truth label, integration,
+port/auth surface, privacy boundary, board milestone, or release status must be
+closed with the following documentation transaction:
+
+1. Update the owning repository contract and evidence first. Regenerate the
+   closed documentation manifest when a packaged document changes.
+2. Update the Wiki node page and the affected capability or flow page. State
+   whether the claim is verified, staged, candidate, blocked, or proposed.
+3. Refresh Second Brain only through its owned CLI/API and verify retrieval by
+   the stable handles `hapa-language-node`, `hapa-app-hapa-language`,
+   `Hapa Language evidence to Lesson Card`, and `Hapa Language integration`.
+4. Append a linked Overwatch comment or task event with the source commit,
+   evidence digest, limitations, and remaining dependency. Never rewrite board
+   history.
+5. Check repository/Wiki links and run the smallest relevant documentation,
+   API, CLI and UI parity tests. A documentation sync is not complete merely
+   because files were edited.
+
+If one receiving surface is unavailable, record a typed deferred writeback on
+the board and leave the newer source-owned statement authoritative. Never copy
+private learner data, raw credentials, raw source corpora, unredacted local
+paths from public packets, or unsupported teaching/canon claims into the Wiki
+or Second Brain.

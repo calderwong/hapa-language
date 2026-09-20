@@ -18,6 +18,8 @@ Before changing this repository, read:
 3. `docs/ARCHITECTURE.md`
 4. `docs/THREAT_AND_ASSUMPTION_REGISTER.md`
 5. the relevant card on Overwatch board `hapa-app-hapa-language`
+6. `docs/HAPA_CONNECTIVITY.md` for the evidence-to-Lesson Card, integration,
+   and documentation-continuity contracts
 
 ## Invariants
 
@@ -41,6 +43,15 @@ Before changing this repository, read:
 - Add or update tests with each invariant-changing implementation.
 - Keep mutable runtime state under `HAPA_LANGUAGE_STATE_ROOT` or `~/.hapa-language`, outside Git.
 - Do not write directly to external Hapa repositories until the board card authorizes the registration/writeback and the receiving surface is re-read.
+- Close documentation-affecting changes as one transaction: update the owning
+  app contract, regenerate its closed documentation manifest, update the Wiki
+  node plus affected flow/capability page, refresh Second Brain through its
+  owned CLI/API, verify stable retrieval handles, and append linked evidence to
+  `hapa-app-hapa-language`. If a receiver is unavailable, append a typed
+  deferred-writeback event instead of implying synchronization.
+- Never place private learner evidence, raw corpus bytes, credentials,
+  recordings, private reviewer material, or unsupported teaching/canon claims
+  in the Wiki, Second Brain, board, or public integration packets.
 
 ## Definition of done
 

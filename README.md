@@ -90,6 +90,8 @@ HttpOnly and SameSite=Strict.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Verified feature parity and declared surface exceptions](docs/FEATURE_PARITY.md)
 - [Hapa connectivity and degraded-state contract](docs/HAPA_CONNECTIVITY.md)
+- [Evidence-to-Lesson Card, stack integration, and documentation continuity](docs/HAPA_CONNECTIVITY.md#incremental-evidence-to-lesson-card-contract)
+- [Sanitized Second Brain writeback and retrieval contract](docs/SECOND_BRAIN_WRITEBACK.md)
 - [Publication and custody boundary](docs/PUBLICATION_BOUNDARY.md)
 - [Packaging, launcher, lifecycle, and rollback](docs/PACKAGING_AND_LIFECYCLE.md)
 - [Threat and assumption register](docs/THREAT_AND_ASSUMPTION_REGISTER.md)
