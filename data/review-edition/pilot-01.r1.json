@@ -1,0 +1,47 @@
+{
+  "schema_version": "hapa.language.editorial-pilot.v1",
+  "draft_id": "hapa-language:editorial-pilot:casino-context",
+  "revision": 1,
+  "code": "P01",
+  "title": "Casino: same letters, different scene",
+  "kind": "false_friend",
+  "languages": ["it", "en"],
+  "direction": "it → en; English recognition is contrast context, not a proficiency claim",
+  "scope": "Contemporary Italian informal conversation versus an English gambling-venue sense; written recognition first, pronunciation unassessed.",
+  "minutes": 6,
+  "status": "editorial_draft_not_forged",
+  "accepted_for_teaching": false,
+  "publication_status": "not_published",
+  "hypercore_key": null,
+  "author": "Codex — source-grounded editorial proposal; not a bilingual reviewer",
+  "created_on": "2026-09-20",
+  "parent_card_id": "hapa://hapa.language/card_manifest/45fd8f27-297b-5549-9b92-74e2d8897a95",
+  "parent_relation": "Proposed English-facing companion/revision to C09; does not change C09 or assert Japanese evidence.",
+  "hook": "You hear an Italian friend complain about a chaotic kitchen. Does casino send you looking for a roulette table?",
+  "takeaway": "The familiar spelling is a cue to check the scene, not a license to substitute the familiar meaning.",
+  "claims": [
+    {"id": "p01-meaning", "text": "In the scoped Italian informal use, casino can describe noise, disorder or a confused situation. English casino commonly names a place for gambling.", "source_ids": ["treccani-casino", "oxford-casino"], "status": "source_supported_paraphrase"},
+    {"id": "p01-overlap", "text": "This is a partial, context-dependent false friend: Italian also has gambling-related uses, especially casinò. Historical uses include a country residence and a club; a brothel sense also exists.", "source_ids": ["treccani-casino", "treccani-casino-accent"], "status": "source_supported_paraphrase"},
+    {"id": "p01-stress", "text": "The Italian forms casino and casinò must not be collapsed. The latter is final-stressed. This edition does not establish identical sound across languages or measure a learner's pronunciation.", "source_ids": ["treccani-casino-accent", "alma-casino"], "status": "source_supported_paraphrase"},
+    {"id": "p01-register", "text": "Treat the disorder use as informal and potentially unsuitable in formal settings. ALMA's teaching material discusses changing social acceptability; present-day judgments still need a scoped reviewer.", "source_ids": ["treccani-casino", "alma-casino"], "status": "editorial_caution_pending_review"}
+  ],
+  "lesson": [
+    {"stage": "Notice", "prompt": "Original teaching scene: a friend sees pans, plates and flour everywhere and says, ‘Che casino!’ What are they reacting to?", "reveal": "The disorder, not a gambling venue. This scene is author-created, not a corpus quotation.", "source_ids": ["treccani-casino", "alma-casino"]},
+    {"stage": "Contrast", "prompt": "Match the scenes: (A) an English hotel advertises its casino; (B) an Italian friend complains about a confusing schedule; (C) an Italian sign says casinò. Which two can share the gambling sense?", "reveal": "A and C. B is a plausible informal disorder/confusion use. The accent and scene matter; an accentless sign alone is not enough to resolve every case.", "source_ids": ["treccani-casino", "treccani-casino-accent", "oxford-casino"]},
+    {"stage": "Repair", "prompt": "A translation suggests ‘What a casino!’ for the messy-kitchen scene. Offer a contextual English alternative, then say what you would check before using casino in a formal Italian email.", "reveal": "Possible editorial alternative: ‘What a mess!’ Check tone, audience and intended sense; a neutral alternative such as confusione may suit better, pending native review.", "source_ids": ["treccani-casino"]},
+    {"stage": "Transfer", "prompt": "Without looking back: a noisy rehearsal runs late and someone uses casino. What interpretation fits, and what evidence would make you change your mind?", "reveal": "Noise/confusion fits this invented context. Explain the cue, acknowledge other senses, and ask for more context when uncertain.", "source_ids": ["treccani-casino"]}
+  ],
+  "assessment": {"target_language": "it", "rubric": ["Identifies the scene-specific meaning", "Preserves the gambling overlap rather than declaring total difference", "Notices stress/accent and register limits", "Explains a new context or appropriately abstains"], "delayed_prompt": "After 48 hours, revisit a new Italian context without the answer visible.", "measurement_status": "Proposed rubric only; no XP, score, level or proficiency measurement is awarded."},
+  "translation_preview": {"status": "illustrative_not_integrated", "input": "Che casino! [messy-kitchen context]", "unsafe_literal": "What a casino!", "proposed": "What a mess!", "abstain_when": "No context, a venue/name/historical reference, or unresolved register. Preserve the original and show alternatives."},
+  "rank": {"scale": "Editorial estimates 0–4; null = unknown. Not calibrated probabilities or measured learner value.", "factors": {"application": 4, "misunderstanding": 3, "information_loss": 1, "cultural_context": 2, "transfer": 3, "supported_language_reuse": 1, "assessment": 3, "translation": 4, "readiness": 1, "cost": 1}, "reason": "First pilot because the user nominated it, the failure is practical, and independently published meaning/context references exist. Still below teaching eligibility."},
+  "counterevidence": ["Italian gambling usage overlaps with English: a total-false-friend rule is wrong.", "Accentless proper names/signs and historical contexts can defeat a simple spelling rule.", "Orthographic similarity does not prove sound identity or a borrowing route."],
+  "gaps": ["Independent Italian–English bilingual review and teaching-curator decision", "Rights-cleared contemporary natural-use samples and source byte locks", "Native pronunciation/stress recordings and scoped review before any sound-led lesson", "Per-Card Hypercore birth, subsequent revisions and independent Overwind acknowledgement", "Novel-context and delayed-retention evaluation with consenting learners"],
+  "review_questions": ["Is the scene and reveal engaging enough for a six-minute Card?", "Should this be a C09 revision or an English-facing companion?", "Does the register warning strike the right balance?", "Would you keep, revise or drop this pilot—and why?"],
+  "sources": [
+    {"id": "treccani-casino", "title": "Treccani — casino", "url": "https://www.treccani.it/vocabolario/casino/", "publisher": "Istituto della Enciclopedia Italiana", "role": "Italian senses and counterevidence", "accessed_on": "2026-09-20", "rights": "Publisher copyright; link and bounded original paraphrase only. No source text/media redistributed.", "snapshot_sha256": null},
+    {"id": "treccani-casino-accent", "title": "Treccani — casinò", "url": "https://www.treccani.it/vocabolario/casino_res-2847c714-8bbb-11dc-8e9d-0016357eee51_(Sinonimi-e-Contrari)/", "publisher": "Istituto della Enciclopedia Italiana", "role": "Final stress and gambling sense", "accessed_on": "2026-09-20", "rights": "Publisher copyright; reference/paraphrase only, no recording licensed.", "snapshot_sha256": null},
+    {"id": "oxford-casino", "title": "Oxford Advanced Learner's Dictionary — casino", "url": "https://www.oxfordlearnersdictionaries.com/definition/english/casino", "publisher": "Oxford University Press", "role": "English gambling sense", "accessed_on": "2026-09-20", "rights": "Publisher copyright; reference/paraphrase only, no audio copied.", "snapshot_sha256": null},
+    {"id": "alma-casino", "title": "ALMA Edizioni — Che casino! teaching activities", "url": "https://www.almaedizioni.it/wp-content/uploads/2025/05/checasinoatt.pdf", "publisher": "ALMA Edizioni", "role": "Independent pedagogical usage and register discussion; not a balanced natural corpus", "accessed_on": "2026-09-20", "rights": "Publisher material referenced, not copied or licensed for redistribution.", "snapshot_sha256": null}
+  ],
+  "history": [{"event_id": "p01-r1-authored", "on": "2026-09-20", "action": "editorial_draft_authored", "actor": "Codex", "note": "User-nominated pilot; manually investigated public references, not discovered by the bulk dataset. No human review asserted."}]
+}

@@ -217,6 +217,7 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/status", "protected", False, "available"),
     ("GET", "/v1/readiness", "protected", False, "available"),
     ("GET", "/v1/cards", "protected", False, "available"),
+    ("GET", "/v1/review-edition", "protected", False, "available"),
     ("GET", "/v1/cards/{card}", "protected", False, "available"),
     ("GET", "/v1/card-plane/status", "protected", False, "available"),
     ("GET", "/v1/card-plane/export", "protected", False, "available"),
@@ -892,6 +893,14 @@ class HapaLanguageService:
                 for method, path, auth, mutation, status in ROUTE_INVENTORY
             ],
         }
+
+    def review_edition(self) -> Dict[str, Any]:
+        from .review_edition import load_review_edition
+
+        try:
+            return load_review_edition(self.data_root)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            raise ServiceError("review_edition_unavailable", "Review edition is unavailable or invalid", 503) from exc
 
     def cards(self) -> Dict[str, Any]:
         return {

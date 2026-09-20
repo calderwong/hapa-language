@@ -1,0 +1,46 @@
+{
+  "schema_version": "hapa.language.editorial-pilot.v1",
+  "draft_id": "hapa-language:editorial-pilot:koi-no-yokan",
+  "revision": 1,
+  "code": "P02",
+  "title": "恋の予感: romance on the horizon",
+  "kind": "expression_contrast",
+  "languages": ["ja", "en"],
+  "direction": "ja → en; compare alternate renderings, not the capacities of whole cultures",
+  "scope": "Contemporary Japanese romantic narrative/editorial contexts; English paraphrase choices. Everyday conversational naturalness remains unreviewed.",
+  "minutes": 7,
+  "status": "editorial_draft_not_forged",
+  "accepted_for_teaching": false,
+  "publication_status": "not_published",
+  "hypercore_key": null,
+  "author": "Codex — source-grounded editorial proposal; not a bilingual reviewer",
+  "created_on": "2026-09-20",
+  "parent_card_id": null,
+  "parent_relation": "New research draft; no authoritative Card has been minted.",
+  "hook": "Something about an encounter makes romance feel possible. How do you describe that anticipation without turning it into certainty?",
+  "takeaway": "A translation can preserve the feeling without claiming destiny. Compare what each wording adds, drops or overstates.",
+  "claims": [
+    {"id": "p02-components", "text": "In the selected romantic sense, 恋 (koi) concerns attraction/love; 予感 (yokan) is a feeling about something before it happens. Component meanings support a cautious interpretation, not a complete idiom definition.", "source_ids": ["daijisen-koi", "kanjipedia-yokan"], "status": "source_supported_paraphrase"},
+    {"id": "p02-usage", "text": "A Shogakukan publisher description uses 恋の予感 in its editorial anticipation of a character's romance. This is an attested publishing context, not evidence of conversational frequency or all Japanese speakers' intuitions.", "source_ids": ["shogakukan-romance"], "status": "source_supported_paraphrase"},
+    {"id": "p02-rendering", "text": "Possible English renderings include ‘a feeling that romance might be ahead’ or, in a suitable scene, ‘the possibility of falling in love.’ These are editorial alternatives awaiting bilingual comparison, not uniquely correct equivalents.", "source_ids": ["daijisen-koi", "kanjipedia-yokan", "shogakukan-romance"], "status": "editorial_hypothesis_pending_review"},
+    {"id": "p02-limit", "text": "The inspected evidence does not establish that the phrase always means certainty at first meeting that two people will inevitably fall in love. It also does not establish that English cannot express the concept.", "source_ids": ["daijisen-koi", "kanjipedia-yokan", "shogakukan-romance"], "status": "bounded_evidence_limit"}
+  ],
+  "lesson": [
+    {"stage": "Notice", "prompt": "Original teaching scene: two people meet, enjoy talking, and one imagines that romance might develop. Compare that with a scene where someone says they are already in love.", "reveal": "The proposed focus is anticipation versus an already-present feeling. These scenes are invented teaching prompts; their Japanese framing needs review.", "source_ids": ["kanjipedia-yokan", "shogakukan-romance"]},
+    {"stage": "Compare", "prompt": "For the first scene, compare ‘love at first sight,’ ‘a premonition of love,’ and ‘a feeling that romance might be ahead.’ What does each expression suggest or overstate?", "reveal": "The first can shift toward immediate love. The second is compact but can sound prophetic or ominous in English. The third makes the anticipation explicit, at greater length. These are editorial judgments to test with reviewers.", "source_ids": ["daijisen-koi", "kanjipedia-yokan"]},
+    {"stage": "Preserve", "prompt": "Choose a translation for a gentle romantic story, then for a friend describing an uncertain encounter. Explain how audience and tone change your choice.", "reveal": "More than one answer may work. Preserve uncertainty and romantic possibility; do not insert inevitability, mutual consent, or a relationship commitment absent from the scene.", "source_ids": ["shogakukan-romance"]},
+    {"stage": "Transfer", "prompt": "A headline teases possible romance but the characters have made no commitment. Why would ‘they know they are destined to be together’ be an unsafe default?", "reveal": "It adds certainty and shared knowledge that the available evidence does not require. Offer an alternative and name what further context you need.", "source_ids": ["shogakukan-romance", "kanjipedia-yokan"]}
+  ],
+  "assessment": {"target_language": "ja", "rubric": ["Recognizes anticipatory rather than necessarily completed meaning", "Compares at least two renderings with explicit tradeoffs", "Does not infer inevitability, mutual consent or cultural exclusivity", "Adapts an explanation to a fresh scene or states uncertainty"], "delayed_prompt": "After 48 hours, explain the contrast in a different fictional scene without reusing the reveal.", "measurement_status": "Proposed interpretive rubric, not evidence of Japanese fluency; English explanation alone cannot establish Japanese production skill. No XP awarded."},
+  "translation_preview": {"status": "illustrative_not_integrated", "input": "恋の予感 [romantic narrative context]", "unsafe_literal": "They will inevitably fall in love", "proposed": "A feeling that romance might be ahead", "abstain_when": "A title requiring official localization, irony, missing speaker/context, or insufficient register evidence. Preserve source and alternatives."},
+  "rank": {"scale": "Editorial estimates 0–4; null = unknown. Not calibrated probabilities or a verified untranslatability score.", "factors": {"application": 2, "misunderstanding": 3, "information_loss": null, "cultural_context": 3, "transfer": 3, "supported_language_reuse": 1, "assessment": 2, "translation": 3, "readiness": 1, "cost": 2}, "reason": "User-nominated pilot with high value for testing translation myths. Residual information loss stays unknown until good alternatives are independently compared."},
+  "counterevidence": ["English paraphrase is possible; compactness and tone may be the issue rather than missing meaning.", "A song-title dictionary entry is not a definition of a special emotional state.", "Dictionary components plus one publishing context do not prove a fixed idiom, frequency, universality or first-meeting constraint.", "Different languages' speakers can experience the same feelings without an identical short expression."],
+  "gaps": ["Independent Japanese–English bilingual and community-scoped review", "Multiple independent natural-use contexts beyond publisher copy and exact source byte locks", "Blind comparison of concise and expanded English alternatives across the six residual axes", "Evidence for conversational register and any claimed lexicalization", "Native audio/pitch evidence if pronunciation is added", "Per-Card Hypercore custody, teaching decision and independent Overwind acknowledgement"],
+  "review_questions": ["Is the anticipation-versus-certainty distinction interesting enough to keep?", "Does this preserve the appeal of the concept without romanticizing a whole culture?", "Would you prefer more scenarios, a shorter explanation, or both?", "Would you keep, revise or drop this pilot—and why?"],
+  "sources": [
+    {"id": "daijisen-koi", "title": "Shogakukan Digital Daijisen — 恋, via Kotobank", "url": "https://kotobank.jp/word/%E6%81%8B-493530", "publisher": "Shogakukan / Kotobank", "role": "Scoped component meaning; not a phrase definition", "accessed_on": "2026-09-20", "rights": "Publisher copyright; link and original paraphrase only. No dictionary text copied.", "snapshot_sha256": null},
+    {"id": "kanjipedia-yokan", "title": "Kanjipedia — 予感", "url": "https://www.kanjipedia.jp/kotoba/0006907300", "publisher": "Japan Kanji Aptitude Testing Foundation", "role": "Anticipatory component meaning", "accessed_on": "2026-09-20", "rights": "Publisher copyright; reference and bounded original paraphrase only.", "snapshot_sha256": null},
+    {"id": "shogakukan-romance", "title": "Shogakukan — まさかな恋になりました。10, editor's recommendation", "url": "https://shogakukan-comic.jp/book?isbn=9784098534791", "publisher": "Shogakukan", "role": "Actual publisher use of 恋の予感 in narrative anticipation; narrow genre", "accessed_on": "2026-09-20", "rights": "Publisher copyright; no panels, cover, prose excerpt or media redistributed. Bibliographic reference only.", "snapshot_sha256": null}
+  ],
+  "history": [{"event_id": "p02-r1-authored", "on": "2026-09-20", "action": "editorial_draft_authored", "actor": "Codex", "note": "User-nominated research seed; reviewed public references manually. Strong internet gloss and absolute untranslatability remain unverified. No human approval asserted."}]
+}

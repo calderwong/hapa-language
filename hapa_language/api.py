@@ -259,6 +259,9 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             "/index.html": ("index.html", "text/html; charset=utf-8"),
             "/styles.css": ("styles.css", "text/css; charset=utf-8"),
             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/review-edition": ("review-edition.html", "text/html; charset=utf-8"),
+            "/review-edition.js": ("review-edition.js", "text/javascript; charset=utf-8"),
+            "/review-edition.css": ("review-edition.css", "text/css; charset=utf-8"),
         }
         selected = files.get(path)
         if selected is None:
@@ -562,6 +565,8 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200 if result["ok"] else 503, result)
         elif path == "/v1/cards":
             self._write_json(200, self.app_server.service.cards())
+        elif path == "/v1/review-edition":
+            self._write_json(200, self.app_server.service.review_edition())
         elif path == "/v1/card-plane/status":
             self._write_json(200, self.app_server.service.card_plane_status())
         elif path == "/v1/card-plane/export":

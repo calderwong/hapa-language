@@ -4,6 +4,10 @@ Status: proposed implementation plan; no new Cards accepted or runtime features 
 
 Reviewed: 2026-09-20
 
+Implementation update: [two-pilot editorial review edition](FIRST_LANGUAGE_CARDS_REVIEW.md)
+is available through UI/API/CLI. It does not complete the governed forge,
+review, custody, twelve-Card coverage or first-release gates below.
+
 Owner: `hapa-language-node`; coordination: `hapa-app-hapa-language`
 
 ## Objective and first release

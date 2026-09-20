@@ -110,6 +110,17 @@ class WebSecurityTests(unittest.TestCase):
         self.assertEqual(capabilities[2]["stage"], "auth")
         self.assertEqual(cards[2]["stage"], "auth")
 
+    def test_review_edition_is_protected_read_only_and_matches_service(self):
+        self.assertEqual(self.request("GET", "/v1/review-edition")[0], 401)
+        cookie, _csrf, _headers, _payload = self.bootstrap_session()
+        status, _headers, payload = self.request("GET", "/v1/review-edition", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, self.server.service.review_edition())
+        for path in ("/review-edition", "/review-edition.js", "/review-edition.css"):
+            status, headers, _body = self.request_raw(path)
+            self.assertEqual(status, 200)
+            self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+
     def test_bearer_and_automatic_same_origin_session_authorize_reads(self):
         bearer = {"Authorization": "Bearer " + self.server.api_token}
         status, _headers, payload = self.request("GET", "/v1/cards", headers=bearer)

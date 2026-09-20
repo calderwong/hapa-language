@@ -87,6 +87,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("capabilities", help="list feature and route truth states")
     commands.add_parser("routes", help="list the operation contract")
     commands.add_parser("cards", help="list candidate Meaning Cards")
+    commands.add_parser("review-edition", help="inspect source-linked editorial pilots; no forging or publication")
 
     card_plane = commands.add_parser(
         "card-plane", help="stage offline Universal Card events and import receipts"
@@ -892,6 +893,8 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
         return service.routes()
     if command == "cards":
         return service.cards()
+    if command == "review-edition":
+        return service.review_edition()
     if command == "card-plane":
         if args.card_plane_action == "status":
             return service.card_plane_status()

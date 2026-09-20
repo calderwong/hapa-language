@@ -57,6 +57,12 @@ and production network scale are not claimed.
 
 ## Current data-to-lesson status
 
+The [two-pilot review edition](FIRST_LANGUAGE_CARDS_REVIEW.md) now exposes
+source-linked editorial lesson drafts through `/review-edition`, authenticated
+`GET /v1/review-edition` and the `review-edition` CLI command. It has no forge,
+source acquisition, publication or learner-ledger side effects. These drafts
+do not enter the existing Card catalog or count as reviewed teaching Cards.
+
 The application and the language-data program are at different maturity
 levels. Prototype 0.1 is a verified local application with ten candidate Cards,
 the lesson/practice/review surfaces, and an offline Card-plane boundary. The

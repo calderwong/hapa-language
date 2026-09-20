@@ -19,6 +19,10 @@ resolved.
 
 ## Product surfaces
 
+First-release work now includes a [two-pilot editorial review edition](docs/FIRST_LANGUAGE_CARDS_REVIEW.md)
+at `/review-edition`: Casino (Italian/English) and 恋の予感 (Japanese/English).
+These are source-linked lesson drafts for feedback, not forged or accepted teaching Cards.
+
 - Hapa Neoblade web UI at `http://127.0.0.1:8893`
 - authenticated loopback API under `/v1`
 - deterministic JSON CLI: `python3 -m hapa_language` from source or `hapa-language` when installed

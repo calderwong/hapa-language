@@ -1,4 +1,11 @@
 data/cards/c01.json
+data/review-edition/pilot-01.r1.json
+data/review-edition/pilot-02.r1.json
+docs/FIRST_LANGUAGE_CARDS_REVIEW.md
+docs/audits/2026-09-20-first-pilot-review.md
+web/review-edition.html
+web/review-edition.css
+web/review-edition.js
 data/cards/c02.json
 data/cards/c03.json
 data/cards/c04.json

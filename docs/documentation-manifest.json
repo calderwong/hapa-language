@@ -245,12 +245,26 @@
       "kind": "document",
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/FIRST_LANGUAGE_CARDS_PLAN.md",
-      "reviewed_on": "2026-07-15",
-      "sha256": "69a90e17d0b3ae7a635bd99cdb005a764c256286db2725df94baae35d9fadbbc",
+      "reviewed_on": "2026-09-20",
+      "sha256": "ac6f902e091771b10a6a01e5a32f0c46925b904884896f40ae6919ebbe13d973",
       "source_path": "docs/FIRST_LANGUAGE_CARDS_PLAN.md",
       "status": "current",
       "summary": "Status: proposed implementation plan; no new Cards accepted or runtime features implemented by this document",
       "title": "First Hapa Language Cards: discovery, ranking, skills, and translation"
+    },
+    {
+      "category": "curator",
+      "evidence_class": "implementation_reference",
+      "id": "docs.first.language.cards.review.md",
+      "kind": "document",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/FIRST_LANGUAGE_CARDS_REVIEW.md",
+      "reviewed_on": "2026-09-20",
+      "sha256": "759e6c3cfe513762e3ee3a84f76b55d10e1a32d76ec376693db590fc4f26bf1e",
+      "source_path": "docs/FIRST_LANGUAGE_CARDS_REVIEW.md",
+      "status": "current",
+      "summary": "Two source-linked editorial pilots, review surfaces, provenance, limits and verification.",
+      "title": "First Language Cards — pilot review edition"
     },
     {
       "category": "learning",
@@ -301,8 +315,8 @@
       "kind": "document",
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/HAPA_CONNECTIVITY.md",
-      "reviewed_on": "2026-07-15",
-      "sha256": "8294a0b0d59f75c8f9950a09d2f34f7bc8de49ddc69385c9b844b9341eda1d41",
+      "reviewed_on": "2026-09-20",
+      "sha256": "3383fd8e0876202c253ab794b4a87e6acb6085ee3885afed486423e2688b8b2b",
       "source_path": "docs/HAPA_CONNECTIVITY.md",
       "status": "current",
       "summary": "Status: verified local core with optional integrations",
@@ -553,8 +567,8 @@
       "kind": "document",
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/README.md",
-      "reviewed_on": "2026-07-15",
-      "sha256": "88f0facc910a55790820c39c426d411945bd2d28799b05441afc569562a6bf50",
+      "reviewed_on": "2026-09-20",
+      "sha256": "57fbda9f5bfff76f044325a70f8d992a4f1fd3b2125e298a60d3298ae8e7f8bd",
       "source_path": "docs/README.md",
       "status": "current",
       "summary": "This index routes each audience to current contracts and keeps dated evidence separate. Start with [the documentation suite](DOCUMENTATION_SUITE.md) and [current limitations](LIMITATIONS.md).",
@@ -1147,6 +1161,20 @@
       "status": "historical_evidence",
       "summary": "Date: 2026-07-15 Board card: `hlang-test-suite` Repository: `/Users/calderwong/Desktop/hapa-language` Baseline commit: `6ab36edbb5f3148044805e2c21e5a87c5b4d3699` Status: verification gates green; remaining release-hardening items are listed below",
       "title": "Hapa Language test-suite verification"
+    },
+    {
+      "category": "audit",
+      "evidence_class": "dated_audit_evidence",
+      "id": "docs.audits.2026.09.20.first.pilot.review.md",
+      "kind": "evidence",
+      "media_type": "text/markdown; charset=utf-8",
+      "request_path": "/docs/audits/2026-09-20-first-pilot-review.md",
+      "reviewed_on": "2026-09-20",
+      "sha256": "f21aab3a10dc350f73629548a40b3519f461b3e15a0fd3210896477ac0391cf3",
+      "source_path": "docs/audits/2026-09-20-first-pilot-review.md",
+      "status": "historical_evidence",
+      "summary": "Two source-linked editorial pilots, review surfaces, provenance, limits and verification.",
+      "title": "First pilot review edition — implementation verification"
     },
     {
       "category": "audit",
@@ -1989,6 +2017,6 @@
       "title": "Wikidict Source Catalog.Schema"
     }
   ],
-  "reviewed_on": "2026-07-15",
+  "reviewed_on": "2026-09-20",
   "schema_version": "hapa.language.documentation-manifest.v1"
 }
