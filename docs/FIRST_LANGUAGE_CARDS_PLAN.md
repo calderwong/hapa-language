@@ -169,6 +169,184 @@ These invented vectors only demonstrate policy behavior; they are not scores ass
 
 A concept phrase can be valuable despite lower encounter frequency. The sound cluster cannot enter a listening lesson if its audio gate fails, whatever its numerical rank. Weight-sensitivity tests (±20%, renormalized) must show rank changes and ties; publish uncertain rank bands rather than false precision.
 
+## Operational ranking, clustering and visual Card grammar
+
+This section is the working v1 bridge from the broad 8.1-million-row discovery
+pool to reviewable clusters, Cards, collections and private experience. It does
+not turn the discovery queue into linguistic confidence. The current queue
+priority remains a cheap retrieval heuristic until the features below are
+materialized and evaluated.
+
+### One graph, five object types
+
+1. A **form observation** is one source-backed language/variety, written form,
+   pronunciation variant and sense bundle. It keeps the exact source revision.
+2. A **surface cluster** relates observations through a named channel and
+   normalizer version: exact spelling, accent-folded spelling, exact IPA or a
+   bounded phonetic-distance rule. Exact signatures are equivalence groups;
+   near-pronunciation edges are not transitive.
+3. A **meaning node** is a reviewed, scoped sense/context proposition. It is
+   never identified only by an English gloss.
+4. A **contrast edge** is directed and context-bound. It records overlap
+   topology, difference vector, misunderstanding risk, evidence and review.
+5. A **Card** selects a teachable subgraph and rubric. A **collection** relates
+   Cards without changing their identity. Private learner evidence is an
+   overlay keyed by Card/revision, relation, assessed language and item version.
+
+The supported overlap topologies are `equivalent`, `near_equivalent`,
+`partial_overlap`, `containment`, `disjoint_homonymy`, `oppositional`,
+`contextual_collision` and `unresolved`. A useful false friend normally needs
+at least two supported meaning components and one contrast edge; sharing a
+surface signature alone is only a lead.
+
+### How different are the meanings?
+
+Reviewers score a difference vector from 0–4, with null for unknown:
+
+| Axis | Question |
+| --- | --- |
+| Denotation | Are the entities, events or truth conditions different? |
+| Frame and roles | Do participants, agency, time or causality change? |
+| Pragmatic force | Does the utterance imply or accomplish something different? |
+| Social/register | Do relationship, politeness, region, taboo or formality differ? |
+| Affect | Do valence, intensity, anticipation or ambivalence differ? |
+| Cultural presupposition | Is background practice needed for the intended reading? |
+| Distribution | Do collocation, construction or ordinary usage contexts diverge? |
+
+The display must show the vector and topology. A scalar `D` is allowed only
+when the seven axes have reviewed values under a named policy:
+
+`D = 100 × weighted_mean(axis / 4)`.
+
+The default policy weights the first four axes twice and the final three once.
+`D` describes semantic distance; it is not priority. A rare pair can be very
+different and still be a poor first Card. Misunderstanding likelihood and
+consequence remain separate inputs to `H` in the editorial utility profile.
+Unknown axes produce a score interval, never a midpoint presented as fact.
+
+### How many languages and meanings are in the family?
+
+Every cluster reports the raw breadth vector instead of a single inflated
+language count:
+
+- `L`: distinct reviewed language/variety nodes sharing the declared surface
+  relation; modern, historical, reconstructed and constructed counts remain
+  separate;
+- `M`: distinct reviewed meaning components;
+- `E`: supported directed contrast edges;
+- `C`: edge coverage, `E / (L × (L − 1))`, when `L > 1`.
+
+“False friend in N languages” is permitted only when all N observations share
+the declared surface rule and the reviewed meaning graph contains at least two
+components. Otherwise the truthful label is “surface candidate across N source
+language labels.” For sorting, breadth uses diminishing returns so giant sparse
+clusters do not bury a strong two-language lesson:
+
+`B = 100 × min(1, ln(1 + L_reviewed) / ln(13))`.
+
+The raw `L/M/E/C` values always accompany `B`. Batch selection uses marginal
+coverage, so the fifth nearly identical Romance-language Card does not receive
+the same collection benefit as the first supported non-English bridge.
+
+### A working research sort for the current pool
+
+Until reviewed vectors exist, the discovery queue may calculate an explicitly
+labelled `research_priority_v1`, never a probability:
+
+- `S` surface salience: 100 exact spelling, 90 exact IPA, 78 accent-folded
+  spelling, 60 one-codepoint IPA; add five points for each additional observed
+  channel, capped at 100;
+- `D_hat` divergence proxy: low gloss overlap 70 with interval [20,100],
+  unresolved overlap 50 with [0,100], shared gloss evidence 25 with [0,85];
+- `B_hat` observed surface-cluster breadth using the log rule above, with
+  reviewed breadth explicitly false;
+- `G` marginal coverage of the named batch targets: language pair, family,
+  modality, domain and script;
+- `E_f` evidence feasibility: usable senses, pronunciation, source rights and
+  likely reviewer coverage;
+- `N` information gain: disagreement, an under-sampled stratum or a useful
+  negative/control case.
+
+`P_research = .25S + .25D_hat + .15B_hat + .15G + .10E_f + .10N`.
+
+Every component carries a value/range, method, source revision and missingness.
+Apply explicit penalties for excluded proper names, unattested generated forms,
+source conflicts and unsupported variety collapse; a gate failure routes to
+repair rather than merely lowering the score. Schedule 80% of review capacity
+from the highest usable interval and 20% from under-covered/high-information
+strata. The reviewed editorial queue continues to use the `F/H/I/C/T/L/A/X/R/K`
+profiles above, and the private learner queue continues to use due obligations
+and demonstrated needs. The three scores must never overwrite one another.
+
+### Sorting, relating and merging rules
+
+- **Deduplicate automatically** only when source identity, language/variety,
+  exact form/pronunciation, sense locator, surface policy and source revision
+  are the same. Preserve all contributing source pointers.
+- **Relate by default.** Use `same_surface_as`, `sounds_like`, `partial_friend_of`,
+  `false_friend_of`, `sense_contains`, `contrasts_with`, `translation_option_for`,
+  `member_of_cluster`, `member_of_collection` and `prerequisite_for` edges.
+- **Do not close triangles.** A sounds-like B and B sounds-like C does not prove
+  A sounds like C. A contrasts with B and B with C does not establish A–C.
+- **Merge Card content** only when the teaching proposition, scope, meaning
+  partition, assessment rubric and rights are compatible. Append a merge event,
+  retain every old Card ID as a resolvable alias, and preserve dissent.
+- **Fork or split** when a relation needs a different learner outcome, domain,
+  variety, evidence authority or assessment. New evidence can revise a Card;
+  a different pedagogical claim receives a new related identity.
+- **Collections never own Cards.** A Card can simultaneously belong to a
+  spelling-trap deck, a language-pair bridge, a domain deck and a learner path.
+  Removing it from a collection does not rewrite Card history.
+
+The initial collection types are surface-family, concept-family, language
+bridge, risk/domain and learner journey. Collection ordering uses greedy
+marginal gain: `0.70 × editorial utility + 0.20 × unmet coverage + 0.10 ×
+novel contrast`, recalculated after each pick. Near-duplicate meaning families
+receive no repeated coverage gain.
+
+### Generative visual contract: same anchor, different worlds
+
+Generative media may illustrate reviewed context scenes, but a deterministic
+compositor owns every word, language label, IPA string, relationship, status,
+source mark and progress indicator. The model never types instructional text
+into an image and never decides a linguistic claim.
+
+Each visual Card has five layers:
+
+1. **Shared anchor:** the repeated written form or sound ribbon occupies the
+   same position, scale and silhouette across variants.
+2. **Context windows:** one scene per meaning node uses the same framing but
+   depicts different participants, action and setting. Language/variety is a
+   text label, never a national flag or stereotyped person.
+3. **Contrast seam:** topology and the largest reviewed differences appear as
+   labelled connectors; shared facets remain visibly bridged.
+4. **Evidence plate:** candidate/reviewed/accepted state, uncertainty, sources,
+   rights and unavailable media are deterministic UI.
+5. **Private experience rail:** encountered, distinguished, applied, retained
+   and teach-back are separate evidence counters. The rail is personal state,
+   not part of the public Card image or shared revision.
+
+The front asks the learner to predict from the shared anchor. The reveal shows
+the context windows and contrast seam. The back contains the full sense graph,
+counterexamples, alternatives, evidence and revision history. A cluster Card
+uses a hub-and-spoke atlas with one spoke per verified language/meaning node;
+it must remain legible when only two spokes have been reviewed.
+
+The generation packet contains only reviewed scene briefs, prohibited
+stereotypes/symbols, required objects/actions, composition template, aspect
+ratio, seed, model/version and rights policy. Output retains prompt digest,
+asset digest, generation lineage, alt-description draft and human visual-review
+decision. Unsafe, misleading or text-corrupted generations are rejected without
+changing the Card. Styling may vary by collection; semantic colors, geometry
+and evidence/progress placement stay invariant.
+
+Experience is evidence, not decoration. Each stage counter requires a distinct
+item/version/epoch receipt; replaying the same easy prompt cannot increase it.
+Evidence can reverse or expire when an item or Card revision is withdrawn.
+Collection completion aggregates supported stages across distinct constructs
+and languages, reports coverage and uncertainty, and never becomes a claim of
+general fluency or cultural empathy.
+
 ## Benchmark and acceptance
 
 Pre-register a 180-item research pilot: 60 nominated false-friend candidates, 60 expression-contrast candidates, and 60 matched negatives/confounders. Candidate quotas are nominations, not labels. Stratify by the six languages, script, modality, variety and resource coverage; publish empty cells. Assign concept/word families, source passages, inverse pairs and paraphrase variants to one split to prevent leakage. Use 60 development, 60 calibration and 60 held-out test items; keep annotators blind to detector scores and candidate origin where feasible. Two independently scoped bilingual reviewers adjudicate sampled items and disagreements; unresolved cases retain their own label and are not forced into negatives.

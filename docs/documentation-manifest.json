@@ -260,7 +260,7 @@
       "media_type": "text/markdown; charset=utf-8",
       "request_path": "/docs/FIRST_LANGUAGE_CARDS_PLAN.md",
       "reviewed_on": "2026-09-20",
-      "sha256": "ac6f902e091771b10a6a01e5a32f0c46925b904884896f40ae6919ebbe13d973",
+      "sha256": "e0974f5c3c2324b072b668ae9b00989f4f5fa2cd59b5669cdaab811bc2469148",
       "source_path": "docs/FIRST_LANGUAGE_CARDS_PLAN.md",
       "status": "current",
       "summary": "Status: proposed implementation plan; no new Cards accepted or runtime features implemented by this document",
