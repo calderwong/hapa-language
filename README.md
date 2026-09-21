@@ -23,6 +23,11 @@ First-release work now includes a [two-pilot editorial review edition](docs/FIRS
 at `/review-edition`: Casino (Italian/English) and 恋の予感 (Japanese/English).
 These are source-linked lesson drafts for feedback, not forged or accepted teaching Cards.
 
+A [broad discovery pool](docs/BROAD_TARGET_DISCOVERY.md) at `/discovery` mines
+multilingual dictionary headwords and IPA for spelling collisions and sound-alike
+leads. It is separate from the Card catalog: candidates are not confirmed false
+friends or accepted lessons. The local dataset is optional and lives outside Git.
+
 - Hapa Neoblade web UI at `http://127.0.0.1:8893`
 - authenticated loopback API under `/v1`
 - deterministic JSON CLI: `python3 -m hapa_language` from source or `hapa-language` when installed

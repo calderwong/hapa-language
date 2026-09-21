@@ -121,6 +121,17 @@ class WebSecurityTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
 
+    def test_discovery_is_protected_bounded_and_empty_truthful(self):
+        self.assertEqual(self.request("GET", "/v1/discovery-targets")[0],401)
+        cookie,_,_,_=self.bootstrap_session()
+        status,_,payload=self.request("GET", "/v1/discovery-targets",headers={"Cookie":cookie})
+        self.assertEqual(status,200)
+        self.assertEqual(payload['status'],'unavailable')
+        for suffix in ('?limit=x','?language=en&language=it','?unexpected=x'):
+            self.assertEqual(self.request('GET','/v1/discovery-targets'+suffix,headers={'Cookie':cookie})[0],400)
+        for path in ('/discovery','/discovery.js','/discovery.css'):
+            self.assertEqual(self.request_raw(path)[0],200)
+
     def test_bearer_and_automatic_same_origin_session_authorize_reads(self):
         bearer = {"Authorization": "Bearer " + self.server.api_token}
         status, _headers, payload = self.request("GET", "/v1/cards", headers=bearer)

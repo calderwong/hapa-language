@@ -17,7 +17,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit, parse_qs
 
 from .auth import (
     AuthManager,
@@ -262,6 +262,9 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             "/review-edition": ("review-edition.html", "text/html; charset=utf-8"),
             "/review-edition.js": ("review-edition.js", "text/javascript; charset=utf-8"),
             "/review-edition.css": ("review-edition.css", "text/css; charset=utf-8"),
+            "/discovery": ("discovery.html", "text/html; charset=utf-8"),
+            "/discovery.js": ("discovery.js", "text/javascript; charset=utf-8"),
+            "/discovery.css": ("discovery.css", "text/css; charset=utf-8"),
         }
         selected = files.get(path)
         if selected is None:
@@ -567,6 +570,15 @@ class HapaLanguageRequestHandler(BaseHTTPRequestHandler):
             self._write_json(200, self.app_server.service.cards())
         elif path == "/v1/review-edition":
             self._write_json(200, self.app_server.service.review_edition())
+        elif path == "/v1/discovery-targets":
+            try:
+                values = parse_qs(urlsplit(self.path).query, keep_blank_values=True, max_num_fields=8)
+                if any(len(v) != 1 for v in values.values()) or set(values) - {"language", "other_language", "channel", "semantic", "word", "offset", "limit"}:
+                    raise ValueError("invalid filters")
+                options = {k: int(v[0]) if k in {"offset", "limit"} else v[0] for k,v in values.items()}
+            except ValueError as exc:
+                raise RequestError("discovery_query_invalid", "Invalid discovery filters", 400) from exc
+            self._write_json(200, self.app_server.service.discovery_targets(**options))
         elif path == "/v1/card-plane/status":
             self._write_json(200, self.app_server.service.card_plane_status())
         elif path == "/v1/card-plane/export":

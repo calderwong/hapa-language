@@ -6,6 +6,11 @@ docs/audits/2026-09-20-first-pilot-review.md
 web/review-edition.html
 web/review-edition.css
 web/review-edition.js
+web/discovery.html
+web/discovery.css
+web/discovery.js
+docs/BROAD_TARGET_DISCOVERY.md
+docs/audits/2026-09-20-broad-target-discovery.md
 data/cards/c02.json
 data/cards/c03.json
 data/cards/c04.json

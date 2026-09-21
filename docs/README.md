@@ -5,6 +5,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 ## Learners and evaluators
 
 - [First Language Cards — two-pilot review edition](FIRST_LANGUAGE_CARDS_REVIEW.md)
+- [Broad false-friend and pronunciation target discovery](BROAD_TARGET_DISCOVERY.md)
 
 - [User guide](USER_GUIDE.md)
 - [Canonical requirements](PRODUCT_REQUIREMENTS.md)

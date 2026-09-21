@@ -20,6 +20,8 @@ CLI_ROUTE_PARITY = {
     ("POST", "/v1/server/stop"): ("server", "stop"),
     ("GET", "/v1/readiness"): ("readiness",),
     ("GET", "/v1/cards"): ("cards",),
+    ("GET", "/v1/review-edition"): ("review-edition",),
+    ("GET", "/v1/discovery-targets"): ("discovery-targets",),
     ("GET", "/v1/cards/{card}"): ("card", "C01"),
     ("GET", "/v1/card-plane/status"): ("card-plane", "status"),
     ("GET", "/v1/card-plane/export"): ("card-plane", "export"),
@@ -142,7 +144,7 @@ CLI_ROUTE_PARITY = {
 class VerificationSurfaceTests(unittest.TestCase):
     def test_every_advertised_route_has_one_parseable_cli_surface(self):
         inventory = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
-        self.assertEqual(len(ROUTE_INVENTORY), 78)
+        self.assertEqual(len(ROUTE_INVENTORY), 80)
         self.assertEqual(len(inventory), len(ROUTE_INVENTORY))
         self.assertEqual(set(CLI_ROUTE_PARITY), inventory)
 

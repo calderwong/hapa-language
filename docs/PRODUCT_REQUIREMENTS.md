@@ -257,4 +257,9 @@ owns the custody and truth boundary.
 
 ## Next milestone
 
+2026-09-20 human priority update: build a large false-friend and sound-alike
+**research target pool** before expanding lesson engineering. This supersedes
+the former 200-item discovery ordering below for unreviewed leads only, not
+the evidence/review gates for teaching Cards. See [Broad target discovery](BROAD_TARGET_DISCOVERY.md).
+
 After Prototype 0.1 proves the loop, expand from ten candidates to thirty gold Cards through independent evidence where feasible, native/community review, realistic examples, literal and natural glosses, licensed audio/video, regional scope, pronunciation, construction, misconception, delayed review, and measured learning outcomes. Automated discovery and a 200-item candidate catalog follow only after review quality remains stable.

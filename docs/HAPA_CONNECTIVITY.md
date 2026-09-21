@@ -57,6 +57,13 @@ and production network scale are not claimed.
 
 ## Current data-to-lesson status
 
+The [broad target discovery pass](BROAD_TARGET_DISCOVERY.md) adds a separate
+Kaikki/Wiktextract lexical and IPA research index with read-only UI/API/CLI
+browsing and bulk CSV output. It does not activate the existing corpus, forge
+Cards, claim reviewed false friends, or complete the older infrastructure
+repairs. Calder's 2026-09-20 priority is breadth of targets before more lesson
+engineering. Source-linked leads may later feed the reviewed Card route below.
+
 The [two-pilot review edition](FIRST_LANGUAGE_CARDS_REVIEW.md) now exposes
 source-linked editorial lesson drafts through `/review-edition`, authenticated
 `GET /v1/review-edition` and the `review-edition` CLI command. It has no forge,

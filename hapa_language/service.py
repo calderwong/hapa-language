@@ -218,6 +218,7 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/readiness", "protected", False, "available"),
     ("GET", "/v1/cards", "protected", False, "available"),
     ("GET", "/v1/review-edition", "protected", False, "available"),
+    ("GET", "/v1/discovery-targets", "protected", False, "optional_local_dataset"),
     ("GET", "/v1/cards/{card}", "protected", False, "available"),
     ("GET", "/v1/card-plane/status", "protected", False, "available"),
     ("GET", "/v1/card-plane/export", "protected", False, "available"),
@@ -893,6 +894,18 @@ class HapaLanguageService:
                 for method, path, auth, mutation, status in ROUTE_INVENTORY
             ],
         }
+
+    def discovery_targets(self, **options) -> Dict[str, Any]:
+        from .target_mining import query
+        import sqlite3
+
+        path = Path(os.environ.get("HAPA_LANGUAGE_TARGET_DATABASE", str(self.state_root / "discovery" / "targets.sqlite3")))
+        try:
+            return query(path, **options)
+        except (ValueError, TypeError) as exc:
+            raise ServiceError("discovery_query_invalid", "Invalid discovery filters or bounds", 400) from exc
+        except (OSError, sqlite3.Error) as exc:
+            raise ServiceError("discovery_unavailable", "Discovery query unavailable; try a narrower language or word filter", 503) from exc
 
     def review_edition(self) -> Dict[str, Any]:
         from .review_edition import load_review_edition

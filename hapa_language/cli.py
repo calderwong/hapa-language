@@ -88,6 +88,11 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("routes", help="list the operation contract")
     commands.add_parser("cards", help="list candidate Meaning Cards")
     commands.add_parser("review-edition", help="inspect source-linked editorial pilots; no forging or publication")
+    targets = commands.add_parser("discovery-targets", help="browse broad, unreviewed spelling and pronunciation leads")
+    for name in ("language", "other-language", "channel", "semantic", "word"):
+        targets.add_argument("--" + name, default="")
+    targets.add_argument("--offset", type=int, default=0)
+    targets.add_argument("--limit", type=int, default=30)
 
     card_plane = commands.add_parser(
         "card-plane", help="stage offline Universal Card events and import receipts"
@@ -895,6 +900,8 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
         return service.cards()
     if command == "review-edition":
         return service.review_edition()
+    if command == "discovery-targets":
+        return service.discovery_targets(language=args.language, other_language=args.other_language, channel=args.channel, semantic=args.semantic, word=args.word, offset=args.offset, limit=args.limit)
     if command == "card-plane":
         if args.card_plane_action == "status":
             return service.card_plane_status()

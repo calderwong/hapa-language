@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Language discovery · Hapa</title><link rel="stylesheet" href="/review-edition.css"><link rel="stylesheet" href="/discovery.css"><script src="/discovery.js" defer></script></head>
+<body>
+<a class="skip" href="#results">Skip to results</a>
+<header><div><p class="eyebrow">Hapa Language / Discovery pool</p><h1>Familiar form. Different meaning?</h1></div><nav><a href="/review-edition">Pilot lessons</a><a href="/docs/BROAD_TARGET_DISCOVERY.md">Methods & exports</a><a href="/">Language app</a></nav></header>
+<p class="boundary">Unreviewed leads, not confirmed false friends or teaching Cards. IPA matches are transcription heuristics—not comparisons of recorded audio.</p>
+<main>
+<section id="overview" aria-label="Dataset summary"><p>Loading the local discovery pool…</p></section>
+<form id="filters">
+<label>Language <select id="language"><option value="">Any language</option></select></label>
+<label>Compared with <select id="other_language"><option value="">Any language</option></select></label>
+<label>Match method <select id="channel"><option value="">All methods</option><option>spelling</option><option>accent-folded-spelling</option><option>IPA-match</option><option>IPA-one-edit</option></select></label>
+<label>Meaning signal <select id="semantic"><option value="">All, including shared meanings</option><option value="low-gloss-overlap">Low definition overlap</option><option value="meaning-overlap-unresolved">Some definition overlap</option><option value="shared-gloss-evidence">Shared definition evidence</option></select></label>
+<label>Exact word (either side) <input id="word" maxlength="64" placeholder="gift, casino, pain…"></label>
+<button id="search" type="submit">Find targets</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<p class="muted">Low overlap between English definitions is a triage clue, not proof of different meanings. Shared definitions can still hide partial false friends. Original accents, tones, senses and regional pronunciation tags remain in the evidence.</p>
+<div id="results" tabindex="-1"></div>
+<nav aria-label="Results pages"><button id="prev">Previous 30</button><button id="next">Next 30</button><button id="download">Download these results (JSON)</button></nav>
+<details><summary>Source, coverage & limitations</summary><pre id="provenance"></pre></details>
+</main><noscript>Use the discovery-targets JSON CLI to inspect the same pool.</noscript>
+</body></html>
