@@ -87,6 +87,13 @@ explicit governed audio exclusion), backup, streaming canonicalization, and
 production-scale resource proof remain explicit blockers. See
 [Independent lexical source and extractor locks](docs/INDEPENDENT_SOURCE_LOCKS.md).
 
+**Historical integration review, 2026-10-21:** the retained Wiktextract launcher
+in this isolated rehearsal is **not approved for execution or release**.
+Known capability, postflight-identity and environment/receipt enforcement gaps
+remain documented in that guide. The local preservation commit, fixture receipts
+and inventory eligibility bits do not approve the launcher, merge this branch
+into the canonical application, or qualify production extraction.
+
 The Today screen now obtains its mission from a deterministic, non-storing
 recommendation preview. Review, misconception, and evidence-gap obligations
 always precede the twelve adjustable growth factors; the browser displays the

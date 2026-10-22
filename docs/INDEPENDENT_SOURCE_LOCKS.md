@@ -4,6 +4,31 @@ Status: metadata locked; production custody bytes not acquired; extraction not e
 
 Reviewed: 2026-07-17
 
+## Current local integration review — 2026-10-21
+
+**NO-GO for executable-custody release or canonical-main integration.** This
+isolated rehearsal retains the executable bytes from historical commit
+`55c875153380e46d58864ea41656cbe6054e8950`. The owning board's independent review
+`evt_1784282215172_28862d82` rejected that exact version despite passing focused
+fixture checks. A local checkpoint commit preserves this unfinished work; it
+is not approval to run or ship its launcher.
+
+The unresolved findings are the mutable module-global one-use capability,
+pathname reopening during staged-file postflight without final descriptor/path
+identity binding, and lack of internal enforcement of the exact committed
+4,798-file environment plus full receipt before publication. Later repair
+branches have their own review history and are not implicitly integrated here.
+
+The retained lock eligibility bits, acceptance receipts, supervisor results,
+and the following execution description are **historical fixture contract and
+observation**, not current security acceptance. Checkout hash closure does not
+clear the release review. The dated Prototype 0.1 release packet also retains
+historical facts; its launcher digest is a byte-custody pin only. The local
+release metadata records this separate NO-GO review. Do not launch the retained
+extractor from this rehearsal pending a reviewed superseding integration.
+Production acquisition, extraction, backup/scale proofs, deployment and teaching
+approval remain outside this source-preservation checkpoint.
+
 This contract closes the first reproducible boundary for independent lexical
 and usage evidence. It pins exact Wiktionary and Tatoeba transport members for
 English, Italian, Japanese, Chinese/Mandarin, Vietnamese, and Korean, records
@@ -150,7 +175,10 @@ The checkout-custody toolchain now retains and closes:
 
 Every retained byte is listed by path, role, length, and SHA-256 in
 `toolchain/wiktextract/manifest.json`. Missing, extra, modified, or symlinked
-artifacts fail closed. The two patched project wheels were built twice under a
+artifacts fail closed. Builder, verifier, and execution preflight enumerate
+every descendant through `lstat` and no-follow descriptors; directory/broken
+symlinks and unexpected node types fail just like file symlinks. The two
+patched project wheels were built twice under a
 fixed epoch and network denial and were byte-identical. A clean separate venv
 was installed with `--no-index`, `--only-binary`, and `--require-hashes` under
 network denial; its socket negative control failed as expected and `pip check`
@@ -158,8 +186,26 @@ passed.
 
 One licensed, revision-pinned real response and one disclosed adapted parser
 fixture are retained for each of `en`, `it`, `ja`, `zh`, `vi`, and `ko`.
+Execution first verifies the externally pinned manifest and then binds the
+selected edition, optional Italian override, tiny English full dump, and NLTK
+vocabulary to their exact canonical paths, lengths, SHA-256 digests, and
+authorized manifest roles. A modified file, wrong edition, same-basename copy,
+or competing unzipped/symlinked NLTK corpus fails before command construction.
+The trusted application-package `hapa_language.wiktextract_launcher` verifies
+the entire checkout before importing checkout-owned code, descriptor-copies
+the exact code and inputs into a private stage, and reconstructs a fixed
+`python -S` runtime plus 29-wheel site-packages tree without caller-Python or
+pip authority. Direct harness execution is prohibited. Wheel `.data` or
+unproved native layouts remain typed-ineligible. The launcher binds
+executable/prefix/sys.path/site-packages, all 29 distributions, and the
+4,798-file environment inventory; it postchecks all staged bytes and withholds
+the receipt until cleanup. Supervision receipt v3 records exact fixture and
+optional override bindings, runtime/environment/command hashes, fixed limits,
+golden outputs, and the pre/post no-follow policy. Two fresh offline passes reproduced every
+prior raw, error, stdout, and stderr golden byte.
 Controller-only `--page` execution runs with a fixed clock and environment,
-retained-venv-only `PATH`, network and process forks denied, and
+staged-runtime-only `PATH`, staged-site-packages-only `PYTHONPATH`, `-S`,
+network and process forks denied, and
 CPU/file/descriptor limits. The governed `--num-processes 1` overlay also keeps
 full-dump phase two and English/Chinese thesaurus preprocessing inline. Offline
 dump decompression always uses Python `bz2.open`, regardless of host tools. A
@@ -181,8 +227,10 @@ classifications, gains, and reviewed changes such as `children`, `bandwidth`,
 and `backpack` moving to `romanization`. Missing or modified vocabulary bytes
 fail before extraction. No rights-review blocker remains for this dependency.
 
-This closes **fixture execution only**. `fixture_execution_eligible` is true;
-the generic and production execution fields remain false. A production dated
+This closes **fixture execution only**. The committed lock records fixture
+acceptance, but the live status projection sets `fixture_execution_eligible`
+true only after the complete checkout inventory verifies at that request.
+The generic and production execution fields remain false. A production dated
 dump needs a complete same-XML dependency fixed point (including Template,
 Module, Data, MediaWiki messages, localized namespaces, `/documentation`, and
 `/testcases`), each exact dated `namespacesv2` siteinfo companion, an exact
@@ -207,10 +255,12 @@ The CLI status command dispatches before application-state initialization:
 hapa-language data source-locks status
 ```
 
-It validates the committed manifests, evaluates Tatoeba expiry, and returns a
-`hapa.language.source-lock-status.v1` projection. It creates no state root,
+It validates the committed manifests, evaluates Tatoeba expiry, performs a
+read-only closed checkout verification, and returns a
+`hapa.language.source-lock-status.v3` projection. It creates no state root,
 uses no network, and exposes no acquire, relock, authority, extraction, or
-promotion action.
+promotion action. Missing or drifted checkout custody reports a typed failure
+and forces fixture eligibility false even when the declarative lock is valid.
 
 Authenticated local API clients can read the same bounded projection:
 

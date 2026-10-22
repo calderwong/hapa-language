@@ -1,12 +1,12 @@
 {
   "schema_version": "hapa.language.wiktextract-artifact-inventory.v1",
-  "sealed_at": "2026-07-17T06:52:40Z",
+  "sealed_at": "2026-07-17T08:15:31Z",
   "entries": [
     {
       "path": "README.md",
       "role": "custody_documentation",
-      "bytes": 6189,
-      "sha256": "9ba8ccdf6ac3d15f767f2b8329b1984932f99ae6bad22141c25a3d437a460570"
+      "bytes": 9016,
+      "sha256": "2af7a46fc46c93b0a62e230599944ebc7bd4a44fb04a2a13344e5578d2ae6453"
     },
     {
       "path": "fixtures/adversarial/english-vocabulary-probes.json",
@@ -275,14 +275,14 @@
     {
       "path": "harness/run_fixture.py",
       "role": "execution_harness",
-      "bytes": 16015,
-      "sha256": "d0d5dff2f1cf78dbab61ff5e494bf18d68fa5a7507ef96c211ac6c858d8c3fea"
+      "bytes": 16087,
+      "sha256": "f749421494221d6ac589bfef03abddcca2e2848f1b859c82afbc075fc94cbb22"
     },
     {
       "path": "harness/supervisor.py",
       "role": "execution_harness",
-      "bytes": 14059,
-      "sha256": "3043e722b6cdc971956e4c5218c12dc2680ea9804346d0c49361cff8f84a7630"
+      "bytes": 14385,
+      "sha256": "08457641a6cd4c99c2ef78c53eb22a7c7d3f0f1fd15f963e09300694de324804"
     },
     {
       "path": "licenses/runtime/CPython-3.12.11-LICENSE.txt",
@@ -471,6 +471,12 @@
       "sha256": "f5110972dedad2b4e9d314518daf3b7d72d6e02e499acd802181de6f74571dcc"
     },
     {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools-80.9.0.dist-info/licenses/LICENSE",
+      "role": "license_notice",
+      "bytes": 1023,
+      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
+    },
+    {
       "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/autocommand-2.2.2.dist-info/LICENSE",
       "role": "license_notice",
       "bytes": 7634,
@@ -567,6 +573,12 @@
       "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
     },
     {
+      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel-0.45.1.dist-info/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1107,
+      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
+    },
+    {
       "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel/vendored/packaging/LICENSE",
       "role": "license_notice",
       "bytes": 197,
@@ -585,12 +597,6 @@
       "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
     },
     {
-      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/wheel-0.45.1.dist-info/LICENSE.txt",
-      "role": "license_notice",
-      "bytes": 1107,
-      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
-    },
-    {
       "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools/_vendor/zipp-3.19.2.dist-info/LICENSE",
       "role": "license_notice",
       "bytes": 1023,
@@ -607,12 +613,6 @@
       "role": "license_notice",
       "bytes": 18737,
       "sha256": "5d300dbfa643138b013b75ac9caeee591f951b8b0ee24288c34ccd926c4780c8"
-    },
-    {
-      "path": "licenses/wheels/setuptools-80.9.0-py3-none-any.whl/setuptools-80.9.0.dist-info/licenses/LICENSE",
-      "role": "license_notice",
-      "bytes": 1023,
-      "sha256": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741"
     },
     {
       "path": "licenses/wheels/six-1.17.0-py2.py3-none-any.whl/six-1.17.0.dist-info/LICENSE",
@@ -651,6 +651,12 @@
       "sha256": "130e3a64d5fdd5d096a752694634a7d9df284469de86e5732100268041e3d686"
     },
     {
+      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel-0.45.1.dist-info/LICENSE.txt",
+      "role": "license_notice",
+      "bytes": 1107,
+      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
+    },
+    {
       "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel/vendored/packaging/LICENSE",
       "role": "license_notice",
       "bytes": 197,
@@ -669,22 +675,16 @@
       "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
     },
     {
-      "path": "licenses/wheels/wheel-0.45.1-py3-none-any.whl/wheel-0.45.1.dist-info/LICENSE.txt",
+      "path": "licenses/wheels/wikitextprocessor-0.4.96-py3-none-any.whl/wikitextprocessor-0.4.96.dist-info/licenses/LICENSE",
       "role": "license_notice",
-      "bytes": 1107,
-      "sha256": "30c23618679108f3e8ea1d2a658c7ca417bdfc891c98ef1a89fa4ff0c9828654"
+      "bytes": 1595,
+      "sha256": "106faeaf0c6c84782627f93819c60d6f3ab398f8b5cabe46a548eccbd8570db7"
     },
     {
       "path": "licenses/wheels/wikitextprocessor-0.4.96-py3-none-any.whl/wikitextprocessor/lua/mediawiki-extensions-Scribunto/COPYING",
       "role": "license_notice",
       "bytes": 20028,
       "sha256": "e5184cc2a0f1c37d579b7d409062fbec6abe03d6d8415b2dc2f8afd01d6e170f"
-    },
-    {
-      "path": "licenses/wheels/wikitextprocessor-0.4.96-py3-none-any.whl/wikitextprocessor-0.4.96.dist-info/licenses/LICENSE",
-      "role": "license_notice",
-      "bytes": 1595,
-      "sha256": "106faeaf0c6c84782627f93819c60d6f3ab398f8b5cabe46a548eccbd8570db7"
     },
     {
       "path": "licenses/wheels/wiktextract-1.99.7-py3-none-any.whl/wiktextract-1.99.7.dist-info/licenses/LICENSE",
@@ -725,8 +725,8 @@
     {
       "path": "receipts/acceptance.json",
       "role": "acceptance_receipt",
-      "bytes": 9784,
-      "sha256": "d7e8527f8549e6683b2f6028033665d3afb731c09200ac2c9e84d7ab9f0438a9"
+      "bytes": 11573,
+      "sha256": "e439b4897c03bb6d5c011b38f5dcdd1431f9f674b3c2d28627e2fad3202ee4d6"
     },
     {
       "path": "receipts/english-vocabulary-current.json",
@@ -839,50 +839,50 @@
     {
       "path": "receipts/supervised-fixtures/en.json",
       "role": "acceptance_receipt",
-      "bytes": 2385,
-      "sha256": "23da3bf675e716214726c4d096880600dc3115781635d4338dd6d8de123e67b7"
+      "bytes": 6381,
+      "sha256": "7c273b612c91f8ade89c3bbe760e5adfa81ff8b8dd4825566f716c85369428bf"
     },
     {
       "path": "receipts/supervised-fixtures/full-dump-en.json",
       "role": "acceptance_receipt",
-      "bytes": 2390,
-      "sha256": "47cc9c45f5dbdebbacf2148edbf98b75f1bb7fe07bf4a93b2c57045a5d43a231"
+      "bytes": 6390,
+      "sha256": "546d33e291e9189add0c10785c623ce00af232f4e0f104958e32a167c301161e"
     },
     {
       "path": "receipts/supervised-fixtures/it.json",
       "role": "acceptance_receipt",
-      "bytes": 2383,
-      "sha256": "ea6faaf6302d7db04eba2dce054a774bcdf5b76db2ca2ca566ae87f3600b04b2"
+      "bytes": 6604,
+      "sha256": "7d672dfc2e27562f9d1c2c6c9be3d731519a9378d1533ca4e9df7f173fcc0c5f"
     },
     {
       "path": "receipts/supervised-fixtures/ja.json",
       "role": "acceptance_receipt",
-      "bytes": 2381,
-      "sha256": "79bd1fb6832bdca806ac497dd4c37a3fb8d806e23bb22f1ff7fefe9e8bba0f93"
+      "bytes": 6378,
+      "sha256": "4d3aadf2e3810752d02a1e640ac9ff2f0ffb73f5957f956752f48a6d59df9658"
     },
     {
       "path": "receipts/supervised-fixtures/ko.json",
       "role": "acceptance_receipt",
-      "bytes": 2381,
-      "sha256": "d45f0a28ae1d68f90b488ca8024872fe1e9096245d343efa137d5cd9cf9bf59d"
+      "bytes": 6378,
+      "sha256": "9178150e80051a3e23022d4f6f0751e1adc969f1452dfe2f0e72588038b1f10b"
     },
     {
       "path": "receipts/supervised-fixtures/vi.json",
       "role": "acceptance_receipt",
-      "bytes": 2381,
-      "sha256": "e7780ece78e8ac485cb20914e65a38b180ba51fda58a574a802f970be05b0ac6"
+      "bytes": 6378,
+      "sha256": "e3ace04e3a11d9257193865829972130f4e7f78da32ea1d2837856173b93f5c4"
     },
     {
       "path": "receipts/supervised-fixtures/zh.json",
       "role": "acceptance_receipt",
-      "bytes": 2382,
-      "sha256": "94bcbe64dc08fb867ff37b3965ccaad257236f09563dd8605612ff6ce3044bc3"
+      "bytes": 6379,
+      "sha256": "626eb272037e71abb39495afe23995bab7d210fe79ab504080da64e4e78e5275"
     },
     {
       "path": "receipts/supervisor-immediate-exit-stress.json",
       "role": "acceptance_receipt",
       "bytes": 751,
-      "sha256": "3401e509abd02fa6e593c3e00908a223cdd8b27a3c3057fe74809874be735f51"
+      "sha256": "1fcffeacab3401a541602fdc36736956ae86cfc4ea3a81538fd56246375622df"
     },
     {
       "path": "receipts/wikitextprocessor-commit-api.json",
@@ -1107,5 +1107,5 @@
       "sha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb"
     }
   ],
-  "inventory_sha256": "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd"
+  "inventory_sha256": "53e5963bf5ca0c14ad30d1ef8fb10c87587307a5f8ad0c2390538a84887a09cf"
 }

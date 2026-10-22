@@ -5,8 +5,8 @@
   "source_lock_id": "source-lock:wiktionary:core-six:20260701",
   "artifact_inventory": {
     "path": "toolchain/wiktextract/manifest.json",
-    "manifest_sha256": "904b30bce31d531dd33333731c8133a01ec172b3dbf2ec18c63dcae8d2b534ac",
-    "inventory_sha256": "b963f459ff3fb4ff6f65583d2787f97dd5af189412fac1d048b7014173f44bcd",
+    "manifest_sha256": "38020c1cfa4403e7fb2a661b7db19c9f87748a2938804402f67647db6304ed40",
+    "inventory_sha256": "53e5963bf5ca0c14ad30d1ef8fb10c87587307a5f8ad0c2390538a84887a09cf",
     "artifact_count": 184,
     "closed_missing_extra_and_symlink_policy": true,
     "custody": "repository_checkout_not_application_package"
@@ -94,8 +94,18 @@
     "offline_wikidata_behavior": "OfflineDependencyError",
     "offline_commons_redirect_behavior": "fixture_not_applicable_no_audio_records_production_requires_local_redirect_map",
     "sandbox_profile": "(version 1)(allow default)(deny network*)(deny process-fork)",
+    "trusted_launcher": "hapa_language.wiktextract_launcher",
+    "launcher_release_manifest_bound": true,
+    "direct_harness_execution_allowed": false,
+    "descriptor_staged_inputs_and_code": true,
+    "sealed_runtime_environment_reconstructed": true,
+    "sealed_runtime_environment_file_count": 4798,
+    "sealed_runtime_environment_file_inventory_sha256": "92352f482f7335d825324ac2738ca0d867612925c667b349b3e2a90113a95d4c",
+    "sealed_distribution_inventory_sha256": "ee001d46d0a2ca2a8f9a07a88df729c70b7e23d016b9cac4b48c8252a4db43d5",
+    "stage_cleanup_gates_durable_receipt": true,
     "environment": {
-      "PATH": "<retained-venv-bin-only>",
+      "PATH": "<staged-runtime-bin-only>",
+      "PYTHONPATH": "<staged-site-packages-only>",
       "LANG": "C.UTF-8",
       "LC_ALL": "C.UTF-8",
       "PYTHONHASHSEED": "0",
@@ -105,7 +115,7 @@
       "WTP_FIXED_TIMESTAMP": "2026-07-01T00:00:00Z",
       "WTP_OFFLINE": "1"
     },
-    "command_template": "<retained-python> harness/run_fixture.py --python <retained-python> --edition <edition> --fixture <one-retained-fixture> --db-path <new-db> --out <new-jsonl> --errors <new-errors> --receipt <new-receipt> --home <empty-home> --tmp <empty-tmp> --nltk-data <retained-nltk-data> [--override <italian-override>] [--full-dump]",
+    "command_template": "python -m hapa_language.wiktextract_launcher --toolchain-root <verified-checkout> --workspace <absent-private-workspace> --edition <edition> [--full-dump]",
     "input_contract": "one_exact_verified_page_or_tiny_full_dump_fixture_per_execution",
     "output_contract": "bounded_canonical_json_lines_plus_typed_parser_error_receipt",
     "input_and_output_cap_bytes": 67108864,
@@ -181,5 +191,5 @@
   "execution_eligible": false,
   "source_bytes_scope": "production_wiktionary_dump",
   "source_bytes_acquired": false,
-  "manifest_sha256": "d549cf17476453785f1e1ad76d3937632d1cad8683d02a1ec9407b7150e40532"
+  "manifest_sha256": "d005ed499ad193307badb48e7e89a7f140d554f81abc9e805286a28a9cdc51b9"
 }

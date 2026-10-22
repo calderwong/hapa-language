@@ -1,6 +1,6 @@
 {
-  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v3",
-  "sealed_at": "2026-07-17T06:52:40Z",
+  "schema_version": "hapa.language.wiktextract-acceptance-receipt.v5",
+  "sealed_at": "2026-07-17T09:16:34Z",
   "scope": "offline_core_six_fixture_and_tiny_full_path_acceptance_not_production_dump_equivalence",
   "runtime": {
     "artifact": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
@@ -27,7 +27,13 @@
     "build_lock_sha256": "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
   },
   "offline_install": {
-    "fresh_runtime_and_venv": true,
+    "fresh_runtime_and_fixed_site_packages": true,
+    "runtime_and_wheels_descriptor_staged": true,
+    "wheel_data_layout_present": false,
+    "native_macho_arm64_layout_proven": true,
+    "sealed_environment_file_count": 4798,
+    "sealed_environment_file_inventory_sha256": "92352f482f7335d825324ac2738ca0d867612925c667b349b3e2a90113a95d4c",
+    "sealed_distribution_inventory_sha256": "ee001d46d0a2ca2a8f9a07a88df729c70b7e23d016b9cac4b48c8252a4db43d5",
     "network_denied": true,
     "negative_socket_control_failed_with_permission_error": true,
     "pip_no_index": true,
@@ -51,7 +57,7 @@
     "network_denied_by_macos_sandbox": true,
     "process_fork_denied_by_macos_sandbox": true,
     "environment_replaced_by_allowlist": true,
-    "path_contract": "retained_venv_bin_only",
+    "path_contract": "fixed_staged_runtime_bin_and_site_packages_only",
     "offline_bzip2_backend": "python_bz2_open_forced",
     "offline_interwiki_behavior": "typed_warning_requires_siteinfo_companion",
     "offline_wikidata_behavior": "OfflineDependencyError",
@@ -68,6 +74,17 @@
     "process_tree_rss_sampling_backend": "macos_libproc_proc_listchildpids_proc_pidinfo",
     "process_tree_rss_poll_interval_ms": 50,
     "recursive_descendants_accounted": true,
+    "checkout_inventory_verified_pre_and_post": true,
+    "no_follow_descendant_scan": true,
+    "trusted_application_package_launcher": "hapa_language.wiktextract_launcher",
+    "launcher_release_manifest_bound": true,
+    "direct_harness_execution_prohibited": true,
+    "nonserializable_one_use_object_identity_capability": true,
+    "descriptor_staged_single_link_mode_0600_inputs": true,
+    "private_stage_directory_mode_0700": true,
+    "staged_inputs_and_environment_verified_post_execution": true,
+    "durable_receipt_withheld_until_stage_cleanup": true,
+    "exact_fixture_path_role_length_sha256_bindings": true,
     "short_process_exit_race_bounded_wait": true,
     "isolated_process_group_terminated_on_breach": true,
     "partial_output_cleanup_on_failure": true,
@@ -75,12 +92,12 @@
     "address_space_limit_note": "macOS rejects RLIMIT_AS; fixture execution instead has an enforced recursive process-tree RSS cap, while production-scale memory remains typed debt"
   },
   "supervised_fixtures": [
-    {"edition": "en", "receipt_path": "receipts/supervised-fixtures/en.json", "receipt_sha256": "23da3bf675e716214726c4d096880600dc3115781635d4338dd6d8de123e67b7", "peak_process_tree_rss_bytes": 254558208, "peak_output_bytes": 119128, "elapsed_ms": 1019},
-    {"edition": "it", "receipt_path": "receipts/supervised-fixtures/it.json", "receipt_sha256": "ea6faaf6302d7db04eba2dce054a774bcdf5b76db2ca2ca566ae87f3600b04b2", "peak_process_tree_rss_bytes": 55427072, "peak_output_bytes": 106888, "elapsed_ms": 715},
-    {"edition": "ja", "receipt_path": "receipts/supervised-fixtures/ja.json", "receipt_sha256": "79bd1fb6832bdca806ac497dd4c37a3fb8d806e23bb22f1ff7fefe9e8bba0f93", "peak_process_tree_rss_bytes": 53821440, "peak_output_bytes": 98648, "elapsed_ms": 294},
-    {"edition": "zh", "receipt_path": "receipts/supervised-fixtures/zh.json", "receipt_sha256": "94bcbe64dc08fb867ff37b3965ccaad257236f09563dd8605612ff6ce3044bc3", "peak_process_tree_rss_bytes": 53444608, "peak_output_bytes": 123368, "elapsed_ms": 347},
-    {"edition": "vi", "receipt_path": "receipts/supervised-fixtures/vi.json", "receipt_sha256": "e7780ece78e8ac485cb20914e65a38b180ba51fda58a574a802f970be05b0ac6", "peak_process_tree_rss_bytes": 52903936, "peak_output_bytes": 98648, "elapsed_ms": 296},
-    {"edition": "ko", "receipt_path": "receipts/supervised-fixtures/ko.json", "receipt_sha256": "d45f0a28ae1d68f90b488ca8024872fe1e9096245d343efa137d5cd9cf9bf59d", "peak_process_tree_rss_bytes": 52068352, "peak_output_bytes": 98648, "elapsed_ms": 292}
+    {"edition": "en", "receipt_path": "receipts/supervised-fixtures/en.json", "receipt_sha256": "7c273b612c91f8ade89c3bbe760e5adfa81ff8b8dd4825566f716c85369428bf", "peak_process_tree_rss_bytes": 849330176, "peak_output_bytes": 151896, "elapsed_ms": 9407},
+    {"edition": "it", "receipt_path": "receipts/supervised-fixtures/it.json", "receipt_sha256": "7d672dfc2e27562f9d1c2c6c9be3d731519a9378d1533ca4e9df7f173fcc0c5f", "peak_process_tree_rss_bytes": 68993024, "peak_output_bytes": 106888, "elapsed_ms": 5399},
+    {"edition": "ja", "receipt_path": "receipts/supervised-fixtures/ja.json", "receipt_sha256": "4d3aadf2e3810752d02a1e640ac9ff2f0ffb73f5957f956752f48a6d59df9658", "peak_process_tree_rss_bytes": 69910528, "peak_output_bytes": 98648, "elapsed_ms": 5442},
+    {"edition": "zh", "receipt_path": "receipts/supervised-fixtures/zh.json", "receipt_sha256": "626eb272037e71abb39495afe23995bab7d210fe79ab504080da64e4e78e5275", "peak_process_tree_rss_bytes": 70156288, "peak_output_bytes": 123368, "elapsed_ms": 5231},
+    {"edition": "vi", "receipt_path": "receipts/supervised-fixtures/vi.json", "receipt_sha256": "e3ace04e3a11d9257193865829972130f4e7f78da32ea1d2837856173b93f5c4", "peak_process_tree_rss_bytes": 69402624, "peak_output_bytes": 98648, "elapsed_ms": 5350},
+    {"edition": "ko", "receipt_path": "receipts/supervised-fixtures/ko.json", "receipt_sha256": "9178150e80051a3e23022d4f6f0751e1adc969f1452dfe2f0e72588038b1f10b", "peak_process_tree_rss_bytes": 69419008, "peak_output_bytes": 98648, "elapsed_ms": 5302}
   ],
   "repeatability": {
     "clean_six_edition_runs": 2,
@@ -93,7 +110,7 @@
     "fixture_path": "fixtures/adversarial/full-path-en.xml.bz2",
     "fixture_sha256": "2bf142df7ffcb9541d4bcb05d9b71b124efa520ba29d70383698b258393ff730",
     "receipt_path": "receipts/supervised-fixtures/full-dump-en.json",
-    "receipt_sha256": "47cc9c45f5dbdebbacf2148edbf98b75f1bb7fe07bf4a93b2c57045a5d43a231",
+    "receipt_sha256": "546d33e291e9189add0c10785c623ce00af232f4e0f104958e32a167c301161e",
     "raw_sha256": "16cccf61427e7560a85427b3451c34c50ae42b7ae13dedbc79ea201d31d8a39a",
     "errors_sha256": "a52f4fceb61f3b7041473da56caa4b78463b16ee3473391a510716877d57a280",
     "peak_process_count": 1,
@@ -119,7 +136,7 @@
     "platform": "macos-arm64",
     "result": "6_passed",
     "immediate_exit_stress_receipt_path": "receipts/supervisor-immediate-exit-stress.json",
-    "immediate_exit_stress_receipt_sha256": "3401e509abd02fa6e593c3e00908a223cdd8b27a3c3057fe74809874be735f51",
+    "immediate_exit_stress_receipt_sha256": "1fcffeacab3401a541602fdc36736956ae86cfc4ea3a81538fd56246375622df",
     "immediate_exit_stress_iterations": 100,
     "cases": [
       "recursive_child_rss_breach_terminates_escaped_child",
@@ -128,6 +145,21 @@
       "unsafe_symlink_and_overlapping_output_roots_fail_closed",
       "bounded_success_observes_isolated_process",
       "twenty_immediate_successes_do_not_hit_exit_observation_race"
+    ]
+  },
+  "checkout_custody_adversarial": {
+    "test_module": "tests.test_wiktextract_toolchain",
+    "result": "verified",
+    "cases": [
+      "file_directory_and_broken_symlinks_rejected_without_following",
+      "fifo_and_unexpected_node_types_rejected",
+      "unzipped_words_directory_symlink_cannot_outrank_words_zip",
+      "modified_wrong_edition_and_same_basename_fixtures_rejected",
+      "exact_edition_override_full_dump_and_runtime_data_roles_bound",
+      "direct_harness_execution_refuses_before_supervisor_import",
+      "receipt_rejects_forged_hash_limits_and_outputs",
+      "wheel_data_and_unproven_native_layouts_fail_typed",
+      "post_execution_staged_byte_and_cleanup_gate_required"
     ]
   },
   "goldens": [
