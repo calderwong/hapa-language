@@ -35,6 +35,7 @@ This index routes each audience to current contracts and keeps dated evidence se
 - [Data and Hapa Card model](DATA_AND_CARD_MODEL.md)
 - [Local corpus store](CORPUS_STORE.md)
 - [WikiDict acquisition and offline custody](WIKIDICT_ACQUISITION.md)
+- [WikiDict legacy lossless import](WIKIDICT_LEGACY_IMPORT.md)
 - [Feature parity](FEATURE_PARITY.md)
 - [Hapa connectivity](HAPA_CONNECTIVITY.md)
 - [Publication boundary](PUBLICATION_BOUNDARY.md)

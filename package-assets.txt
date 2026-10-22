@@ -166,6 +166,7 @@ docs/TESTING.md
 docs/USER_GUIDE.md
 docs/VOICE_PRONUNCIATION.md
 docs/WIKIDICT_ACQUISITION.md
+docs/WIKIDICT_LEGACY_IMPORT.md
 docs/adr/0001-runtime-storage-feature-spine.md
 docs/adr/0002-identity-signing-origin-custody.md
 docs/adr/0003-hypercore-selective-replication.md

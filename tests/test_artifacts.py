@@ -81,6 +81,49 @@ class ArtifactStoreTests(unittest.TestCase):
             "complete",
         )
 
+    def test_open_verified_descriptor_is_borrowed_rewound_and_always_closed(self):
+        content = b"stream this exact artifact\n"
+        record = self.store.put_bytes(content, **policy())
+        borrowed = -1
+        with self.store.open_verified_descriptor(record["digest"]) as opened:
+            borrowed, metadata = opened
+            self.assertEqual(metadata["digest"], record["digest"])
+            self.assertEqual(os.lseek(borrowed, 0, os.SEEK_CUR), 0)
+            self.assertEqual(os.read(borrowed, 6), b"stream")
+        with self.assertRaises(OSError):
+            os.fstat(borrowed)
+
+        borrowed = -1
+        with self.assertRaisesRegex(RuntimeError, "caller failpoint"):
+            with self.store.open_verified_descriptor(record["digest"]) as opened:
+                borrowed = opened[0]
+                raise RuntimeError("caller failpoint")
+        with self.assertRaises(OSError):
+            os.fstat(borrowed)
+
+    def test_open_verified_descriptor_does_not_mistake_fd_zero_for_missing(self):
+        content = b"fd zero remains a valid descriptor\n"
+        record = self.store.put_bytes(content, **policy())
+        try:
+            saved_stdin = os.dup(0)
+        except OSError:
+            self.skipTest("stdin descriptor is unavailable")
+        try:
+            os.close(0)
+            descriptor = os.open(self.store.content_path(record["digest"]), os.O_RDONLY)
+            self.assertEqual(descriptor, 0)
+            with mock.patch.object(
+                self.store, "_open_content_descriptor", return_value=descriptor
+            ):
+                with self.store.open_verified_descriptor(record["digest"]) as opened:
+                    self.assertEqual(opened[0], 0)
+                    self.assertEqual(os.read(opened[0], len(content)), content)
+            with self.assertRaises(OSError):
+                os.fstat(0)
+        finally:
+            os.dup2(saved_stdin, 0)
+            os.close(saved_stdin)
+
     def test_verified_descriptor_rejects_wrong_custody_without_publication(self):
         source = Path(self.temporary.name) / "wrong-custody"
         content = b"exact bytes"

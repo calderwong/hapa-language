@@ -1,7 +1,7 @@
 # Local corpus store
 
-Status: implemented foundation schema v1  
-Reviewed: 2026-07-15  
+Status: implemented foundation schema v2
+Reviewed: 2026-07-16
 Board Card: `hlang-corpus-store`
 
 Hapa Language keeps bulk dictionary and opportunity data in
@@ -16,9 +16,16 @@ event.
 The database records dataset/snapshot manifests, source-file artifact digests,
 final import receipts, titles, title observations, directed evidence edges,
 rejects, coverage, expression opportunities, score vectors, minimized triage
-inputs, and disposable projections. Raw source files stay in the separate
-content-addressed artifact vault at `STATE_ROOT/artifacts`; corpus rows refer to
-their SHA-256 identities rather than duplicating those bytes.
+inputs, and disposable projections. The content-addressed artifact vault at
+`STATE_ROOT/artifacts` remains the canonical complete-file custody layer.
+Schema v2 intentionally also materializes every WikiDict raw row and exact
+field bytes in the corpus so bounded queries and line-level audits do not need
+to parse a whole vault object. Both raw-row and exact-field BLOBs are stored.
+For the historical 579 MB closure their combined payload is roughly 1.1 GB,
+before SQLite records, hashes, identifiers, indexes, temporary staging and WAL;
+the complete artifact vault is additional. This is a schema-derived estimate,
+not a fresh full-import disk measurement. A full-data backup must account for
+both stores rather than treating corpus rows as digest-only references.
 
 A title identity binds its normalized language tag and exact original UTF-8
 bytes with a length-delimited, domain-separated SHA-256 identifier. The store
@@ -58,6 +65,20 @@ pair/method/triage score queues. Internal query helpers enforce a maximum page
 size of 500. Later UI/API/CLI Cards add cursors and managed jobs over these same
 bounded primitives.
 
+Schema v2 adds the frozen-WikiDict lossless import boundary. Immutable
+`import_authorities`, `file_imports`, and `source_rows` bind a terminal
+acquisition receipt to exact artifact bytes, source revision, license, Git blob
+identity, path, artifact authority, direction, format, raw records,
+first-duplicate and conflict lineage, source anomalies, and semantic
+quarantine. The v1-to-v2 upgrade verifies the exact v1
+schema digest before applying only the pending migration in the same immediate
+transaction. See [WikiDict legacy lossless import](WIKIDICT_LEGACY_IMPORT.md).
+
+Legacy namespace is unknown. These rows do not populate `titles`, reuse the
+older global `titles.namespace` column, or create `directed_edges`. Bounded
+source-row reads return exact BLOB identity together with separately derived
+text, NFC, and search forms.
+
 ## Safety and failure behavior
 
 The state, corpus directory, database, and WAL/SHM/journal entries are checked
@@ -73,7 +94,8 @@ migration-digest, and integrity failures stop without adopting the selected
 database.
 
 An integrity audit reads one consistent snapshot and checks SQLite and foreign
-keys, migration identity, exact title byte/hash/NFC and alias identities,
+keys, migration identity, exact source-row/file/import reconstruction and
+receipts, exact title byte/hash/NFC and alias identities,
 canonical opportunity proof, immutable score digests, coverage identity, and
 projection content, source freshness, algorithm, and row count. It counts all
 errors but retains at most 100 labeled samples, so systemic corruption cannot
@@ -98,7 +120,7 @@ surface may say the six-language foundation is fully backed up.
 python3 -W error::ResourceWarning -m unittest tests.test_corpus_store
 ```
 
-The suite covers concurrent fresh/reopen migration, migration hashes and
+The suite covers concurrent fresh/reopen and populated-v1 migration, migration hashes and
 rollback, foreign/future/tampered refusal without mode drift, path and inode
 containment, descriptor cleanup, exact Unicode byte identity, canonical truth
 guardrails, immutable evidence, score/triage compare-and-set behavior,

@@ -91,6 +91,12 @@ source-path/snapshot binding. Missing, semantically rewritten, or tampered bytes
 `quarantined`; they are never silently reacquired or called available.
 Both top-level contracts are closed: even an unknown field accompanied by
 self-consistently recomputed unkeyed digests and vault metadata is rejected.
+The parser-facing `verified_receipt(job_id)` holds the acquisition lock, binds
+verification to the initially loaded receipt digest, rejects a replacement
+before return, and returns a defensive copy of that exact verified object.
+The vault's verified-descriptor API likewise keeps verification and streaming
+on the same borrowed descriptor. See
+[WikiDict legacy lossless import](WIKIDICT_LEGACY_IMPORT.md).
 
 ## Custody boundary and limits
 

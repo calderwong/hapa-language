@@ -1276,6 +1276,85 @@ class ArtifactStore:
             "metadata": metadata,
         }
 
+    @contextmanager
+    def open_verified_descriptor(
+        self, digest: str, artifact_class: str = "raw"
+    ) -> Iterator[Tuple[int, Dict[str, Any]]]:
+        """Yield one borrowed, rewindable descriptor after exact vault verification.
+
+        The vault lock remains held for the complete caller context.  The same
+        descriptor that is hashed is rewound and yielded, so a streaming
+        consumer never has to reopen a path or load the artifact into memory.
+        The caller must not close the borrowed descriptor.  Identity and file
+        metadata are checked again before the context exits.
+        """
+
+        digest = _validate_digest(digest)
+        artifact_class = _validate_class(artifact_class)
+        descriptor = -1
+        with self._exclusive_lock():
+            metadata = self.metadata(digest, artifact_class)
+            if metadata is None:
+                raise ArtifactUnavailableError("artifact metadata is missing")
+            metadata_errors = self._metadata_errors(
+                metadata, digest, artifact_class
+            )
+            if metadata_errors:
+                raise ArtifactError(
+                    "artifact integrity verification failed: "
+                    + ";".join(metadata_errors)
+                )
+            state = metadata.get("availability", {}).get("state")
+            if state != "available":
+                if state in {"missing", "unavailable", "withdrawn", "partial"}:
+                    raise ArtifactUnavailableError("artifact is %s" % state)
+                raise ArtifactError("artifact is quarantined")
+            opened_descriptor = self._open_content_descriptor(
+                digest, artifact_class
+            )
+            if opened_descriptor is None:
+                raise ArtifactUnavailableError("artifact is partial")
+            descriptor = opened_descriptor
+            try:
+                before = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(before.st_mode)
+                    or before.st_nlink != 1
+                    or (
+                        hasattr(os, "geteuid")
+                        and before.st_uid != os.geteuid()
+                    )
+                ):
+                    raise ArtifactError("artifact content descriptor is unsafe")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                observed_digest, observed_bytes = _hash_descriptor(
+                    descriptor, self.max_artifact_bytes
+                )
+                if (
+                    observed_digest != digest
+                    or observed_bytes != metadata.get("byte_length")
+                ):
+                    raise ArtifactError("artifact integrity verification failed")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                yield descriptor, copy.deepcopy(metadata)
+                after = os.fstat(descriptor)
+                identity_fields = (
+                    "st_dev",
+                    "st_ino",
+                    "st_size",
+                    "st_mtime_ns",
+                    "st_ctime_ns",
+                    "st_nlink",
+                )
+                if any(
+                    getattr(before, field) != getattr(after, field)
+                    for field in identity_fields
+                ):
+                    raise ArtifactError("artifact changed while it was open")
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
+
     def read_bytes(self, digest: str, artifact_class: str = "raw") -> bytes:
         digest = _validate_digest(digest)
         artifact_class = _validate_class(artifact_class)
