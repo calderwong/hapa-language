@@ -1,0 +1,352 @@
+--- /dev/null
++++ b/src/wikitextprocessor/determinism.py
+@@ -0,0 +1,42 @@
++"""Deterministic execution controls for the retained Hapa toolchain."""
++
++import os
++from datetime import datetime, timezone, tzinfo
++
++
++def offline_mode() -> bool:
++    """Return whether all network-backed fallbacks must remain disabled."""
++
++    return os.environ.get("WTP_OFFLINE") == "1"
++
++
++class OfflineDependencyError(RuntimeError):
++    """Typed failure when required online data has no retained local closure."""
++
++    code = "offline_dependency_unavailable"
++
++    def __init__(self, dependency: str) -> None:
++        self.dependency = dependency
++        super().__init__(f"retained offline dependency is unavailable: {dependency}")
++
++
++def locked_datetime(target_timezone: tzinfo | None = None) -> datetime:
++    """Return the injected clock, failing closed for offline extraction."""
++
++    raw = os.environ.get("WTP_FIXED_TIMESTAMP")
++    if raw is None:
++        if offline_mode():
++            raise RuntimeError(
++                "WTP_FIXED_TIMESTAMP is required when WTP_OFFLINE=1"
++            )
++        return datetime.now(target_timezone)
++    try:
++        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
++    except ValueError as exc:
++        raise RuntimeError("WTP_FIXED_TIMESTAMP must be an ISO-8601 instant") from exc
++    if parsed.utcoffset() is None:
++        raise RuntimeError("WTP_FIXED_TIMESTAMP must include a UTC offset")
++    parsed = parsed.astimezone(timezone.utc)
++    if target_timezone is None:
++        return parsed.astimezone().replace(tzinfo=None)
++    return parsed.astimezone(target_timezone)
+--- a/src/wikitextprocessor/dumpparser.py
++++ b/src/wikitextprocessor/dumpparser.py
+@@ -19,0 +20 @@
++from .determinism import offline_mode
+@@ -27,0 +29,2 @@
++        if offline_mode():
++            return bz2.open(dump_path, "rb")
+--- a/src/wikitextprocessor/interwiki.py
++++ b/src/wikitextprocessor/interwiki.py
+@@ -5,6 +5,17 @@
+ 
+ 
+ def get_interwiki_data(wtp: "Wtp") -> list[dict[str, Union[str, bool]]]:
++    from .determinism import offline_mode
++
++    if offline_mode():
++        wtp.warning(
++            "Offline interwiki map is unavailable; a retained siteinfo "
++            "companion is required for complete semantics",
++            None,
++            "hapa_offline_interwiki_unavailable",
++        )
++        return []
++
+     import requests
+ 
+     from .wikidata import get_user_agent
+--- a/src/wikitextprocessor/luaexec.py
++++ b/src/wikitextprocessor/luaexec.py
+@@ -11,7 +11,6 @@
+ import traceback
+ import unicodedata
+ from collections import deque
+-from datetime import datetime
+ from functools import partial
+ from importlib.resources import files
+ from typing import (
+@@ -27,6 +26,7 @@
+ import lupa.lua51 as lupa
+ from lupa.lua51 import lua_type
+ 
++from .determinism import locked_datetime
+ from .interwiki import mw_site_interwikiMap
+ from .parserfns import (
+     PARSER_FUNCTIONS,
+@@ -245,7 +245,7 @@
+             return dt
+         return format_with_wiki_timeformat(ctx, dt, fmt)
+     else:
+-        return format_with_wiki_timeformat(ctx, datetime.now(), fmt)
++        return format_with_wiki_timeformat(ctx, locked_datetime(), fmt)
+ 
+ 
+ def call_set_functions(
+--- a/src/wikitextprocessor/parserfns.py
++++ b/src/wikitextprocessor/parserfns.py
+@@ -14,6 +14,7 @@
+ import dateparser
+ 
+ from .common import MAGIC_NOWIKI_CHAR, add_newline_to_expansion, nowiki_quote
++from .determinism import locked_datetime
+ from .interwiki import get_interwiki_map
+ 
+ if TYPE_CHECKING:
+@@ -416,21 +417,21 @@
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTYEAR magic word."""
+-    return str(datetime.now(timezone.utc).year)
++    return str(locked_datetime(timezone.utc).year)
+ 
+ 
+ def currentmonth_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTMONTH magic word."""
+-    return datetime.now(timezone.utc).strftime("%m")
++    return locked_datetime(timezone.utc).strftime("%m")
+ 
+ 
+ def currentmonth1_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTMONTH1 magic word."""
+-    return str(datetime.now(timezone.utc).month)
++    return str(locked_datetime(timezone.utc).month)
+ 
+ 
+ def currentmonthname_fn(
+@@ -438,7 +439,7 @@
+ ) -> str:
+     """Implements the CURRENTMONTHNAME magic word."""
+     # XXX support for other languages?
+-    return datetime.now(timezone.utc).strftime("%B")
++    return locked_datetime(timezone.utc).strftime("%B")
+ 
+ 
+ def currentmonthabbrev_fn(
+@@ -446,62 +447,62 @@
+ ) -> str:
+     """Implements the CURRENTMONTHABBREV magic word."""
+     # XXX support for other languages?
+-    return datetime.now(timezone.utc).strftime("%b")
++    return locked_datetime(timezone.utc).strftime("%b")
+ 
+ 
+ def currentday_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTDAY magic word."""
+-    return str(datetime.now(timezone.utc).day)
++    return str(locked_datetime(timezone.utc).day)
+ 
+ 
+ def currentday2_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTDAY2 magic word."""
+-    return datetime.now(timezone.utc).strftime("%d")
++    return locked_datetime(timezone.utc).strftime("%d")
+ 
+ 
+ def currentdow_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+-    return str(datetime.now(timezone.utc).isoweekday() % 7)
++    return str(locked_datetime(timezone.utc).isoweekday() % 7)
+ 
+ 
+ def currentdayname_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTDAYNAME magic word."""
+-    return datetime.now(timezone.utc).strftime("%A")
++    return locked_datetime(timezone.utc).strftime("%A")
+ 
+ 
+ def currenttime_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTTIME magic word."""
+-    return datetime.now(timezone.utc).strftime("%H:%M")
++    return locked_datetime(timezone.utc).strftime("%H:%M")
+ 
+ 
+ def currenthour_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTHOUR magic word."""
+-    return datetime.now(timezone.utc).strftime("%H")
++    return locked_datetime(timezone.utc).strftime("%H")
+ 
+ 
+ def currentweek_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the CURRENTWEEK magic word."""
+-    return datetime.now(timezone.utc).strftime("%W")
++    return locked_datetime(timezone.utc).strftime("%W")
+ 
+ 
+ def localweek_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALWEEK magic word."""
+-    return datetime.now(timezone.utc).astimezone().strftime("%W")
++    return locked_datetime(timezone.utc).astimezone().strftime("%W")
+ 
+ 
+ def local_timestamp_fn(
+@@ -509,7 +510,7 @@
+ ) -> str:
+     """Implements the LOCALTIMESTAMP magic word."""
+     return (
+-        datetime.now(timezone.utc)
++        locked_datetime(timezone.utc)
+         .astimezone()
+         .strftime(MEDIAWIKI_TIMESTAMP_FORMAT)
+     )
+@@ -1572,7 +1573,7 @@
+ def current_timestamp_fn(
+     wtp: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+-    return datetime.now().strftime(MEDIAWIKI_TIMESTAMP_FORMAT)
++    return locked_datetime().strftime(MEDIAWIKI_TIMESTAMP_FORMAT)
+ 
+ 
+ def coordinates_fn(
+@@ -1637,7 +1638,7 @@
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALYEAR magic word."""
+-    utc_dt = datetime.now(timezone.utc)
++    utc_dt = locked_datetime(timezone.utc)
+     return str(utc_dt.astimezone().year)
+ 
+ 
+@@ -1645,27 +1646,27 @@
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALMONTH magic word."""
+-    utc_dt = datetime.now(timezone.utc)
++    utc_dt = locked_datetime(timezone.utc)
+     return utc_dt.astimezone().strftime("%m")
+ 
+ 
+ def localmonthname_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+-    return datetime.now(timezone.utc).astimezone().strftime("%B")
++    return locked_datetime(timezone.utc).astimezone().strftime("%B")
+ 
+ 
+ def localmonthabbrev_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+-    return datetime.now(timezone.utc).astimezone().strftime("%b")
++    return locked_datetime(timezone.utc).astimezone().strftime("%b")
+ 
+ 
+ def localday_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALDAY magic word."""
+-    utc_dt = datetime.now(timezone.utc)
++    utc_dt = locked_datetime(timezone.utc)
+     return utc_dt.astimezone().strftime("%-d")
+ 
+ 
+@@ -1673,7 +1674,7 @@
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALDAY2 magic word, with a possible leading zero."""
+-    utc_dt = datetime.now(timezone.utc)
++    utc_dt = locked_datetime(timezone.utc)
+     return utc_dt.astimezone().strftime("%d")
+ 
+ 
+@@ -1681,27 +1682,27 @@
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     # Day of the week (unpadded number), 0 (for Sunday) through 6 (for Saturday)
+-    return str(datetime.now(timezone.utc).astimezone().isoweekday() % 7)
++    return str(locked_datetime(timezone.utc).astimezone().isoweekday() % 7)
+ 
+ 
+ def localdayname_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+-    return datetime.now(timezone.utc).astimezone().strftime("%A")
++    return locked_datetime(timezone.utc).astimezone().strftime("%A")
+ 
+ 
+ def localtime_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALTIME magic word."""
+-    return datetime.now(timezone.utc).astimezone().strftime("%H:%M")
++    return locked_datetime(timezone.utc).astimezone().strftime("%H:%M")
+ 
+ 
+ def localhour_fn(
+     ctx: "Wtp", fn_name: str, args: list[str], expander: Callable[[str], str]
+ ) -> str:
+     """Implements the LOCALHOUR magic word."""
+-    return datetime.now(timezone.utc).astimezone().strftime("%H")
++    return locked_datetime(timezone.utc).astimezone().strftime("%H")
+ 
+ 
+ def number_of_pages_fn(
+--- a/src/wikitextprocessor/wikidata.py
++++ b/src/wikitextprocessor/wikidata.py
+@@ -28,6 +28,10 @@
+ 
+ 
+ def query_wikidata(wtp: "Wtp", query: str) -> dict[str, dict[str, str]]:
++    from .determinism import OfflineDependencyError, offline_mode
++
++    if offline_mode():
++        raise OfflineDependencyError("wikidata_query")
+     if wtp.wikidata_session is None:
+         init_wikidata_session(wtp)
+     r = wtp.wikidata_session.get(  # type:ignore
+@@ -379,9 +383,6 @@
+ ) -> Optional[dict[str, Any]]:
+     # https://www.mediawiki.org/wiki/Wikibase/DataModel
+     # https://doc.wikimedia.org/Wikibase/master/php/docs_topics_json.html
+-    if wtp.wikidata_session is None:
+-        init_wikidata_session(wtp)
+-
+     if item_id is None:
+         item_id = query_entity_id_for_title(wtp, wtp.title or "", "")
+     if item_id is None:
+@@ -392,6 +393,13 @@
+     ):
+         if entity_data_str is not None and len(entity_data_str) > 0:
+             return json.loads(entity_data_str)
++
++    from .determinism import OfflineDependencyError, offline_mode
++
++    if offline_mode():
++        raise OfflineDependencyError("wikidata_entity")
++    if wtp.wikidata_session is None:
++        init_wikidata_session(wtp)
+ 
+     r = wtp.wikidata_session.get(  # type:ignore
+         f"https://www.wikidata.org/wiki/Special:EntityData/{item_id}.json"

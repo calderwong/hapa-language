@@ -1,0 +1,187 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -32,7 +32,7 @@
+     "levenshtein",
+     "nltk",
+     "pydantic",
+-    "wikitextprocessor @ git+https://github.com/tatuylonen/wikitextprocessor.git",
++    "wikitextprocessor==0.4.96",
+ ]
+ 
+ [project.optional-dependencies]
+--- a/src/wiktextract/extractor/en/english_words.py
++++ b/src/wiktextract/extractor/en/english_words.py
+@@ -1,6 +1,6 @@
+ # Vocabulary of known English words.
+ #
+-# The vocabulary is mostly based on ntlk brown corpus, but we add some words
++# The vocabulary is mostly based on the governed NLTK English word list.
+ # and exclude some words.  These will likely need to be tweaked semi-frequently
+ # to add support for unrecognized sense descriptions.
+ #
+@@ -6,18 +6,23 @@
+ #
+ # Copyright (c) 2020-2022 Tatu Ylonen.  See file LICENSE and https://ylonen.org
+ 
+-import nltk  # type: ignore[import-untyped]
+-from nltk.corpus import brown  # type: ignore[import-untyped]
++from nltk.corpus import words  # type: ignore[import-untyped]
+ 
+ from .form_descriptions_known_firsts import known_firsts  # w/ our additions
+ 
+-# Download Brown corpus if not already downloaded
++# A governed offline build retains the public-domain NLTK word list as an
++# explicit, hashed artifact.  Never let an import silently turn into a mutable
++# network acquisition.
+ try:
+-    nltk.data.find("corpora/brown.zip")
++    words.ensure_loaded()
+ except LookupError:
+-    nltk.download("brown", quiet=True)
++    raise RuntimeError(
++        "The retained NLTK English word list is required; automatic download "
++        "is disabled"
++    ) from None
+ 
+-# English words added to the default set from Brown corpus.  Multi-word
++# English words added to the default set from the governed word list.
++# Multi-word
+ # expressions separated by spaces can also be added but must match the whole
+ # text (they can be used when we don't want to add the components).
+ additional_words = set(
+@@ -1894,7 +1899,7 @@
+ not_english_words_1 = set(
+     [
+         # This is a blacklist - these will not be treated as English words
+-        # even though they are in brown.words().  Adding a word on this list
++        # even though they are in words.words("en").  Adding a word on this list
+         # generally makes it likely to be treated as a romanization.
+         "ANU",
+         "Franc",
+@@ -1944,7 +1949,7 @@
+ # Construct a set of (most) English words.  Multi-word expressions where we
+ # do not want to include the components can also be put here space-separated.
+ english_words = (
+-    set(brown.words())
++    set(words.words("en"))
+     | known_firsts
+     |
+     # XXX the second words of species names add too much garbage
+--- a/src/wiktextract/thesaurus.py
++++ b/src/wiktextract/thesaurus.py
+@@ -9,6 +9,7 @@
+ import time
+ from collections.abc import Iterable
+ from concurrent.futures import ProcessPoolExecutor
++from contextlib import nullcontext
+ from copy import deepcopy
+ from dataclasses import dataclass, field
+ from multiprocessing import current_process, get_all_start_methods, get_context
+@@ -93,18 +94,29 @@
+-    wxr.remove_unpicklable_objects()
+-    with ProcessPoolExecutor(
+-        max_workers=num_processes,
+-        mp_context=get_context(
+-            "forkserver" if "forkserver" in get_all_start_methods() else "spawn"
+-        ),
+-        initializer=init_worker,
+-        initargs=(deepcopy(wxr),),
+-    ) as executor:
+-        wxr.reconnect_databases()
+-        for success, terms, stats, err in executor.map(
+-            worker_func,
+-            wxr.wtp.get_all_pages([thesaurus_ns_id], False),
+-            chunksize=100,  # default is 1 too slow
+-        ):
++    pages = wxr.wtp.get_all_pages([thesaurus_ns_id], False)
++    if num_processes == 1:
++        global worker_wxr
++        worker_wxr = wxr
++        executor = None
++        execution_context = nullcontext()
++    else:
++        wxr.remove_unpicklable_objects()
++        executor = ProcessPoolExecutor(
++            max_workers=num_processes,
++            mp_context=get_context(
++                "forkserver"
++                if "forkserver" in get_all_start_methods()
++                else "spawn"
++            ),
++            initializer=init_worker,
++            initargs=(deepcopy(wxr),),
++        )
++        execution_context = executor
++    with execution_context:
++        if executor is None:
++            results = map(worker_func, pages)
++        else:
++            wxr.reconnect_databases()
++            results = executor.map(worker_func, pages, chunksize=100)
++        for success, terms, stats, err in results:
+             if not success:
+                 # Print error in parent process - do not remove
+                 logger.error(err)
+--- a/src/wiktextract/wiktionary.py
++++ b/src/wiktextract/wiktionary.py
+@@ -13,6 +13,7 @@
+ import tempfile
+ import time
+ from concurrent.futures import ProcessPoolExecutor
++from contextlib import nullcontext
+ from copy import deepcopy
+ from multiprocessing import current_process, get_all_start_methods, get_context
+ from pathlib import Path
+@@ -791,24 +792,35 @@
+     all_page_nums = wxr.wtp.saved_page_nums(
+         process_ns_ids, True, "wikitext", search_pattern
+     )
+-    wxr.remove_unpicklable_objects()
+-    with ProcessPoolExecutor(
+-        max_workers=num_processes,
+-        mp_context=get_context(
+-            "forkserver" if "forkserver" in get_all_start_methods() else "spawn"
+-        ),
+-        initializer=init_worker,
+-        initargs=(deepcopy(wxr),),
+-    ) as executor:
+-        wxr.reconnect_databases()
++    pages = wxr.wtp.get_all_pages(
++        process_ns_ids, True, "wikitext", search_pattern
++    )
++    if num_processes == 1:
++        global worker_wxr
++        worker_wxr = wxr
++        executor = None
++        execution_context = nullcontext()
++    else:
++        wxr.remove_unpicklable_objects()
++        executor = ProcessPoolExecutor(
++            max_workers=num_processes,
++            mp_context=get_context(
++                "forkserver"
++                if "forkserver" in get_all_start_methods()
++                else "spawn"
++            ),
++            initializer=init_worker,
++            initargs=(deepcopy(wxr),),
++        )
++        execution_context = executor
++    with execution_context:
++        if executor is None:
++            results = map(page_handler, pages)
++        else:
++            wxr.reconnect_databases()
++            results = executor.map(page_handler, pages, chunksize=100)
+         for processed_pages, (page_data, wtp_stats) in enumerate(
+-            executor.map(
+-                page_handler,
+-                wxr.wtp.get_all_pages(
+-                    process_ns_ids, True, "wikitext", search_pattern
+-                ),
+-                chunksize=100,  # default is 1 too slow
+-            )
++            results
+         ):
+             wxr.config.merge_return(wtp_stats)
+             for dt in page_data:
