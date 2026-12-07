@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>First Language Cards · Review edition</title>
+  <link rel="stylesheet" href="review-edition.css">
+  <script src="pages-transport.js" defer></script>
+  <script src="review-edition.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#detail">Skip to selected draft</a>
+  <header>
+    <div><p class="eyebrow">Hapa Language / First pilots</p><h1>Meaning worth noticing.</h1></div>
+    <nav aria-label="Application"><a href="./">Language app</a><a href="https://github.com/calderwong/hapa-language/blob/b1b3f173503218b0c44aef969921d8541faaf3c4/docs/FIRST_LANGUAGE_CARDS_REVIEW.md">Review guide</a><button id="retry" type="button">Reload edition</button></nav>
+  </header>
+  <p class="boundary">Static browser demo · review drafts are omitted.</p>
+  <p class="boundary">◇ Editorial review edition — not forged, independently reviewed, or accepted for teaching. No XP or publication.</p>
+  <p id="status" role="status" aria-live="polite">Loading review edition…</p>
+  <main class="console">
+    <aside aria-label="Pilot drafts"><p id="counts" class="eyebrow"></p><div id="cards"></div><p class="muted">Start with the lesson. Open the evidence when you want to challenge it.</p><p class="muted">Only two pilots so far. Chinese, Vietnamese, Korean, sound-led lessons and non-English comparisons remain to be built.</p></aside>
+    <article id="detail" tabindex="-1" aria-label="Selected draft" class="hapa-card" data-card-type="lore" data-granularity="detail" data-state="idle"><p>Select a draft once loading finishes.</p></article>
+  </main>
+  <noscript>This review screen requires JavaScript. The JSON CLI command is: python3 -m hapa_language review-edition</noscript>
+</body>
+</html>
