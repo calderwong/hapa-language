@@ -132,6 +132,44 @@ class CardPlaneContractTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(encoded).hexdigest(), digest)
             self.assertIsInstance(json.loads(encoded), dict)
 
+    def test_delivery_eligibility_blocks_candidates_without_io_or_outbox_state(self):
+        with tempfile.TemporaryDirectory() as state:
+            service, _records = self.records(state)
+            card_plane_root = Path(state) / "card-plane"
+            self.assertFalse(card_plane_root.exists())
+
+            with mock.patch(
+                "hapa_language.service.CardPlaneOutbox",
+                side_effect=AssertionError("eligibility must not open the outbox"),
+            ), mock.patch(
+                "hapa_language.overwind_card_client.OverwindCardClient",
+                side_effect=AssertionError("eligibility must not create a client"),
+            ), mock.patch.object(
+                Path,
+                "open",
+                side_effect=AssertionError("eligibility must not read a token"),
+            ):
+                first = service.card_plane_delivery_eligibility()
+                second = service.card_plane_delivery_eligibility()
+
+            self.assertEqual(first, second)
+            self.assertEqual(
+                first["schema_version"],
+                "hapa.language.overwind-card-delivery-eligibility.v1",
+            )
+            self.assertEqual(first["status"], "blocked")
+            self.assertEqual(first["reason_code"], "review_required")
+            self.assertEqual(
+                first["truth_state"], "candidate_not_accepted_for_teaching"
+            )
+            self.assertEqual(first["catalog_count"], 10)
+            self.assertEqual(first["review_required_count"], 10)
+            self.assertEqual(first["eligible_event_count"], 0)
+            self.assertFalse(first["network_attempted"])
+            self.assertFalse(first["token_loaded"])
+            self.assertFalse(first["outbox_mutated"])
+            self.assertFalse(card_plane_root.exists())
+
     def test_export_is_byte_deterministic_and_keeps_origin_custody(self):
         with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
             first, _ = self.records(left)

@@ -209,6 +209,10 @@ LEARNER_EVENT_FIELDS = (
     "extensions",
 )
 
+CARD_PLANE_DELIVERY_ELIGIBILITY_SCHEMA = (
+    "hapa.language.overwind-card-delivery-eligibility.v1"
+)
+
 ROUTE_INVENTORY = (
     ("GET", "/health", "public", False, "available"),
     ("POST", "/session/bootstrap", "local_ui_bootstrap", True, "available"),
@@ -970,6 +974,60 @@ class HapaLanguageService:
             return self._card_plane_outbox().status(self._card_plane_records())
         except (CardPlaneError, CardPlaneOutboxError, OSError, sqlite3.Error) as exc:
             raise self._card_plane_failure(exc) from exc
+
+    def card_plane_delivery_eligibility(self) -> Dict[str, Any]:
+        """Report whether current Card events may cross into Overwind.
+
+        This is deliberately independent of the local outbox.  The committed
+        catalog contains candidate/inference content whose own provenance says
+        review is required, so merely staging or exporting an event cannot make
+        it eligible for live delivery.  The read must remain safe even when an
+        Overwind credential is present on the same machine.
+        """
+
+        records = self._card_plane_records()
+        review_required_candidates: List[str] = []
+        for record in records:
+            card = record["card"]
+            facets = card.get("validation_facets", [])
+            extensions = card.get("extensions", {})
+            provenance = (
+                extensions.get("hapa.language.provenance", {})
+                if isinstance(extensions, Mapping)
+                else {}
+            )
+            explicitly_requires_review = (
+                isinstance(provenance, Mapping)
+                and provenance.get("review_required") is True
+            )
+            candidate_only = (
+                not isinstance(facets, list)
+                or "accepted_for_teaching" not in facets
+                or any(facet in {"candidate", "inference"} for facet in facets)
+            )
+            if explicitly_requires_review or candidate_only:
+                review_required_candidates.append(record["candidate_code"])
+
+        reason_code = (
+            "review_required"
+            if review_required_candidates
+            else "reviewed_event_source_unavailable"
+        )
+        return {
+            "ok": True,
+            "schema_version": CARD_PLANE_DELIVERY_ELIGIBILITY_SCHEMA,
+            "status": "blocked",
+            "reason_code": reason_code,
+            "truth_state": "candidate_not_accepted_for_teaching",
+            "catalog_count": len(records),
+            "review_required_count": len(review_required_candidates),
+            "review_required_candidates": sorted(review_required_candidates),
+            "eligible_event_count": 0,
+            "network_attempted": False,
+            "token_loaded": False,
+            "outbox_mutated": False,
+            "gate": "explicit_reviewer_approval_required_before_delivery",
+        }
 
     def card_plane_export(self) -> Dict[str, Any]:
         try:
