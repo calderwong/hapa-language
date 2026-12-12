@@ -55,3 +55,17 @@ dry-run/idempotency controls for stored mutations. `tests/test_hapa_manifest.py`
 binds this declared scope to the node manifest, constants, service capability
 keys, documentation paths, and packaged assets. Feature-specific tests then
 prove the transitions and the denial/degraded states named above.
+
+## Access and verification for local readers
+
+Use `python3 -m hapa_language` with the commands below. Compare the [HTTP routes](../hapa_language/api.py) with the [local CLI](../hapa_language/cli.py) on the same installation. The browser automatically establishes a same-origin session. Mutations also need CSRF protection. The public demo uses offline data.
+
+These checks concern current access and visible results. The earlier release evidence above retains its original scope. A `partial` row means a surface is intentionally narrower or a current end-to-end check remains open.
+
+| Capability | API | CLI | UI | Data source | Auth | Verification | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Reach the service | `GET /health` | `health` | Status indicator | Constant health result | Public HTTP | Compare the response with the CLI and check readiness separately. | partial |
+| Inspect readiness | `GET /v1/readiness`, `GET /v1/capabilities` | `readiness`, `capabilities` | Status and capability gate | Service checks and available features | HTTP bearer or same-origin session | Compare required checks. A 503 from readiness can coexist with successful health. | partial |
+| List operations | `GET /v1/routes` | `routes` | No full route list | Service route catalog | HTTP bearer or same-origin session | Compare method and path pairs with the [API guide](../docs/API.md). | partial |
+| Inspect a Card | `GET /v1/cards` | `cards` | Meaning Atlas and inspectors | Bundled candidate assets | HTTP bearer or same-origin session | Match a Card ID and evidence state across surfaces. Inspect [content review](../docs/CONTENT_AUDIT.md) before treating a claim as teaching material. | partial |
+| Read the editorial pilot | `GET /v1/review-edition` | `review-edition` | Local `/review-edition` page | Source-linked review material | Protected data request through bearer or browser session | Compare an item and its source reference without forging or publishing. | partial |
