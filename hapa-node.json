@@ -1,4 +1,7 @@
 {
+  "id": "hapa-language-node",
+  "name": "Hapa Language · Meaning Cards",
+  "intention": "Local-first multilingual Meaning Cards with candidate-safe learning, provenance, private practice, governed contribution, and receipt-bound publication.",
   "schema_version": "hapa.node-manifest.v1",
   "node_type": "hapa-language-node",
   "node_id": "hapa-language-node",
