@@ -9,8 +9,12 @@ mediawiki-extensions-Scribunto. Apply the corresponding patch from each
 project root with git apply.
 
 Use the pinned macOS arm64 Python 3.12 interpreter in a disposable venv.
-Install build dependencies using pip --no-index --require-hashes from a
-local wheel directory and the build lock. Deny network access, set TZ=UTC,
+Use the checked-in `toolchain/wiktextract-source/build-requirements.lock`
+when installing build dependencies with `pip --no-index --require-hashes`
+from a local wheel directory. The `locks/build-requirements.lock` entry in
+`source-lock.json` is the path in the retained native evidence tree, not
+the path in this overlay. Verify the checked-in lock against that entry’s
+byte count and SHA-256 before use. Deny network access, set TZ=UTC,
 LC_ALL=C.UTF-8, PYTHONHASHSEED=0 and SOURCE_DATE_EPOCH=1782864000, then use
 pip wheel --no-build-isolation --no-deps --no-cache-dir once per source root.
 Compare verifiedWheelSha256 in source-lock.json.
