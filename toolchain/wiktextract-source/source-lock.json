@@ -1,0 +1,65 @@
+{
+  "nativeEvidenceCommit": "a10a82c268c6c03efcf57ed94b80145871c9b8d4",
+  "status": "offline-wheel-rebuild-verified",
+  "sources": [
+    {
+      "name": "wikitextprocessor",
+      "version": "0.4.96",
+      "commit": "e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "source": "https://github.com/tatuylonen/wikitextprocessor/tree/e7887d54f58ea8a33318dbecb8317bba5e62b933",
+      "archiveSha256": "a44cbd1ec7378038aa4c27399014d06e1ba724a29a1b991835f2c35fc2fa4d1a",
+      "patch": "wikitextprocessor.patch",
+      "patchSha256": "2b309e4482c25cc9e9a91cb06b5b0621815a94ac6d9b9ce6d243f63722dca40f",
+      "notice": "wikitextprocessor.LICENSE",
+      "noticeSha256": "106faeaf0c6c84782627f93819c60d6f3ab398f8b5cabe46a548eccbd8570db7",
+      "verifiedWheelSha256": "29fac0909fa05577a299755fa26ab3b60b61c461dc683cd744e34e2435599d09"
+    },
+    {
+      "name": "wiktextract",
+      "version": "1.99.7",
+      "commit": "e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "source": "https://github.com/tatuylonen/wiktextract/tree/e62056b1f7954ce7b17730606bfa7707b63af3cd",
+      "archiveSha256": "221293c1a43c974c1a617646fdd457c598e5ae0cc4fd7d0bf899cf311c650693",
+      "patch": "wiktextract.patch",
+      "patchSha256": "dbe72ad5dcadcb63116b862ee57ffb07d215b61c3efa35828d449f141b9168f5",
+      "notice": "wiktextract.LICENSE",
+      "noticeSha256": "5506352ca350dc33ce7acb818991667566058ff4d5c79466e12453b294c9dd74",
+      "verifiedWheelSha256": "223c8bee3018895bec4f5d283673f5acd6f635471a3aea67efd595e5b9106afb"
+    }
+  ],
+  "buildInputsNotBundled": [
+    "hash-locked build dependencies",
+    "Scribunto archive and COPYING for wikitextprocessor",
+    "NLTK words corpus for runtime verification"
+  ],
+  "scope": "Source overlay only; no live parser, fixtures, binary or corpus included.",
+  "build": {
+    "platform": "macOS arm64",
+    "sourceDateEpoch": 1782864000,
+    "pythonHashSeed": 0,
+    "timezone": "UTC",
+    "locale": "C.UTF-8",
+    "pythonSha256": "1699bf8aa705a8bb71613bef5cdd7d7c8c9d9a188a841f41679aa9b5830b8f60",
+    "inputs": [
+      {
+        "path": "locks/build-requirements.lock",
+        "role": "requirement_lock",
+        "bytes": 191,
+        "sha256": "83f111e093bad00e18d8ee645a55359e4a3b9ea26a1b2d8b91776712a0db30fb"
+      },
+      {
+        "path": "runtime/cpython-3.12.11+20250818-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "role": "python_runtime",
+        "bytes": 15629015,
+        "sha256": "bbf0c85d09a8173e50d18a0198f14d1de91eab17a593ccf9445f214fb0555547"
+      },
+      {
+        "path": "sources/mediawiki-extensions-Scribunto-d35ca1f8d5fd23f1a9915e497cc00cac238f28c4.tar.gz",
+        "role": "source_archive",
+        "bytes": 1122605,
+        "sha256": "84165d66bfa4f6234213b97b4ddaca841ba92ea61e2185caec08dbb739bc2819"
+      }
+    ],
+    "scribunto": "https://github.com/wikimedia/mediawiki-extensions-Scribunto/tree/d35ca1f8d5fd23f1a9915e497cc00cac238f28c4"
+  }
+}
