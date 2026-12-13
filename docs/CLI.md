@@ -672,3 +672,12 @@ PID file alone. `server bootstrap` returns no browser secret. `server repair`
 removes only a locked, still-matching dead receipt.
 See [PACKAGING_AND_LIFECYCLE.md](PACKAGING_AND_LIFECYCLE.md) for clean-wheel,
 code-slot rollback, and macOS launcher evidence.
+
+### Inspect the pinned WikiDict refresh plan
+
+Run `hapa-language wikidict-refresh-plan` to read ADR 0009's six-language
+artifact counts, planned bytes, exact input decision digest, and relation
+boundary, without opening mutable state or making a network request. The
+reported July snapshot is the chosen plan, not proof of acquisition,
+current storage capacity, inventory, activation, or teaching validity.
+Runtime verification and receipt-backed promotion are distinct native work.

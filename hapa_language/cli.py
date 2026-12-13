@@ -88,6 +88,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("routes", help="list the operation contract")
     commands.add_parser("cards", help="list candidate Meaning Cards")
     commands.add_parser("review-edition", help="inspect source-linked editorial pilots; no forging or publication")
+    commands.add_parser("wikidict-refresh-plan", help="read the pinned WikiDict refresh plan without opening local state")
     targets = commands.add_parser("discovery-targets", help="browse broad, unreviewed spelling and pronunciation leads")
     for name in ("language", "other-language", "channel", "semantic", "word"):
         targets.add_argument("--" + name, default="")
@@ -890,6 +891,14 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
 
         action = getattr(lifecycle, args.server_action)
         return action(args.state_root)
+
+    if command == "wikidict-refresh-plan":
+        from .wikidict_refresh_plan import WikiDictRefreshPlanError, read_wikidict_refresh_plan
+
+        try:
+            return read_wikidict_refresh_plan()
+        except WikiDictRefreshPlanError as exc:
+            raise CliError("wikidict_refresh_plan_unavailable", str(exc), 503) from exc
 
     service = _service(args)
     if command == "status":
