@@ -22,3 +22,25 @@ Compare verifiedWheelSha256 in source-lock.json.
 On Dec 13, 2026, both wheels were rebuilt byte-for-byte. This is not a claim
 about runtime fixture replay or production Wiktionary extraction. No archives,
 wheels, executable, corpus or test fixtures are distributed in this overlay.
+
+## Accept one isolated fixture
+
+The original Nexus supervisor and receipt validator measure execution and
+output custody; a zero exit status does not prove extraction succeeded.
+After an isolated single-entry run, pass its raw JSONL and diagnostic JSON
+to `verify-fixture.py` with the independently pinned expected output digest
+and entry identity. For the Dec 13 English witness:
+
+```sh
+python3 toolchain/wiktextract-source/verify-fixture.py en.jsonl errors.json \
+  --word water --language en --pos noun \
+  --expected-sha256 16cccf61427e7560a85427b3451c34c50ae42b7ae13dedbc79ea201d31d8a39a
+```
+
+Acceptance requires an empty parser `errors` array, exactly one entry with
+the intended word/language/POS, and byte-for-byte equality to the pinned
+digest. The isolated witness succeeds with the retained English vocabulary
+archive; without it, the raw extractor exited zero but emitted a page error
+and no entries. This command checks fixture outputs only. It does not run
+or change the native supervisor, authorize a refresh, or certify corpus
+coverage.
