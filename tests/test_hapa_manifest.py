@@ -13,6 +13,9 @@ from hapa_language.service import HapaLanguageService, ROUTE_INVENTORY
 
 ROOT = Path(__file__).resolve().parents[1]
 TOP_LEVEL_FIELDS = {
+    "id",
+    "name",
+    "intention",
     "schema_version",
     "node_type",
     "node_id",
@@ -101,6 +104,9 @@ class HapaNodeManifestTests(unittest.TestCase):
         self.assertEqual(value["schema_version"], "hapa.node-manifest.v1")
         self.assertEqual(value["node_type"], NODE_ID)
         self.assertEqual(value["node_id"], NODE_ID)
+        self.assertEqual(value["id"], value["node_id"])
+        self.assertEqual(value["name"], value["display_name"])
+        self.assertEqual(value["intention"], value["description"])
         self.assertEqual(value["origin_namespace"], ORIGIN_NAMESPACE)
         self.assertEqual(value["version"], __version__)
         self.assertEqual(value["status"], "prototype_0_1_verified")
@@ -227,7 +233,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         route_pairs = {(method, path) for method, path, _auth, _mutation, _status in ROUTE_INVENTORY}
         self.assertEqual(value["parity"]["api_cli_route_count"], len(route_pairs))
-        self.assertEqual(value["parity"]["api_cli_route_count"], 80)
+        self.assertEqual(value["parity"]["api_cli_route_count"], 81)
         for key, route in {
             "health": ("GET", "/health"),
             "capabilities": ("GET", "/capabilities"),
@@ -240,7 +246,7 @@ class HapaNodeManifestTests(unittest.TestCase):
 
         leaves = cli_leaf_commands()
         self.assertEqual(value["parity"]["cli_leaf_command_count"], len(leaves))
-        self.assertEqual(len(leaves), 84)
+        self.assertEqual(len(leaves), 85)
         for field in ("health", "capabilities", "smoke"):
             parsed = parse_documented_cli(value["cli"][field])
             self.assertEqual(parsed.command, field)

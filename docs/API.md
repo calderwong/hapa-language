@@ -75,6 +75,7 @@ The machine-readable equivalent is `GET /v1/routes` and is also embedded in
 | GET | `/v1/cards` | bearer or session | no | available |
 | GET | `/v1/cards/{card}` | bearer or session | no | available |
 | GET | `/v1/card-plane/status` | bearer or session | no | available; outer local delivery truth |
+| GET | `/v1/card-plane/delivery-eligibility` | bearer or session | no | read-only reviewer gate; no credentials, network or outbox writes |
 | GET | `/v1/card-plane/export` | bearer or session | no | available; deterministic offline package, no delivery |
 | POST | `/v1/card-plane/stage` | bearer or session + CSRF | yes, except `dry_run` | available; dedicated local outbox, never sends |
 | POST | `/v1/card-plane/acknowledge` | bearer or session + CSRF | yes, except `dry_run` | available; exact operator-attested receipt import only |

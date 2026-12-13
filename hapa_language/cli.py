@@ -103,6 +103,10 @@ def _parser() -> argparse.ArgumentParser:
     card_plane_actions.add_parser(
         "status", help="show local Card-plane delivery truth"
     )
+    card_plane_actions.add_parser(
+        "delivery-eligibility",
+        help="check the reviewer-approval gate without loading credentials or sending",
+    )
     card_plane_export = card_plane_actions.add_parser(
         "export", help="build a deterministic offline handoff package"
     )
@@ -905,6 +909,8 @@ def _dispatch(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> Dict[s
     if command == "card-plane":
         if args.card_plane_action == "status":
             return service.card_plane_status()
+        if args.card_plane_action == "delivery-eligibility":
+            return service.card_plane_delivery_eligibility()
         if args.card_plane_action == "export":
             result = service.card_plane_export()
             if args.output is None:

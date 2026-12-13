@@ -995,6 +995,12 @@
             <h3><span id="card-plane-events">—</span> immutable events</h3>
             <p><span id="card-plane-receipts">—</span> operator-attested receipts declaring durable Postgres acceptance · <span id="card-plane-quarantine">—</span> quarantined imports</p>
           </article>
+          <article class="hapa-panel" aria-live="polite" aria-atomic="true">
+            <p class="micro-label">Overwind delivery gate</p>
+            <h3 id="card-plane-delivery-state">Checking reviewer approval</h3>
+            <p id="card-plane-delivery-copy">Eligibility is a read-only check. It never loads a token, sends an event, or changes the local outbox.</p>
+            <p><strong id="card-plane-eligible-events">—</strong> eligible events · <span id="card-plane-delivery-effects">No effects inferred</span></p>
+          </article>
           <article class="hapa-panel">
             <p class="micro-label">Anvil boundary</p>
             <h3>Validation only</h3>

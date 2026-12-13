@@ -1500,6 +1500,7 @@
     recoveryRebase: "/v1/sync/recovery/rebase",
     recoveryDiscard: "/v1/sync/recovery/discard",
     cardPlaneStatus: "/v1/card-plane/status",
+    cardPlaneDeliveryEligibility: "/v1/card-plane/delivery-eligibility",
     cardPlaneExport: "/v1/card-plane/export",
     cardPlaneStage: "/v1/card-plane/stage",
     recommendationPolicy: "/v1/recommendations/policy",
@@ -1669,6 +1670,7 @@
     recoveryBusy: false,
     recoveryPriorOperations: new Map(),
     cardPlaneStatus: null,
+    cardPlaneDeliveryEligibility: null,
     cardPlaneBusy: false,
     recommendationPolicy: null,
     recommendationProjection: null,
@@ -2081,16 +2083,72 @@
     byId("card-plane-refresh").disabled = state.cardPlaneBusy || !state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneStatus);
   }
 
+  function renderCardPlaneDeliveryEligibility(payload, failed) {
+    const valid = payload
+      && payload.ok === true
+      && payload.schema_version === "hapa.language.overwind-card-delivery-eligibility.v1"
+      && payload.status === "blocked"
+      && Number.isInteger(payload.eligible_event_count)
+      && payload.eligible_event_count >= 0;
+    state.cardPlaneDeliveryEligibility = valid ? payload : null;
+    const eligibility = state.cardPlaneDeliveryEligibility;
+    const reviewRequired = eligibility && eligibility.reason_code === "review_required";
+    setText(
+      "card-plane-delivery-state",
+      reviewRequired
+        ? "Blocked — reviewer approval required"
+        : eligibility
+          ? "Blocked — no reviewed event source"
+          : failed
+            ? "Delivery eligibility unavailable"
+            : "No eligibility result returned"
+    );
+    setText(
+      "card-plane-delivery-copy",
+      reviewRequired
+        ? String(eligibility.review_required_count || 0) + " candidate/inference Cards require explicit reviewer approval before any Overwind delivery can be considered."
+        : eligibility
+          ? "No reviewed Card event source is eligible for Overwind delivery."
+          : "No delivery eligibility or side effect is inferred while the protected read is unavailable."
+    );
+    setText(
+      "card-plane-eligible-events",
+      eligibility ? eligibility.eligible_event_count : null
+    );
+    const effectsClosed = eligibility
+      && eligibility.network_attempted === false
+      && eligibility.token_loaded === false
+      && eligibility.outbox_mutated === false;
+    setText(
+      "card-plane-delivery-effects",
+      effectsClosed
+        ? "Network not attempted · token not loaded · outbox unchanged"
+        : "No effect state inferred"
+    );
+  }
+
   async function refreshCardPlane(silent) {
-    if (!state.authorized || !advertisedRoute("GET", ROUTES.cardPlaneStatus)) {
+    if (!state.authorized) {
       renderCardPlane(null, true);
+      renderCardPlaneDeliveryEligibility(null, true);
       return;
     }
-    try {
-      renderCardPlane(await requestJson(ROUTES.cardPlaneStatus), false);
-    } catch (_error) {
-      renderCardPlane(null, true);
-      if (!silent) toast("Local Card-plane truth could not be refreshed.", false);
+    const statusAvailable = advertisedRoute("GET", ROUTES.cardPlaneStatus);
+    const eligibilityAvailable = advertisedRoute("GET", ROUTES.cardPlaneDeliveryEligibility);
+    const results = await Promise.all([
+      statusAvailable
+        ? requestJson(ROUTES.cardPlaneStatus).then((value) => ({ value })).catch(() => ({ failed: true }))
+        : Promise.resolve({ failed: true }),
+      eligibilityAvailable
+        ? requestJson(ROUTES.cardPlaneDeliveryEligibility).then((value) => ({ value })).catch(() => ({ failed: true }))
+        : Promise.resolve({ failed: true })
+    ]);
+    if (results[0].value) renderCardPlane(results[0].value, false);
+    else renderCardPlane(null, true);
+    if (results[1].value) renderCardPlaneDeliveryEligibility(results[1].value, false);
+    else renderCardPlaneDeliveryEligibility(null, true);
+    if ((results[0].failed || results[1].failed) && !silent) {
+      toast("Some Card-plane truth could not be refreshed.", false);
     }
   }
 

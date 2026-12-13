@@ -225,6 +225,7 @@ ROUTE_INVENTORY = (
     ("GET", "/v1/discovery-targets", "protected", False, "optional_local_dataset"),
     ("GET", "/v1/cards/{card}", "protected", False, "available"),
     ("GET", "/v1/card-plane/status", "protected", False, "available"),
+    ("GET", "/v1/card-plane/delivery-eligibility", "protected", False, "available"),
     ("GET", "/v1/card-plane/export", "protected", False, "available"),
     ("POST", "/v1/card-plane/stage", "protected", True, "available"),
     ("POST", "/v1/card-plane/acknowledge", "protected", True, "available"),

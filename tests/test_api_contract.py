@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from hapa_language.api import create_server
 
@@ -153,6 +154,30 @@ class ApiContractTests(unittest.TestCase):
             self.request("GET", "/v1/card-plane/status")[1]["quarantine_count"],
             1,
         )
+
+    def test_card_plane_delivery_eligibility_is_a_read_only_review_gate(self):
+        card_plane_root = Path(self.temporary.name) / "card-plane"
+        self.assertFalse(card_plane_root.exists())
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.bind_port, timeout=3)
+        try:
+            connection.request("GET", "/v1/card-plane/delivery-eligibility", headers={"Host": self.host})
+            denied = connection.getresponse()
+            self.assertEqual(denied.status, 401)
+            self.assertNotIn(b"eligible_event_count", denied.read())
+        finally:
+            connection.close()
+        status, payload = self.request(
+            "GET", "/v1/card-plane/delivery-eligibility"
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["reason_code"], "review_required")
+        self.assertEqual(payload["eligible_event_count"], 0)
+        self.assertFalse(payload["network_attempted"])
+        self.assertFalse(payload["token_loaded"])
+        self.assertFalse(payload["outbox_mutated"])
+        self.assertFalse(card_plane_root.exists())
 
     def test_lesson_practice_progress_and_receipts_are_idempotent(self):
         command = {"card_id": "C01", "learner_id": "learner:local"}
