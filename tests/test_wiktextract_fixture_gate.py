@@ -37,3 +37,41 @@ class FixtureGateTest(unittest.TestCase):
             with self.subTest(code=code):
                 with self.assertRaisesRegex(gate.Rejected, f"^{code}$"):
                     gate.verify(output, b'{"errors":[]}', EXPECTED, PIN)
+
+    def test_receipt_cli_binds_both_artifacts_and_exact_invocation(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+
+        report = b'{"errors":[]}'
+        receipt = {
+            "schema": "hapa.wiktextract.fixture-receipt.v1",
+            "invocation": "fixture-run-02",
+            "output_sha256": PIN,
+            "diagnostics_sha256": hashlib.sha256(report).hexdigest(),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, payload in (("entry", ENTRY), ("report", report),
+                                  ("receipt", json.dumps(receipt).encode())):
+                (root / name).write_bytes(payload)
+
+            def check(invocation):
+                return subprocess.run([
+                    sys.executable, "-B", str(MODULE_PATH), str(root / "entry"),
+                    str(root / "report"), "--word", "water", "--language", "en",
+                    "--pos", "noun", "--expected-sha256", PIN,
+                    "--receipt", str(root / "receipt"), "--expected-invocation", invocation,
+                ], capture_output=True, text=True)
+
+            result = check("fixture-run-02")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["receipt_invocation"], "fixture-run-02")
+            result = check("fixture-run-03")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stderr)["code"], "fixture_receipt_invocation_mismatch")
+            (root / "report").write_bytes(report + b"\n")
+            result = check("fixture-run-02")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stderr)["code"], "fixture_receipt_digest_mismatch")

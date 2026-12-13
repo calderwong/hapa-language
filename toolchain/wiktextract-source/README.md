@@ -44,3 +44,13 @@ archive; without it, the raw extractor exited zero but emitted a page error
 and no entries. This command checks fixture outputs only. It does not run
 or change the native supervisor, authorize a refresh, or certify corpus
 coverage.
+
+For an invocation with a separately retained ID, also pass
+`--receipt receipt.json --expected-invocation <id>`. The receipt is a
+closed JSON object: `schema` is `hapa.wiktextract.fixture-receipt.v1`,
+`invocation` is the invocation ID, and `output_sha256` and
+`diagnostics_sha256` identify the exact checked bytes. Supply the expected
+ID from the producer's invocation record, not from the receipt being checked.
+This checks consistency, not authenticity or freshness on its own.
+It is a portable verifier slice inspired by native a87881d; it does not
+replace the native supervisor's process, custody or publication controls.
