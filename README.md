@@ -1,5 +1,7 @@
 # Hapa Language · Meaning Cards
 
+[Public demo](https://calderwong.github.io/hapa-language/) · Original front end in offline mode; no live data.
+
 <!-- HAPA_ECOSYSTEM_CONTEXT_START -->
 ## Hapa ecosystem context
 

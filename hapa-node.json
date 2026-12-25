@@ -1,6 +1,6 @@
 {
   "id": "hapa-language-node",
-  "name": "Hapa Language \u00b7 Meaning Cards",
+  "name": "Hapa Language · Meaning Cards",
   "intention": "Local-first multilingual Meaning Cards with candidate-safe learning, provenance, private practice, governed contribution, and receipt-bound publication.",
   "schema_version": "hapa.node-manifest.v1",
   "node_type": "hapa-language-node",
@@ -105,73 +105,121 @@
       {
         "id": "voice_raw_capture",
         "feature": "Raw microphone capture and Blob playback",
-        "surfaces": {"ui": "verified", "api": "intentionally_not_exposed", "cli": "intentionally_not_exposed"},
+        "surfaces": {
+          "ui": "verified",
+          "api": "intentionally_not_exposed",
+          "cli": "intentionally_not_exposed"
+        },
         "reason": "Browser memory owns raw audio; API and CLI receive only coded practice receipts."
       },
       {
         "id": "transfer_trajectory_controls",
         "feature": "Transfer trajectory projection and hypothesis authoring",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified", "cli": "verified"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified",
+          "cli": "verified"
+        },
         "reason": "Prototype 0.1 exposes the exact private contract to operators and agents without implying a browser control."
       },
       {
         "id": "peer_sync_transport_controls",
         "feature": "Hypercore init, select, append, verify, inspect, push, and pull",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified_bounded",
+          "cli": "verified_bounded"
+        },
         "reason": "Transport controls depend on an evidenced optional Node runtime; the browser recovery workbench is a separate local snapshot surface."
       },
       {
         "id": "learning_intelligence_authoring_controls",
         "feature": "Consent, aggregate, withdrawal, lesson-revision, and selection operations",
-        "surfaces": {"ui": "verified_bounded", "api": "verified", "cli": "verified"},
+        "surfaces": {
+          "ui": "verified_bounded",
+          "api": "verified",
+          "cli": "verified"
+        },
         "reason": "The browser reads learner projections; advanced private authoring controls remain operator and agent surfaces."
       },
       {
         "id": "direct_contribution_review",
         "feature": "Direct contribution review transition",
-        "surfaces": {"ui": "verified_bounded", "api": "verified", "cli": "verified"},
+        "surfaces": {
+          "ui": "verified_bounded",
+          "api": "verified",
+          "cli": "verified"
+        },
         "reason": "The browser proposes and inspects contributions, then routes authority decisions through the separate governance workbench."
       },
       {
         "id": "event_interchange_operator_controls",
         "feature": "Event verification and JSON-LD export/import verification",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified", "cli": "verified"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified",
+          "cli": "verified"
+        },
         "reason": "Machine interchange remains an explicit operator and agent boundary."
       },
       {
         "id": "card_plane_receipt_import",
         "feature": "Universal Card-plane receipt import",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified_bounded",
+          "cli": "verified_bounded"
+        },
         "reason": "The learner browser is limited to status, local staging, and offline download; strict operator-attested receipt import remains API/CLI-only and is not cryptographically authenticated by this offline runtime."
       },
       {
         "id": "backup_restore_operator_controls",
         "feature": "Plaintext backup, verification, and live restore dry-run",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified_bounded"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified_bounded",
+          "cli": "verified_bounded"
+        },
         "reason": "Owner-selected paths and private-plaintext acknowledgement remain in the operator plane; live restore never overwrites an open database."
       },
       {
         "id": "managed_lifecycle_controls",
         "feature": "Managed server status, automatic-session readiness, stop, and repair",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "verified_bounded", "cli": "verified"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "verified_bounded",
+          "cli": "verified"
+        },
         "reason": "A live protected instance exposes status, automatic same-origin session readiness, and stop; dead-receipt repair is necessarily CLI-only."
       },
       {
         "id": "session_exchange_adapter",
         "feature": "Automatic same-machine browser session bootstrap",
-        "surfaces": {"ui": "verified", "api": "verified", "cli": "adapter_specific"},
+        "surfaces": {
+          "ui": "verified",
+          "api": "verified",
+          "cli": "adapter_specific"
+        },
         "reason": "The first-party loopback page automatically creates or resumes an HttpOnly session and keeps CSRF authority in page memory; CLI clients use bearer authority and never need a browser bootstrap code."
       },
       {
         "id": "cli_orchestration_wrappers",
         "feature": "About, doctor, init, launch, serve, and smoke wrappers",
-        "surfaces": {"ui": "intentionally_not_exposed", "api": "intentionally_not_exposed", "cli": "verified"},
+        "surfaces": {
+          "ui": "intentionally_not_exposed",
+          "api": "intentionally_not_exposed",
+          "cli": "verified"
+        },
         "reason": "These commands compose or operate core surfaces and are not independent domain transitions."
       },
       {
         "id": "documentation_reader",
         "feature": "Digest-verified installed documentation reader",
-        "surfaces": {"ui": "verified", "api": "verified", "cli": "intentionally_not_exposed"},
+        "surfaces": {
+          "ui": "verified",
+          "api": "verified",
+          "cli": "intentionally_not_exposed"
+        },
         "reason": "Agents read the packaged source documents directly; the browser and HTTP server provide the indexed reader."
       }
     ]
